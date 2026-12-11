@@ -126,6 +126,10 @@ TENKEI_TODO_RUNTIME_TRACE="$input_directory" \
   "$replay_cli" runtime-gap --node-inputs ts/node-input-preload.ts --node-cache "$scratch/todo-node-cache" \
   --site todo.duplicate.skip --output "$scratch/inputs-reused" -- \
   "$node_executable" examples/todo-runtime.ts "$wasm_dir" --preload-worker > "$scratch/inputs-reused.json"
+TENKEI_TODO_RUNTIME_TRACE="$input_directory" \
+  "$replay_cli" runtime-gap --node-inputs ts/node-input-preload.ts --node-cache "$scratch/todo-node-cache" \
+  --audit-reuse --site todo.duplicate.skip --output "$scratch/inputs-audited" -- \
+  "$node_executable" examples/todo-runtime.ts "$wasm_dir" --preload-worker > "$scratch/inputs-audited.json"
 printf '\n' >> "$input_trace"
 for mode in preload-child preload-worker; do
   input_status=0
@@ -154,6 +158,16 @@ assert.deepEqual(reused.baseline.map(({ cache }) => cache), ["hit", "hit"]);
 assert.equal(reused.mutants[0].run.cache, "hit");
 assert.equal(reused.mutants[0].verdict, "caught");
 assert.deepEqual(reused.mutants[0].evidence, read("inputs-preload-worker/report.json").mutants[0].evidence);
+const audited = read("inputs-audited/report.json");
+assert.equal(audited.verdict, reused.verdict);
+assert.deepEqual(audited.mutants[0].evidence, reused.mutants[0].evidence);
+for (const run of [...audited.baseline, audited.mutants[0].run]) {
+  assert.equal(run.cache, "audited");
+  assert.equal(run.cache_audit.outcome, "matched");
+  const previous = readFileSync(`${scratch}/inputs-audited/${run.cache_audit.cached_directory}/runtime.ndjson`, "utf8");
+  const fresh = readFileSync(`${scratch}/inputs-audited/${run.directory}/runtime.ndjson`, "utf8");
+  assert.equal(previous, fresh);
+}
 for (const mode of ["preload-child", "preload-worker"]) {
   const report = read(`inputs-${mode}/report.json`);
   assert.equal(report.verdict, "passed");

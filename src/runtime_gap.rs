@@ -13,6 +13,7 @@ use std::{
 };
 
 use serde::{Serialize, de::DeserializeOwned};
+use sha2::{Digest, Sha256};
 use tenkei::{
     evidence::{ObservationRoute, ROUTED_VIOLATION_PREFIX, RoutedLawEvidence},
     mutation::{
@@ -43,6 +44,7 @@ struct Options<'a> {
     command: &'a [String],
     node_inputs: Option<node_inputs::Preload>,
     node_cache: Option<PathBuf>,
+    audit: Option<AuditSelection>,
 }
 
 impl<'a> Options<'a> {
@@ -60,10 +62,20 @@ impl<'a> Options<'a> {
         let mut timeout = None;
         let mut node_inputs = None;
         let mut node_cache = None;
-        for pair in args[..split].chunks(2) {
-            let flag = &pair[0];
-            let value = pair
-                .get(1)
+        let mut audit_reuse = false;
+        let mut audit_sample = None;
+        let mut audit_seed = None;
+        let mut arguments = args[..split].iter();
+        while let Some(flag) = arguments.next() {
+            if flag == "--audit-reuse" {
+                if audit_reuse {
+                    return Err("duplicate runtime-gap --audit-reuse".into());
+                }
+                audit_reuse = true;
+                continue;
+            }
+            let value = arguments
+                .next()
                 .ok_or_else(|| format!("runtime-gap {flag} requires a value"))?;
             match flag.as_str() {
                 "--site" => {
@@ -85,6 +97,21 @@ impl<'a> Options<'a> {
                 "--node-cache" if node_cache.is_none() => {
                     node_cache = Some(PathBuf::from(value));
                 }
+                "--audit-sample" if audit_sample.is_none() => {
+                    let percent = value
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|percent| (1..=100).contains(percent))
+                        .ok_or("runtime-gap --audit-sample must be an integer from 1 to 100")?;
+                    audit_sample = Some(percent);
+                }
+                "--audit-seed" if audit_seed.is_none() => {
+                    audit_seed = Some(
+                        value
+                            .parse::<u64>()
+                            .map_err(|_| "runtime-gap --audit-seed requires a u64")?,
+                    );
+                }
                 "--timeout-ms" if timeout.is_none() => {
                     let milliseconds = value.parse::<u64>()?;
                     if milliseconds == 0 {
@@ -101,6 +128,23 @@ impl<'a> Options<'a> {
         if node_cache.is_some() && node_inputs.is_none() {
             return Err("runtime-gap --node-cache requires --node-inputs".into());
         }
+        if audit_reuse && audit_sample.is_some() {
+            return Err(
+                "runtime-gap --audit-reuse and --audit-sample are mutually exclusive".into(),
+            );
+        }
+        if audit_seed.is_some() && audit_sample.is_none() {
+            return Err("runtime-gap --audit-seed requires --audit-sample".into());
+        }
+        let audit = audit_sample
+            .or(audit_reuse.then_some(100))
+            .map(|percent| AuditSelection {
+                percent,
+                seed: audit_seed.unwrap_or(0),
+            });
+        if audit.is_some() && node_cache.is_none() {
+            return Err("runtime-gap auditing requires --node-cache".into());
+        }
         Ok(Self {
             sites,
             output: output.ok_or("runtime-gap requires --output <fresh dir>")?,
@@ -108,6 +152,7 @@ impl<'a> Options<'a> {
             command,
             node_inputs,
             node_cache,
+            audit,
         })
     }
 }
@@ -135,6 +180,8 @@ struct RunReport {
     node_inputs: Option<node_inputs::Report>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cache: Option<CacheStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_audit: Option<CacheAudit>,
 }
 
 impl RunReport {
@@ -159,6 +206,45 @@ impl RunReport {
 enum CacheStatus {
     Hit,
     Miss,
+    Audited,
+}
+
+#[derive(Clone, Copy)]
+struct AuditSelection {
+    percent: u8,
+    seed: u64,
+}
+
+impl AuditSelection {
+    fn selects(self, active: Option<&str>) -> bool {
+        let mut hash = Sha256::new();
+        hash.update(self.seed.to_le_bytes());
+        match active {
+            Some(site) => {
+                hash.update(b"mutant\0");
+                hash.update(site.as_bytes());
+            }
+            None => hash.update(b"baseline\0"),
+        }
+        let mut prefix = [0; 8];
+        prefix.copy_from_slice(&hash.finalize()[..8]);
+        u128::from(u64::from_be_bytes(prefix)) * 100 < (u128::from(self.percent) << 64)
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum AuditOutcome {
+    Matched,
+    Mismatch,
+    Inconclusive,
+}
+
+#[derive(Serialize)]
+struct CacheAudit {
+    outcome: AuditOutcome,
+    cached_directory: PathBuf,
+    quarantined: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -515,6 +601,7 @@ struct Runner<'a> {
     node_inputs: Option<&'a node_inputs::Preload>,
     node_cache: Option<&'a cache::Cache>,
     cache_requested: bool,
+    audit: Option<AuditSelection>,
 }
 
 #[derive(Clone, Copy)]
@@ -597,13 +684,6 @@ fn execute(
 ) -> Result<Run, Box<dyn Error>> {
     let logs = runner.output.join(&directory);
     let cache_plan = runner.node_cache.and_then(|_| plans.cache_key());
-    if let Some(site) = active
-        && let Some(plan) = &cache_plan
-        && let Some((run, staged)) = restore_run(runner, &directory, Some(site), plans, plan)
-        && fs::rename(staged.path(), &logs).is_ok()
-    {
-        return Ok(run);
-    }
     fs::create_dir(&logs)?;
     let mut command = Command::new(test.executable);
     command
@@ -698,6 +778,7 @@ fn read_run(
         test_completion: runner.law.map(|_| TestCompletion::Unavailable),
         node_inputs: runner.node_inputs.map(|_| node_inputs::check(&journal)),
         cache: None,
+        cache_audit: None,
     };
     let mut read = || {
         if let Some(law) = runner.law {
@@ -967,11 +1048,82 @@ fn same_clean_routes(first: &Run, repeat: &Run) -> bool {
     first.rows == repeat.rows && first.order == repeat.order
 }
 
+fn audit_outcome(
+    runner: &Runner<'_>,
+    active: Option<&str>,
+    cached: &Run,
+    staged: &Path,
+    fresh: &Run,
+) -> AuditOutcome {
+    let fresh_logs = runner.output.join(&fresh.report.directory);
+    if !cache_eligible(fresh, active)
+        || !runner
+            .node_cache
+            .is_some_and(|cache| cache.audit_inputs_current(staged))
+        || !fresh.pending_cache.as_ref().is_some_and(|pending| {
+            node_inputs::reusable(&fresh_logs.join(node_inputs::JOURNAL), pending.receipt.pid)
+        })
+    {
+        return AuditOutcome::Inconclusive;
+    }
+    if cached.report.status == fresh.report.status
+        && cached.report.exit_code == fresh.report.exit_code
+        && same_clean_routes(cached, fresh)
+        && cached.recorded.evidence == fresh.recorded.evidence
+    {
+        AuditOutcome::Matched
+    } else {
+        AuditOutcome::Mismatch
+    }
+}
+
+fn publish_audit(
+    runner: &Runner<'_>,
+    active: Option<&str>,
+    plan: &[u8],
+    staged: tempfile::TempDir,
+    outcome: AuditOutcome,
+    report: &mut RunReport,
+) -> io::Result<()> {
+    let subdirectory = Path::new("cache-audit");
+    let archive = runner.output.join(subdirectory);
+    match fs::create_dir(&archive) {
+        Ok(()) => {}
+        Err(error)
+            if error.kind() == io::ErrorKind::AlreadyExists
+                && fs::symlink_metadata(&archive)?.is_dir() => {}
+        Err(error) => return Err(error),
+    };
+    let cached_directory = subdirectory.join(&report.directory);
+    let cached = runner.output.join(&cached_directory);
+    fs::rename(staged.path(), &cached)?;
+    let quarantined = outcome == AuditOutcome::Mismatch
+        && runner.node_cache.is_some_and(|cache| {
+            cache
+                .quarantine(
+                    cache_lane(&report.directory, active),
+                    active,
+                    plan,
+                    &cached,
+                    &runner.output.join(&report.directory),
+                )
+                .is_ok()
+        });
+    report.cache = Some(CacheStatus::Audited);
+    report.cache_audit = Some(CacheAudit {
+        outcome,
+        cached_directory,
+        quarantined,
+    });
+    Ok(())
+}
+
 fn run_node_baselines(
     runner: &Runner<'_>,
     test: TestCommand<'_>,
 ) -> Result<[Run; 2], Box<dyn Error>> {
     let plans = RunPlans::default();
+    let mut audited = None;
     if runner.node_cache.is_some()
         && let Some(plan) = plans.cache_key()
         && let Some((first, first_staged)) = restore_run(runner, "clean", None, &plans, &plan)
@@ -979,19 +1131,38 @@ fn run_node_baselines(
             restore_run(runner, "clean-repeat", None, &plans, &plan)
         && same_clean_routes(&first, &repeat)
     {
-        let first_destination = runner.output.join("clean");
-        if fs::rename(first_staged.path(), &first_destination).is_ok() {
-            if fs::rename(repeat_staged.path(), runner.output.join("clean-repeat")).is_ok() {
-                return Ok([first, repeat]);
+        if runner
+            .audit
+            .is_some_and(|selection| selection.selects(None))
+        {
+            audited = Some((plan, [(first, first_staged), (repeat, repeat_staged)]));
+        } else {
+            let first_destination = runner.output.join("clean");
+            if fs::rename(first_staged.path(), &first_destination).is_ok() {
+                if fs::rename(repeat_staged.path(), runner.output.join("clean-repeat")).is_ok() {
+                    return Ok([first, repeat]);
+                }
+                // Put the restored copy back in its own staging area before a fresh pair.
+                fs::rename(&first_destination, first_staged.path())?;
             }
-            // Put the restored copy back in its own staging area before a fresh pair.
-            fs::rename(&first_destination, first_staged.path())?;
         }
     }
     let mut pair = [
         execute(runner, test, "clean".into(), None, &plans)?,
         execute(runner, test, "clean-repeat".into(), None, &plans)?,
     ];
+    if let Some((plan, cached)) = audited {
+        let outcomes = std::array::from_fn::<_, 2, _>(|index| {
+            let (run, staged) = &cached[index];
+            audit_outcome(runner, None, run, staged.path(), &pair[index])
+        });
+        for ((fresh, (_, staged)), outcome) in pair.iter_mut().zip(cached).zip(outcomes) {
+            if outcome != AuditOutcome::Matched {
+                fresh.pending_cache = None;
+            }
+            publish_audit(runner, None, &plan, staged, outcome, &mut fresh.report)?;
+        }
+    }
     if baseline_verdict(&pair) == Verdict::Passed && same_clean_routes(&pair[0], &pair[1]) {
         for run in &mut pair {
             store_run(
@@ -1003,6 +1174,54 @@ fn run_node_baselines(
         }
     }
     Ok(pair)
+}
+
+fn run_node_mutant(
+    runner: &Runner<'_>,
+    test: TestCommand<'_>,
+    directory: String,
+    site: &str,
+    plans: &RunPlans,
+    clean: &[Run; 2],
+) -> Result<MutantReport, Box<dyn Error>> {
+    let mut audited = None;
+    if runner.node_cache.is_some()
+        && let Some(plan) = plans.cache_key()
+        && let Some((cached, staged)) = restore_run(runner, &directory, Some(site), plans, &plan)
+    {
+        if runner
+            .audit
+            .is_some_and(|selection| selection.selects(Some(site)))
+        {
+            audited = Some((plan, cached, staged));
+        } else if fs::rename(staged.path(), runner.output.join(&directory)).is_ok() {
+            return Ok(examine(site.into(), cached, clean));
+        }
+    }
+
+    let mut fresh = execute(runner, test, directory, Some(site), plans)?;
+    let audited = audited.map(|(plan, cached, staged)| {
+        let outcome = audit_outcome(runner, Some(site), &cached, staged.path(), &fresh);
+        (plan, staged, outcome)
+    });
+    let mut pending = fresh.pending_cache.take();
+    let mut report = examine(site.into(), fresh, clean);
+    let reusable = matches!(report.verdict, Verdict::Caught | Verdict::Survived);
+    if let Some((plan, staged, outcome)) = audited {
+        let outcome = if reusable {
+            outcome
+        } else {
+            AuditOutcome::Inconclusive
+        };
+        if outcome != AuditOutcome::Matched {
+            pending = None;
+        }
+        publish_audit(runner, Some(site), &plan, staged, outcome, &mut report.run)?;
+    }
+    if reusable {
+        store_run(runner, &report.run.directory, Some(site), pending);
+    }
+    Ok(report)
 }
 
 pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
@@ -1025,6 +1244,7 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
         node_inputs: options.node_inputs.as_ref(),
         node_cache: node_cache.as_ref(),
         cache_requested: options.node_cache.is_some(),
+        audit: options.audit,
     };
     let test = TestCommand {
         executable: Path::new(&options.command[0]),
@@ -1041,19 +1261,14 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
     if baseline.verdict == Verdict::Passed {
         for (index, site) in options.sites.into_iter().enumerate() {
             let plans = baseline.plans(site, runner.timeout, None);
-            let mut active = execute(
+            mutants.push(run_node_mutant(
                 &runner,
                 test,
                 format!("mutant-{}", index + 1),
-                Some(site),
+                site,
                 &plans,
-            )?;
-            let pending = active.pending_cache.take();
-            let report = examine(site.into(), active, &baseline.clean);
-            if matches!(report.verdict, Verdict::Caught | Verdict::Survived) {
-                store_run(&runner, &report.run.directory, Some(site), pending);
-            }
-            mutants.push(report);
+                &baseline.clean,
+            )?);
         }
     }
     baseline.publish(&output, mutants, Vec::new(), true)
@@ -1128,6 +1343,7 @@ impl OwnedCargoRun {
             node_inputs: None,
             node_cache: None,
             cache_requested: false,
+            audit: None,
         };
         let checkout = prepare()?;
         let working_directory = checkout.path().join(&self.relative_directory);
@@ -1217,6 +1433,15 @@ impl Baselines {
             original_check_error: self.original_check_error,
             skipped_sites,
         };
+        let audit_failed = report
+            .baseline
+            .iter()
+            .chain(report.mutants.iter().map(|mutant| &mutant.run))
+            .any(|run| {
+                run.cache_audit
+                    .as_ref()
+                    .is_some_and(|audit| audit.outcome != AuditOutcome::Matched)
+            });
         let encoded = serde_json::to_string_pretty(&report)?;
         let mut saved = OpenOptions::new()
             .write(true)
@@ -1226,7 +1451,7 @@ impl Baselines {
         if print {
             println!("{encoded}");
         }
-        Ok(verdict.exit())
+        Ok(verdict.exit().max(if audit_failed { 2 } else { 0 }))
     }
 }
 
@@ -1485,6 +1710,93 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn cache_audit_sampling_is_seeded_by_site() {
+        let sites = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+        let selected = |seed| {
+            let selection = AuditSelection { percent: 25, seed };
+            sites
+                .into_iter()
+                .filter(|site| selection.selects(Some(site)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(selected(3), ["c", "g"]);
+        assert_eq!(selected(7), ["a", "i", "j"]);
+        let all = AuditSelection {
+            percent: 100,
+            seed: u64::MAX,
+        };
+        assert!(all.selects(None));
+        assert!(sites.into_iter().all(|site| all.selects(Some(site))));
+    }
+
+    #[test]
+    fn cache_audit_flags_require_cache_and_valid_selection() {
+        let directory = tempfile::tempdir().unwrap();
+        let preload = directory.path().join("preload.ts");
+        fs::write(&preload, "").unwrap();
+        let preload = preload.to_str().unwrap();
+        let args = |extras: &[&str]| {
+            ["--site", "site", "--output", "out"]
+                .into_iter()
+                .chain(extras.iter().copied())
+                .chain(["--", "node"])
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        for extras in [
+            vec!["--audit-reuse"],
+            vec![
+                "--node-inputs",
+                preload,
+                "--node-cache",
+                "cache",
+                "--audit-sample",
+                "0",
+            ],
+            vec![
+                "--node-inputs",
+                preload,
+                "--node-cache",
+                "cache",
+                "--audit-sample",
+                "101",
+            ],
+            vec![
+                "--node-inputs",
+                preload,
+                "--node-cache",
+                "cache",
+                "--audit-reuse",
+                "--audit-sample",
+                "1",
+            ],
+            vec![
+                "--node-inputs",
+                preload,
+                "--node-cache",
+                "cache",
+                "--audit-reuse",
+                "--audit-seed",
+                "1",
+            ],
+        ] {
+            assert!(Options::parse(&args(&extras)).is_err(), "{extras:?}");
+        }
+        let arguments = args(&[
+            "--node-inputs",
+            preload,
+            "--node-cache",
+            "cache",
+            "--audit-seed",
+            "7",
+            "--audit-sample",
+            "25",
+        ]);
+        let selection = Options::parse(&arguments).unwrap().audit.unwrap();
+        assert_eq!((selection.percent, selection.seed), (25, 7));
+    }
 
     #[test]
     fn capture_fixture() {

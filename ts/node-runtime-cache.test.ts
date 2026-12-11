@@ -16,6 +16,8 @@ test("runtime-gap reuses validated Node executions independently and rejects sta
   const first = join(work, "first.txt");
   const second = join(work, "second.txt");
   const entry = join(work, "fixture.mjs");
+  const untracked = join(work, "untracked-metadata.txt");
+  const opaqueMode = join(work, "opaque-mode.txt");
   const packageDirectory = join(work, "node_modules", "cache-probe");
   const manifest = join(packageDirectory, "package.json");
   const preload = fileURLToPath(new URL("./node-input-preload.ts", import.meta.url));
@@ -28,8 +30,10 @@ test("runtime-gap reuses validated Node executions independently and rejects sta
   for (const file of ["before.mjs", "after.mjs"]) writeFileSync(join(packageDirectory, file), "export default true;");
   writeFileSync(first, "first mutation input\n");
   writeFileSync(second, "second mutation input\n");
+  writeFileSync(untracked, "initial metadata");
+  writeFileSync(opaqueMode, "0");
   writeFileSync(entry, `
-    import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
+    import { closeSync, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
     import { basename, dirname, join } from "node:path";
     import probe from "cache-probe";
     import * as wasm from ${JSON.stringify(wasm)};
@@ -38,7 +42,12 @@ test("runtime-gap reuses validated Node executions independently and rejects sta
     const active = process.env.TENKEI_ORACLE_ACTIVE_MUTATION;
     const inputs = { first: ${JSON.stringify(first)}, second: ${JSON.stringify(second)} };
     if (active) readFileSync(inputs[active]);
-    if (process.env.TENKEI_CACHE_FIXTURE_OPAQUE === "1" && active === "first") {
+    function size(path) {
+      const fd = openSync(path, "r");
+      try { return fstatSync(fd).size; } finally { closeSync(fd); }
+    }
+    if (active === "first" &&
+        (process.env.TENKEI_CACHE_FIXTURE_OPAQUE === "1" || size(${JSON.stringify(opaqueMode)}) > 1)) {
       const fd = openSync(inputs.first, "r");
       try { readFileSync(fd); } finally { closeSync(fd); }
     }
@@ -46,6 +55,8 @@ test("runtime-gap reuses validated Node executions independently and rejects sta
     const key = { law: "cache.fixture", test: "node-cache", route: { kind: "fixed_history", id: "small" } };
     const runtime = createRuntimeMutationSwitch(wasm);
     const actual = [runtime.choose("first", probe, false), runtime.choose("second", true, false)];
+    // Descriptor metadata is outside the input recorder's scope.
+    if (active === "second") actual.push(size(${JSON.stringify(untracked)}));
     if (process.env.TENKEI_CACHE_FIXTURE_DIVERGE === "1" &&
         basename(dirname(process.env.TENKEI_ORACLE_RUNTIME_FILE)) === "clean-repeat") actual.push(true);
     captureRuntimeEvidence(wasm, runtime, key, actual);
@@ -59,10 +70,11 @@ test("runtime-gap reuses validated Node executions independently and rejects sta
     }
   `);
 
-  const run = (name: string, options: { opaque?: boolean; order?: string[]; diverge?: boolean } = {}) => {
+  const run = (name: string, options: { opaque?: boolean; order?: string[]; diverge?: boolean; audit?: string[]; mismatch?: boolean } = {}) => {
     const output = join(work, name);
     const child = spawnSync(cli, [
       "runtime-gap", "--output", output, "--node-inputs", preload, "--node-cache", cache,
+      ...(options.audit ?? []),
       ...(options.order ?? ["first", "second"]).flatMap((site) => ["--site", site]),
       "--", process.execPath, entry,
     ], {
@@ -75,7 +87,7 @@ test("runtime-gap reuses validated Node executions independently and rejects sta
       timeout: 45_000,
     });
     assert.ifError(child.error);
-    assert.equal(child.status, options.diverge ? 2 : 0, child.stdout + child.stderr);
+    assert.equal(child.status, options.diverge || options.mismatch ? 2 : 0, child.stdout + child.stderr);
     const report = JSON.parse(readFileSync(join(output, "report.json"), "utf8"));
     assert.deepEqual(JSON.parse(child.stdout), report);
     assert.equal(report.verdict, options.diverge ? "unattributed_failure" : "passed");
@@ -83,7 +95,7 @@ test("runtime-gap reuses validated Node executions independently and rejects sta
       options.diverge ? ["unattributed_failure", "unattributed_failure"] : ["caught", "caught"]);
     const runs = [...report.baseline, ...report.mutants.map(({ run }: { run: unknown }) => run)];
     for (const run of runs) {
-      assert.equal(existsSync(join(output, run.directory, "executed.txt")), run.cache === "miss");
+      assert.equal(existsSync(join(output, run.directory, "executed.txt")), run.cache !== "hit");
       assert.ok(existsSync(join(output, run.directory, "runtime.ndjson")));
       assert.ok(existsSync(join(output, run.directory, "node-inputs.ndjson")));
     }
@@ -105,7 +117,23 @@ test("runtime-gap reuses validated Node executions independently and rejects sta
   writeFileSync(manifest, JSON.stringify({ exports: "./after.mjs" }));
   assert.deepEqual(run("resolution").caches, ["miss", "miss", "miss", "miss"]);
 
-  const entries = readdirSync(cache, { withFileTypes: true }).filter((entry) => entry.isFile());
+  writeFileSync(untracked, "changed descriptor metadata has a different size");
+  writeFileSync(opaqueMode, "opaque");
+  const audit = run("audit", { audit: ["--audit-sample", "100", "--audit-seed", "17"], mismatch: true });
+  assert.deepEqual(audit.caches, ["audited", "audited", "audited", "audited"]);
+  assert.deepEqual(audit.runs.map((run: { cache_audit: { outcome: string } }) => run.cache_audit.outcome),
+    ["matched", "matched", "inconclusive", "mismatch"]);
+  assert.equal(audit.runs[2].node_inputs.status, "incomplete");
+  assert.equal(audit.runs[2].cache_audit.quarantined, false);
+  const mismatch = audit.runs[3].cache_audit;
+  assert.equal(mismatch.quarantined, true);
+  assert.notDeepEqual(readFileSync(join(audit.output, mismatch.cached_directory, "runtime.ndjson")),
+    readFileSync(join(audit.output, "mutant-2", "runtime.ndjson")));
+  writeFileSync(opaqueMode, "0");
+  assert.deepEqual(run("quarantined").caches, ["hit", "hit", "hit", "miss"]);
+
+  const entries = readdirSync(cache, { withFileTypes: true }).filter((entry) =>
+    entry.isFile() && /^[a-f0-9]{64}$/.test(entry.name));
   assert.ok(entries.length >= 4);
   for (const entry of entries) writeFileSync(join(cache, entry.name), "corrupt fixture\n");
   assert.deepEqual(run("corrupt").caches, ["miss", "miss", "miss", "miss"]);

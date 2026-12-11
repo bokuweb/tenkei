@@ -696,6 +696,22 @@ done
 
 二回目の `report.json` の各実行に `cache: "hit"` が付き、照合に使った証跡も新しい出力先に入ります。ファイルや参照した環境変数が変わると、その入力に依存する実行をやり直します。コマンド、実行ファイル、プリロード、作業ディレクトリや検査計画もキャッシュの照合に含めます。記録が不完全な実行、打ち切り、タイムアウトは毎回実行します。記録より先に追加のローダーやプリロードを実行する Node.js 起動設定でも、毎回検査します。キャッシュは追跡対象の入力で結果が決まる検査に指定します。 [Node.js のプリロードの実行順序](https://nodejs.org/api/cli.html#--importmodule)
 
+### 再利用する検査結果を再実行して監査する
+
+キャッシュを作成したあと、同じ Todo の検査に `--audit-reuse` を追加します。
+
+```sh
+TENKEI_TODO_RUNTIME_TRACE=target/todo-inputs \
+  target/debug/tenkei runtime-gap --site todo.duplicate.skip \
+  --node-inputs ts/node-input-preload.ts --node-cache target/todo-node-cache \
+  --audit-reuse --output target/todo-cache-audit -- \
+  "$(node -p 'process.execPath')" examples/todo-runtime.ts target/tenkei-wasm --preload-worker
+```
+
+監査した実行は `cache: "audited"` になります。`cache_audit.outcome` に観測値、比較回数、違反の証跡が一致した `matched`、食い違った `mismatch`、照合できなかった `inconclusive` が入ります。以前の証跡は `cache_audit.cached_directory`、今回の証跡は通常の実行ディレクトリに入ります。隔離に成功した実行は `quarantined: true` と表示され、次回はその実行をやり直します。入力が監査中に変わった場合や、証跡が不完全で監査できなかった場合は、キャッシュの状態を維持します。食い違いまたは照合不能があれば、終了コードは少なくとも `2` です。
+
+`--audit-sample 25 --audit-seed 17` を使うと、種と実行 ID から計算したハッシュでキャッシュ候補を抽出します。ベースラインの二回は一組として扱います。同じ種と ID なら、変異の指定順を変えても同じ選択になります。
+
 ### 同期起動する子にも比較回数の上限を適用する
 
 子側の処理を `withAutomaticDescendantCounts(runtime, run)` で囲むと、計測された比較1,024回ごとと処理の完了時に計数を公開します。起動ごとに新しい変異スイッチを一つ使ってください。子は自身の比較で上限を超えた場合も、さらに下の子から検証済みの打ち切りを受け取った場合も、終端証跡を親へ渡します。親の経路を `withRuntimeCallBudget` で実行すると、ランナーが許可した上限を子にも渡します。親が `execFileSync` で待っている場合も、子は最初の上限超過で終了し、親は子の終了状態と証跡を照合してから、親の打ち切りを記録します。

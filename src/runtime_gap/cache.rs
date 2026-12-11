@@ -80,6 +80,42 @@ impl Cache {
         format!("{:x}", digest.finalize())
     }
 
+    pub(super) fn audit_inputs_current(&self, staged: &Path) -> bool {
+        self.unchanged().is_ok_and(|unchanged| unchanged)
+            && node_inputs::check(&staged.join(JOURNAL)).stable()
+            && self.unchanged().is_ok_and(|unchanged| unchanged)
+    }
+
+    pub(super) fn quarantine(
+        &self,
+        lane: &str,
+        active: Option<&str>,
+        plan: &[u8],
+        cached: &Path,
+        fresh: &Path,
+    ) -> io::Result<()> {
+        let key = self.key(lane, active, plan);
+        let marker = self.root.join(format!("{key}.quarantine"));
+        if quarantined(&marker)? {
+            return Ok(());
+        }
+        let mut pending = NamedTempFile::new_in(&self.root)?;
+        serde_json::to_writer(
+            pending.as_file_mut(),
+            &serde_json::json!({
+                "cached_directory": cached.to_string_lossy(),
+                "fresh_directory": fresh.to_string_lossy(),
+            }),
+        )?;
+        writeln!(pending.as_file_mut())?;
+        pending.as_file().sync_all()?;
+        match pending.persist_noclobber(marker) {
+            Ok(_) => Ok(()),
+            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            Err(error) => Err(error.error),
+        }
+    }
+
     pub(super) fn restore(
         &self,
         lane: &str,
@@ -91,10 +127,15 @@ impl Cache {
             return None;
         }
         let key = self.key(lane, active, plan);
+        let marker = self.root.join(format!("{key}.quarantine"));
+        if quarantined(&marker).ok()? {
+            return None;
+        }
         let path = self.root.join(&key);
         let (receipt, staging) = unpack(&path, &key, parent).ok()?;
         (node_inputs::reusable(&staging.path().join(JOURNAL), receipt.pid)
-            && self.unchanged().ok()?)
+            && self.unchanged().ok()?
+            && !quarantined(&marker).ok()?)
         .then_some((receipt, staging))
     }
 
@@ -110,6 +151,10 @@ impl Cache {
             return Ok(());
         }
         let key = self.key(lane, active, plan);
+        let marker = self.root.join(format!("{key}.quarantine"));
+        if quarantined(&marker)? {
+            return Ok(());
+        }
         let mut pending = NamedTempFile::new_in(&self.root)?;
         pack(pending.as_file_mut(), &key, source, receipt)?;
         pending.as_file().sync_all()?;
@@ -119,10 +164,21 @@ impl Cache {
             return Ok(());
         }
         drop(staging);
-        if self.unchanged()? && node_inputs::reusable(&source.join(JOURNAL), receipt.pid) {
+        if self.unchanged()?
+            && node_inputs::reusable(&source.join(JOURNAL), receipt.pid)
+            && !quarantined(&marker)?
+        {
             pending.persist(self.root.join(&key))?;
         }
         Ok(())
+    }
+}
+
+fn quarantined(marker: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(marker) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
@@ -541,7 +597,97 @@ fn unpack(path: &Path, key: &str, parent: &Path) -> io::Result<(Receipt, TempDir
 
 #[cfg(test)]
 mod tests {
-    use super::{early_environment_input, early_input_argument};
+    use super::*;
+
+    #[test]
+    fn quarantine_preserves_artifacts_and_blocks_only_the_affected_entry() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("cache");
+        let input = temp.path().join("input.txt");
+        let preload = temp.path().join("preload.ts");
+        fs::write(&input, b"input").unwrap();
+        fs::write(&preload, b"").unwrap();
+        let executable = env::current_exe()
+            .unwrap()
+            .into_os_string()
+            .into_string()
+            .unwrap();
+        let cache = Cache::open(&root, &[executable], &preload, Duration::from_secs(5)).unwrap();
+        let source = temp.path().join("fresh");
+        fs::create_dir(&source).unwrap();
+        for artifact in [CAPTURE, STDOUT, STDERR] {
+            fs::write(source.join(artifact), b"original").unwrap();
+        }
+        let journal = [
+            serde_json::json!({"kind":"begin", "pid":1, "thread":0}),
+            serde_json::json!({
+                "kind":"read", "pid":1, "thread":0, "path":input,
+                "digest":format!("{:x}", Sha256::digest(b"input")),
+            }),
+            serde_json::json!({"kind":"end", "pid":1, "thread":0}),
+        ];
+        let mut output = File::create(source.join(JOURNAL)).unwrap();
+        for record in journal {
+            writeln!(output, "{record}").unwrap();
+        }
+        drop(output);
+
+        let receipt = Receipt {
+            pid: 1,
+            exit_code: 0,
+        };
+        cache
+            .store("mutant", Some("one"), b"plan", &source, receipt)
+            .unwrap();
+        let (_, before) = cache
+            .restore("mutant", Some("one"), b"plan", temp.path())
+            .unwrap();
+        assert!(cache.audit_inputs_current(before.path()));
+        fs::write(&input, b"changed input").unwrap();
+        assert!(!cache.audit_inputs_current(before.path()));
+        fs::write(&input, b"input").unwrap();
+        let key = cache.key("mutant", Some("one"), b"plan");
+        let entry = root.join(&key);
+        let saved = fs::read(&entry).unwrap();
+        cache
+            .quarantine("mutant", Some("one"), b"plan", before.path(), &source)
+            .unwrap();
+        let marker = root.join(format!("{key}.quarantine"));
+        let evidence: serde_json::Value =
+            serde_json::from_slice(&fs::read(&marker).unwrap()).unwrap();
+        assert_eq!(
+            evidence["cached_directory"],
+            before.path().to_string_lossy().as_ref()
+        );
+        assert_eq!(
+            evidence["fresh_directory"],
+            source.to_string_lossy().as_ref()
+        );
+
+        fs::write(&marker, b"invalid marker contents").unwrap();
+        cache
+            .quarantine("mutant", Some("one"), b"plan", &source, before.path())
+            .unwrap();
+        assert_eq!(fs::read(&marker).unwrap(), b"invalid marker contents");
+        assert!(
+            cache
+                .restore("mutant", Some("one"), b"plan", temp.path())
+                .is_none()
+        );
+        fs::write(source.join(STDOUT), b"different").unwrap();
+        cache
+            .store("mutant", Some("one"), b"plan", &source, receipt)
+            .unwrap();
+        assert_eq!(fs::read(entry).unwrap(), saved);
+        cache
+            .store("mutant", Some("two"), b"plan", &source, receipt)
+            .unwrap();
+        assert!(
+            cache
+                .restore("mutant", Some("two"), b"plan", temp.path())
+                .is_some()
+        );
+    }
 
     #[test]
     fn cache_bypasses_node_inputs_loaded_before_the_recorder() {
