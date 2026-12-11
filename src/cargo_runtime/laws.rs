@@ -353,7 +353,10 @@ fn run_mutation(
                 .expect("scheduled law has a baseline");
             let result = runtime.execute_mutant(&site, || execution_checkout(archived))?;
             timed_out = result.outcome() == Verdict::Timeout;
-            ended_early = result.is_call_cut() || result.is_behavior_catch() || timed_out;
+            ended_early = result.is_call_cut()
+                || result.is_progress_cut()
+                || result.is_behavior_catch()
+                || timed_out;
             measured.push((index, result));
             if ended_early {
                 break;

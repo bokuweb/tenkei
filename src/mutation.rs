@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 mod aggregate_work;
 mod call_budget;
 mod classification;
+mod progress;
 mod scoped;
 
 use crate::evidence::ObservationRoute;
@@ -16,6 +17,10 @@ pub use call_budget::{CallBudget, CallCut, ProcessCallCut, call_budgets, validat
 pub use classification::{
     RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence, RuntimeRouteDiagnostic,
     RuntimeWorkDiagnostic, RuntimeWorkPolicy, classify_runtime, index_runtime_evidence,
+};
+pub use progress::{
+    NO_PROGRESS_IDLE_MS, PROGRESS_CUT_ENV, PROGRESS_CUT_EXIT_CODE, PROGRESS_PLAN_ENV,
+    ProcessProgressCut, ProgressCut, ProgressPlan, progress_routes, validates_progress_cut,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use scoped::with_bounded_mutation_switch;
@@ -80,6 +85,7 @@ pub struct MutationSwitch {
     active: Option<String>,
     counts: BTreeMap<String, SiteCount>,
     meter: Option<CallMeter>,
+    progress_route: Option<ObservationRoute>,
 }
 
 impl MutationSwitch {
@@ -116,6 +122,21 @@ impl MutationSwitch {
         self.counts.entry(site.to_owned()).or_default();
     }
 
+    /// Opt one fresh switch into liveness evidence for this route.
+    pub fn enable_progress_tracking(&mut self, key: ObservationRoute) -> io::Result<()> {
+        if !valid_route(&key)
+            || self.progress_route.is_some()
+            || self.counts.values().any(|count| count.evaluations != 0)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "progress tracking requires a fresh switch and a reproducible observation route",
+            ));
+        }
+        self.progress_route = Some(key);
+        Ok(())
+    }
+
     /// Declare a synchronous route before evaluating any instrumented calls.
     pub fn enable_call_budget(
         &mut self,
@@ -150,12 +171,14 @@ impl MutationSwitch {
             .meter
             .as_ref()
             .is_some_and(|meter| &meter.key == observation.key());
+        let progress_tracking = self.progress_route.as_ref() == Some(observation.key());
         RuntimeEvidence {
             observation,
             active: self.active.clone(),
             sites: self.counts.clone(),
             work: None,
             bounded_calls,
+            progress_tracking,
         }
     }
 

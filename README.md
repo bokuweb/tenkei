@@ -588,6 +588,19 @@ node examples/todo-aggregate-work.ts target/tenkei-wasm
 
 [TypeScript の集計例](examples/todo-aggregate-work.ts)
 
+### Node.js でタイマーと I/O を待つテストを検査する
+
+`captureRuntimeProgress` は、テストが自分で開始した非同期処理を待つ再現経路を記録します。通常実行2回の観測が一致した経路で、期限内に発火するタイマーと保留中の I/O が500ミリ秒以上ない場合は、無進捗の証跡を残します。起動したテストプロセス、経路、変異が一致し、選んだ変異が既に比較結果を変えた場合に `progress_cut` で検出します。
+
+```sh
+cargo build --locked --bin tenkei
+./scripts/build-wasm.sh
+target/debug/tenkei runtime-gap --site todo.toggle.deliver --timeout-ms 5000 \
+  --output target/todo-node-progress -- node examples/todo-progress.ts target/tenkei-wasm
+```
+
+Todo の例では、Quint の履歴にある完了切り替えの通知をタイマーで届けます。変異によって通知が作られなくなると、待ち先がなくなったことを検出します。計測は Node.js のメインスレッドで、経路ごとに新しい変異スイッチを使います。サンプラーが動けない同期ループや、状態を特定できない処理は通常の実時間の期限で監視します。他のプロセスや計測範囲の外で開始した処理を待つテストには、別の進捗判定が必要です。 [Todo の Node.js 例](examples/todo-progress.ts) · [Node.js の async hooks](https://nodejs.org/api/async_hooks.html)
+
 ### Rust の法則とモデルを静的に検査する
 
 ```sh

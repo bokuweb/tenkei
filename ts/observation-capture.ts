@@ -1,9 +1,11 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import { isMainThread } from "node:worker_threads";
 
 import type { Json } from "./index.ts";
 import { createMutationSwitch, RUNTIME_CALL_CUT_EXIT_CODE, RuntimeCallCut } from "./mutation.ts";
 import type { MutationBindings, RuntimeCallBudget, RuntimeWorkPolicy } from "./mutation.ts";
+import { trackNodeProgress } from "./node-progress.ts";
 import { encodeObservationEvidence } from "./observation.ts";
 import type { ObservationBindings, ObservationRoute } from "./observation.ts";
 
@@ -57,4 +59,48 @@ export function captureRuntimeEvidence(
   if (destination === undefined) return;
   const observation = encodeObservationEvidence(bindings, key, observations);
   appendFileSync(destination, runtime.evidence(observation, work) + "\n", "utf8");
+}
+
+type RuntimeProgressPlan = {
+  active_site: string;
+  horizon_ms: number;
+  routes: ObservationRoute[];
+};
+
+/** Capture a complete Node route that owns the asynchronous work it awaits. */
+export async function captureRuntimeProgress<T extends readonly Json[]>(
+  bindings: ObservationBindings,
+  runtime: ReturnType<typeof createRuntimeMutationSwitch>,
+  key: ObservationRoute,
+  observe: () => T | PromiseLike<T>,
+): Promise<T> {
+  if (isMainThread) runtime.enableProgressTracking(key);
+  const planFile = isMainThread ? process.env.TENKEI_ORACLE_PROGRESS_PLAN_FILE : undefined;
+  const receiptFile = process.env.TENKEI_ORACLE_PROGRESS_CUT_FILE;
+  const active = process.env.TENKEI_ORACLE_ACTIVE_MUTATION;
+  const plan: RuntimeProgressPlan | undefined =
+    planFile === undefined ? undefined : JSON.parse(readFileSync(planFile, "utf8"));
+  const granted = plan !== undefined && receiptFile !== undefined && active !== undefined &&
+    plan.active_site === active && Number.isSafeInteger(plan.horizon_ms) && plan.horizon_ms >= 500 &&
+    plan.routes.filter((route) => isDeepStrictEqual(key, route)).length === 1;
+  const observed = granted
+    ? await trackNodeProgress(observe, {
+      idleMs: 500,
+      horizonMs: plan.horizon_ms,
+      onIdle(elapsedMs) {
+        const infections = runtime.count(active)?.infections;
+        if (infections === undefined || !Number.isSafeInteger(infections) || infections <= 0) return;
+        const receipt = {
+          pid: process.pid,
+          cut: {
+            key, active_site: active, idle_ms: Math.floor(elapsedMs), selected_infections: infections,
+          },
+        };
+        writeFileSync(receiptFile, JSON.stringify(receipt) + "\n", { flag: "wx", encoding: "utf8" });
+        process.exit(88);
+      },
+    })
+    : await observe();
+  captureRuntimeEvidence(bindings, runtime, key, observed);
+  return observed;
 }

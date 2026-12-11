@@ -34,6 +34,14 @@ impl MutationSwitch {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = enableProgressTracking)]
+    pub fn enable_progress_tracking(&mut self, key: &str) -> Result<(), JsError> {
+        let key = serde_json::from_str(key)?;
+        self.0
+            .enable_progress_tracking(key)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     pub fn evidence(&self, observation: &str, work: Option<String>) -> Result<String, JsValue> {
         if let Some(cut) = self.0.call_cut() {
             return throw_call_cut(cut);

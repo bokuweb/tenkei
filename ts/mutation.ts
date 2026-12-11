@@ -14,6 +14,7 @@ export type MutationBindings = {
   MutationSwitch: new (active?: string) => {
     declare(site: string): void;
     enableCallBudget(key: string, budget?: string): void;
+    enableProgressTracking(key: string): void;
     evidence(observation: string, work?: string): string;
     choose(site: string, original: boolean, replacement: boolean): boolean;
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean;
@@ -88,6 +89,10 @@ export function createMutationSwitch(bindings: MutationBindings, active?: string
       if (budget !== undefined) checkBudgetNumbers(budget);
       core.enableCallBudget(JSON.stringify(key), budget === undefined ? undefined : JSON.stringify(budget));
     },
+    enableProgressTracking(key: ObservationRoute): void {
+      checkRouteNumbers(key);
+      core.enableProgressTracking(JSON.stringify(key));
+    },
     evidence(observation: string, work?: RuntimeWorkPolicy): string {
       try {
         return core.evidence(observation, work === undefined ? undefined : JSON.stringify(work));
@@ -126,6 +131,7 @@ export type RuntimeEvidence = {
   sites: Record<string, SiteCount>;
   work?: RuntimeWorkPolicy;
   bounded_calls?: boolean;
+  progress_tracking?: boolean;
 };
 
 export type RuntimeClassification =

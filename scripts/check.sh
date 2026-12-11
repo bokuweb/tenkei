@@ -18,7 +18,7 @@ sh ./scripts/check-instrument.sh
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
-node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts
+node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts
 
 replay_both() {
   "$binary" "$1"
@@ -47,12 +47,15 @@ campaign_driver="$CARGO_TARGET_DIR/debug/examples/campaign"
   node examples/todo-runtime.ts "$wasm_dir" > "$scratch/runtime-wasm.json"
 "$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-call-wasm" -- \
   node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap > "$scratch/runtime-call-wasm.json"
+"$replay_cli" runtime-gap --site todo.toggle.deliver --timeout-ms 5000 --output "$scratch/runtime-progress" -- \
+  node examples/todo-progress.ts "$wasm_dir" > "$scratch/runtime-progress.json"
 cmp "$scratch/runtime-rust/report.json" "$scratch/runtime-wasm/report.json"
 for run in clean clean-repeat mutant-1; do
   cmp "$scratch/runtime-rust/$run/runtime.ndjson" "$scratch/runtime-wasm/$run/runtime.ndjson"
 done
 node --input-type=module - "$scratch/runtime-rust/report.json" \
-  "$scratch/runtime-call-wasm/report.json" "$scratch/runtime-call-wasm-pure.json" <<'JS'
+  "$scratch/runtime-call-wasm/report.json" "$scratch/runtime-call-wasm-pure.json" \
+  "$scratch/runtime-progress/report.json" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -75,6 +78,16 @@ assert.equal(cutoffReport.mutants[0].verdict, "caught");
 assert.equal(cutoffReport.mutants[0].run.exit_code, 87);
 assert.deepEqual(cutoffReport.mutants[0].call_cut, cutoff);
 console.log("The native runner and Wasm agree on the Todo replay cutoff.");
+const progressReport = JSON.parse(readFileSync(process.argv[5], "utf8"));
+const progress = progressReport.mutants[0];
+assert.equal(progressReport.verdict, "passed");
+assert.equal(progress.verdict, "caught");
+assert.equal(progress.run.exit_code, 88);
+assert.equal(progress.progress_cut.key.law, "todo.async_delivery");
+assert.equal(progress.progress_cut.active_site, "todo.toggle.deliver");
+assert.ok(progress.progress_cut.idle_ms >= 500);
+assert.equal(progress.progress_cut.selected_infections, 1);
+console.log("The native runner caught the missing Todo delivery using the Node progress receipt.");
 JS
 "$replay_cli" replay --artifact "$scratch/wasm-replay.json" --test todo.lifecycle -- \
   "$campaign_driver" --guarded > "$scratch/guarded-pass.json"

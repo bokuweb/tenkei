@@ -128,6 +128,7 @@ mod tests {
             )]),
             work: None,
             bounded_calls: true,
+            progress_tracking: false,
         }
     }
 

@@ -27,6 +27,8 @@ pub struct RuntimeEvidence {
     pub work: Option<RuntimeWorkPolicy>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bounded_calls: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub progress_tracking: bool,
 }
 
 impl RuntimeEvidence {
@@ -285,6 +287,7 @@ mod tests {
             sites: BTreeMap::from([(SITE.into(), count)]),
             work: None,
             bounded_calls: false,
+            progress_tracking: false,
         }
     }
 

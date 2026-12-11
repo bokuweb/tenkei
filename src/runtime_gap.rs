@@ -8,15 +8,16 @@ use std::{
     time::Duration,
 };
 
-use serde::Serialize;
+use serde::{Serialize, de::DeserializeOwned};
 use tenkei::{
     evidence::{ObservationRoute, ROUTED_VIOLATION_PREFIX, RoutedLawEvidence},
     mutation::{
         ACTIVE_MUTATION_ENV, CALL_BUDGET_ENV, CALL_CUT_ENV, CALL_CUT_EXIT_CODE, CallBudget,
-        CallCut, ProcessCallCut, RUNTIME_CAPTURE_ENV, RUNTIME_SITES_ENV,
+        CallCut, PROGRESS_CUT_ENV, PROGRESS_CUT_EXIT_CODE, PROGRESS_PLAN_ENV, ProcessCallCut,
+        ProcessProgressCut, ProgressCut, ProgressPlan, RUNTIME_CAPTURE_ENV, RUNTIME_SITES_ENV,
         RUNTIME_VIOLATION_EXIT_CODE, RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence,
-        RuntimeRouteDiagnostic, RuntimeRouteWork, call_budgets, classify_runtime,
-        runtime_route_work, validates_call_cut,
+        RuntimeRouteDiagnostic, RuntimeRouteWork, call_budgets, classify_runtime, progress_routes,
+        runtime_route_work, validates_call_cut, validates_progress_cut,
     },
     process::{self, Completion},
 };
@@ -24,6 +25,8 @@ use tenkei::{
 const CAPTURE: &str = "runtime.ndjson";
 const CALL_PLAN: &str = "runtime-call-plan.json";
 const CALL_CUT: &str = "runtime-call-cut.ndjson";
+const PROGRESS_PLAN: &str = "runtime-progress-plan.json";
+const PROGRESS_CUT: &str = "runtime-progress-cut.ndjson";
 const STDOUT: &str = "stdout.log";
 const STDERR: &str = "stderr.log";
 const DEFAULT_TIMEOUT_MS: u64 = 120_000;
@@ -140,6 +143,18 @@ struct Recorded {
     traces: BTreeMap<ObservationRoute, RuntimeEvidence>,
     evidence: BTreeSet<RoutedLawEvidence>,
     call_cut: Option<CallCut>,
+    progress_cut: Option<ProgressCut>,
+}
+
+impl Recorded {
+    fn pending_at(&self, key: &ObservationRoute) -> bool {
+        !self.traces.contains_key(key)
+            && !self.evidence.iter().any(|record| {
+                record.witness.law == key.law
+                    && record.test == key.test
+                    && record.route == key.route
+            })
+    }
 }
 
 struct Run {
@@ -185,6 +200,8 @@ struct MutantReport {
     work_evidence: Vec<RuntimeRouteDiagnostic>,
     #[serde(skip_serializing_if = "Option::is_none")]
     call_cut: Option<CallCut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress_cut: Option<ProgressCut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     aggregate_cut: Option<AggregateCut>,
 }
@@ -289,7 +306,7 @@ fn read_evidence(logs: &Path) -> Result<BTreeSet<RoutedLawEvidence>, Box<dyn Err
     Ok(evidence)
 }
 
-fn read_call_cut(path: &Path) -> Result<Option<ProcessCallCut>, Box<dyn Error>> {
+fn read_cut<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, Box<dyn Error>> {
     let mut receipt = match read_snapshot(path) {
         Ok(reader) => reader,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -298,10 +315,10 @@ fn read_call_cut(path: &Path) -> Result<Option<ProcessCallCut>, Box<dyn Error>> 
     let mut line = Vec::new();
     receipt.read_until(b'\n', &mut line)?;
     let Some(json) = line.strip_suffix(b"\n") else {
-        return Err("incomplete runtime call cutoff receipt".into());
+        return Err("incomplete runtime cutoff receipt".into());
     };
     if !receipt.fill_buf()?.is_empty() {
-        return Err("expected a single runtime call cutoff receipt".into());
+        return Err("expected a single runtime cutoff receipt".into());
     }
     Ok(Some(serde_json::from_slice(json)?))
 }
@@ -388,12 +405,18 @@ struct TestCommand<'a> {
     directory: Option<&'a Path>,
 }
 
+#[derive(Default)]
+struct RunPlans {
+    calls: Vec<CallBudget>,
+    progress: Option<ProgressPlan>,
+}
+
 fn execute(
     runner: &Runner<'_>,
     test: TestCommand<'_>,
     directory: String,
     active: Option<&str>,
-    budgets: &[CallBudget],
+    plans: &RunPlans,
 ) -> Result<Run, Box<dyn Error>> {
     let logs = runner.output.join(&directory);
     fs::create_dir(&logs)?;
@@ -405,6 +428,8 @@ fn execute(
         .env_remove(RUNTIME_SITES_ENV)
         .env_remove(CALL_BUDGET_ENV)
         .env_remove(CALL_CUT_ENV)
+        .env_remove(PROGRESS_PLAN_ENV)
+        .env_remove(PROGRESS_CUT_ENV)
         .stdin(Stdio::null())
         .stdout(File::create(logs.join(STDOUT))?)
         .stderr(File::create(logs.join(STDERR))?);
@@ -430,12 +455,19 @@ fn execute(
     if let Some(sites) = runner.declared_sites {
         command.env(RUNTIME_SITES_ENV, sites);
     }
-    if !budgets.is_empty() {
+    if !plans.calls.is_empty() {
         let plan = logs.join(CALL_PLAN);
-        serde_json::to_writer(File::create_new(&plan)?, budgets)?;
+        serde_json::to_writer(File::create_new(&plan)?, &plans.calls)?;
         command
             .env(CALL_BUDGET_ENV, plan)
             .env(CALL_CUT_ENV, logs.join(CALL_CUT));
+    }
+    if let Some(progress) = &plans.progress {
+        let plan = logs.join(PROGRESS_PLAN);
+        serde_json::to_writer(File::create_new(&plan)?, progress)?;
+        command
+            .env(PROGRESS_PLAN_ENV, plan)
+            .env(PROGRESS_CUT_ENV, logs.join(PROGRESS_CUT));
     }
     let (completion, pid) = process::run_with_id(&mut command, Some(runner.timeout))?;
     let (status, exit_code) = match completion {
@@ -464,6 +496,7 @@ fn execute(
             traces: read_capture(&logs.join(CAPTURE), active)?,
             evidence: read_evidence(&logs)?,
             call_cut: None,
+            progress_cut: None,
         };
         if let Some(law) = runner.law {
             recorded
@@ -473,28 +506,39 @@ fn execute(
                 .evidence
                 .retain(|record| law.matches(&record.witness.law, &record.test));
         }
-        if !budgets.is_empty()
-            && exit_code == Some(i32::from(CALL_CUT_EXIT_CODE))
-            && report
-                .test_completion
-                .is_none_or(|status| status == TestCompletion::Unavailable)
-            && let Some(receipt) = read_call_cut(&logs.join(CALL_CUT))?
-            && receipt.pid == pid
+        if report
+            .test_completion
+            .is_none_or(|status| status == TestCompletion::Unavailable)
         {
-            let cut = receipt.cut;
-            if runner
-                .law
-                .is_none_or(|law| law.matches(&cut.key.law, &cut.key.test))
-                && active == Some(cut.active_site.as_str())
-                && validates_call_cut(&cut, budgets)
-                && !recorded.traces.contains_key(&cut.key)
-                && !recorded.evidence.iter().any(|record| {
-                    record.witness.law == cut.key.law
-                        && record.test == cut.key.test
-                        && record.route == cut.key.route
-                })
-            {
-                recorded.call_cut = Some(cut);
+            let is_pending = |key: &ObservationRoute, site: &str| {
+                runner
+                    .law
+                    .is_none_or(|law| law.matches(&key.law, &key.test))
+                    && active == Some(site)
+                    && recorded.pending_at(key)
+            };
+            match exit_code {
+                Some(code) if code == i32::from(CALL_CUT_EXIT_CODE) && !plans.calls.is_empty() => {
+                    if let Some(receipt) = read_cut::<ProcessCallCut>(&logs.join(CALL_CUT))?
+                        && receipt.pid == pid
+                        && is_pending(&receipt.cut.key, &receipt.cut.active_site)
+                        && validates_call_cut(&receipt.cut, &plans.calls)
+                    {
+                        recorded.call_cut = Some(receipt.cut);
+                    }
+                }
+                Some(code) if code == i32::from(PROGRESS_CUT_EXIT_CODE) => {
+                    if let Some(plan) = &plans.progress
+                        && let Some(receipt) =
+                            read_cut::<ProcessProgressCut>(&logs.join(PROGRESS_CUT))?
+                        && receipt.pid == pid
+                        && is_pending(&receipt.cut.key, &receipt.cut.active_site)
+                        && validates_progress_cut(&receipt.cut, plan)
+                    {
+                        recorded.progress_cut = Some(receipt.cut);
+                    }
+                }
+                _ => {}
             }
         }
         Ok::<_, Box<dyn Error>>(recorded)
@@ -559,6 +603,7 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
         evidence: Vec::new(),
         work_evidence: Vec::new(),
         call_cut: None,
+        progress_cut: None,
         aggregate_cut: None,
     };
     report.verdict = match report.run.status {
@@ -567,6 +612,10 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
         _ if report.run.capture_error.is_some() => Verdict::InvalidCapture,
         _ if run.recorded.call_cut.is_some() => {
             report.call_cut = run.recorded.call_cut;
+            Verdict::Caught
+        }
+        _ if run.recorded.progress_cut.is_some() => {
+            report.progress_cut = run.recorded.progress_cut;
             Verdict::Caught
         }
         _ => {
@@ -640,20 +689,26 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
     let baseline = Baselines::new(
         None,
         [
-            execute(&runner, test, "clean".into(), None, &[])?,
-            execute(&runner, test, "clean-repeat".into(), None, &[])?,
+            execute(&runner, test, "clean".into(), None, &RunPlans::default())?,
+            execute(
+                &runner,
+                test,
+                "clean-repeat".into(),
+                None,
+                &RunPlans::default(),
+            )?,
         ],
     );
     let mut mutants = Vec::new();
     if baseline.verdict == Verdict::Passed {
         for (index, site) in options.sites.into_iter().enumerate() {
-            let budgets = baseline.call_budgets(site);
+            let plans = baseline.plans(site, runner.timeout);
             let active = execute(
                 &runner,
                 test,
                 format!("mutant-{}", index + 1),
                 Some(site),
-                &budgets,
+                &plans,
             )?;
             mutants.push(examine(site.into(), active, &baseline.clean));
         }
@@ -718,7 +773,7 @@ impl OwnedCargoRun {
         executable: &Path,
         directory: String,
         active: Option<&str>,
-        budgets: &[CallBudget],
+        plans: &RunPlans,
         mut prepare: impl FnMut() -> Result<tempfile::TempDir, Box<dyn Error>>,
     ) -> Result<Run, Box<dyn Error>> {
         let runner = Runner {
@@ -734,7 +789,7 @@ impl OwnedCargoRun {
             executable,
             directory: Some(&working_directory),
         };
-        execute(&runner, test, directory, active, budgets)
+        execute(&runner, test, directory, active, plans)
     }
 }
 
@@ -763,12 +818,18 @@ impl Baselines {
         }
     }
 
-    fn call_budgets(&self, site: &str) -> Vec<CallBudget> {
-        call_budgets(
-            site,
-            &self.clean[0].recorded.traces,
-            &self.clean[1].recorded.traces,
-        )
+    fn plans(&self, site: &str, timeout: Duration) -> RunPlans {
+        let first = &self.clean[0].recorded.traces;
+        let repeat = &self.clean[1].recorded.traces;
+        let routes = progress_routes(site, first, repeat);
+        RunPlans {
+            calls: call_budgets(site, first, repeat),
+            progress: (!routes.is_empty()).then(|| ProgressPlan {
+                active_site: site.to_owned(),
+                horizon_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+                routes,
+            }),
+        }
     }
 
     fn publish(
@@ -835,7 +896,14 @@ pub(crate) fn prepare_cargo(
             .law
             .map(|law| (law.id.to_owned(), law.test.to_owned())),
     };
-    let original = config.invoke(&config.original, "original".into(), None, &[], &mut prepare)?;
+    let no_plans = RunPlans::default();
+    let original = config.invoke(
+        &config.original,
+        "original".into(),
+        None,
+        &no_plans,
+        &mut prepare,
+    )?;
     let baseline = Baselines::new(
         Some(original),
         [
@@ -843,14 +911,14 @@ pub(crate) fn prepare_cargo(
                 &config.instrumented,
                 "clean".into(),
                 None,
-                &[],
+                &no_plans,
                 &mut prepare,
             )?,
             config.invoke(
                 &config.instrumented,
                 "clean-repeat".into(),
                 None,
-                &[],
+                &no_plans,
                 &mut prepare,
             )?,
         ],
@@ -898,16 +966,18 @@ impl PreparedCargo {
         {
             return Err(format!("cannot launch unassigned or repeated mutation {site:?}").into());
         }
-        let budgets = self.baseline.call_budgets(site);
+        let plans = self.baseline.plans(site, self.config.timeout);
         let active = self.config.invoke(
             &self.config.instrumented,
             format!("mutant-{}", self.launched.len() + 1),
             Some(site),
-            &budgets,
+            &plans,
             prepare,
         )?;
         self.launched.insert(site.to_owned());
-        let counted_work = if terminal_capture(&active.report) || active.recorded.call_cut.is_some()
+        let counted_work = if terminal_capture(&active.report)
+            || active.recorded.call_cut.is_some()
+            || active.recorded.progress_cut.is_some()
         {
             runtime_route_work(
                 site,
@@ -975,6 +1045,10 @@ impl MeasuredMutant {
         self.report.call_cut.is_some()
     }
 
+    pub(crate) fn is_progress_cut(&self) -> bool {
+        self.report.progress_cut.is_some()
+    }
+
     pub(crate) fn is_behavior_catch(&self) -> bool {
         self.report.verdict == Verdict::Caught && !self.report.evidence.is_empty()
     }
@@ -993,6 +1067,7 @@ impl MeasuredMutant {
         self.report.evidence.clear();
         self.report.work_evidence.clear();
         self.report.call_cut = None;
+        self.report.progress_cut = None;
     }
 
     pub(crate) fn mark_aggregate_cut(&mut self, limit: u128, reached: u128) {
@@ -1454,6 +1529,148 @@ mod tests {
                 assert_eq!(mutant["call_cut"]["selected_infections"], 1);
             } else {
                 assert!(mutant.get("call_cut").is_none());
+            }
+        }
+    }
+
+    const PROGRESS_TEST: &str = "runtime_gap::tests::progress_cut_fixture";
+
+    #[test]
+    fn progress_cut_fixture() {
+        let Ok(mode) = fs::read_to_string("progress-cut-fixture.txt") else {
+            return;
+        };
+        let mut key = ObservationRoute {
+            law: "progress".into(),
+            test: PROGRESS_TEST.into(),
+            route: HistoryRoute::Constructed {
+                name: "fixed".into(),
+            },
+        };
+        let mut switch = MutationSwitch::from_environment().unwrap();
+        let observed = switch.choose("comparison", true, false);
+        if observed || mode == "contradictory" {
+            let mut evidence =
+                switch.evidence(ObservationEvidence::new(key.clone(), &[json!(observed)]).unwrap());
+            evidence.progress_tracking = mode != "not-opted-in";
+            evidence.append_to_capture().unwrap();
+        }
+        if observed {
+            assert!(env::var_os(PROGRESS_PLAN_ENV).is_none());
+            assert!(env::var_os(PROGRESS_CUT_ENV).is_none());
+            return;
+        }
+        if mode == "witness" {
+            println!(
+                "{}",
+                RoutedLawEvidence {
+                    test: key.test.clone(),
+                    route: key.route.clone(),
+                    kind: EvidenceKind::Behavior,
+                    witness: LawEvidence {
+                        law: key.law.clone(),
+                        checkpoint: "result".into(),
+                        path: "/status".into(),
+                    },
+                }
+            );
+        }
+        if mode != "not-opted-in" {
+            let plan: ProgressPlan = serde_json::from_reader(
+                File::open(env::var_os(PROGRESS_PLAN_ENV).unwrap()).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(plan.routes, std::slice::from_ref(&key));
+            assert_eq!(plan.active_site, "comparison");
+            assert_eq!(plan.horizon_ms, if mode == "timeout" { 500 } else { 5000 });
+            if mode == "naked" {
+                std::process::exit(i32::from(PROGRESS_CUT_EXIT_CODE));
+            }
+            if mode == "wrong-route" {
+                key.route = HistoryRoute::Constructed {
+                    name: "unrelated".into(),
+                };
+            }
+            let mut receipt = File::create_new(env::var_os(PROGRESS_CUT_ENV).unwrap()).unwrap();
+            if mode == "malformed" {
+                receipt.write_all(b"{}\n").unwrap();
+            } else {
+                let record = ProcessProgressCut {
+                    pid: std::process::id() + u32::from(mode == "wrong-process"),
+                    cut: ProgressCut {
+                        key,
+                        active_site: plan.active_site,
+                        idle_ms: 500,
+                        selected_infections: 1,
+                    },
+                };
+                writeln!(receipt, "{}", serde_json::to_string(&record).unwrap()).unwrap();
+            }
+        } else {
+            assert!(env::var_os(PROGRESS_PLAN_ENV).is_none());
+            assert!(env::var_os(PROGRESS_CUT_ENV).is_none());
+        }
+        if mode == "timeout" {
+            std::thread::sleep(Duration::from_secs(30));
+        }
+        std::process::exit(i32::from(PROGRESS_CUT_EXIT_CODE));
+    }
+
+    #[test]
+    fn named_cargo_requires_a_matching_progress_receipt_on_a_pending_opted_in_route() {
+        let scratch = tempfile::tempdir().unwrap();
+        let binary = env::current_exe().unwrap();
+        for (mode, exit, verdict) in [
+            ("receipt", 0, "caught"),
+            ("not-opted-in", 2, "unattributed_failure"),
+            ("naked", 2, "unattributed_failure"),
+            ("wrong-route", 2, "unattributed_failure"),
+            ("wrong-process", 2, "unattributed_failure"),
+            ("contradictory", 2, "unattributed_failure"),
+            ("witness", 2, "unattributed_failure"),
+            ("malformed", 2, "invalid_capture"),
+            ("timeout", 3, "timeout"),
+        ] {
+            let output = scratch.path().join(mode);
+            fs::create_dir(&output).unwrap();
+            let config = CargoRun {
+                output: &output,
+                original: &binary,
+                instrumented: &binary,
+                relative_directory: Path::new(""),
+                args: &[],
+                sites: &["comparison".into()],
+                declared_sites: None,
+                timeout: Some(Duration::from_millis(if mode == "timeout" {
+                    500
+                } else {
+                    5000
+                })),
+                law: Some(NamedLaw {
+                    id: "progress",
+                    test: PROGRESS_TEST,
+                }),
+            };
+            let checkout = || {
+                let checkout = tempfile::tempdir_in(scratch.path())?;
+                fs::write(checkout.path().join("progress-cut-fixture.txt"), mode)?;
+                Ok(checkout)
+            };
+            let mut run = prepare_cargo(config, checkout).unwrap();
+            let mutation = run.execute_mutant("comparison", checkout).unwrap();
+            assert_eq!(mutation.is_progress_cut(), mode == "receipt", "{mode}");
+            run.record(mutation);
+            assert_eq!(run.finish().unwrap(), exit, "{mode}");
+            let report: Value =
+                serde_json::from_reader(File::open(output.join("report.json")).unwrap()).unwrap();
+            let mutant = &report["mutants"][0];
+            assert_eq!(mutant["verdict"], verdict, "{mode}: {report}");
+            assert!(!output.join("clean").join(PROGRESS_PLAN).exists());
+            assert!(!output.join("mutant-1").join(CALL_PLAN).exists());
+            if mode == "receipt" {
+                assert_eq!(mutant["progress_cut"]["idle_ms"], 500);
+            } else {
+                assert!(mutant.get("progress_cut").is_none());
             }
         }
     }
