@@ -1,3 +1,5 @@
+mod cache;
+
 use std::{
     collections::BTreeSet,
     error::Error,
@@ -7,6 +9,7 @@ use std::{
     process::{Command, Stdio},
 };
 
+use cache::Cache;
 use serde::{Deserialize, Serialize};
 use tenkei::{
     evidence::{LawEvidence, VIOLATION_PREFIX},
@@ -17,6 +20,9 @@ struct Options {
     output: PathBuf,
     files: BTreeSet<String>,
     law: Option<String>,
+    cache: Option<PathBuf>,
+    cache_inputs: Vec<PathBuf>,
+    audit_reuse: bool,
 }
 
 impl Options {
@@ -25,8 +31,15 @@ impl Options {
         let mut files = BTreeSet::new();
         let mut law = None;
         let mut manifest = None;
+        let mut cache = None;
+        let mut cache_inputs = Vec::new();
+        let mut audit_reuse = false;
         let mut args = args.iter();
         while let Some(flag) = args.next() {
+            if flag == "--audit-reuse" && !audit_reuse {
+                audit_reuse = true;
+                continue;
+            }
             let value = args
                 .next()
                 .ok_or_else(|| format!("missing value for {flag}"))?;
@@ -39,6 +52,12 @@ impl Options {
                 }
                 "--law" if law.is_none() && !value.is_empty() => {
                     law = Some(value.clone());
+                }
+                "--cache" if cache.is_none() && !value.is_empty() => {
+                    cache = Some(PathBuf::from(value));
+                }
+                "--cache-input" if !value.is_empty() => {
+                    cache_inputs.push(PathBuf::from(value));
                 }
                 "--file" if is_source_path(value) => {
                     files.insert(value.clone());
@@ -67,7 +86,19 @@ impl Options {
             (None, None) if !files.is_empty() => {}
             _ => return Err("gap requires --file, or both --manifest and --law".into()),
         }
-        Ok(Self { output, files, law })
+        if cache.is_none() && (audit_reuse || !cache_inputs.is_empty()) {
+            return Err("--audit-reuse and --cache-input require --cache".into());
+        }
+        cache_inputs.sort_unstable();
+        cache_inputs.dedup();
+        Ok(Self {
+            output,
+            files,
+            law,
+            cache,
+            cache_inputs,
+            audit_reuse,
+        })
     }
 }
 
@@ -179,7 +210,21 @@ impl Status {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CacheState {
+    Miss,
+    Hit,
+    Audited,
+    AuditMismatch,
+    Quarantined,
+}
+
+#[derive(Serialize)]
 struct Report {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache: Option<CacheState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cached_report_dir: Option<PathBuf>,
     law: Option<String>,
     status: Status,
     baseline: Option<Baseline>,
@@ -190,6 +235,26 @@ struct Report {
 }
 
 impl Report {
+    fn cacheable(&self) -> bool {
+        matches!(self.status, Status::Passed | Status::Gaps)
+    }
+
+    fn equivalent_outcomes(&self, other: &Self) -> bool {
+        self.law == other.law
+            && self.status == other.status
+            && self.baseline == other.baseline
+            && self.planned_mutants == other.planned_mutants
+            && self.cargo_mutants_version == other.cargo_mutants_version
+            && self
+                .findings
+                .iter()
+                .map(|f| (&f.mutant, &f.status, &f.evidence))
+                .eq(other
+                    .findings
+                    .iter()
+                    .map(|f| (&f.mutant, &f.status, &f.evidence)))
+    }
+
     fn read(
         report_dir: PathBuf,
         files: &BTreeSet<String>,
@@ -200,6 +265,8 @@ impl Report {
             return Err("cargo-mutants selected a file outside the declared ownership".into());
         }
         let mut report = Self {
+            cache: None,
+            cached_report_dir: None,
             law,
             status: Status::NoMutants,
             baseline: None,
@@ -344,6 +411,7 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn E
 
 pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let options = Options::parse(args)?;
+    let cache = Cache::open(&options)?;
     fs::create_dir(&options.output).map_err(|error| {
         format!(
             "create fresh gap output directory {}: {error}",
@@ -351,10 +419,65 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         )
     })?;
     let output = options.output.canonicalize()?;
+    let cached = cache.as_ref().and_then(|cache| cache.load(&options));
+    let cached = match cached {
+        Some(mut report) if !options.audit_reuse => {
+            report.cache = Some(CacheState::Hit);
+            return print_report(report);
+        }
+        evidence => evidence,
+    };
+
+    let mut report = run_fresh(&options, &output)?;
+    if let Some(cache) = cache {
+        match cached {
+            Some(previous) => {
+                if !cache.inputs_unchanged(&options)? {
+                    return Err(
+                        "gap inputs changed during audit; cached evidence was preserved".into(),
+                    );
+                }
+                let same = report.equivalent_outcomes(&previous);
+                if !same {
+                    cache.quarantine(&previous.report_dir, &report.report_dir)?;
+                }
+                report.cached_report_dir = Some(previous.report_dir);
+                report.cache = Some(if same {
+                    CacheState::Audited
+                } else {
+                    CacheState::AuditMismatch
+                });
+                if !same {
+                    eprintln!(
+                        "gap evidence audit found different outcomes; preserving the cached report"
+                    );
+                    print_report(report)?;
+                    return Ok(2);
+                }
+            }
+            None => {
+                cache.store(&options, &report)?;
+                report.cache = Some(if cache.quarantined()? {
+                    CacheState::Quarantined
+                } else {
+                    CacheState::Miss
+                });
+            }
+        }
+    }
+    print_report(report)
+}
+
+fn print_report(report: Report) -> Result<i32, Box<dyn Error>> {
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(report.status.codes().1)
+}
+
+fn run_fresh(options: &Options, output: &Path) -> Result<Report, Box<dyn Error>> {
     let mut cargo = Command::new("cargo");
     cargo
         .args(["mutants", "--no-config", "--output"])
-        .arg(&output)
+        .arg(output)
         .args(options.files.iter().map(|file| format!("--file={file}")))
         .stdin(Stdio::null())
         .stdout(Stdio::from(io::stderr()));
@@ -364,13 +487,16 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let Some(code @ (0 | 2 | 3 | 4)) = status.code() else {
         return Err(format!("cargo mutants failed to run: {status}").into());
     };
-    let report = Report::read(output.join("mutants.out"), &options.files, options.law)?;
-    let (expected, exit) = report.status.codes();
+    let report = Report::read(
+        output.join("mutants.out"),
+        &options.files,
+        options.law.clone(),
+    )?;
+    let (expected, _) = report.status.codes();
     if code != expected {
         return Err(
             format!("cargo mutants exited with {code} but its report implies {expected}").into(),
         );
     }
-    println!("{}", serde_json::to_string_pretty(&report)?);
-    Ok(exit)
+    Ok(report)
 }

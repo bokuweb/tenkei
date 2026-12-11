@@ -196,3 +196,229 @@ fn gap_rejects_unowned_incomplete_and_infrastructure_results() {
         assert!(result.stdout.is_empty());
     }
 }
+
+struct CacheFixture {
+    temp: TestDir,
+    repo: PathBuf,
+    cache: PathBuf,
+    inputs: PathBuf,
+    path: std::ffi::OsString,
+}
+
+impl CacheFixture {
+    fn new() -> Self {
+        let temp = TestDir::new();
+        let repo = temp.0.join("repo");
+        let setup = temp.0.join("setup");
+        let cache = temp.0.join("cache");
+        let inputs = temp.0.join("inputs");
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::create_dir(&setup).unwrap();
+        assert!(
+            Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::write(repo.join("src/lib.rs"), "fn example() {}\n").unwrap();
+        fs::write(repo.join("Cargo.lock"), "version = 4\n").unwrap();
+        fs::write(&inputs, "fixture version one").unwrap();
+        let fake = setup.join("cargo");
+        fs::write(
+            &fake,
+            r#"#!/bin/sh
+set -eu
+case "$*" in
+  "--version --verbose"|"mutants --version") printf '%s\n' "tool version 27.1.0"; exit 0;;
+esac
+test "$1" = mutants
+test "$2" = --no-config
+test "$3" = --output
+test "$5" = --file=src/lib.rs
+printf '%s\n' 'ran' >> "$SETUP/runs"
+mkdir -p "$4/mutants.out/log"
+printf '%s\n' 'TENKEI_ORACLE_VIOLATION {"law":"example.state","checkpoint":"saved","path":"/status"}' > "$4/mutants.out/log/change.log"
+cp "$SETUP/mutants.json" "$4/mutants.out/"
+cp "$SETUP/outcomes.json" "$4/mutants.out/"
+if [ -f "$SETUP/change-input" ]; then cp "$SETUP/change-input" src/lib.rs; fi
+exit "$(cat "$SETUP/exit")"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+        let rustc = setup.join("rustc");
+        fs::write(
+            &rustc,
+            "#!/bin/sh\nprintf '%s\\n' 'rustc fixture version'\n",
+        )
+        .unwrap();
+        fs::set_permissions(rustc, fs::Permissions::from_mode(0o755)).unwrap();
+        let path = env::join_paths(
+            std::iter::once(setup)
+                .chain(env::split_paths(&env::var_os("PATH").unwrap_or_default())),
+        )
+        .unwrap();
+        let fixture = Self {
+            temp,
+            repo,
+            cache,
+            inputs,
+            path,
+        };
+        fixture.change_outcome("CaughtMutant", 0);
+        fixture
+    }
+
+    fn change_outcome(&self, status: &str, exit: i32) {
+        let setup = self.temp.0.join("setup");
+        let owned = mutant("src/lib.rs", 8);
+        fs::write(setup.join("mutants.json"), json!([owned]).to_string()).unwrap();
+        fs::write(
+            setup.join("outcomes.json"),
+            json!({
+                "cargo_mutants_version": "27.1.0",
+                "outcomes": [baseline("Success"), outcome(&owned, status)]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(setup.join("exit"), exit.to_string()).unwrap();
+    }
+
+    fn run(&self, output: &str, variable: &str, audit: bool) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tenkei"));
+        command
+            .current_dir(&self.repo)
+            .args(["gap", "--file", "src/lib.rs", "--cache"])
+            .arg(&self.cache)
+            .arg("--cache-input")
+            .arg(&self.inputs)
+            .arg("--output")
+            .arg(self.temp.0.join(output))
+            .env("PATH", &self.path)
+            .env("SETUP", self.temp.0.join("setup"))
+            .env("TENKEI_FIXED_INPUT", variable);
+        if audit {
+            command.arg("--audit-reuse");
+        }
+        command.output().unwrap()
+    }
+
+    fn runs(&self) -> usize {
+        fs::read_to_string(self.temp.0.join("setup/runs"))
+            .unwrap()
+            .lines()
+            .count()
+    }
+}
+
+#[test]
+fn native_gap_reuses_and_audits_complete_evidence() {
+    let fixture = CacheFixture::new();
+    let first = report(fixture.run("first", "same", false), 0);
+    let hit = report(fixture.run("second", "same", false), 0);
+    assert_eq!(first["cache"], "miss");
+    assert_eq!(hit["cache"], "hit");
+    assert_eq!(first["report_dir"], hit["report_dir"]);
+    assert_eq!(fixture.runs(), 1);
+
+    let audited = report(fixture.run("audit", "same", true), 0);
+    assert_eq!(audited["cache"], "audited");
+    assert_eq!(audited["cached_report_dir"], first["report_dir"]);
+    assert_ne!(audited["report_dir"], first["report_dir"]);
+    assert_eq!(fixture.runs(), 2);
+
+    fixture.change_outcome("MissedMutant", 2);
+    let result = fixture.run("drift", "same", true);
+    assert!(String::from_utf8_lossy(&result.stderr).contains("different outcomes"));
+    let drift = report(result, 2);
+    assert_eq!(drift["cache"], "audit_mismatch");
+    assert_eq!(drift["findings"][0]["status"], "survived");
+    assert_eq!(drift["cached_report_dir"], first["report_dir"]);
+    let after = report(fixture.run("after-drift", "same", false), 1);
+    assert_eq!(after["cache"], "quarantined");
+    assert_ne!(after["report_dir"], first["report_dir"]);
+    assert_eq!(fixture.runs(), 4);
+}
+
+#[test]
+fn native_gap_cache_invalidates_sources_environment_and_explicit_inputs() {
+    let fixture = CacheFixture::new();
+    assert_eq!(
+        report(fixture.run("first", "v1", false), 0)["cache"],
+        "miss"
+    );
+    fs::write(fixture.repo.join("src/lib.rs"), "fn example() { 1; }\n").unwrap();
+    assert_eq!(
+        report(fixture.run("source", "v1", false), 0)["cache"],
+        "miss"
+    );
+    assert_eq!(report(fixture.run("env", "v2", false), 0)["cache"], "miss");
+    fs::write(&fixture.inputs, "fixture version two").unwrap();
+    assert_eq!(
+        report(fixture.run("input", "v2", false), 0)["cache"],
+        "miss"
+    );
+    assert_eq!(report(fixture.run("hit", "v2", false), 0)["cache"], "hit");
+    assert_eq!(fixture.runs(), 4);
+    assert!(fs::read_dir(&fixture.cache).unwrap().all(|entry| {
+        let path = entry.unwrap().path();
+        let contents = fs::read_to_string(path).unwrap();
+        !contents.contains("fixture version two") && !contents.contains("TENKEI_FIXED_INPUT")
+    }));
+}
+
+#[test]
+fn native_gap_cache_treats_corrupt_records_and_artifacts_as_misses() {
+    let fixture = CacheFixture::new();
+    let first = report(fixture.run("first", "same", false), 0);
+    let entry = fs::read_dir(&fixture.cache)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(&entry, "{ interrupted").unwrap();
+    let refreshed = report(fixture.run("corrupt", "same", false), 0);
+    assert_eq!(refreshed["cache"], "miss");
+    assert_ne!(refreshed["report_dir"], first["report_dir"]);
+
+    fs::write(
+        PathBuf::from(refreshed["report_dir"].as_str().unwrap()).join("log/change.log"),
+        "changed after the run",
+    )
+    .unwrap();
+    assert_eq!(
+        report(fixture.run("artifact", "same", false), 0)["cache"],
+        "miss"
+    );
+    assert_eq!(fixture.runs(), 3);
+}
+
+#[test]
+fn native_gap_cache_does_not_publish_timeouts_or_results_under_changing_inputs() {
+    let fixture = CacheFixture::new();
+    fixture.change_outcome("Timeout", 3);
+    let timed = report(fixture.run("timed", "same", false), 3);
+    assert_eq!(timed["cache"], "miss");
+    assert_eq!(fs::read_dir(&fixture.cache).unwrap().count(), 0);
+
+    fixture.change_outcome("CaughtMutant", 0);
+    let change = fixture.temp.0.join("setup/change-input");
+    fs::write(&change, "fn changed_during_run() {}\n").unwrap();
+    let changed = report(fixture.run("changed", "same", false), 0);
+    assert_eq!(changed["cache"], "miss");
+    assert_eq!(fs::read_dir(&fixture.cache).unwrap().count(), 0);
+    fs::remove_file(change).unwrap();
+    assert_eq!(
+        report(fixture.run("stable", "same", false), 0)["cache"],
+        "miss"
+    );
+    assert_eq!(
+        report(fixture.run("stable-hit", "same", false), 0)["cache"],
+        "hit"
+    );
+    assert_eq!(fixture.runs(), 3);
+}

@@ -141,3 +141,68 @@ cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projecti
 ```
 
 テストが失敗するときに `tenkei::evidence::LawEvidence` を独立した行に出力すると、検出された変異の `evidence` に法則 ID とチェックポイントを含められます。目印のない失敗には、法則の検出証拠が付きません。`--law` は所有ファイルを選択します。検出済みの判定は Cargo の全テストから得られ、法則別の証拠は別フィールドに記録します。
+
+### 指定した変異を検証する
+
+変異演算子の生成結果を待たず、確認したい置換を一件指定できます。[ITF の例](examples/itf-unsafe-number-mutation.json) は、不正な数値を受け入れるように入力検証を変えます。
+
+```sh
+cargo run --locked -- authored-gap \
+  --manifest examples/laws.json \
+  --mutation examples/itf-unsafe-number-mutation.json \
+  --output target/itf-authored-gap \
+  -- cargo test --locked --test oracle
+```
+
+このコマンドは Git と tar を使い、コミット済みの `HEAD` を二つの一時ディレクトリに展開します。ローカルの未コミット変更は展開されません。変異ファイルは法則の `owns` に登録し、`before` が一か所に一致するように指定します。ベースラインが通った場合だけ変異を実行します。両方のログは新規の `--output` に入ります。
+
+終了コード `0` の `caught` には、指定した法則の違反記録が付きます。変異が通れば `1`、法則を特定できない失敗や入力異常は `2`、変異実行の時間切れは `3`、ベースライン失敗は `4` です。既定の120秒を変更するには、`--` の前に `--timeout-ms` を指定します。
+
+### Rust の法則とモデルを静的に検査する
+
+```sh
+cargo run --locked -- lint --oracle tests/campaign.rs --model tests/campaign.rs#model
+```
+
+`--oracle` では、無効化されたテストや Tenkei を経由しないプロパティテストを検出します。`--model` では指定した関数と同じモジュールで追跡できるヘルパーを調べ、時計・環境変数・ファイルシステムなどへの依存を報告します。結果はファイル・行・列・規則名を含む JSON です。終了コードは問題なしが `0`、検出ありは `1`、入力エラーは `2` です。検査は構文ベースです。マクロ展開、型解決、外部関数の本体は行いません。
+
+### 非同期ドライバーと再現性
+
+Rust では同期版と同じモデルを、`evaluate_async`、`run_campaign_async`、`calibrate_async`、`shrink_async`、`replay_async` に渡せます。ドライバーの初期化と操作を待機します。関数を呼び出すアプリが async ランタイムを用意します。
+
+`verify_determinism` と `verify_determinism_async` は同じ履歴を新しいドライバーで二度実行し、モデルの計画、各操作の観測値、到達の記録を比較します。後続操作の異常終了で、先に検出された仕様違反を上書きしません。 [非同期ドライバーの実行例](tests/async_campaign.rs)
+
+### 変異検査の証拠を再利用する
+
+同じチェックアウトで再検査する場合は、任意でキャッシュを使えます。出力ディレクトリには毎回新しいパスを指定します。
+
+```sh
+cargo run --locked -- gap --file src/itf.rs --cache target/gap-cache --output target/gap-first
+cargo run --locked -- gap --file src/itf.rs --cache target/gap-cache --output target/gap-second
+cargo run --locked -- gap --file src/itf.rs --cache target/gap-cache --audit-reuse --output target/gap-audit
+```
+
+2回目は入力と証拠が一致すれば `cache: "hit"` を返し、`report_dir` は初回のレポートを指します。監査ではキャッシュに一致しても全変異を再検査し、変異の結果と法則違反の証拠を比較します。差があれば `audit_mismatch` と終了コード `2` を返します。元の証拠は残し、その入力の組み合わせでは以降のキャッシュ再利用を止めます。次の実行は `cache: "quarantined"` を返して新しく検査します。
+
+キャッシュは `Cargo.lock` のある Git チェックアウトを対象にします。Git が無視する入力や外部ファイルをテストが使う場合は、`--cache-input <path>` を繰り返して指定します。時刻やネットワーク越しの状態がテスト結果を変える場合は、キャッシュを使わずに検査します。キャッシュとレポートのディレクトリは Git の対象外に置きます。
+
+### ローカルの変異検査デーモンを使う
+
+macOS と Linux では Unix ソケットを使って、同じ作業ディレクトリから変異検査を繰り返せます。ソケットの親には自分だけがアクセスできる場所を用意します。
+
+```sh
+cargo build --locked
+mkdir -m 700 target/tenkei-daemon
+target/debug/tenkei daemon serve --socket target/tenkei-daemon/oracle.sock
+```
+
+別の端末から状態を確認し、検査を送ります。
+
+```sh
+target/debug/tenkei daemon status --socket target/tenkei-daemon/oracle.sock
+target/debug/tenkei daemon check --socket target/tenkei-daemon/oracle.sock -- \
+  --file src/itf.rs --cache target/gap-cache --output target/gap-via-daemon
+target/debug/tenkei daemon stop --socket target/tenkei-daemon/oracle.sock
+```
+
+作業ディレクトリと環境変数は `serve` を起動した端末の設定を使います。検査は一度に一件実行します。実行中も `status` で状態を確認できます。`stop` は検査が終わってから送ります。異常終了後にソケットが残った場合は、新しいソケットパスで起動できます。

@@ -1,4 +1,7 @@
+mod authored;
+mod daemon;
 mod gap;
+mod lint;
 
 use std::{
     env,
@@ -30,7 +33,16 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         [command, args @ ..] if command == "gap" => {
             Ok(ExitCode::from(gap::run(args)? as u8))
         }
-        _ => Err("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei gap --output <directory> --file <source.rs>".into()),
+        [command, args @ ..] if command == "authored-gap" => {
+            Ok(ExitCode::from(authored::run(args)? as u8))
+        }
+        [command, args @ ..] if command == "daemon" => {
+            Ok(ExitCode::from(daemon::run(args)? as u8))
+        }
+        [command, args @ ..] if command == "lint" => {
+            Ok(ExitCode::from(lint::run(args)? as u8))
+        }
+        _ => Err("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei gap --output <directory> --file <source.rs> | tenkei authored-gap --manifest <file> --mutation <file> --output <directory> -- <test command> | tenkei lint --oracle <file> [--model <file#function>] | tenkei daemon <serve|status|check|stop> --socket <path>".into()),
     }
 }
 

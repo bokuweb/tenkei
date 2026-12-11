@@ -1,4 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::Future,
+    ops::{AsyncFn, AsyncFnMut},
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -99,12 +103,23 @@ pub struct Evaluation {
     pub violation: Option<Violation>,
 }
 
-pub fn evaluate<D: Driver>(
-    law: &str,
+pub trait AsyncDriver {
+    fn drive(&mut self, command: &Value) -> impl Future<Output = Result<Observation, String>>;
+}
+
+impl<F> AsyncDriver for F
+where
+    F: AsyncFnMut(&Value) -> Result<Observation, String>,
+{
+    async fn drive(&mut self, command: &Value) -> Result<Observation, String> {
+        self(command).await
+    }
+}
+
+fn validated_plan(
     history: &History,
     model: &impl Fn(&[Value]) -> ModelPlan,
-    driver: &impl Fn() -> Result<D, String>,
-) -> Result<Evaluation, ExecutionError> {
+) -> Result<Vec<Checkpoint>, ExecutionError> {
     let mut plan = model(&history.commands)
         .map_err(|message| ExecutionError::Model { message })?
         .ok_or(ExecutionError::InvalidHistory)?;
@@ -128,42 +143,219 @@ pub fn evaluate<D: Driver>(
         }
     }
     plan.sort_by_key(|checkpoint| checkpoint.step);
+    Ok(plan)
+}
 
-    let mut driver = driver().map_err(|message| ExecutionError::DriverSetup { message })?;
-    let mut reach = BTreeMap::new();
-    let mut checkpoints = plan.into_iter().peekable();
-    for (step, command) in history.commands.iter().enumerate() {
-        let observation = driver
-            .drive(command)
-            .map_err(|message| ExecutionError::DriverStep { step, message })?;
-        for name in observation.reached {
-            *reach.entry(name).or_insert(0) += 1;
+struct Checkpoints<'a> {
+    law: &'a str,
+    pending: std::iter::Peekable<std::vec::IntoIter<Checkpoint>>,
+    result: Evaluation,
+}
+
+impl<'a> Checkpoints<'a> {
+    fn new(law: &'a str, plan: Vec<Checkpoint>) -> Self {
+        Self {
+            law,
+            pending: plan.into_iter().peekable(),
+            result: Evaluation {
+                reach: BTreeMap::new(),
+                violation: None,
+            },
         }
-        while checkpoints
-            .peek()
-            .is_some_and(|checkpoint| checkpoint.step == step)
-        {
-            let checkpoint = checkpoints.next().expect("peeked checkpoint");
+    }
+
+    fn observe(&mut self, step: usize, observation: Observation) -> bool {
+        for name in observation.reached {
+            *self.result.reach.entry(name).or_insert(0) += 1;
+        }
+        while let Some(checkpoint) = self.pending.next_if(|checkpoint| checkpoint.step == step) {
             if let Err(mut mismatch) = compare(
-                law,
+                self.law,
                 std::slice::from_ref(&checkpoint.expected),
                 std::slice::from_ref(&observation.value),
             ) {
                 mismatch.step = step;
-                return Ok(Evaluation {
-                    reach,
-                    violation: Some(Violation {
-                        checkpoint: checkpoint.name,
-                        mismatch,
-                    }),
+                self.result.violation = Some(Violation {
+                    checkpoint: checkpoint.name,
+                    mismatch,
                 });
+                return false;
             }
         }
+        true
     }
-    Ok(Evaluation {
-        reach,
-        violation: None,
+}
+
+fn drive_history<D: Driver>(
+    law: &str,
+    history: &History,
+    plan: Vec<Checkpoint>,
+    factory: &impl Fn() -> Result<D, String>,
+    mut record: impl FnMut(&Observation),
+) -> Result<Evaluation, ExecutionError> {
+    let mut driver = factory().map_err(|message| ExecutionError::DriverSetup { message })?;
+    let mut checkpoints = Checkpoints::new(law, plan);
+    for (step, command) in history.commands.iter().enumerate() {
+        let observation = driver
+            .drive(command)
+            .map_err(|message| ExecutionError::DriverStep { step, message })?;
+        record(&observation);
+        if !checkpoints.observe(step, observation) {
+            break;
+        }
+    }
+    Ok(checkpoints.result)
+}
+
+async fn drive_history_async<D: AsyncDriver>(
+    law: &str,
+    history: &History,
+    plan: Vec<Checkpoint>,
+    factory: &impl AsyncFn() -> Result<D, String>,
+    mut record: impl FnMut(&Observation),
+) -> Result<Evaluation, ExecutionError> {
+    let mut driver = factory()
+        .await
+        .map_err(|message| ExecutionError::DriverSetup { message })?;
+    let mut checkpoints = Checkpoints::new(law, plan);
+    for (step, command) in history.commands.iter().enumerate() {
+        let observation = driver
+            .drive(command)
+            .await
+            .map_err(|message| ExecutionError::DriverStep { step, message })?;
+        record(&observation);
+        if !checkpoints.observe(step, observation) {
+            break;
+        }
+    }
+    Ok(checkpoints.result)
+}
+
+pub fn evaluate<D: Driver>(
+    law: &str,
+    history: &History,
+    model: &impl Fn(&[Value]) -> ModelPlan,
+    driver: &impl Fn() -> Result<D, String>,
+) -> Result<Evaluation, ExecutionError> {
+    drive_history(
+        law,
+        history,
+        validated_plan(history, model)?,
+        driver,
+        |_| {},
+    )
+}
+
+/// Await setup and each command in the caller's executor.
+pub async fn evaluate_async<D: AsyncDriver>(
+    law: &str,
+    history: &History,
+    model: &impl Fn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+) -> Result<Evaluation, ExecutionError> {
+    drive_history_async(
+        law,
+        history,
+        validated_plan(history, model)?,
+        driver,
+        |_| {},
+    )
+    .await
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeterminismError {
+    FirstExecution(ExecutionError),
+    SecondExecution(ExecutionError),
+    PlanChanged {
+        index: usize,
+    },
+    ObservationChanged {
+        step: usize,
+        first: Option<Box<Observation>>,
+        second: Option<Box<Observation>>,
+    },
+}
+
+fn verify_plan(
+    first: &[Checkpoint],
+    history: &History,
+    model: &impl Fn(&[Value]) -> ModelPlan,
+) -> Result<Vec<Checkpoint>, DeterminismError> {
+    let second = validated_plan(history, model).map_err(DeterminismError::SecondExecution)?;
+    let index = first
+        .iter()
+        .zip(&second)
+        .position(|(first, second)| first != second)
+        .or_else(|| (first.len() != second.len()).then_some(first.len().min(second.len())));
+    if let Some(index) = index {
+        Err(DeterminismError::PlanChanged { index })
+    } else {
+        Ok(second)
+    }
+}
+
+fn verify_observations(
+    first: Vec<Observation>,
+    second: Vec<Observation>,
+) -> Result<(), DeterminismError> {
+    if let Some(step) =
+        (0..first.len().max(second.len())).find(|&step| first.get(step) != second.get(step))
+    {
+        return Err(DeterminismError::ObservationChanged {
+            step,
+            first: first.into_iter().nth(step).map(Box::new),
+            second: second.into_iter().nth(step).map(Box::new),
+        });
+    }
+    Ok(())
+}
+
+/// Run one history twice with fresh drivers and compare every executed observation.
+pub fn verify_determinism<D: Driver>(
+    law: &str,
+    history: &History,
+    model: &impl Fn(&[Value]) -> ModelPlan,
+    factory: &impl Fn() -> Result<D, String>,
+) -> Result<Evaluation, DeterminismError> {
+    let plan = validated_plan(history, model).map_err(DeterminismError::FirstExecution)?;
+    let mut first = Vec::new();
+    let result = drive_history(law, history, plan.clone(), factory, |value| {
+        first.push(value.clone())
     })
+    .map_err(DeterminismError::FirstExecution)?;
+    let second_plan = verify_plan(&plan, history, model)?;
+    let mut second = Vec::new();
+    drive_history(law, history, second_plan, factory, |value| {
+        second.push(value.clone())
+    })
+    .map_err(DeterminismError::SecondExecution)?;
+    verify_observations(first, second)?;
+    Ok(result)
+}
+
+pub async fn verify_determinism_async<D: AsyncDriver>(
+    law: &str,
+    history: &History,
+    model: &impl Fn(&[Value]) -> ModelPlan,
+    factory: &impl AsyncFn() -> Result<D, String>,
+) -> Result<Evaluation, DeterminismError> {
+    let plan = validated_plan(history, model).map_err(DeterminismError::FirstExecution)?;
+    let mut first = Vec::new();
+    let result = drive_history_async(law, history, plan.clone(), factory, |value| {
+        first.push(value.clone())
+    })
+    .await
+    .map_err(DeterminismError::FirstExecution)?;
+    let second_plan = verify_plan(&plan, history, model)?;
+    let mut second = Vec::new();
+    drive_history_async(law, history, second_plan, factory, |value| {
+        second.push(value.clone())
+    })
+    .await
+    .map_err(DeterminismError::SecondExecution)?;
+    verify_observations(first, second)?;
+    Ok(result)
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -189,6 +381,51 @@ pub enum CampaignError {
     },
 }
 
+impl CampaignReport {
+    fn record(
+        &mut self,
+        history: &History,
+        evaluation: Result<Evaluation, ExecutionError>,
+    ) -> Result<(), CampaignError> {
+        let evaluation = evaluation.map_err(|error| CampaignError::Execution {
+            history: history.id.clone(),
+            error,
+        })?;
+        if let Some(violation) = evaluation.violation {
+            return Err(CampaignError::Violation {
+                history: history.id.clone(),
+                violation: Box::new(violation),
+            });
+        }
+        self.histories += 1;
+        for (name, count) in evaluation.reach {
+            *self.reach.entry(name).or_insert(0) += count;
+        }
+        Ok(())
+    }
+
+    fn finish(self, required_reach: &BTreeMap<String, usize>) -> Result<Self, CampaignError> {
+        if self.histories == 0 {
+            return Err(CampaignError::EmptyCampaign);
+        }
+        let missing: BTreeMap<_, _> = required_reach
+            .iter()
+            .filter_map(|(name, required)| {
+                let observed = self.reach.get(name).copied().unwrap_or(0);
+                (observed < *required).then(|| (name.clone(), required - observed))
+            })
+            .collect();
+        if missing.is_empty() {
+            Ok(self)
+        } else {
+            Err(CampaignError::InsufficientReach {
+                report: self,
+                missing,
+            })
+        }
+    }
+}
+
 pub fn run_campaign<D: Driver>(
     law: &str,
     histories: &[History],
@@ -196,39 +433,25 @@ pub fn run_campaign<D: Driver>(
     driver: &impl Fn() -> Result<D, String>,
     required_reach: &BTreeMap<String, usize>,
 ) -> Result<CampaignReport, CampaignError> {
-    if histories.is_empty() {
-        return Err(CampaignError::EmptyCampaign);
-    }
     let mut report = CampaignReport::default();
     for history in histories {
-        let evaluation =
-            evaluate(law, history, model, driver).map_err(|error| CampaignError::Execution {
-                history: history.id.clone(),
-                error,
-            })?;
-        if let Some(violation) = evaluation.violation {
-            return Err(CampaignError::Violation {
-                history: history.id.clone(),
-                violation: Box::new(violation),
-            });
-        }
-        report.histories += 1;
-        for (name, count) in evaluation.reach {
-            *report.reach.entry(name).or_insert(0) += count;
-        }
+        report.record(history, evaluate(law, history, model, driver))?;
     }
-    let missing: BTreeMap<_, _> = required_reach
-        .iter()
-        .filter_map(|(name, required)| {
-            let observed = report.reach.get(name).copied().unwrap_or(0);
-            (observed < *required).then(|| (name.clone(), required - observed))
-        })
-        .collect();
-    if missing.is_empty() {
-        Ok(report)
-    } else {
-        Err(CampaignError::InsufficientReach { report, missing })
+    report.finish(required_reach)
+}
+
+pub async fn run_campaign_async<D: AsyncDriver>(
+    law: &str,
+    histories: &[History],
+    model: &impl Fn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+    required_reach: &BTreeMap<String, usize>,
+) -> Result<CampaignReport, CampaignError> {
+    let mut report = CampaignReport::default();
+    for history in histories {
+        report.record(history, evaluate_async(law, history, model, driver).await)?;
     }
+    report.finish(required_reach)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -240,6 +463,30 @@ pub enum CalibrationError {
     WrongWitness(Box<Violation>),
 }
 
+fn passing_baseline(result: Result<Evaluation, ExecutionError>) -> Result<(), CalibrationError> {
+    let baseline = result.map_err(CalibrationError::BaselineExecution)?;
+    if let Some(violation) = baseline.violation {
+        Err(CalibrationError::BaselineViolation(Box::new(violation)))
+    } else {
+        Ok(())
+    }
+}
+
+fn expected_mutant(
+    result: Result<Evaluation, ExecutionError>,
+    witness: &Witness,
+) -> Result<Violation, CalibrationError> {
+    let violation = result
+        .map_err(CalibrationError::MutantExecution)?
+        .violation
+        .ok_or(CalibrationError::MutantPassed)?;
+    if violation.witness() == *witness {
+        Ok(violation)
+    } else {
+        Err(CalibrationError::WrongWitness(Box::new(violation)))
+    }
+}
+
 pub fn calibrate<D: Driver, M: Driver>(
     law: &str,
     history: &History,
@@ -248,19 +495,20 @@ pub fn calibrate<D: Driver, M: Driver>(
     driver: &impl Fn() -> Result<D, String>,
     mutant: &impl Fn() -> Result<M, String>,
 ) -> Result<Violation, CalibrationError> {
-    let baseline =
-        evaluate(law, history, model, driver).map_err(CalibrationError::BaselineExecution)?;
-    if let Some(violation) = baseline.violation {
-        return Err(CalibrationError::BaselineViolation(Box::new(violation)));
-    }
-    let evaluation =
-        evaluate(law, history, model, mutant).map_err(CalibrationError::MutantExecution)?;
-    let violation = evaluation.violation.ok_or(CalibrationError::MutantPassed)?;
-    if violation.witness() == *witness {
-        Ok(violation)
-    } else {
-        Err(CalibrationError::WrongWitness(Box::new(violation)))
-    }
+    passing_baseline(evaluate(law, history, model, driver))?;
+    expected_mutant(evaluate(law, history, model, mutant), witness)
+}
+
+pub async fn calibrate_async<D: AsyncDriver, M: AsyncDriver>(
+    law: &str,
+    history: &History,
+    witness: &Witness,
+    model: &impl Fn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+    mutant: &impl AsyncFn() -> Result<M, String>,
+) -> Result<Violation, CalibrationError> {
+    passing_baseline(evaluate_async(law, history, model, driver).await)?;
+    expected_mutant(evaluate_async(law, history, model, mutant).await, witness)
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,6 +537,102 @@ pub fn shrink<D: Driver>(
     shrink_with(law, history, model, driver, budget, |_| Vec::new())
 }
 
+struct ShrinkSearch {
+    reduced: History,
+    visited: BTreeSet<String>,
+    attempts: usize,
+    budget: usize,
+}
+
+impl ShrinkSearch {
+    fn new(history: &History, budget: usize) -> Self {
+        Self {
+            reduced: history.clone(),
+            visited: BTreeSet::from([Value::Array(history.commands.clone()).to_string()]),
+            attempts: 0,
+            budget,
+        }
+    }
+
+    fn candidates<'a>(
+        &'a mut self,
+        simplify: &'a impl Fn(&Value) -> Vec<Value>,
+    ) -> impl Iterator<Item = History> + 'a {
+        let count = self.reduced.commands.len();
+        let chunks = std::iter::successors(Some(count.div_ceil(2)), |chunk| Some(chunk / 2))
+            .take_while(|chunk| *chunk > 0);
+        let reduced = &self.reduced;
+        let commands = &reduced.commands;
+        let deletions = chunks.flat_map(move |chunk| {
+            (0..=count - chunk).map(move |start| {
+                let mut commands = commands.clone();
+                commands.drain(start..start + chunk);
+                commands
+            })
+        });
+        let simplifications = commands
+            .iter()
+            .enumerate()
+            .flat_map(move |(index, command)| {
+                simplify(command).into_iter().map(move |simplified| {
+                    let mut commands = commands.clone();
+                    commands[index] = simplified;
+                    commands
+                })
+            });
+        let remaining = self.budget - self.attempts;
+        let visited = &mut self.visited;
+        let attempts = &mut self.attempts;
+        deletions
+            .chain(simplifications)
+            .filter(move |commands| visited.insert(Value::Array(commands.clone()).to_string()))
+            .take(remaining)
+            .map(move |commands| {
+                *attempts += 1;
+                History {
+                    id: reduced.id.clone(),
+                    seed: reduced.seed,
+                    commands,
+                }
+            })
+    }
+
+    fn into_artifact(self, law: &str, witness: Witness, original: History) -> ReplayArtifact {
+        ReplayArtifact {
+            law: law.into(),
+            witness,
+            original,
+            reduced: self.reduced,
+            shrink_attempts: self.attempts,
+        }
+    }
+}
+
+fn original_witness(result: Result<Evaluation, ExecutionError>) -> Result<Witness, ReplayError> {
+    let violation = result
+        .map_err(ReplayError::Execution)?
+        .violation
+        .ok_or(ReplayError::Passed)?;
+    Ok(violation.witness())
+}
+
+fn preserves_witness(
+    result: Result<Evaluation, ExecutionError>,
+    witness: &Witness,
+) -> Result<bool, ReplayError> {
+    match result {
+        Ok(result) => Ok(result
+            .violation
+            .is_some_and(|found| found.witness() == *witness)),
+        Err(
+            error @ (ExecutionError::Model { .. }
+            | ExecutionError::InvalidPlan { .. }
+            | ExecutionError::DriverSetup { .. }),
+        ) => Err(ReplayError::Execution(error)),
+        Err(ExecutionError::DriverStep { .. } | ExecutionError::InvalidHistory) => Ok(false),
+    }
+}
+
 pub fn shrink_with<D: Driver>(
     law: &str,
     history: History,
@@ -297,84 +641,59 @@ pub fn shrink_with<D: Driver>(
     budget: usize,
     simplify: impl Fn(&Value) -> Vec<Value>,
 ) -> Result<ReplayArtifact, ReplayError> {
-    let violation = evaluate(law, &history, model, driver)
-        .map_err(ReplayError::Execution)?
-        .violation
-        .ok_or(ReplayError::Passed)?;
-    let witness = violation.witness();
-    let mut reduced = history.clone();
-    let mut attempts = 0;
-    let mut visited =
-        BTreeSet::from([serde_json::Value::Array(reduced.commands.clone()).to_string()]);
-    while attempts < budget {
-        let count = reduced.commands.len();
-        let chunks = std::iter::successors(Some(count.div_ceil(2)), |chunk| Some(chunk / 2))
-            .take_while(|chunk| *chunk > 0);
-        let commands = &reduced.commands;
-        let deletions = chunks.flat_map(|chunk| {
-            (0..=count - chunk).map(move |start| {
-                let mut commands = commands.clone();
-                commands.drain(start..start + chunk);
-                commands
-            })
-        });
-        let simplifications = reduced
-            .commands
-            .iter()
-            .enumerate()
-            .flat_map(|(index, command)| {
-                simplify(command).into_iter().map(move |simplified| {
-                    let mut commands = commands.clone();
-                    commands[index] = simplified;
-                    commands
-                })
-            });
+    let witness = original_witness(evaluate(law, &history, model, driver))?;
+    let mut search = ShrinkSearch::new(&history, budget);
+    loop {
         let mut accepted = None;
-        for commands in deletions.chain(simplifications) {
-            if !visited.insert(serde_json::Value::Array(commands.clone()).to_string()) {
-                continue;
-            }
-            attempts += 1;
-            let candidate = History {
-                id: reduced.id.clone(),
-                seed: reduced.seed,
-                commands,
-            };
-            match evaluate(law, &candidate, model, driver) {
-                Ok(result)
-                    if result
-                        .violation
-                        .as_ref()
-                        .is_some_and(|found| found.witness() == witness) =>
-                {
-                    accepted = Some(candidate);
-                    break;
-                }
-                Err(
-                    error @ (ExecutionError::Model { .. }
-                    | ExecutionError::InvalidPlan { .. }
-                    | ExecutionError::DriverSetup { .. }),
-                ) => {
-                    return Err(ReplayError::Execution(error));
-                }
-                _ => {}
-            }
-            if attempts == budget {
+        for candidate in search.candidates(&simplify) {
+            if preserves_witness(evaluate(law, &candidate, model, driver), &witness)? {
+                accepted = Some(candidate);
                 break;
             }
         }
         match accepted {
-            Some(candidate) => reduced = candidate,
-            None => break,
+            Some(candidate) => search.reduced = candidate,
+            None => return Ok(search.into_artifact(law, witness, history)),
         }
     }
-    Ok(ReplayArtifact {
-        law: law.into(),
-        witness,
-        original: history,
-        reduced,
-        shrink_attempts: attempts,
-    })
+}
+
+pub async fn shrink_async<D: AsyncDriver>(
+    law: &str,
+    history: History,
+    model: &impl Fn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+    budget: usize,
+) -> Result<ReplayArtifact, ReplayError> {
+    shrink_with_async(law, history, model, driver, budget, |_| Vec::new()).await
+}
+
+pub async fn shrink_with_async<D: AsyncDriver>(
+    law: &str,
+    history: History,
+    model: &impl Fn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+    budget: usize,
+    simplify: impl Fn(&Value) -> Vec<Value>,
+) -> Result<ReplayArtifact, ReplayError> {
+    let witness = original_witness(evaluate_async(law, &history, model, driver).await)?;
+    let mut search = ShrinkSearch::new(&history, budget);
+    loop {
+        let mut accepted = None;
+        for candidate in search.candidates(&simplify) {
+            if preserves_witness(
+                evaluate_async(law, &candidate, model, driver).await,
+                &witness,
+            )? {
+                accepted = Some(candidate);
+                break;
+            }
+        }
+        match accepted {
+            Some(candidate) => search.reduced = candidate,
+            None => return Ok(search.into_artifact(law, witness, history)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -383,22 +702,51 @@ pub enum ReplayHistory {
     Reduced,
 }
 
+impl ReplayArtifact {
+    fn history(&self, history: ReplayHistory) -> &History {
+        match history {
+            ReplayHistory::Original => &self.original,
+            ReplayHistory::Reduced => &self.reduced,
+        }
+    }
+
+    fn verify_witness(
+        &self,
+        result: Result<Evaluation, ExecutionError>,
+    ) -> Result<Violation, ReplayError> {
+        let violation = result
+            .map_err(ReplayError::Execution)?
+            .violation
+            .ok_or(ReplayError::Passed)?;
+        if violation.witness() == self.witness {
+            Ok(violation)
+        } else {
+            Err(ReplayError::WrongWitness(Box::new(violation)))
+        }
+    }
+}
+
 pub fn replay<D: Driver>(
     artifact: &ReplayArtifact,
     history: ReplayHistory,
     model: &impl Fn(&[Value]) -> ModelPlan,
     driver: &impl Fn() -> Result<D, String>,
 ) -> Result<Violation, ReplayError> {
-    let history = match history {
-        ReplayHistory::Original => &artifact.original,
-        ReplayHistory::Reduced => &artifact.reduced,
-    };
-    let evaluation =
-        evaluate(&artifact.law, history, model, driver).map_err(ReplayError::Execution)?;
-    let violation = evaluation.violation.ok_or(ReplayError::Passed)?;
-    if violation.witness() == artifact.witness {
-        Ok(violation)
-    } else {
-        Err(ReplayError::WrongWitness(Box::new(violation)))
-    }
+    artifact.verify_witness(evaluate(
+        &artifact.law,
+        artifact.history(history),
+        model,
+        driver,
+    ))
+}
+
+pub async fn replay_async<D: AsyncDriver>(
+    artifact: &ReplayArtifact,
+    history: ReplayHistory,
+    model: &impl Fn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+) -> Result<Violation, ReplayError> {
+    artifact.verify_witness(
+        evaluate_async(&artifact.law, artifact.history(history), model, driver).await,
+    )
 }
