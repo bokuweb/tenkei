@@ -106,6 +106,35 @@ npm run oracle:gaps
 
 Gap レポートは `target/oracle-gaps` に出力されます。互換経路と Rust ネイティブ側の対応範囲は [TanStack Oracles の対応表](docs/tanstack-compatibility.md) を参照してください。
 
+## TypeScript から Wasm のキャンペーンを実行する
+
+[Todo の TypeScript キャンペーン](examples/campaign.ts) は Quint の ITF を読み込み、正常な実装で重複操作への到達と決定性を確認します。続けて重複を許す実装を渡し、法則 `todo.unique_ids` が `/status` の不一致を検出することを確認します。
+
+```sh
+./scripts/build-wasm.sh
+node examples/campaign.ts fixtures/todo-lifecycle.itf.json target/tenkei-wasm
+```
+
+自分の実装では [createCampaign](ts/campaign.ts) に初期化済みの Wasm、同期モデル、ドライバーのファクトリーを渡します。モデルは操作列から `{ step, name, expected }` の配列を返します。期待値を計算できない操作列には `null` を返します。ファクトリーは履歴の再実行ごとに初期状態を作り、操作を受けて `{ value, reached }` を返す関数を用意します。初期化と操作には Promise を使えます。
+
+```ts
+import { createCampaign } from "./ts/campaign.ts";
+
+const campaign = createCampaign(wasm, model, async () => {
+  const app = await startTestApp();
+  return async (command) => app.observe(command);
+});
+
+const result = await campaign.run("todo.unique_ids", histories, { "duplicate.add": 1 });
+if (!result.ok) {
+  console.error(result.error);
+}
+```
+
+`evaluate` は一つの履歴を調べ、`run` は複数の履歴の到達数を集計します。`calibrate` は正常なドライバーと故障させたドライバーを比較します。`verifyDeterminism` は新しいドライバーで検査を二度実行します。`shrink` は操作を削除した候補を同期モデルで再評価し、`replay` は保存した履歴を再実行します。固定 ITF の例で評価できるのは記録済みの操作列です。縮小を使う場合は、候補にも期待値を返せるモデルを渡します。
+
+操作、観測値、期待値の受け渡しには JSON を使います。整数とシードは JavaScript の安全な整数の範囲で指定します。法則違反とモデル・ドライバーの失敗は `Result` で返り、JSON に変換できないリクエストは Promise が拒否されます。
+
 ## Rust でキャンペーンを実行する
 
 キャンペーンでは、法則に対して複数の操作列を検査します。[Rust の Todo キャンペーン](examples/campaign.rs) は Quint の固定 ITF を入力にします。縮小候補を `quint test` で再実行して、候補の操作列に対応する期待値を取得します。Quint のプロセスが失敗した場合は、仕様違反と区別して終了します。
@@ -156,6 +185,17 @@ cargo run --locked -- authored-gap \
 
 このコマンドは Git と tar を使い、コミット済みの `HEAD` を二つの一時ディレクトリに展開します。ローカルの未コミット変更は展開されません。変異ファイルは法則の `owns` に登録し、`before` が一か所に一致するように指定します。ベースラインが通った場合だけ変異を実行します。両方のログは新規の `--output` に入ります。
 
+同じ変異を [unified diff](examples/itf-unsafe-number.patch) でも指定できます。複数ファイルを編集する場合は、すべて法則の `owns` に登録します。既存のテキストファイルの内容変更に対応しています。
+
+```sh
+cargo run --locked -- authored-gap \
+  --manifest examples/laws.json \
+  --patch examples/itf-unsafe-number.patch \
+  --law itf.valid_projection \
+  --output target/itf-authored-patch \
+  -- cargo test --locked --test oracle
+```
+
 終了コード `0` の `caught` には、指定した法則の違反記録が付きます。変異が通れば `1`、法則を特定できない失敗や入力異常は `2`、変異実行の時間切れは `3`、ベースライン失敗は `4` です。既定の120秒を変更するには、`--` の前に `--timeout-ms` を指定します。
 
 ### Rust の法則とモデルを静的に検査する
@@ -172,6 +212,10 @@ Rust では同期版と同じモデルを、`evaluate_async`、`run_campaign_asy
 
 `verify_determinism` と `verify_determinism_async` は同じ履歴を新しいドライバーで二度実行し、モデルの計画、各操作の観測値、到達の記録を比較します。後続操作の異常終了で、先に検出された仕様違反を上書きしません。 [非同期ドライバーの実行例](tests/async_campaign.rs)
 
+### 仮想時計で Rust の Future を駆動する
+
+`tenkei::runtime::Runtime` にローカル Future を登録します。`Clock::sleep` で指定した時刻まで待機し、`Clock::deliver` でテスト用の応答を仮想時刻で届けます。`run_ready` は時刻を固定し、`run_until` は指定時刻まで進め、`run` は次の待機期限に自動で進みます。各実行にはターンの上限を渡します。同時刻の応答は `TieBreak::Seeded` で順序を変え、同じシードで再現できます。時計を注入した箇所が制御の対象です。 [Todo の非同期実行例](tests/runtime.rs)
+
 ### 変異検査の証拠を再利用する
 
 同じチェックアウトで再検査する場合は、任意でキャッシュを使えます。出力ディレクトリには毎回新しいパスを指定します。
@@ -185,6 +229,20 @@ cargo run --locked -- gap --file src/itf.rs --cache target/gap-cache --audit-reu
 2回目は入力と証拠が一致すれば `cache: "hit"` を返し、`report_dir` は初回のレポートを指します。監査ではキャッシュに一致しても全変異を再検査し、変異の結果と法則違反の証拠を比較します。差があれば `audit_mismatch` と終了コード `2` を返します。元の証拠は残し、その入力の組み合わせでは以降のキャッシュ再利用を止めます。次の実行は `cache: "quarantined"` を返して新しく検査します。
 
 キャッシュは `Cargo.lock` のある Git チェックアウトを対象にします。Git が無視する入力や外部ファイルをテストが使う場合は、`--cache-input <path>` を繰り返して指定します。時刻やネットワーク越しの状態がテスト結果を変える場合は、キャッシュを使わずに検査します。キャッシュとレポートのディレクトリは Git の対象外に置きます。
+
+`--cache-mode mutant` を指定すると変異ごとに証拠を保存します。検査するファイルを増やした場合も、チェックアウトと実行入力が同じであれば重複する変異の結果を再利用します。新しい変異は実行します。監査は `--audit-reuse` で全件、`--audit-sample 20 --audit-seed 13` で再利用候補の20%を再実行します。抽出数の端数は切り上げます。
+
+```sh
+cargo run --locked -- gap --file src/itf.rs \
+  --cache target/mutant-cache --cache-mode mutant --output target/mutants-first
+cargo run --locked -- gap --file src/itf.rs --file src/probe.rs \
+  --cache target/mutant-cache --cache-mode mutant --output target/mutants-expanded
+cargo run --locked -- gap --file src/itf.rs --file src/probe.rs \
+  --cache target/mutant-cache --cache-mode mutant --audit-sample 20 --audit-seed 13 \
+  --output target/mutants-audit
+```
+
+変異ごとのログは各結果の `report_dir` から、再利用数と監査結果は `mutant_cache` から確認できます。集計を新規の出力先の `report.json` に保存します。監査で不一致になった変異は以降の再利用から外します。検査対象を変えても実行条件をそろえるため、変異のテストは Cargo ワークスペース全体を対象に実行します。
 
 ### ローカルの変異検査デーモンを使う
 
