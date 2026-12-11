@@ -58,6 +58,12 @@ function replayInChild(env: NodeJS.ProcessEnv, mode = "--descendant"): Json[] {
   return JSON.parse(output);
 }
 
+function replayLoopInDescendant(runtime: ReturnType<typeof createRuntimeMutationSwitch>, mode: string): Json[] {
+  const result = withRuntimeDescendant(runtime, key, (env) => replayInChild(env, mode));
+  if (result.telemetry !== "captured") throw new Error(`Expected Todo descendant telemetry, received ${result.telemetry}`);
+  return result.value;
+}
+
 function replayInWorker(
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
@@ -107,8 +113,12 @@ async function replayWithCheckpoint(runtime: ReturnType<typeof createRuntimeMuta
 
 const runtime = createRuntimeMutationSwitch(wasm);
 try {
-  if (process.argv[3] === "--descendant-loop") {
-    const actual = withAutomaticDescendantCounts(runtime, () => replayWithCursor(runtime));
+  if (process.argv[3] === "--descendant-loop" || process.argv[3] === "--descendant-chain") {
+    const actual = withAutomaticDescendantCounts(runtime, () => {
+      if (process.argv[3] === "--descendant-loop") return replayWithCursor(runtime);
+      runtime.choose("todo.replay.relay", true, true);
+      return replayLoopInDescendant(runtime, "--descendant-loop");
+    });
     process.stdout.write(JSON.stringify(actual));
   } else if (!isMainThread || process.argv[3] === "--descendant") {
     const actual = workerData?.streaming ? await replayWithCheckpoint(runtime) : replay(runtime);
@@ -118,11 +128,12 @@ try {
   } else {
     const mode = process.argv[3];
     let actual: Json[];
-    if (mode === "--child-loop") {
-      const result = withRuntimeCallBudget(runtime, key, () =>
-        withRuntimeDescendant(runtime, key, (env) => replayInChild(env, "--descendant-loop")));
-      if (result.telemetry !== "captured") throw new Error(`Expected Todo descendant telemetry, received ${result.telemetry}`);
-      actual = result.value;
+    if (mode === "--child-loop" || mode === "--child-chain") {
+      actual = withRuntimeCallBudget(runtime, key, () => {
+        if (mode === "--child-loop") return replayLoopInDescendant(runtime, "--descendant-loop");
+        runtime.choose("todo.replay.relay", true, true);
+        return replayLoopInDescendant(runtime, "--descendant-chain");
+      });
     } else if (mode === "--worker" || mode === "--worker-stream" || mode === "--child-process") {
       const result = mode === "--child-process"
         ? withRuntimeDescendant(runtime, key, (env) => replayInChild(env))

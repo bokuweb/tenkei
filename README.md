@@ -618,7 +618,7 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-
 
 ### 同期起動する子にも比較回数の上限を適用する
 
-子側の処理を `withAutomaticDescendantCounts(runtime, run)` で囲むと、計測された比較1,024回ごとと処理の完了時に計数を公開します。起動ごとに新しい変異スイッチを一つ使ってください。子自身の比較が上限を超えた場合に、終端証跡を親へ渡します。親の経路を `withRuntimeCallBudget` で実行すると、ランナーが許可した上限を子にも渡します。親が `execFileSync` で待っている場合も、子は最初の上限超過で終了し、親は子の終了状態と証跡を照合してから、親の打ち切りを記録します。
+子側の処理を `withAutomaticDescendantCounts(runtime, run)` で囲むと、計測された比較1,024回ごとと処理の完了時に計数を公開します。起動ごとに新しい変異スイッチを一つ使ってください。子は自身の比較で上限を超えた場合も、さらに下の子から検証済みの打ち切りを受け取った場合も、終端証跡を親へ渡します。親の経路を `withRuntimeCallBudget` で実行すると、ランナーが許可した上限を子にも渡します。親が `execFileSync` で待っている場合も、子は最初の上限超過で終了し、親は子の終了状態と証跡を照合してから、親の打ち切りを記録します。
 
 ```sh
 cargo build --locked --bin tenkei
@@ -629,6 +629,8 @@ target/debug/tenkei runtime-gap --site todo.replay.advance --timeout-ms 5000 \
 ```
 
 この例では、変異で Todo の再生カーソルが進まなくなります。子は10万1回目の比較を実行する前に停止し、親の `report.json` には `clocked_baseline` の理由と比較回数が残ります。判定は `survived` で、CLI の終了コードは `1` です。 [Todo の同期起動例](examples/todo-runtime.ts)
+
+`--child-loop` を `--child-chain` に変えると、親と中間プロセスがそれぞれ一回ずつ比較したあと、孫プロセスで同じ Todo 履歴を再生します。孫の打ち切りは中間プロセスを経由してルートに届きます。ルートの証跡には、上限10万回のうち変異が作用した比較の下限として99,998回が残ります。
 
 ### 複数の法則の比較回数を合算する
 

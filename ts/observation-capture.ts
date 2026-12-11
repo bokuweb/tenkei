@@ -39,7 +39,11 @@ type RuntimeClockState = RuntimeClock & {
   bindings: MutationBindings;
   active: string | null;
   routeLimit?: number;
-  automatic?: { context: NonNullable<ReturnType<typeof readDescendantContext>>; calls: number };
+  automatic?: {
+    context: NonNullable<ReturnType<typeof readDescendantContext>>;
+    calls: number;
+    forwardedCut?: RuntimeCallCut;
+  };
   route?: { key: ObservationRoute; descendant: boolean; ambiguous?: boolean };
   testCalls?: RunningTestCalls;
 };
@@ -65,9 +69,13 @@ export function createRuntimeMutationSwitch(bindings: MutationBindings): Runtime
     const clock = state.testCalls ?? state;
     clock.clockedAtCut ??= clock.clocked;
     const scope = state.automatic;
-    if (scope === undefined || scope.context.owner.limit === undefined) return;
+    if (scope === undefined || scope.context.owner.limit === undefined || scope.forwardedCut !== undefined) return;
+    if (!comparison) {
+      if (error.clocked) scope.forwardedCut = error;
+      return;
+    }
     state.automatic = undefined;
-    if (comparison && !error.clocked && writeDescendantCounts(runtime.completedDescendantCounts, true, scope.context, error.receipt)) {
+    if (writeDescendantCounts(runtime.completedDescendantCounts, true, scope.context, { cut: error.receipt })) {
       process.exit(DESCENDANT_CALL_CUT_EXIT_CODE);
     }
   }, () => {
@@ -134,14 +142,22 @@ export function withAutomaticDescendantCounts<T>(runtime: RuntimeMutationSwitch,
   }
   automaticOwners.add(owner.token);
   state.automatic = { context, calls: 0 };
+  const fail = (error: unknown): never => {
+    const forwardedCut = state.automatic?.forwardedCut;
+    state.automatic = undefined;
+    if (forwardedCut !== undefined && error === forwardedCut &&
+      writeDescendantCounts(runtime.completedDescendantCounts, true, context, {
+        cut: forwardedCut.receipt, forwarded: true,
+      })) {
+      process.exit(DESCENDANT_CALL_CUT_EXIT_CODE);
+    }
+    throw error;
+  };
   const complete = <Value>(value: Value): Value => {
+    if (state.automatic?.forwardedCut) return fail(state.automatic.forwardedCut);
     state.automatic = undefined;
     writeDescendantCounts(runtime.descendantCounts, true, context);
     return value;
-  };
-  const fail = (error: unknown): never => {
-    state.automatic = undefined;
-    throw error;
   };
   try {
     const result = run();

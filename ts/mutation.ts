@@ -24,7 +24,7 @@ export type MutationBindings = {
     mergeDescendantCounts(batch: string): void;
     mergeDescendantSnapshot(current: string, previous?: string): void;
     validateDescendantSnapshot(current: string, previous?: string): void;
-    mergeDescendantCutoff(current: string, previous: string | undefined, cut: string): void;
+    mergeDescendantCutoff(current: string, previous: string | undefined, cut: string, forwarded?: boolean): void;
     evidence(observation: string, work?: string, clocked?: boolean): string;
     choose(site: string, original: boolean, replacement: boolean): boolean;
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean;
@@ -173,10 +173,10 @@ export function createMutationSwitch(
     validateDescendantSnapshot(current: string, previous?: string): void {
       core.validateDescendantSnapshot(current, previous);
     },
-    mergeDescendantCutoff(current: string, previous: string | undefined, cut: RuntimeCallCutReceipt): void {
+    mergeDescendantCutoff(current: string, previous: string | undefined, cut: RuntimeCallCutReceipt, forwarded?: true): void {
       checkCutNumbers(cut);
       try {
-        core.mergeDescendantCutoff(current, previous, JSON.stringify(cut));
+        core.mergeDescendantCutoff(current, previous, JSON.stringify(cut), forwarded);
       } catch (error) {
         rethrowRuntimeCallCut(error, onCallCut);
       }

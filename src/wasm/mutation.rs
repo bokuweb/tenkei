@@ -160,6 +160,7 @@ impl MutationSwitch {
         current: &str,
         previous: Option<String>,
         cut: &str,
+        forwarded: Option<bool>,
     ) -> Result<(), JsValue> {
         let current = serde_json::from_str(current).map_err(JsError::from)?;
         let previous = previous
@@ -168,9 +169,13 @@ impl MutationSwitch {
             .transpose()
             .map_err(JsError::from)?;
         let cut = serde_json::from_str(cut).map_err(JsError::from)?;
-        let result = self
-            .0
-            .try_merge_descendant_cutoff(current, previous.as_ref(), &cut);
+        let result = if forwarded.unwrap_or_default() {
+            self.0
+                .try_merge_forwarded_descendant_cutoff(current, previous.as_ref(), &cut)
+        } else {
+            self.0
+                .try_merge_descendant_cutoff(current, previous.as_ref(), &cut)
+        };
         descendant_merge_result(result, &self.0)
     }
 

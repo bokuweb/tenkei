@@ -50,6 +50,31 @@ fn evaluation_count(sites: &BTreeMap<String, SiteCount>) -> Option<u64> {
         .try_fold(0u64, |total, count| total.checked_add(count.evaluations))
 }
 
+enum TerminalCounts {
+    Complete,
+    ForwardedPrefix,
+}
+
+impl TerminalCounts {
+    fn matches(&self, snapshot: &DescendantCounts, cut: &CallCut) -> bool {
+        let Some(calls) = evaluation_count(&snapshot.sites) else {
+            return false;
+        };
+        let infections = snapshot.selected_infections(&cut.active_site);
+        match self {
+            Self::Complete => calls == cut.limit && infections == cut.selected_infections,
+            Self::ForwardedPrefix => {
+                calls <= cut.limit
+                    && infections <= cut.selected_infections
+                    && cut
+                        .limit
+                        .checked_sub(cut.selected_infections)
+                        .is_some_and(|non_infections| calls - infections <= non_infections)
+            }
+        }
+    }
+}
+
 impl DescendantCounts {
     fn selected_infections(&self, site: &str) -> u64 {
         self.sites.get(site).map_or(0, |count| count.infections)
@@ -135,14 +160,34 @@ impl MutationSwitch {
         previous: Option<&DescendantCounts>,
         cut: &CallCut,
     ) -> Result<(), DescendantMergeError> {
+        self.merge_terminal(current, previous, cut, TerminalCounts::Complete)
+    }
+
+    /// Adopt a cutoff forwarded by a descendant that already verified a deeper cutoff.
+    /// Its site counts contain the visible prefix before the deeper work hit the limit.
+    pub fn try_merge_forwarded_descendant_cutoff(
+        &mut self,
+        current: DescendantCounts,
+        previous: Option<&DescendantCounts>,
+        cut: &CallCut,
+    ) -> Result<(), DescendantMergeError> {
+        self.merge_terminal(current, previous, cut, TerminalCounts::ForwardedPrefix)
+    }
+
+    fn merge_terminal(
+        &mut self,
+        current: DescendantCounts,
+        previous: Option<&DescendantCounts>,
+        cut: &CallCut,
+        terminal: TerminalCounts,
+    ) -> Result<(), DescendantMergeError> {
         if let Some(cut) = self.call_cut() {
             return Err(DescendantMergeError::CallCut(Box::new(cut.clone())));
         }
         if self.active.as_deref() != Some(cut.active_site.as_str())
             || current.active != self.active
             || !valid_sites(&current.sites)
-            || evaluation_count(&current.sites) != Some(cut.limit)
-            || current.selected_infections(&cut.active_site) != cut.selected_infections
+            || !terminal.matches(&current, cut)
         {
             return Err(invalid(
                 "descendant cutoff does not match its completed counts",
@@ -341,6 +386,88 @@ mod tests {
         assert_eq!(parent.descendant_counts(), previous);
         assert!(parent.call_cut_clocked());
         assert_eq!(first.call_cut(), parent.call_cut());
+    }
+
+    #[test]
+    fn forwarding_a_deeper_cutoff_uses_charged_prefixes_without_inventing_site_counts() {
+        let leaf_cut = child_cut();
+        let grant = budget(leaf_cut.key.clone(), leaf_cut.limit);
+        let mut middle = switch();
+        middle
+            .enable_call_budget(grant.key.clone(), Some(grant.clone()))
+            .unwrap();
+        let first_checkpoint = batch([(ACTIVE, site(1, 1, 1))]);
+        middle
+            .try_merge_descendant_counts(first_checkpoint.clone())
+            .unwrap();
+        middle.choose("todo.id", true, true);
+
+        let Err(DescendantMergeError::CallCut(forwarded)) = middle.try_merge_descendant_cutoff(
+            batch([(ACTIVE, site(3, 2, 3))]),
+            Some(&first_checkpoint),
+            &leaf_cut,
+        ) else {
+            panic!("middle descendant must reach its own limit");
+        };
+        assert_eq!(forwarded.selected_infections, 1);
+        assert!(middle.call_cut_clocked());
+        let visible = middle.descendant_counts();
+        assert_eq!(
+            visible,
+            batch([(ACTIVE, site(1, 1, 1)), ("todo.id", site(1, 0, 1))])
+        );
+
+        let mut root = switch();
+        root.enable_call_budget(grant.key.clone(), Some(grant))
+            .unwrap();
+        root.try_merge_descendant_counts(first_checkpoint.clone())
+            .unwrap();
+        root.choose(ACTIVE, true, false);
+        let prefix = root.descendant_counts();
+        assert!(matches!(
+            root.try_merge_descendant_cutoff(visible.clone(), Some(&first_checkpoint), &forwarded),
+            Err(DescendantMergeError::Invalid(_))
+        ));
+        assert!(matches!(
+            root.try_merge_forwarded_descendant_cutoff(visible, Some(&first_checkpoint), &forwarded),
+            Err(DescendantMergeError::CallCut(actual))
+                if actual.evaluations == 4 && actual.selected_infections == 2
+        ));
+        assert!(root.call_cut_clocked());
+        assert_eq!(root.descendant_counts(), prefix);
+    }
+
+    #[test]
+    fn forwarded_cutoffs_reject_impossible_visible_counts_and_uncharged_prefixes() {
+        let cut = child_cut();
+        let mut parent = switch();
+        parent
+            .enable_call_budget(cut.key.clone(), Some(budget(cut.key.clone(), cut.limit)))
+            .unwrap();
+        parent.choose("todo.id", true, true);
+        let original = parent.descendant_counts();
+        let uncharged = batch([(ACTIVE, site(1, 1, 1))]);
+        let wrong_route = CallCut {
+            key: key("different"),
+            ..cut.clone()
+        };
+
+        for (current, previous, receipt) in [
+            (batch([(ACTIVE, site(3, 3, 3))]), None, &cut),
+            (batch([("todo.id", site(2, 0, 2))]), None, &cut),
+            (batch([(ACTIVE, site(4, 2, 2))]), None, &cut),
+            (uncharged.clone(), Some(&uncharged), &cut),
+            (batch([("todo.id", site(1, 0, 1))]), Some(&uncharged), &cut),
+            (uncharged.clone(), None, &wrong_route),
+        ] {
+            assert!(matches!(
+                parent.try_merge_forwarded_descendant_cutoff(current, previous, receipt),
+                Err(DescendantMergeError::Invalid(_))
+            ));
+        }
+
+        assert!(parent.call_cut().is_none());
+        assert_eq!(parent.descendant_counts(), original);
     }
 
     #[test]

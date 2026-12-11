@@ -508,6 +508,103 @@ test("A blocking child stops at its assigned limit even if the application catch
   }
 });
 
+test("A grandchild cutoff reaches the root through a blocking intermediate process", () => {
+  const output = mkdtempSync(join(tmpdir(), "tenkei-forwarded-descendant-"));
+  const plan = join(output, "plan.json");
+  const receipt = join(output, "receipt.json");
+  const aborted = join(output, "aborted");
+  const active = "todo.scan.stop";
+  const limit = 1025;
+  const setup = `
+    import assert from "node:assert/strict";
+    import { readFileSync } from "node:fs";
+    import {
+      createRuntimeMutationSwitch, withAutomaticDescendantCounts, withRuntimeCallBudget, withRuntimeDescendant,
+    } from ${JSON.stringify(new URL("./observation-capture.ts", import.meta.url).href)};
+    import * as wasm from ${JSON.stringify(pathToFileURL(resolve(directory, "tenkei.js")).href)};
+    await wasm.default({ module_or_path: readFileSync(${JSON.stringify(resolve(directory, "tenkei_bg.wasm"))}) });
+    const runtime = createRuntimeMutationSwitch(wasm);
+    const route = ${JSON.stringify(route)};
+  `;
+  const leaf = `${setup}
+    import { once } from "node:events";
+    import { parentPort } from "node:worker_threads";
+    assert.equal(process.env.TENKEI_ORACLE_CALL_CUT_FILE, undefined);
+    await withAutomaticDescendantCounts(runtime, () => {
+      if (process.env.TENKEI_NESTED_LEAF === "live-worker") {
+        for (let index = 0; index < 1024; index++) runtime.choose(${JSON.stringify(active)}, true, false);
+        return once(parentPort, "message");
+      }
+      for (;;) runtime.choose(${JSON.stringify(active)}, true, false);
+    });
+  `;
+  const middle = `${setup}
+    import { execFileSync } from "node:child_process";
+    import { once } from "node:events";
+    import { Worker } from "node:worker_threads";
+    import { writeFileSync } from "node:fs";
+    assert.equal(process.env.TENKEI_ORACLE_CALL_CUT_FILE, undefined);
+    const leaf = ${JSON.stringify(leaf)};
+    await withAutomaticDescendantCounts(runtime, () => {
+      runtime.choose("middle", true, true);
+      if (process.env.TENKEI_NESTED_LEAF === "live-worker") runtime.choose("middle", true, true);
+      return withRuntimeDescendant(runtime, route, (env, signal) => {
+        if (process.env.TENKEI_NESTED_LEAF === "process") {
+          return execFileSync(process.execPath, ["--input-type=module", "--eval", leaf], {
+            env, encoding: "utf8", timeout: 5000,
+          });
+        }
+        const worker = new Worker(new URL("data:text/javascript," + encodeURIComponent(leaf)), { env });
+        signal.addEventListener("abort", () => {
+          writeFileSync(${JSON.stringify(aborted)}, "stopped");
+          void worker.terminate();
+        }, { once: true });
+        return once(worker, "exit").then(([status]) => {
+          if (status !== 0) throw Object.assign(new Error("Worker failed"), { status });
+        });
+      });
+    });
+  `;
+
+  try {
+    writeFileSync(plan, JSON.stringify([{ key: route, active_site: active, limit }]));
+    for (const mode of ["process", "worker", "live-worker"]) {
+      const receiptFile = receipt + "." + mode;
+      const root = spawnSync(process.execPath, ["--input-type=module", "--eval", `${setup}
+        import { execFileSync } from "node:child_process";
+        withRuntimeCallBudget(runtime, route, () => {
+          runtime.choose("root", true, true);
+          withRuntimeDescendant(runtime, route, (env) => execFileSync(
+            process.execPath, ["--input-type=module", "--eval", ${JSON.stringify(middle)}],
+            { env, encoding: "utf8", timeout: 7000 },
+          ));
+        });
+        throw new Error("Expected root cutoff");
+      `], {
+        env: {
+          ...process.env, TENKEI_ORACLE_ACTIVE_MUTATION: active, TENKEI_NESTED_LEAF: mode,
+          TENKEI_ORACLE_CALL_BUDGET_FILE: plan, TENKEI_ORACLE_CALL_CUT_FILE: receiptFile,
+        },
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+      assert.ifError(root.error);
+      assert.equal(root.status, 87, root.stderr);
+      assert.deepEqual(JSON.parse(readFileSync(receiptFile, "utf8")), {
+        pid: root.pid,
+        cut: {
+          key: route, active_site: active, limit, evaluations: limit + 1,
+          selected_infections: limit - (mode === "live-worker" ? 3 : 2),
+        },
+        clocked: true,
+      });
+      if (mode === "live-worker") assert.equal(readFileSync(aborted, "utf8"), "stopped");
+    }
+  } finally {
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
 test("An automatic Worker checkpoint contributes while the application is waiting", async () => {
   const runtime = createRuntimeMutationSwitch(wasm);
   const child = `
@@ -558,7 +655,10 @@ test("An invalid or unattested child terminal record preserves the launch error"
   delete process.env.TENKEI_ORACLE_CALL_CUT_FILE;
   try {
     writeFileSync(plan, JSON.stringify([{ key: route, active_site: active, limit: 2 }]));
-    for (const mode of ["wrong-status", "missing", "bad-owner", "bad-count", "invalid-prefix"]) {
+    for (const mode of [
+      "wrong-status", "missing", "bad-owner", "bad-count", "invalid-prefix",
+      "bad-forwarded-marker", "unexplained-infections", "unexplained-non-infections",
+    ]) {
       const runtime = createRuntimeMutationSwitch(wasm);
       const originalError = Object.assign(new Error("child application error"), {
         status: mode === "wrong-status" ? 1 : 89,
@@ -569,10 +669,15 @@ test("An invalid or unattested child terminal record preserves the launch error"
           if (mode === "missing") throw originalError;
           const producer = { pid: process.pid, threadId: 0 };
           writeFileSync(join(directory, "producer.json"), JSON.stringify(producer));
-          const cut = { key: route, active_site: active, limit: 2, evaluations: 3, selected_infections: 2 };
-          const count = mode === "bad-count" ? 1 : 2;
+          const cut = {
+            key: route, active_site: active, limit: 2, evaluations: 3,
+            selected_infections: mode === "unexplained-infections" ? 0 : 2,
+          };
+          const count = mode === "bad-count" || mode.startsWith("unexplained-") ? 1 : 2;
           const counts = JSON.stringify({
-            active, sites: { [active]: { evaluations: count, infections: count, original_true: count } },
+            active, sites: { [active]: {
+              evaluations: count, infections: mode === "unexplained-non-infections" ? 0 : count, original_true: count,
+            } },
           });
           if (mode === "invalid-prefix") {
             writeFileSync(join(directory, "checkpoint-0000000000000000.json"), JSON.stringify({
@@ -582,6 +687,8 @@ test("An invalid or unattested child terminal record preserves the launch error"
           writeFileSync(join(directory, "counts.json"), JSON.stringify({
             owner: mode === "bad-owner" ? { ...owner, token: "another-launch" } : owner,
             producer, sequence: mode === "invalid-prefix" ? 1 : 0, counts, cut,
+            ...(mode.startsWith("unexplained-") ? { forwarded: true } : {}),
+            ...(mode === "bad-forwarded-marker" ? { forwarded: "true" } : {}),
           }));
           throw originalError;
         })), (error) => error === originalError);

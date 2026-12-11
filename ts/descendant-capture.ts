@@ -31,7 +31,8 @@ const parentVariables = new Set([
 
 type DescendantOwner = { token: string; key: ObservationRoute; active: string | null; limit?: number };
 type DescendantContext = { directory: string; owner: DescendantOwner };
-type DescendantReceipt = { owner: DescendantOwner; counts: string; cut?: RuntimeCallCutReceipt };
+type DescendantTermination = { cut: RuntimeCallCutReceipt; forwarded?: true };
+type DescendantReceipt = { owner: DescendantOwner; counts: string } & Partial<DescendantTermination>;
 type Producer = { pid: number; threadId: number };
 type JournalRecord = DescendantReceipt & { producer: Producer; sequence: number };
 type Telemetry = "captured" | "missing" | "invalid";
@@ -40,7 +41,7 @@ type MergeSnapshot = (counts: string, previous?: string) => void;
 type DescendantBudget = {
   limit: number;
   validateSnapshot: MergeSnapshot;
-  mergeCutoff(counts: string, previous: string | undefined, cut: RuntimeCallCutReceipt): void;
+  mergeCutoff(counts: string, previous: string | undefined, cut: RuntimeCallCutReceipt, forwarded?: true): void;
 };
 
 const producerFile = "producer.json";
@@ -101,6 +102,9 @@ function collector(context: DescendantContext, merge: MergeSnapshot) {
     const record = raw as Partial<JournalRecord> | null;
     if (typeof record?.counts !== "string" || !isDeepStrictEqual(record.owner, context.owner)) {
       throw new Error("Invalid descendant receipt");
+    }
+    if (record.forwarded !== undefined && (record.forwarded !== true || record.cut === undefined)) {
+      throw new Error("Invalid forwarded cutoff");
     }
     if (producer === undefined) {
       if (record.producer !== undefined || record.sequence !== undefined) throw new Error("Invalid legacy receipt");
@@ -195,7 +199,7 @@ function collector(context: DescendantContext, merge: MergeSnapshot) {
         prior = checkpoint.counts;
       }
       budget.validateSnapshot(terminal.counts, prior);
-      budget.mergeCutoff(terminal.counts, previous, cut);
+      budget.mergeCutoff(terminal.counts, previous, cut, terminal.forwarded);
     } catch (error) {
       if (error instanceof RuntimeCallCut) throw error;
     }
@@ -338,7 +342,7 @@ export function writeDescendantCounts(
   snapshot: () => string,
   final: boolean,
   context = readDescendantContext(),
-  cut?: RuntimeCallCutReceipt,
+  termination?: DescendantTermination,
 ): boolean {
   if (context === undefined) return false;
   try {
@@ -352,7 +356,7 @@ export function writeDescendantCounts(
       writers.set(directory, writer);
     }
     if (!isDeepStrictEqual(writer.owner, owner)) return false;
-    const record: JournalRecord = { owner, counts, producer, sequence: writer.sequence, cut };
+    const record: JournalRecord = { owner, counts, producer, sequence: writer.sequence, ...termination };
     publish(directory, final ? receiptName : checkpointName(writer.sequence), record);
     if (final) writers.delete(directory);
     else writer.sequence++;
