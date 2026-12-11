@@ -23,7 +23,11 @@ pub(super) enum Inputs {
         manifest: PathBuf,
         bindings: PathBuf,
     },
-    Discovered,
+    Discovered {
+        id: Option<String>,
+        file: Option<String>,
+        test: Option<String>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -130,7 +134,20 @@ fn plans(
 ) -> Result<Vec<Plan>, Failure> {
     let mut laws = match inputs {
         Inputs::Explicit { manifest, bindings } => explicit_laws(manifest, bindings)?,
-        Inputs::Discovered => super::law_discovery::discover(workspace)?,
+        Inputs::Discovered { id, file, test } => {
+            let mut laws = super::law_discovery::discover(workspace)?;
+            laws.retain(|law| {
+                id.as_ref().is_none_or(|id| &law.binding.law == id)
+                    && file
+                        .as_ref()
+                        .is_none_or(|file| law.file.as_ref() == Some(file))
+                    && test.as_ref().is_none_or(|test| &law.binding.test == test)
+            });
+            if laws.is_empty() {
+                return Err("no discovered laws match --law, --law-file, and --test-name".into());
+            }
+            laws
+        }
     };
     // Keep the original law-first ordering, with the source path breaking ties.
     laws.sort_by(|a, b| (&a.binding.law, &a.file).cmp(&(&b.binding.law, &b.file)));
@@ -504,7 +521,7 @@ pub(super) fn run(options: &Options, inputs: &Inputs) -> Result<i32, Failure> {
         laws.values()
             .any(|verdict| matches!(verdict, Verdict::TestUnavailable | Verdict::Timeout))
     });
-    let discovered = matches!(inputs, Inputs::Discovered);
+    let discovered = matches!(inputs, Inputs::Discovered { .. });
     let findings: Vec<_> = by_mutant
         .into_iter()
         .map(|(mutant, laws)| MutantReport::from_laws(mutant, laws, discovered))

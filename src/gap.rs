@@ -42,6 +42,8 @@ impl Options {
         let mut law = None;
         let mut manifest = None;
         let mut law_tests = None;
+        let mut law_file = None;
+        let mut test_name = None;
         let mut discover_laws = false;
         let mut cache = None;
         let mut cache_inputs = Vec::new();
@@ -76,6 +78,12 @@ impl Options {
                 }
                 "--law-tests" if law_tests.is_none() && !value.is_empty() => {
                     law_tests = Some(PathBuf::from(value));
+                }
+                "--law-file" if law_file.is_none() && !value.is_empty() => {
+                    law_file = Some(value.clone());
+                }
+                "--test-name" if test_name.is_none() && !value.is_empty() => {
+                    test_name = Some(value.clone());
                 }
                 "--law" if law.is_none() && !value.is_empty() => {
                     law = Some(value.clone());
@@ -112,12 +120,19 @@ impl Options {
             }
         }
         let output = output.ok_or("gap requires --output <new-directory>")?;
+        if !discover_laws && (law_file.is_some() || test_name.is_some()) {
+            return Err("--law-file and --test-name require --discover-laws".into());
+        }
         let law_baseline = match (&law, manifest, law_tests, discover_laws) {
             (None, Some(manifest), Some(bindings), false) if ownership.is_empty() => {
                 Some(law_baseline::Inputs::Explicit { manifest, bindings })
             }
-            (None, None, None, true) if ownership.is_empty() => {
-                Some(law_baseline::Inputs::Discovered)
+            (_, None, None, true) if ownership.is_empty() => {
+                Some(law_baseline::Inputs::Discovered {
+                    id: law.take(),
+                    file: law_file,
+                    test: test_name,
+                })
             }
             (Some(id), Some(path), None, false) if ownership.is_empty() => {
                 let registry: Registry = read_json(&path)?;

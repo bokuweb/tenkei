@@ -138,6 +138,7 @@ fn real_runner_discovers_library_and_nested_integration_registrations_without_js
     );
     let output = Command::new(env!("CARGO_BIN_EXE_tenkei"))
         .args(["gap", "--discover-laws", "--output", "gap"])
+        .env_remove("CARGO_TARGET_DIR")
         .env("CARGO_NET_OFFLINE", "true")
         .current_dir(root)
         .output()
@@ -235,6 +236,7 @@ fn real_runner_isolates_equal_ids_and_test_names_in_separate_source_files() {
             "--output",
             "gap",
         ])
+        .env_remove("CARGO_TARGET_DIR")
         .env("CARGO_NET_OFFLINE", "true")
         .current_dir(root)
         .output()
@@ -310,4 +312,55 @@ fn real_runner_isolates_equal_ids_and_test_names_in_separate_source_files() {
         second_failed["routed_evidence"][0]["route"]["name"],
         "second-history"
     );
+
+    let selected = Command::new(env!("CARGO_BIN_EXE_tenkei"))
+        .args([
+            "gap",
+            "--discover-laws",
+            "--law",
+            "demo.duplicate",
+            "--law-file",
+            "tests/first.rs",
+            "--test-name",
+            "verify",
+            "--require-reproducible",
+            "--output",
+            "selected-gap",
+        ])
+        .env_remove("CARGO_TARGET_DIR")
+        .env("CARGO_NET_OFFLINE", "true")
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        selected.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&selected.stderr),
+        String::from_utf8_lossy(&selected.stdout)
+    );
+    let selected: Value = serde_json::from_slice(&selected.stdout).unwrap();
+    assert_eq!(selected["laws"].as_array().unwrap().len(), 1);
+    assert_eq!(selected["laws"][0]["binding"], laws[0]["binding"]);
+    assert_eq!(
+        finding(&selected["findings"], "shared")["owners"],
+        json!([{"file": "tests/first.rs", "law": "demo.duplicate", "status": "caught"}])
+    );
+
+    let unmatched = Command::new(env!("CARGO_BIN_EXE_tenkei"))
+        .args([
+            "gap",
+            "--discover-laws",
+            "--test-name",
+            "other_test",
+            "--output",
+            "unmatched-gap",
+        ])
+        .env_remove("CARGO_TARGET_DIR")
+        .env("CARGO_NET_OFFLINE", "true")
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert_eq!(unmatched.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&unmatched.stderr).contains("no discovered laws match"));
+    assert!(!root.join("unmatched-gap").exists());
 }
