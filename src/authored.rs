@@ -1,3 +1,5 @@
+mod catalog;
+
 use std::{
     collections::BTreeSet,
     error::Error,
@@ -24,7 +26,7 @@ struct Mutation {
     after: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Verdict {
     Caught,
@@ -32,16 +34,19 @@ enum Verdict {
     UnattributedFailure,
     Timeout,
     BaselineFailed,
+    DoesNotApply,
+    NoMutants,
 }
 
 impl Verdict {
     fn exit(&self) -> i32 {
         match self {
             Self::Caught => 0,
-            Self::Survived => 1,
+            Self::Survived | Self::DoesNotApply => 1,
             Self::UnattributedFailure => 2,
             Self::Timeout => 3,
             Self::BaselineFailed => 4,
+            Self::NoMutants => 5,
         }
     }
 }
@@ -134,25 +139,86 @@ fn source_file(directory: &Path, file: &Path) -> Result<PathBuf, Box<dyn Error>>
     Ok(path)
 }
 
-fn mutate(directory: &Path, mutation: &Mutation) -> Result<(), Box<dyn Error>> {
-    if mutation.before.is_empty() || mutation.before == mutation.after {
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum NonApplication {
+    SourceMissing,
+    FragmentMissing,
+    FragmentRepeated,
+}
+
+#[derive(Serialize)]
+struct Site {
+    line: usize,
+    end_line: usize,
+    position: usize,
+}
+
+struct Replacement {
+    path: PathBuf,
+    updated: String,
+    site: Site,
+}
+
+fn prepare_replacement(
+    directory: &Path,
+    file: &Path,
+    before: &str,
+    after: &str,
+) -> Result<Result<Replacement, NonApplication>, Box<dyn Error>> {
+    if before.is_empty() || before == after {
         return Err("mutation must replace a nonempty, different source fragment".into());
     }
-    let source_path = source_file(directory, &mutation.file)?;
-    let source = fs::read_to_string(&source_path)?;
-    let mut locations = source.char_indices().filter_map(|(offset, _)| {
-        source[offset..]
-            .starts_with(&mutation.before)
-            .then_some(offset)
-    });
-    let offset = locations.next().ok_or("mutation fragment did not match")?;
+    let source_path = match source_file(directory, file) {
+        Ok(path) => path,
+        Err(error)
+            if error
+                .downcast_ref::<io::Error>()
+                .is_some_and(|error| error.kind() == io::ErrorKind::NotFound) =>
+        {
+            return Ok(Err(NonApplication::SourceMissing));
+        }
+        Err(error) => return Err(error),
+    };
+    let mut source = fs::read_to_string(&source_path)?;
+    let mut locations = source
+        .char_indices()
+        .filter_map(|(offset, _)| source[offset..].starts_with(before).then_some(offset));
+    let Some(offset) = locations.next() else {
+        return Ok(Err(NonApplication::FragmentMissing));
+    };
     if locations.next().is_some() {
-        return Err("mutation fragment matched more than once".into());
+        return Ok(Err(NonApplication::FragmentRepeated));
     }
-    let mut updated = source;
-    updated.replace_range(offset..offset + mutation.before.len(), &mutation.after);
-    fs::write(source_path, updated)?;
-    Ok(())
+    let line = source[..offset]
+        .bytes()
+        .filter(|byte| *byte == b'\n')
+        .count()
+        + 1;
+    let site = Site {
+        line,
+        end_line: line + before.bytes().filter(|byte| *byte == b'\n').count(),
+        position: source[..offset].encode_utf16().count(),
+    };
+    source.replace_range(offset..offset + before.len(), after);
+    Ok(Ok(Replacement {
+        path: source_path,
+        updated: source,
+        site,
+    }))
+}
+
+fn mutate(directory: &Path, mutation: &Mutation) -> Result<(), Box<dyn Error>> {
+    match prepare_replacement(directory, &mutation.file, &mutation.before, &mutation.after)? {
+        Ok(replacement) => Ok(fs::write(replacement.path, replacement.updated)?),
+        Err(NonApplication::SourceMissing) => {
+            Err("mutation file is missing in the archived checkout".into())
+        }
+        Err(NonApplication::FragmentMissing) => Err("mutation fragment did not match".into()),
+        Err(NonApplication::FragmentRepeated) => {
+            Err("mutation fragment matched more than once".into())
+        }
+    }
 }
 
 fn wait(child: &mut Child, timeout: Duration) -> io::Result<Run> {
@@ -237,6 +303,7 @@ fn read_evidence(logs: &Path, law: &str, routed: bool) -> Result<Evidence, Box<d
 enum Edit {
     Replacement(PathBuf),
     Patch { path: PathBuf, law: String },
+    Catalog { directory: PathBuf, law: String },
 }
 
 struct Options {
@@ -251,6 +318,7 @@ fn flags(args: &[String]) -> Result<Options, Box<dyn Error>> {
     let mut manifest = None;
     let mut mutation = None;
     let mut patch = None;
+    let mut catalog = None;
     let mut law = None;
     let mut output = None;
     let mut timeout = None;
@@ -269,6 +337,7 @@ fn flags(args: &[String]) -> Result<Options, Box<dyn Error>> {
             "--manifest" if manifest.is_none() => manifest = Some(value),
             "--mutation" if mutation.is_none() => mutation = Some(value),
             "--patch" if patch.is_none() => patch = Some(value),
+            "--catalog" if catalog.is_none() => catalog = Some(value),
             "--law" if law.is_none() => law = Some(value),
             "--output" if output.is_none() => output = Some(value),
             "--timeout-ms" if timeout.is_none() => {
@@ -281,13 +350,22 @@ fn flags(args: &[String]) -> Result<Options, Box<dyn Error>> {
             _ => return Err(format!("invalid authored-gap option: {flag}").into()),
         }
     }
-    let edit = match (mutation, patch, law) {
-        (Some(path), None, None) => Edit::Replacement(path.into()),
-        (None, Some(path), Some(law)) => Edit::Patch {
+    let edit = match (mutation, patch, catalog, law) {
+        (Some(path), None, None, None) => Edit::Replacement(path.into()),
+        (None, Some(path), None, Some(law)) => Edit::Patch {
             path: path.into(),
             law: law.clone(),
         },
-        _ => return Err("authored-gap requires --mutation or --patch with --law".into()),
+        (None, None, Some(directory), Some(law)) => Edit::Catalog {
+            directory: directory.into(),
+            law: law.clone(),
+        },
+        _ => {
+            return Err(
+                "authored-gap requires --mutation, --patch with --law, or --catalog with --law"
+                    .into(),
+            );
+        }
     };
     Ok(Options {
         manifest: manifest.ok_or("authored-gap requires --manifest")?.into(),
@@ -388,6 +466,62 @@ fn apply_patch(
     Ok(files)
 }
 
+struct TestRun<'a> {
+    command: &'a [String],
+    law: &'a str,
+    timeout: Duration,
+    require_reproducible: bool,
+}
+
+impl TestRun<'_> {
+    fn run(&self, directory: &Path, logs: &Path) -> Result<Run, Box<dyn Error>> {
+        execute(
+            self.command,
+            directory,
+            logs,
+            self.timeout,
+            self.require_reproducible,
+        )
+    }
+
+    fn baseline_passes(&self, directory: &Path, logs: &Path) -> Result<bool, Box<dyn Error>> {
+        match self.run(directory, logs)? {
+            Run::Finished(status) if status.success() => {
+                let evidence = read_evidence(logs, self.law, self.require_reproducible)?;
+                Ok(evidence.legacy.is_empty() && !evidence.reproducibly_detects(self.law))
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn evaluate(
+        &self,
+        directory: &Path,
+        logs: &Path,
+    ) -> Result<(Verdict, Evidence), Box<dyn Error>> {
+        let mut evidence = Evidence::default();
+        let verdict = match self.run(directory, logs)? {
+            Run::Finished(status) if status.success() => Verdict::Survived,
+            Run::Finished(status) if status.code().is_none() => Verdict::UnattributedFailure,
+            Run::Finished(_) => {
+                evidence = read_evidence(logs, self.law, self.require_reproducible)?;
+                let detected = if self.require_reproducible {
+                    evidence.reproducibly_detects(self.law)
+                } else {
+                    !evidence.legacy.is_empty()
+                };
+                if detected {
+                    Verdict::Caught
+                } else {
+                    Verdict::UnattributedFailure
+                }
+            }
+            Run::Timeout => Verdict::Timeout,
+        };
+        Ok((verdict, evidence))
+    }
+}
+
 pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let split = args
         .iter()
@@ -408,6 +542,24 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let revision = revision()?;
     let temporary = tempfile::tempdir()?;
     let scratch = temporary.path().canonicalize()?;
+    let edit = match edit {
+        Edit::Catalog { directory, law } => {
+            return catalog::run(
+                &directory,
+                &registry,
+                &scratch,
+                &revision,
+                &output,
+                TestRun {
+                    command,
+                    law: &law,
+                    timeout,
+                    require_reproducible,
+                },
+            );
+        }
+        _ => edit,
+    };
     let archive = scratch.join("source.tar");
     let baseline = scratch.join("baseline");
     let mutant = scratch.join("mutant");
@@ -428,46 +580,20 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
             let files = apply_patch(&mutant, &scratch, &path, &registry, &law)?;
             (law, files)
         }
+        Edit::Catalog { .. } => unreachable!("catalog dispatches before single mutation"),
     };
     fs::create_dir(&output)?;
 
-    let mut evidence = Evidence::default();
-    let baseline_logs = output.join("baseline");
-    let baseline_passed = match execute(
+    let runner = TestRun {
         command,
-        &baseline,
-        &baseline_logs,
+        law: &law,
         timeout,
         require_reproducible,
-    )? {
-        Run::Finished(status) if status.success() => {
-            let baseline = read_evidence(&baseline_logs, &law, require_reproducible)?;
-            baseline.legacy.is_empty() && !baseline.reproducibly_detects(&law)
-        }
-        _ => false,
     };
-    let verdict = if baseline_passed {
-        let logs = output.join("mutant");
-        match execute(command, &mutant, &logs, timeout, require_reproducible)? {
-            Run::Finished(status) if status.success() => Verdict::Survived,
-            Run::Finished(status) if status.code().is_none() => Verdict::UnattributedFailure,
-            Run::Finished(_) => {
-                evidence = read_evidence(&logs, &law, require_reproducible)?;
-                let detected = if require_reproducible {
-                    evidence.reproducibly_detects(&law)
-                } else {
-                    !evidence.legacy.is_empty()
-                };
-                if detected {
-                    Verdict::Caught
-                } else {
-                    Verdict::UnattributedFailure
-                }
-            }
-            Run::Timeout => Verdict::Timeout,
-        }
+    let (verdict, evidence) = if runner.baseline_passes(&baseline, &output.join("baseline"))? {
+        runner.evaluate(&mutant, &output.join("mutant"))?
     } else {
-        Verdict::BaselineFailed
+        (Verdict::BaselineFailed, Evidence::default())
     };
     let exit = verdict.exit();
     let report = Report {

@@ -299,3 +299,263 @@ fn strict_authored_gap_requires_a_reproducible_route_from_the_named_law() {
     let random = assert_verdict(run(&mutant_only(&record)), 2, "unattributed_failure");
     assert_eq!(random["routed_evidence"], json!([record]));
 }
+
+fn catalog_entry(id: &str, source: &str, find: &str, replace: &str) -> Value {
+    json!({
+        "id": id, "source": source, "find": find, "replace": replace,
+        "intent": "exercise original behavior", "author": "reviewer"
+    })
+}
+
+fn catalog(root: &Path, files: &[(&str, Value)], extra_flags: &[&str]) -> Output {
+    let directory = root.join("catalog");
+    fs::create_dir(&directory).unwrap();
+    for (file, entries) in files {
+        fs::write(directory.join(file), entries.to_string()).unwrap();
+    }
+    let mut flags = vec!["--catalog", "catalog", "--law", "todo.unique_ids"];
+    flags.extend(extra_flags);
+    invoke(root, &flags, "5000")
+}
+
+#[test]
+fn authored_catalog_runs_applicable_mutants_in_fresh_checkouts_and_reports_stale_entries() {
+    let root = fixture(
+        r#"
+if [ -f run-count ]; then exit 88; fi
+touch run-count
+printf '%s/%s\n' "$(cat rule.rs)" "$(cat second.rs)"
+if [ "$(cat rule.rs)" = accept ]; then
+    [ "$(cat second.rs)" = on ] || exit 87
+    printf '%s\n' 'TENKEI_ORACLE_VIOLATION {"law":"todo.unique_ids","checkpoint":"duplicate","path":"/status"}'
+    exit 1
+fi
+test "$(cat rule.rs)" = reject
+"#,
+    );
+    let output = catalog(
+        root.path(),
+        &[
+            ("z.json", catalog_entry("repeated", "rule.rs", "e", "u")),
+            (
+                "a.json",
+                json!([
+                    catalog_entry("review/duplicate", "rule.rs", "reject", "accept"),
+                    catalog_entry("survivor", "second.rs", "on", "off"),
+                    catalog_entry("stale", "second.rs", "missing text", "off")
+                ]),
+            ),
+            ("ignored.txt", json!("not an entry")),
+        ],
+        &[],
+    );
+    let report = assert_verdict(output, 1, "survived");
+    assert_eq!(report["baseline"], "passed");
+    assert_eq!(report["baseline_logs"], "baseline");
+    let results = report["mutants"].as_array().unwrap();
+    assert_eq!(results.len(), 4);
+    assert_eq!(results[0]["id"], "review/duplicate");
+    assert_eq!(results[0]["catalog_file"], "a.json");
+    assert_eq!(results[0]["intent"], "exercise original behavior");
+    assert_eq!(results[0]["author"], "reviewer");
+    assert_eq!(results[0]["source"], "rule.rs");
+    assert_eq!(
+        results[0]["site"],
+        json!({"line":1,"end_line":1,"position":0})
+    );
+    assert_eq!(results[0]["verdict"], "caught");
+    assert_eq!(results[0]["evidence"][0]["checkpoint"], "duplicate");
+    assert_eq!(results[1]["verdict"], "survived");
+    assert_eq!(results[2]["verdict"], "does_not_apply");
+    assert_eq!(results[2]["reason"], "fragment_missing");
+    assert_eq!(results[3]["reason"], "fragment_repeated");
+    assert!(results[2].get("logs").is_none());
+    for (logs, expected) in [
+        ("baseline", "reject/on\n"),
+        ("mutants/000001", "accept/on\n"),
+        ("mutants/000002", "reject/off\n"),
+    ] {
+        let log =
+            fs::read_to_string(root.path().join("report").join(logs).join("stdout.log")).unwrap();
+        assert!(log.starts_with(expected), "{log}");
+    }
+    assert_eq!(results[0]["logs"], "mutants/000001");
+    let saved: Value =
+        serde_json::from_reader(fs::File::open(root.path().join("report/report.json")).unwrap())
+            .unwrap();
+    assert_eq!(saved, report);
+    assert_eq!(
+        fs::read_to_string(root.path().join("rule.rs")).unwrap(),
+        "locally edited\n"
+    );
+    assert!(!root.path().join("run-count").exists());
+}
+
+#[test]
+fn catalog_validation_precedes_reporting_or_command_execution() {
+    for (catalog_files, diagnostic) in [
+        (
+            vec![
+                (
+                    "a.json",
+                    catalog_entry("same", "rule.rs", "reject", "accept"),
+                ),
+                ("b.json", catalog_entry("same", "second.rs", "on", "off")),
+            ],
+            "duplicate authored mutant id",
+        ),
+        (
+            vec![("bad.json", json!({"id": "missing fields"}))],
+            "invalid authored catalog entry",
+        ),
+        (
+            vec![(
+                "unknown.json",
+                catalog_entry("foreign", "check.sh", "exit", "yes"),
+            )],
+            "not owned",
+        ),
+    ] {
+        let root = fixture("exit 0\n");
+        let output = catalog(root.path(), &catalog_files, &[]);
+        assert_eq!(output.status.code(), Some(2));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(diagnostic), "{stderr}");
+        assert!(!root.path().join("report").exists());
+    }
+}
+
+#[test]
+fn catalog_reports_skipped_and_failed_baselines_without_judging_applicable_mutants() {
+    let stale = catalog_entry("repeated", "rule.rs", "not present", "accept");
+    let applicable = catalog_entry("valid", "rule.rs", "reject", "accept");
+    let root = fixture("exit 91\n");
+    let output = catalog(root.path(), &[("stale.json", stale.clone())], &[]);
+    let report = assert_verdict(output, 1, "does_not_apply");
+    assert_eq!(report["baseline"], "not_run");
+    assert!(!root.path().join("report/baseline").exists());
+
+    let root = fixture("exit 91\n");
+    let output = catalog(
+        root.path(),
+        &[("cases.json", json!([applicable, stale]))],
+        &[],
+    );
+    let report = assert_verdict(output, 4, "baseline_failed");
+    assert_eq!(report["baseline"], "failed");
+    assert_eq!(report["mutants"][0]["verdict"], "baseline_failed");
+    assert_eq!(report["mutants"][1]["verdict"], "does_not_apply");
+    assert!(!root.path().join("report/mutants").exists());
+}
+
+#[test]
+fn authored_catalog_preserves_routed_evidence_in_strict_mode() {
+    let routed = RoutedLawEvidence {
+        test: "rejects_duplicate".into(),
+        route: HistoryRoute::FixedSeed { seed: 42 },
+        kind: EvidenceKind::Behavior,
+        witness: LawEvidence {
+            law: "todo.unique_ids".into(),
+            checkpoint: "duplicate".into(),
+            path: "/status".into(),
+        },
+    };
+    let root = fixture(&format!(
+        "test \"$RUST_TEST_NOCAPTURE\" = 1 || exit 91\nif [ \"$(cat rule.rs)\" = reject ]; then exit 0; fi\nprintf '%s\\n' '{routed}'\nexit 1\n"
+    ));
+    let report = assert_verdict(
+        catalog(
+            root.path(),
+            &[(
+                "valid.json",
+                catalog_entry("valid", "rule.rs", "reject", "accept"),
+            )],
+            &["--require-reproducible"],
+        ),
+        0,
+        "caught",
+    );
+    assert_eq!(report["mutants"][0]["routed_evidence"], json!([routed]));
+}
+
+#[test]
+fn a_catalog_reports_per_mutant_runner_errors_without_discarding_other_results() {
+    let root = fixture(
+        r#"
+if [ "$(cat rule.rs)" = accept ]; then
+    printf '%s\n' 'TENKEI_ORACLE_VIOLATION {malformed'
+    exit 1
+fi
+if [ "$(cat second.rs)" = off ]; then
+    printf '%s\n' 'TENKEI_ORACLE_VIOLATION {"law":"todo.unique_ids","checkpoint":"duplicate","path":"/status"}'
+    exit 1
+fi
+exit 0
+"#,
+    );
+    let report = assert_verdict(
+        catalog(
+            root.path(),
+            &[(
+                "review.json",
+                json!([
+                    catalog_entry("broken-test", "rule.rs", "reject", "accept"),
+                    catalog_entry("detectable", "second.rs", "on", "off")
+                ]),
+            )],
+            &[],
+        ),
+        2,
+        "unattributed_failure",
+    );
+    assert_eq!(report["mutants"][0]["verdict"], "unattributed_failure");
+    assert!(
+        report["mutants"][0]["diagnostic"]
+            .as_str()
+            .unwrap()
+            .contains("line 1")
+    );
+    assert_eq!(report["mutants"][1]["verdict"], "caught");
+}
+
+#[test]
+fn catalog_retains_results_when_a_test_leaves_a_restricted_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = fixture(
+        r#"
+if [ "$(cat rule.rs)" = accept ]; then
+    mkdir private
+    touch private/data
+    chmod 000 private
+    printf '%s\n' "$PWD/private"
+    printf '%s\n' 'TENKEI_ORACLE_VIOLATION {"law":"todo.unique_ids","checkpoint":"duplicate","path":"/status"}'
+    exit 1
+fi
+exit 0
+"#,
+    );
+    let output = catalog(
+        root.path(),
+        &[(
+            "cases.json",
+            json!([
+                catalog_entry("restricted", "rule.rs", "reject", "accept"),
+                catalog_entry("next", "second.rs", "on", "off")
+            ]),
+        )],
+        &[],
+    );
+    let first_log = root.path().join("report/mutants/000001/stdout.log");
+    let log = fs::read_to_string(first_log).unwrap();
+    let restricted = Path::new(log.lines().next().unwrap());
+    if restricted.exists() {
+        // Let the regression leave no temporary state even on an unprivileged host.
+        fs::set_permissions(restricted, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(restricted.parent().unwrap().parent().unwrap()).unwrap();
+    }
+    let report = assert_verdict(output, 1, "survived");
+    assert_eq!(report["mutants"][0]["verdict"], "caught");
+    assert_eq!(report["mutants"][1]["verdict"], "survived");
+    assert!(root.path().join("report/report.json").is_file());
+}
