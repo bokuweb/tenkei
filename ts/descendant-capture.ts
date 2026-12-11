@@ -8,6 +8,7 @@ import * as timers from "node:timers";
 import { isDeepStrictEqual, types } from "node:util";
 import { threadId } from "node:worker_threads";
 
+import { ESM_DESCENDANT_PRELOAD_ENV } from "./esm-descendant-environment.ts";
 import { RuntimeCallCut } from "./mutation.ts";
 import type { RuntimeCallCutReceipt } from "./mutation.ts";
 import { withoutNodeProgressTracking } from "./node-progress.ts";
@@ -21,6 +22,7 @@ export const DESCENDANT_CALL_CUT_EXIT_CODE = 89;
 const parentVariables = new Set([
   activeVariable,
   contextVariable,
+  ESM_DESCENDANT_PRELOAD_ENV,
   "TENKEI_ORACLE_RUNTIME_FILE",
   "TENKEI_ORACLE_OBSERVATIONS_FILE",
   "TENKEI_ORACLE_CALL_BUDGET_FILE",
@@ -317,8 +319,8 @@ function validObservationRoute(key: unknown): key is ObservationRoute {
   }
 }
 
-export function readDescendantContext(): DescendantContext | undefined {
-  const source = process.env[contextVariable];
+export function readDescendantContext(environment = process.env): DescendantContext | undefined {
+  const source = environment[contextVariable];
   if (source === undefined) return undefined;
   try {
     const context = JSON.parse(source) as Partial<DescendantContext> | null;

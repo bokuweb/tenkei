@@ -18,7 +18,7 @@ sh ./scripts/check-instrument.sh
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
-node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts
+node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts
 
 replay_both() {
   "$binary" "$1"
@@ -60,7 +60,7 @@ campaign_driver="$CARGO_TARGET_DIR/debug/examples/campaign"
   "$binary" --runtime > "$scratch/runtime-rust.json"
 "$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-wasm" -- \
   node examples/todo-runtime.ts "$wasm_dir" > "$scratch/runtime-wasm.json"
-for descendant in child-process worker worker-stream esm-child esm-worker; do
+for descendant in child-process worker worker-stream esm-child esm-worker preload-child preload-worker; do
   "$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-$descendant" -- \
     node examples/todo-runtime.ts "$wasm_dir" "--$descendant" > "$scratch/runtime-$descendant.json"
 done
@@ -81,7 +81,7 @@ for (const mode of ["child-process", "worker", "worker-stream"]) {
   assert.equal(remote.verdict, "passed");
   assert.deepEqual(remote.mutants, read("wasm", "report.json").mutants);
 }
-for (const mode of ["esm-child", "esm-worker"]) {
+for (const mode of ["esm-child", "esm-worker", "preload-child", "preload-worker"]) {
   for (const run of ["clean", "clean-repeat", "mutant-1"]) {
     const local = read("wasm", `${run}/runtime.ndjson`);
     const remote = read(mode, `${run}/runtime.ndjson`);

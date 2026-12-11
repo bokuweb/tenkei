@@ -638,6 +638,24 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-
 
 対象モジュールの `import.meta.url` には、呼び出しごとのキャッシュを区別するクエリが付きます。既にキャッシュされた対象外モジュールの静的 import はそのまま使われるため、対象を直接 import するか、例のように新しい子プロセスや Worker で実行します。指定した対象がスコープ内で読み込まれなかった場合はエラーが返ります。 [Todo の実行例](examples/todo-runtime.ts) · [Node.js のモジュールフック](https://nodejs.org/api/module.html#moduleregisterhooksoptions)
 
+### Node.js の起動時に計測を有効にする
+
+子のエントリーポイントが静的に import する ESM を計測するときは、親で `withPreloadedEsmDescendant(runtime, key, plan, launch)` を使います。`plan` に `wasmDirectory` と前節の `targets` を指定します。`launch(env, signal, execArgv)` で受け取った `env` を子に渡すと、その `NODE_OPTIONS` に追加したプリロードがエントリーポイントより先に実行されます。Worker にはこの環境と起動引数を渡します。Wasm とソースの相対パスは親の作業ディレクトリで解決されます。子のソースに Tenkei の import を追加する必要はありません。
+
+```sh
+npm ci
+cargo build --locked --bin tenkei
+./scripts/build-wasm.sh
+target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-preload-child -- \
+  node examples/todo-runtime.ts target/tenkei-wasm --preload-child
+target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-preload-worker -- \
+  node examples/todo-runtime.ts target/tenkei-wasm --preload-worker
+```
+
+子の Todo エントリーポイントは Todo 実装を静的に import して操作を再生します。親で Wasm が観測値を比較し、両方の `report.json` で `todo.unique_ids` の変異を検出します。 [子の再生コード](examples/todo-replay-child.ts) · [親側の起動コード](examples/todo-runtime.ts)
+
+子プロセスには `{ env }` を渡し、Worker には `{ env, execArgv: [...execArgv] }` を渡します。親は子の終了を待ってから計数を取り込みます。Node.js の終了イベントで計数を確定するため、その後に呼ばれるアプリの終了リスナーでは計測と変異が無効になります。指定したモジュールが読み込まれずに正常終了しようとした場合は、計測エラーになります。計測の設定は一回の子の起動で消費されます。さらに下のプロセスや Worker が同じプリロード引数を引き継いでも、個別の起動設定がある場合に計測を開始します。 [Node.js の起動引数](https://nodejs.org/api/cli.html#--importmodule) · [Worker の起動オプション](https://nodejs.org/api/worker_threads.html#new-workerfilename-options)
+
 ### 同期起動する子にも比較回数の上限を適用する
 
 子側の処理を `withAutomaticDescendantCounts(runtime, run)` で囲むと、計測された比較1,024回ごとと処理の完了時に計数を公開します。起動ごとに新しい変異スイッチを一つ使ってください。子は自身の比較で上限を超えた場合も、さらに下の子から検証済みの打ち切りを受け取った場合も、終端証跡を親へ渡します。親の経路を `withRuntimeCallBudget` で実行すると、ランナーが許可した上限を子にも渡します。親が `execFileSync` で待っている場合も、子は最初の上限超過で終了し、親は子の終了状態と証跡を照合してから、親の打ち切りを記録します。

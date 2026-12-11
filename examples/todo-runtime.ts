@@ -9,6 +9,7 @@ import {
   captureRuntimeDescendantCounts, captureRuntimeEvidence, checkpointRuntimeDescendantCounts,
   createRuntimeMutationSwitch, withAutomaticDescendantCounts, withRuntimeCallBudget, withRuntimeDescendant,
 } from "../ts/observation-capture.ts";
+import { withPreloadedEsmDescendant } from "../ts/esm-descendant-plan.ts";
 import type { Json, Mismatch, Step } from "../ts/index.ts";
 import { RUNTIME_VIOLATION_EXIT_CODE } from "../ts/mutation.ts";
 import type { ObservationRoute } from "../ts/observation.ts";
@@ -28,14 +29,15 @@ const site = "todo.duplicate.skip";
 const advanceSite = "todo.replay.advance";
 const childMode = process.argv[3];
 const instrumented = childMode === "--descendant-esm" || workerData?.mode === "--esm-worker";
-const todoModule = new URL("./todo.ts", import.meta.url);
+const replayChild = new URL("./todo-replay-child.ts", import.meta.url);
+const todoTargets = [{
+  path: fileURLToPath(new URL("./todo.ts", import.meta.url)),
+  sites: [{ id: site, line: 47, column: 59 }],
+}];
 
 async function replayInstrumented(runtime: ReturnType<typeof createRuntimeMutationSwitch>): Promise<Json[]> {
   const { withInstrumentedEsm } = await import("../ts/esm-instrumentation.ts");
-  return withInstrumentedEsm(runtime, [{
-    path: fileURLToPath(todoModule),
-    sites: [{ id: site, line: 47, column: 59 }],
-  }], async () => {
+  return withInstrumentedEsm(runtime, todoTargets, async () => {
     const { TodoApp } = await import("./todo.ts");
     const app = new TodoApp();
     return steps.map(({ command }) => app.dispatch(command));
@@ -83,10 +85,13 @@ function replayLoopInDescendant(runtime: ReturnType<typeof createRuntimeMutation
 function replayInWorker(
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
-  mode: "--worker" | "--worker-stream" | "--esm-worker",
+  mode: "--worker" | "--worker-stream" | "--esm-worker" | "--preload-worker",
   runtime: ReturnType<typeof createRuntimeMutationSwitch>,
+  execArgv: readonly string[] = [],
 ): Promise<Json[]> {
-  const worker = new Worker(new URL(import.meta.url), { workerData: { directory, mode }, env, execArgv: [] });
+  const worker = mode === "--preload-worker"
+    ? new Worker(replayChild, { workerData: steps.map(({ command }) => command), env, execArgv: [...execArgv] })
+    : new Worker(new URL(import.meta.url), { workerData: { directory, mode }, env, execArgv: [] });
   return new Promise((fulfilled, rejected) => {
     let observations: Json[] | undefined;
     let checkpoint: ReturnType<typeof setInterval> | undefined;
@@ -155,6 +160,18 @@ try {
         runtime.choose("todo.replay.relay", true, true);
         return replayLoopInDescendant(runtime, "--descendant-chain");
       });
+    } else if (mode === "--preload-child" || mode === "--preload-worker") {
+      const result = await withPreloadedEsmDescendant(runtime, key, { wasmDirectory: directory, targets: todoTargets },
+        (env, signal, execArgv) => {
+          if (mode === "--preload-worker") return replayInWorker(env, signal, mode, runtime, execArgv);
+          const commands = JSON.stringify(steps.map(({ command }) => command));
+          const output = execFileSync(process.execPath, [fileURLToPath(replayChild), commands], {
+            env, encoding: "utf8",
+          });
+          return JSON.parse(output) as Json[];
+        });
+      if (result.telemetry !== "captured") throw new Error(`Expected Todo preload telemetry, received ${result.telemetry}`);
+      actual = result.value;
     } else if (mode === "--worker" || mode === "--worker-stream" || mode === "--esm-worker"
         || mode === "--child-process" || mode === "--esm-child") {
       const result = mode === "--child-process" || mode === "--esm-child"

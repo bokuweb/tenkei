@@ -125,13 +125,13 @@ export function withRuntimeDescendant<T>(
   );
 }
 
-/** Publish this child's comparisons periodically and stop it at its authorized limit. */
-export function withAutomaticDescendantCounts<T>(runtime: RuntimeMutationSwitch, run: () => T): T {
+/** Start count capture before Node imports a descendant's entry point. */
+export function beginAutomaticDescendantCounts(runtime: RuntimeMutationSwitch) {
   const context = readDescendantContext();
-  if (context === undefined) return run();
+  if (context === undefined) return undefined;
   const { owner } = context;
   const state = runtime[runtimeClock];
-  if (state.active !== owner.active) return run();
+  if (state.active !== owner.active) return undefined;
   if (automaticOwners.has(owner.token)) {
     throw new Error("Automatic descendant capture requires one switch for its launch");
   }
@@ -142,9 +142,10 @@ export function withAutomaticDescendantCounts<T>(runtime: RuntimeMutationSwitch,
   }
   automaticOwners.add(owner.token);
   state.automatic = { context, calls: 0 };
+  const discard = () => { state.automatic = undefined; };
   const fail = (error: unknown): never => {
     const forwardedCut = state.automatic?.forwardedCut;
-    state.automatic = undefined;
+    discard();
     if (forwardedCut !== undefined && error === forwardedCut &&
       writeDescendantCounts(runtime.completedDescendantCounts, true, context, {
         cut: forwardedCut.receipt, forwarded: true,
@@ -153,17 +154,27 @@ export function withAutomaticDescendantCounts<T>(runtime: RuntimeMutationSwitch,
     }
     throw error;
   };
-  const complete = <Value>(value: Value): Value => {
+  const complete = () => {
     if (state.automatic?.forwardedCut) return fail(state.automatic.forwardedCut);
-    state.automatic = undefined;
+    discard();
     writeDescendantCounts(runtime.descendantCounts, true, context);
+  };
+  return { complete, discard, fail };
+}
+
+/** Publish this child's comparisons periodically and stop it at its authorized limit. */
+export function withAutomaticDescendantCounts<T>(runtime: RuntimeMutationSwitch, run: () => T): T {
+  const capture = beginAutomaticDescendantCounts(runtime);
+  if (capture === undefined) return run();
+  const complete = <Value>(value: Value): Value => {
+    capture.complete();
     return value;
   };
   try {
     const result = run();
-    return types.isPromise(result) ? result.then(complete, fail) as T : complete(result);
+    return types.isPromise(result) ? result.then(complete, capture.fail) as T : complete(result);
   } catch (error) {
-    return fail(error);
+    return capture.fail(error);
   }
 }
 

@@ -17,12 +17,17 @@ type Scope = { id: string; runtime: Runtime; active: boolean };
 const currentScope = new AsyncLocalStorage<Scope>();
 const scopeParameter = "__tenkei_esm_scope";
 let nextScopeId = 0;
+let startupScope: Scope | undefined;
 
-export async function withInstrumentedEsm<T>(
+function activeScope(): Scope | undefined {
+  const scoped = currentScope.getStore();
+  return scoped?.active ? scoped : startupScope;
+}
+
+function registerEsmInstrumentation(
   runtime: Runtime,
   targets: readonly EsmInstrumentationTarget[],
-  run: () => T,
-): Promise<Awaited<T>> {
+) {
   const byPath = new Map<string, readonly EsmComparisonSite[]>();
   const declared = new Set<string>();
   for (const target of targets) {
@@ -41,7 +46,7 @@ export async function withInstrumentedEsm<T>(
   const helper = new URL("./esm-comparison-runtime.ts", import.meta.url);
   helper.searchParams.set(scopeParameter, scope.id);
   const selectedUrls = new Map<string, EsmInstrumentationTarget>();
-  const isCurrent = () => scope.active && currentScope.getStore() === scope;
+  const isCurrent = () => activeScope() === scope;
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
       const resolved = nextResolve(specifier, context);
@@ -82,13 +87,39 @@ export async function withInstrumentedEsm<T>(
     },
   });
 
+  return {
+    scope,
+    requireLoaded() {
+      if (unloaded.size) throw new Error(`ESM instrumentation targets did not load in this scope: ${[...unloaded].join(", ")}`);
+    },
+    close() {
+      scope.active = false;
+      if (startupScope === scope) startupScope = undefined;
+      hooks.deregister();
+    },
+  };
+}
+
+/** Enable instrumentation for an entry point that Node will import after a preload. */
+export function installEsmInstrumentation(runtime: Runtime, targets: readonly EsmInstrumentationTarget[]) {
+  if (startupScope !== undefined) throw new Error("Startup ESM instrumentation is already installed");
+  const layer = registerEsmInstrumentation(runtime, targets);
+  startupScope = layer.scope;
+  return { requireLoaded: layer.requireLoaded, close: layer.close };
+}
+
+export async function withInstrumentedEsm<T>(
+  runtime: Runtime,
+  targets: readonly EsmInstrumentationTarget[],
+  run: () => T,
+): Promise<Awaited<T>> {
+  const layer = registerEsmInstrumentation(runtime, targets);
   try {
-    const result = await currentScope.run(scope, run);
-    if (unloaded.size) throw new Error(`ESM instrumentation targets did not load in this scope: ${[...unloaded].join(", ")}`);
+    const result = await currentScope.run(layer.scope, run);
+    layer.requireLoaded();
     return result;
   } finally {
-    scope.active = false;
-    hooks.deregister();
+    layer.close();
   }
 }
 
@@ -111,8 +142,8 @@ export function bindEsmComparison(url: string) {
   const scopeId = new URL(url).searchParams.get(scopeParameter);
   return (site: string, operator: Comparison, left: unknown, right: unknown): boolean => {
     const original = compare[operator](left, right);
-    const scope = currentScope.getStore();
-    if (!scope?.active || scope.id !== scopeId) return original;
+    const scope = activeScope();
+    if (scope === undefined || scope.id !== scopeId) return original;
     if (operator === "===" || operator === "!==") return scope.runtime.choose(site, original, !original);
     // Object coercion can run application code. Preserve its original effects and result.
     const replacement = hasCoercion(left) || hasCoercion(right)
