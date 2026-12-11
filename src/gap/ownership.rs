@@ -214,6 +214,20 @@ impl WorkspaceInputs {
             .collect()
     }
 
+    pub(super) fn test_source_id(&self, canonical: &Path) -> Result<String, Failure> {
+        let relative = canonical.strip_prefix(&self.root)?;
+        let mut components = Vec::new();
+        for component in relative.components() {
+            components.push(component.as_os_str().to_str().ok_or_else(|| {
+                format!(
+                    "Rust test source path is not UTF-8: {}",
+                    canonical.display()
+                )
+            })?);
+        }
+        Ok(components.join("/"))
+    }
+
     pub(super) fn read_test_source(
         &mut self,
         package: &str,

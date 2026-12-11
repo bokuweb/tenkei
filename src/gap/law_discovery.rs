@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     error::Error,
     path::{Path, PathBuf},
 };
@@ -15,7 +15,7 @@ use syn::{
 use tenkei::registry::{Law, Registry};
 
 use super::{
-    law_baseline::Binding,
+    law_baseline::{Binding, RegisteredLaw},
     ownership::{ModuleChild, TestTarget, WorkspaceInputs, module_child},
 };
 
@@ -81,11 +81,9 @@ impl Parse for Registration {
     }
 }
 
-pub(super) fn discover(
-    workspace: &mut WorkspaceInputs,
-) -> Result<(Registry, Vec<Binding>), Failure> {
-    let mut registry = Registry::default();
-    let mut bindings = Vec::new();
+pub(super) fn discover(workspace: &mut WorkspaceInputs) -> Result<Vec<RegisteredLaw>, Failure> {
+    let mut registries = BTreeMap::new();
+    let mut laws = Vec::new();
     for target in workspace.test_targets() {
         let directory = target
             .source
@@ -95,26 +93,31 @@ pub(super) fn discover(
         let mut scanner = Scanner {
             workspace,
             target: &target,
-            registry: &mut registry,
-            bindings: &mut bindings,
+            registries: &mut registries,
+            laws: &mut laws,
             ancestors: BTreeSet::new(),
             registered: BTreeSet::new(),
         };
         scanner.file(&target.source, &[], &directory)?;
     }
-    if bindings.is_empty() {
+    if laws.is_empty() {
         return Err("no native law tests found; register a module-scope tenkei::oracle_test! in a Cargo library or integration test".into());
     }
-    Ok((registry, bindings))
+    Ok(laws)
 }
 
 struct Scanner<'a> {
     workspace: &'a mut WorkspaceInputs,
     target: &'a TestTarget,
-    registry: &'a mut Registry,
-    bindings: &'a mut Vec<Binding>,
+    registries: &'a mut BTreeMap<String, Registry>,
+    laws: &'a mut Vec<RegisteredLaw>,
     ancestors: BTreeSet<PathBuf>,
     registered: BTreeSet<String>,
+}
+
+struct Source<'a> {
+    path: &'a Path,
+    id: String,
 }
 
 // A relative `tenkei::...` path can refer to an ordinary local module or
@@ -156,14 +159,18 @@ impl Scanner<'_> {
             return Ok(());
         }
         let parent = path.parent().ok_or("Rust test source has no parent")?;
-        self.items(path, modules, directory, parent, &source.items)?;
+        let file = Source {
+            path,
+            id: self.workspace.test_source_id(&canonical)?,
+        };
+        self.items(&file, modules, directory, parent, &source.items)?;
         self.ancestors.remove(&canonical);
         Ok(())
     }
 
     fn items(
         &mut self,
-        source: &Path,
+        source: &Source<'_>,
         modules: &[String],
         directory: &Path,
         path_directory: &Path,
@@ -178,7 +185,8 @@ impl Scanner<'_> {
                         && item.mac.path.segments[1].ident == "oracle_test"
                         && (!shadowed || item.mac.path.leading_colon.is_some()) =>
                 {
-                    let location = || format!("{}:{}", source.display(), item.span().start().line);
+                    let location =
+                        || format!("{}:{}", source.path.display(), item.span().start().line);
                     let registration: Registration =
                         syn::parse2(item.mac.tokens.clone()).map_err(|error| {
                             format!("{}: invalid oracle test registration: {error}", location())
@@ -190,14 +198,19 @@ impl Scanner<'_> {
                         );
                     }
                     let id = registration.law.id.clone();
-                    self.registry
+                    let registry = self.registries.entry(source.id.clone()).or_default();
+                    registry
                         .register(registration.law)
                         .map_err(|error| format!("{}: {error}", location()))?;
-                    self.bindings.push(Binding {
-                        law: id,
-                        package: self.target.package.clone(),
-                        target: self.target.target.clone(),
-                        test,
+                    self.laws.push(RegisteredLaw {
+                        file: Some(source.id.clone()),
+                        owns: registry.get(&id)?.owns.clone(),
+                        binding: Binding {
+                            law: id,
+                            package: self.target.package.clone(),
+                            target: self.target.target.clone(),
+                            test,
+                        },
                     });
                 }
                 Item::Mod(module) => {

@@ -103,6 +103,7 @@ fn real_runner_isolates_failed_and_unselected_laws_in_the_same_libtest_target() 
     assert_eq!(laws[0]["baseline"], "failed");
     assert_eq!(laws[1]["baseline"], "passed");
     assert_eq!(laws[2]["baseline"], "test_unavailable");
+    assert!(laws.iter().all(|law| law["binding"].get("file").is_none()));
     assert!(Path::new(laws[1]["baseline_log"].as_str().unwrap()).is_file());
 
     let findings = report["findings"].as_array().unwrap();
@@ -125,6 +126,11 @@ fn real_runner_isolates_failed_and_unselected_laws_in_the_same_libtest_target() 
         json!({"demo.broken":"blocked", "demo.health":"caught"})
     );
     assert_eq!(candidate("unchecked")["status"], "blocked");
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding.get("owners").is_none())
+    );
 }
 
 #[test]

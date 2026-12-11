@@ -76,11 +76,51 @@ impl Binding {
     }
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+struct LawIdentity {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
+    law: String,
+}
+
+pub(super) struct RegisteredLaw {
+    pub file: Option<String>,
+    pub binding: Binding,
+    pub owns: Vec<String>,
+}
+
 struct Plan {
+    identity: LawIdentity,
     binding: Binding,
     resolved: ResolvedOwnership,
     mutants: BTreeSet<Mutant>,
     filter: bool,
+}
+
+fn explicit_laws(manifest: &Path, bindings: &Path) -> Result<Vec<RegisteredLaw>, Failure> {
+    let mut bindings: Bindings = read_json(bindings)?;
+    let registry: Registry = read_json(manifest)?;
+    bindings.bindings.sort_by(|a, b| a.law.cmp(&b.law));
+    if bindings
+        .bindings
+        .windows(2)
+        .any(|pair| pair[0].law == pair[1].law)
+    {
+        return Err("law test bindings must contain one test per law".into());
+    }
+
+    bindings
+        .bindings
+        .into_iter()
+        .map(|binding| {
+            let owns = registry.get(&binding.law)?.owns.clone();
+            Ok(RegisteredLaw {
+                file: None,
+                binding,
+                owns,
+            })
+        })
+        .collect()
 }
 
 fn plans(
@@ -88,34 +128,40 @@ fn plans(
     inputs: &Inputs,
     workspace: &mut WorkspaceInputs,
 ) -> Result<Vec<Plan>, Failure> {
-    let (registry, mut bindings) = match inputs {
-        Inputs::Explicit { manifest, bindings } => {
-            let bindings: Bindings = read_json(bindings)?;
-            (read_json::<Registry>(manifest)?, bindings.bindings)
-        }
+    let mut laws = match inputs {
+        Inputs::Explicit { manifest, bindings } => explicit_laws(manifest, bindings)?,
         Inputs::Discovered => super::law_discovery::discover(workspace)?,
     };
-    bindings.sort_by(|a, b| a.law.cmp(&b.law));
-    if bindings.is_empty() {
+    // Keep the original law-first ordering, with the source path breaking ties.
+    laws.sort_by(|a, b| (&a.binding.law, &a.file).cmp(&(&b.binding.law, &b.file)));
+    if laws.is_empty() {
         return Err("law test bindings must select at least one law".into());
     }
-    if bindings.windows(2).any(|pair| pair[0].law == pair[1].law) {
-        return Err("law test bindings must contain one test per law".into());
-    }
 
-    bindings
-        .into_iter()
-        .map(|binding| {
+    laws.into_iter()
+        .map(|law| {
+            let RegisteredLaw {
+                file,
+                binding,
+                owns,
+            } = law;
+            let identity = LawIdentity {
+                file,
+                law: binding.law.clone(),
+            };
+            let law_label = || match &identity.file {
+                Some(file) => format!("{:?} in {file:?}", identity.law),
+                None => format!("{:?}", identity.law),
+            };
             if !binding.valid_names() {
                 return Err(format!(
-                    "invalid package, target, or exact test name for law {:?}",
-                    binding.law
+                    "invalid package, target, or exact test name for law {}",
+                    law_label()
                 )
                 .into());
             }
-            let law = registry.get(&binding.law)?;
             let mut ownership = Ownership::default();
-            for selector in &law.owns {
+            for selector in &owns {
                 ownership.insert_selector(selector)?;
             }
             workspace.include_test(&binding.package, binding.target.as_deref())?;
@@ -129,12 +175,14 @@ fn plans(
                 .any(|mutant| mutant.package != binding.package)
             {
                 return Err(format!(
-                    "law {:?} binds package {:?} but owns candidates in another Cargo package",
-                    binding.law, binding.package
+                    "law {} binds package {:?} but owns candidates in another Cargo package",
+                    law_label(),
+                    binding.package
                 )
                 .into());
             }
             Ok(Plan {
+                identity,
                 binding,
                 resolved,
                 mutants: discovered.owned,
@@ -274,22 +322,45 @@ fn evaluate(
 }
 
 #[derive(Serialize)]
-struct LawReport {
+struct ReportBinding {
+    #[serde(flatten)]
     binding: Binding,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
+}
+
+#[derive(Serialize)]
+struct LawReport {
+    binding: ReportBinding,
     baseline: LawBaseline,
     baseline_log: Option<PathBuf>,
     report: Report,
 }
 
 #[derive(Serialize)]
+struct OwnerVerdict {
+    #[serde(flatten)]
+    identity: LawIdentity,
+    status: Verdict,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum LawVerdicts {
+    Explicit { laws: BTreeMap<String, Verdict> },
+    Discovered { owners: Vec<OwnerVerdict> },
+}
+
+#[derive(Serialize)]
 struct MutantReport {
     mutant: Mutant,
     status: Verdict,
-    laws: BTreeMap<String, Verdict>,
+    #[serde(flatten)]
+    verdicts: LawVerdicts,
 }
 
 impl MutantReport {
-    fn from_laws(mutant: Mutant, laws: BTreeMap<String, Verdict>) -> Self {
+    fn from_laws(mutant: Mutant, laws: BTreeMap<LawIdentity, Verdict>, discovered: bool) -> Self {
         let status = [
             Verdict::Caught,
             Verdict::Timeout,
@@ -302,10 +373,25 @@ impl MutantReport {
         .into_iter()
         .find(|candidate| laws.values().any(|verdict| verdict == candidate))
         .expect("each planned mutant belongs to a law");
+        let verdicts = if discovered {
+            LawVerdicts::Discovered {
+                owners: laws
+                    .into_iter()
+                    .map(|(identity, status)| OwnerVerdict { identity, status })
+                    .collect(),
+            }
+        } else {
+            LawVerdicts::Explicit {
+                laws: laws
+                    .into_iter()
+                    .map(|(identity, status)| (identity.law, status))
+                    .collect(),
+            }
+        };
         Self {
             mutant,
             status,
-            laws,
+            verdicts,
         }
     }
 }
@@ -355,7 +441,7 @@ pub(super) fn run(options: &Options, inputs: &Inputs) -> Result<i32, Failure> {
     })?;
     let output = options.output.canonicalize()?;
     let mut laws = Vec::new();
-    let mut by_mutant = BTreeMap::<Mutant, BTreeMap<String, Verdict>>::new();
+    let mut by_mutant = BTreeMap::<Mutant, BTreeMap<LawIdentity, Verdict>>::new();
     for (index, plan) in plans.into_iter().enumerate() {
         let directory = output.join(format!("law-{}", index + 1));
         fs::create_dir(&directory)?;
@@ -388,40 +474,42 @@ pub(super) fn run(options: &Options, inputs: &Inputs) -> Result<i32, Failure> {
                 by_mutant
                     .entry(finding.mutant.clone())
                     .or_default()
-                    .insert(plan.binding.law.clone(), verdict);
+                    .insert(plan.identity.clone(), verdict);
             }
         } else {
             for mutant in plan.mutants {
                 by_mutant
                     .entry(mutant)
                     .or_default()
-                    .insert(plan.binding.law.clone(), Verdict::Blocked);
+                    .insert(plan.identity.clone(), Verdict::Blocked);
             }
         }
         laws.push(LawReport {
-            binding: plan.binding,
+            binding: ReportBinding {
+                binding: plan.binding,
+                file: plan.identity.file,
+            },
             baseline,
             baseline_log,
             report,
         });
     }
 
-    let findings: Vec<_> = by_mutant
-        .into_iter()
-        .map(|(mutant, laws)| MutantReport::from_laws(mutant, laws))
-        .collect();
-    let has = |verdict| findings.iter().any(|finding| finding.status == verdict);
     let provisional = laws.iter().any(|law| {
         !matches!(
             law.baseline,
             LawBaseline::Passed | LawBaseline::NoCandidates
         )
-    }) || findings.iter().any(|finding| {
-        finding
-            .laws
-            .values()
+    }) || by_mutant.values().any(|laws| {
+        laws.values()
             .any(|verdict| matches!(verdict, Verdict::TestUnavailable | Verdict::Timeout))
     });
+    let discovered = matches!(inputs, Inputs::Discovered);
+    let findings: Vec<_> = by_mutant
+        .into_iter()
+        .map(|(mutant, laws)| MutantReport::from_laws(mutant, laws, discovered))
+        .collect();
+    let has = |verdict| findings.iter().any(|finding| finding.status == verdict);
     let status = if has(Verdict::Timeout) {
         Status::Timeout
     } else if has(Verdict::TestUnavailable) {
