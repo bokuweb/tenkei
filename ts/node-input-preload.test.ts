@@ -412,3 +412,26 @@ test("replacing process.env makes observation incomplete", (t) => {
   `);
   assert.equal(entries.at(-2)?.kind, "incomplete");
 });
+
+test("module resolution captures the logical symlink and manifests before canonical load", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const { directory, put, run } = fixture(t);
+  mkdirSync(join(directory, "node_modules", "input-probe"), { recursive: true });
+  put("target.mjs", "export const target = true;");
+  symlinkSync("target.mjs", join(directory, "logical.mjs"));
+  const manifest = JSON.stringify({ exports: "./marker.mjs" });
+  put("node_modules/input-probe/package.json", manifest);
+  put("node_modules/input-probe/marker.mjs", "export const marker = true;");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { target } from "./logical.mjs";
+    import { marker } from "input-probe";
+    assert.ok(target && marker);
+  `);
+  assert.equal(entries.some(({ kind }) => kind === "incomplete"), false);
+  assert.ok(entries.some(({ source, path, digest }) =>
+    source === "lstat" && path === join(directory, "logical.mjs") && digest === sha("link\0target.mjs")));
+  assert.ok(entries.some(({ source, path, digest }) =>
+    source === undefined && path === join(directory, "node_modules/input-probe/package.json") && digest === sha(manifest)));
+});

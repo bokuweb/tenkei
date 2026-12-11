@@ -680,6 +680,22 @@ TENKEI_TODO_RUNTIME_TRACE=target/todo-inputs \
 
 `process.env` から参照された変数は、名前と値のハッシュを記録します。列挙された環境変数名の集合が変わると `env:*` を報告します。同じ環境で照合したあと、上の最後のコマンドで `TENKEI_TODO_RUNTIME_TRACE` の値をファイルパスに変えると、`changes` に `env:TENKEI_TODO_RUNTIME_TRACE` が出ます。子がランチャーと異なる環境を参照した場合も差分として扱います。Tenkei が起動時に設定する変数と `NODE_OPTIONS` は照合から除外します。
 
+### Node.js の検査結果を再利用する
+
+`--node-inputs` と `--node-cache <directory>` を指定すると、Tenkei は入力の証跡を照合して、正常に記録できたベースラインと変異実行を個別に再利用します。Todo の Worker 例を新しい出力先で二回実行します。
+
+```sh
+for run in first second; do
+  TENKEI_TODO_RUNTIME_TRACE=target/todo-inputs \
+    target/debug/tenkei runtime-gap --site todo.duplicate.skip \
+    --node-inputs ts/node-input-preload.ts --node-cache target/todo-node-cache \
+    --output "target/todo-cached-$run" -- \
+    "$(node -p 'process.execPath')" examples/todo-runtime.ts target/tenkei-wasm --preload-worker
+done
+```
+
+二回目の `report.json` の各実行に `cache: "hit"` が付き、照合に使った証跡も新しい出力先に入ります。ファイルや参照した環境変数が変わると、その入力に依存する実行をやり直します。コマンド、実行ファイル、プリロード、作業ディレクトリや検査計画もキャッシュの照合に含めます。記録が不完全な実行、打ち切り、タイムアウトは毎回実行します。記録より先に追加のローダーやプリロードを実行する Node.js 起動設定でも、毎回検査します。キャッシュは追跡対象の入力で結果が決まる検査に指定します。 [Node.js のプリロードの実行順序](https://nodejs.org/api/cli.html#--importmodule)
+
 ### 同期起動する子にも比較回数の上限を適用する
 
 子側の処理を `withAutomaticDescendantCounts(runtime, run)` で囲むと、計測された比較1,024回ごとと処理の完了時に計数を公開します。起動ごとに新しい変異スイッチを一つ使ってください。子は自身の比較で上限を超えた場合も、さらに下の子から検証済みの打ち切りを受け取った場合も、終端証跡を親へ渡します。親の経路を `withRuntimeCallBudget` で実行すると、ランナーが許可した上限を子にも渡します。親が `execFileSync` で待っている場合も、子は最初の上限超過で終了し、親は子の終了状態と証跡を照合してから、親の打ち切りを記録します。

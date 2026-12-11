@@ -18,7 +18,7 @@ sh ./scripts/check-instrument.sh
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
-node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts ts/node-input-preload.test.ts
+node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts ts/node-input-preload.test.ts ts/node-runtime-cache.test.ts
 
 replay_both() {
   "$binary" "$1"
@@ -104,13 +104,15 @@ for (const mode of ["esm-child", "esm-worker", "preload-child", "preload-worker"
 console.log("Todo child processes and Workers agree on the observations and report comparison counts.");
 JS
 input_directory="$scratch/todo-inputs"
+node_executable=$(node -p 'process.execPath')
 mkdir "$input_directory"
 input_trace="$input_directory/todo-input.itf.json"
 cp "$fixture" "$input_trace"
 for mode in preload-child preload-worker; do
   TENKEI_TODO_RUNTIME_TRACE="$input_directory" \
-    "$replay_cli" runtime-gap --node-inputs ts/node-input-preload.ts --site todo.duplicate.skip \
-    --output "$scratch/inputs-$mode" -- node examples/todo-runtime.ts "$wasm_dir" "--$mode" \
+    "$replay_cli" runtime-gap --node-inputs ts/node-input-preload.ts --node-cache "$scratch/todo-node-cache" \
+    --site todo.duplicate.skip --output "$scratch/inputs-$mode" -- \
+    "$node_executable" examples/todo-runtime.ts "$wasm_dir" "--$mode" \
     > "$scratch/inputs-$mode.json"
   TENKEI_TODO_RUNTIME_TRACE="$input_directory" \
     "$replay_cli" node-inputs "$scratch/inputs-$mode/clean/node-inputs.ndjson" > "$scratch/inputs-$mode-stable.json"
@@ -120,6 +122,10 @@ for mode in preload-child preload-worker; do
     > "$scratch/inputs-$mode-env.json" || input_status=$?
   test "$input_status" -eq 1
 done
+TENKEI_TODO_RUNTIME_TRACE="$input_directory" \
+  "$replay_cli" runtime-gap --node-inputs ts/node-input-preload.ts --node-cache "$scratch/todo-node-cache" \
+  --site todo.duplicate.skip --output "$scratch/inputs-reused" -- \
+  "$node_executable" examples/todo-runtime.ts "$wasm_dir" --preload-worker > "$scratch/inputs-reused.json"
 printf '\n' >> "$input_trace"
 for mode in preload-child preload-worker; do
   input_status=0
@@ -143,6 +149,11 @@ import { readFileSync, realpathSync } from "node:fs";
 
 const [scratch, trace, directory] = process.argv.slice(2);
 const read = (path) => JSON.parse(readFileSync(`${scratch}/${path}`, "utf8"));
+const reused = read("inputs-reused/report.json");
+assert.deepEqual(reused.baseline.map(({ cache }) => cache), ["hit", "hit"]);
+assert.equal(reused.mutants[0].run.cache, "hit");
+assert.equal(reused.mutants[0].verdict, "caught");
+assert.deepEqual(reused.mutants[0].evidence, read("inputs-preload-worker/report.json").mutants[0].evidence);
 for (const mode of ["preload-child", "preload-worker"]) {
   const report = read(`inputs-${mode}/report.json`);
   assert.equal(report.verdict, "passed");

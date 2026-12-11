@@ -7,6 +7,7 @@ import { types } from "node:util";
 import workers from "node:worker_threads";
 
 import { installEnvironmentCapture, type EnvironmentEntry } from "./node-input-env.ts";
+import { captureResolutionInputs } from "./node-input-resolution.ts";
 import { nodeInputTrackingEnabled } from "./node-input-scope.ts";
 
 const journalVariable = "TENKEI_ORACLE_NODE_INPUTS_FILE";
@@ -388,13 +389,39 @@ function installInputCapture(journal: string): void {
   fs.appendFile = wrap(fs.appendFile, (fn) => wrapCallback(fn, writeCapture(true)));
   fs.promises.appendFile = wrap(fs.promises.appendFile, (fn) => wrapPromise(fn, writeCapture(true)));
 
+  const resolutionInputs: Input[] = [];
+  const resolution = captureResolutionInputs((path, source) => {
+    const watched = watchedPath(path, source !== "lstat");
+    if (watched !== undefined) {
+      const snapshot = observe(watched, source, source === "dirs");
+      if (snapshot !== undefined) resolutionInputs.push(snapshot);
+    }
+  }, markIncomplete);
+  process.prependOnceListener("exit", () => {
+    for (const input of resolutionInputs) verify(input);
+  });
   registerHooks({
+    resolve(specifier, context, nextResolve) {
+      resolution.before(specifier, context);
+      let url: string | undefined;
+      try {
+        const result = nextResolve(specifier, context);
+        url = result.url;
+        return result;
+      } finally {
+        resolution.after(specifier, context, url);
+      }
+    },
     load(url, context, nextLoad) {
       const input = url.startsWith("file:") ? read(new URL(url)) : undefined;
       try { return nextLoad(url, context); } finally { verify(input); }
     },
   });
 
+  // These modules loaded before the file hooks. Their contents also govern the journal.
+  for (const module of [import.meta.url, "./node-input-env.ts", "./node-input-resolution.ts", "./node-input-scope.ts"]) {
+    read(new URL(module, import.meta.url));
+  }
   installWorkerPropagation(journal);
   installEnvironmentCapture(record, markIncomplete);
   syncBuiltinESMExports();

@@ -17,6 +17,7 @@ pub(crate) const JOURNAL: &str = "node-inputs.ndjson";
 const MAX_RECORD_BYTES: u64 = 256 * 1024;
 
 pub(crate) struct Preload {
+    path: PathBuf,
     flag: String,
 }
 
@@ -35,9 +36,12 @@ impl Preload {
                 "Node input preload path must be UTF-8",
             )
         })?;
-        Ok(Self {
-            flag: format!("--import={}", file_url(absolute)),
-        })
+        let flag = format!("--import={}", file_url(absolute));
+        Ok(Self { path, flag })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
     }
 
     pub(crate) fn configure(&self, command: &mut Command, journal: &Path) -> io::Result<()> {
@@ -105,6 +109,10 @@ pub(crate) struct Report {
 }
 
 impl Report {
+    pub(crate) fn stable(&self) -> bool {
+        self.status == Status::Stable
+    }
+
     fn unavailable(error: impl ToString) -> Self {
         Self {
             status: Status::Incomplete,
@@ -679,6 +687,14 @@ fn lost_path(journal: &Path) -> PathBuf {
     let mut lost = OsString::from(journal);
     lost.push(".lost");
     lost.into()
+}
+
+pub(crate) fn reusable(journal: &Path, pid: u32) -> bool {
+    read(journal).is_ok_and(|inputs| {
+        inputs.producers.get(&(pid, 0)) == Some(&false)
+            && !inputs.reads.is_empty()
+            && inputs.report().stable()
+    })
 }
 
 pub(crate) fn check(journal: &Path) -> Report {

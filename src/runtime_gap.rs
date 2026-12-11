@@ -1,3 +1,5 @@
+mod cache;
+
 use crate::node_inputs;
 
 use std::{
@@ -40,6 +42,7 @@ struct Options<'a> {
     timeout: Duration,
     command: &'a [String],
     node_inputs: Option<node_inputs::Preload>,
+    node_cache: Option<PathBuf>,
 }
 
 impl<'a> Options<'a> {
@@ -56,6 +59,7 @@ impl<'a> Options<'a> {
         let mut output = None;
         let mut timeout = None;
         let mut node_inputs = None;
+        let mut node_cache = None;
         for pair in args[..split].chunks(2) {
             let flag = &pair[0];
             let value = pair
@@ -78,6 +82,9 @@ impl<'a> Options<'a> {
                 "--node-inputs" if node_inputs.is_none() => {
                     node_inputs = Some(node_inputs::Preload::new(Path::new(value))?);
                 }
+                "--node-cache" if node_cache.is_none() => {
+                    node_cache = Some(PathBuf::from(value));
+                }
                 "--timeout-ms" if timeout.is_none() => {
                     let milliseconds = value.parse::<u64>()?;
                     if milliseconds == 0 {
@@ -91,12 +98,16 @@ impl<'a> Options<'a> {
         if sites.is_empty() {
             return Err("runtime-gap requires at least one --site".into());
         }
+        if node_cache.is_some() && node_inputs.is_none() {
+            return Err("runtime-gap --node-cache requires --node-inputs".into());
+        }
         Ok(Self {
             sites,
             output: output.ok_or("runtime-gap requires --output <fresh dir>")?,
             timeout: timeout.unwrap_or(Duration::from_millis(DEFAULT_TIMEOUT_MS)),
             command,
             node_inputs,
+            node_cache,
         })
     }
 }
@@ -122,6 +133,8 @@ struct RunReport {
     test_completion: Option<TestCompletion>,
     #[serde(skip_serializing_if = "Option::is_none")]
     node_inputs: Option<node_inputs::Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache: Option<CacheStatus>,
 }
 
 impl RunReport {
@@ -139,6 +152,13 @@ impl RunReport {
             Some(_) => false,
         }
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CacheStatus {
+    Hit,
+    Miss,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -182,6 +202,12 @@ impl Recorded {
 struct Run {
     report: RunReport,
     recorded: Recorded,
+    pending_cache: Option<PendingCache>,
+}
+
+struct PendingCache {
+    plan: Vec<u8>,
+    receipt: cache::Receipt,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -487,6 +513,8 @@ struct Runner<'a> {
     declared_sites: Option<&'a str>,
     law: Option<NamedLaw<'a>>,
     node_inputs: Option<&'a node_inputs::Preload>,
+    node_cache: Option<&'a cache::Cache>,
+    cache_requested: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -501,6 +529,65 @@ struct RunPlans {
     progress: Option<ProgressPlan>,
 }
 
+#[derive(Clone, Copy)]
+struct CompletedRun {
+    status: ProcessStatus,
+    exit_code: Option<i32>,
+    pid: u32,
+}
+
+impl CompletedRun {
+    fn new(completion: Completion, pid: u32) -> Self {
+        let (status, exit_code) = match completion {
+            Completion::TimedOut => (ProcessStatus::Timeout, None),
+            Completion::Exited(status) if status.success() => {
+                (ProcessStatus::Passed, status.code())
+            }
+            Completion::Exited(status) if status.code().is_some() => {
+                (ProcessStatus::Failed, status.code())
+            }
+            Completion::Exited(_) => (ProcessStatus::Terminated, None),
+        };
+        Self {
+            status,
+            exit_code,
+            pid,
+        }
+    }
+
+    fn cached(receipt: &cache::Receipt) -> Self {
+        Self {
+            status: if receipt.exit_code == 0 {
+                ProcessStatus::Passed
+            } else {
+                ProcessStatus::Failed
+            },
+            exit_code: Some(receipt.exit_code),
+            pid: receipt.pid,
+        }
+    }
+}
+
+fn cache_eligible(run: &Run, active: Option<&str>) -> bool {
+    if run.report.capture_error.is_some()
+        || run.recorded.capture.rows.is_empty()
+        || !run
+            .report
+            .node_inputs
+            .as_ref()
+            .is_some_and(node_inputs::Report::stable)
+    {
+        return false;
+    }
+    match run.report.exit_code {
+        Some(0) => run.report.passed() && run.recorded.evidence.is_empty(),
+        Some(code) if code == i32::from(RUNTIME_VIOLATION_EXIT_CODE) && active.is_some() => {
+            run.report.behavior_failed() && !run.recorded.evidence.is_empty()
+        }
+        _ => false,
+    }
+}
+
 fn execute(
     runner: &Runner<'_>,
     test: TestCommand<'_>,
@@ -509,6 +596,14 @@ fn execute(
     plans: &RunPlans,
 ) -> Result<Run, Box<dyn Error>> {
     let logs = runner.output.join(&directory);
+    let cache_plan = runner.node_cache.and_then(|_| plans.cache_key());
+    if let Some(site) = active
+        && let Some(plan) = &cache_plan
+        && let Some((run, staged)) = restore_run(runner, &directory, Some(site), plans, plan)
+        && fs::rename(staged.path(), &logs).is_ok()
+    {
+        return Ok(run);
+    }
     fs::create_dir(&logs)?;
     let mut command = Command::new(test.executable);
     command
@@ -564,14 +659,37 @@ fn execute(
         preload.configure(&mut command, &journal)?;
     }
     let (completion, pid) = process::run_with_id(&mut command, Some(runner.timeout))?;
-    let (status, exit_code) = match completion {
-        Completion::TimedOut => (ProcessStatus::Timeout, None),
-        Completion::Exited(status) if status.success() => (ProcessStatus::Passed, status.code()),
-        Completion::Exited(status) if status.code().is_some() => {
-            (ProcessStatus::Failed, status.code())
-        }
-        Completion::Exited(_) => (ProcessStatus::Terminated, None),
-    };
+    let completed = CompletedRun::new(completion, pid);
+    let mut run = read_run(runner, &logs, directory.clone(), active, plans, completed);
+    if runner.cache_requested {
+        run.report.cache = Some(CacheStatus::Miss);
+    }
+    if let Some(plan) = cache_plan
+        && cache_eligible(&run, active)
+        && let Some(exit_code) = completed.exit_code
+    {
+        run.pending_cache = Some(PendingCache {
+            plan,
+            receipt: cache::Receipt { pid, exit_code },
+        });
+    }
+    Ok(run)
+}
+
+fn read_run(
+    runner: &Runner<'_>,
+    logs: &Path,
+    directory: String,
+    active: Option<&str>,
+    plans: &RunPlans,
+    completed: CompletedRun,
+) -> Run {
+    let CompletedRun {
+        status,
+        exit_code,
+        pid,
+    } = completed;
+    let journal = logs.join(node_inputs::JOURNAL);
     let mut report = RunReport {
         directory,
         status,
@@ -579,6 +697,7 @@ fn execute(
         capture_error: None,
         test_completion: runner.law.map(|_| TestCompletion::Unavailable),
         node_inputs: runner.node_inputs.map(|_| node_inputs::check(&journal)),
+        cache: None,
     };
     let mut read = || {
         if let Some(law) = runner.law {
@@ -589,7 +708,7 @@ fn execute(
         }
         let mut recorded = Recorded {
             capture: read_capture(&logs.join(CAPTURE), active)?,
-            evidence: read_evidence(&logs)?,
+            evidence: read_evidence(logs)?,
             call_cut: None,
             progress_cut: None,
         };
@@ -656,7 +775,11 @@ fn execute(
     } else {
         Recorded::default()
     };
-    Ok(Run { report, recorded })
+    Run {
+        report,
+        recorded,
+        pending_cache: None,
+    }
 }
 
 fn baseline_verdict(baseline: &[Run; 2]) -> Verdict {
@@ -786,10 +909,113 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
     report
 }
 
+impl RunPlans {
+    fn cache_key(&self) -> Option<Vec<u8>> {
+        serde_json::to_vec(&(&self.calls, &self.progress)).ok()
+    }
+}
+
+fn cache_lane<'a>(directory: &'a str, active: Option<&str>) -> &'a str {
+    if active.is_some() {
+        "mutant"
+    } else {
+        directory
+    }
+}
+
+fn restore_run(
+    runner: &Runner<'_>,
+    directory: &str,
+    active: Option<&str>,
+    plans: &RunPlans,
+    plan: &[u8],
+) -> Option<(Run, tempfile::TempDir)> {
+    let lane = cache_lane(directory, active);
+    let (receipt, staged) = runner
+        .node_cache?
+        .restore(lane, active, plan, runner.output)?;
+    let mut run = read_run(
+        runner,
+        staged.path(),
+        directory.to_owned(),
+        active,
+        plans,
+        CompletedRun::cached(&receipt),
+    );
+    if !cache_eligible(&run, active) {
+        return None;
+    }
+    run.report.cache = Some(CacheStatus::Hit);
+    Some((run, staged))
+}
+
+fn store_run(
+    runner: &Runner<'_>,
+    directory: &str,
+    active: Option<&str>,
+    pending: Option<PendingCache>,
+) {
+    if let (Some(cache), Some(PendingCache { plan, receipt })) = (runner.node_cache, pending) {
+        let lane = cache_lane(directory, active);
+        let _ = cache.store(lane, active, &plan, &runner.output.join(directory), receipt);
+    }
+}
+
+fn same_clean_routes(first: &Run, repeat: &Run) -> bool {
+    let first = &first.recorded.capture;
+    let repeat = &repeat.recorded.capture;
+    first.rows == repeat.rows && first.order == repeat.order
+}
+
+fn run_node_baselines(
+    runner: &Runner<'_>,
+    test: TestCommand<'_>,
+) -> Result<[Run; 2], Box<dyn Error>> {
+    let plans = RunPlans::default();
+    if runner.node_cache.is_some()
+        && let Some(plan) = plans.cache_key()
+        && let Some((first, first_staged)) = restore_run(runner, "clean", None, &plans, &plan)
+        && let Some((repeat, repeat_staged)) =
+            restore_run(runner, "clean-repeat", None, &plans, &plan)
+        && same_clean_routes(&first, &repeat)
+    {
+        let first_destination = runner.output.join("clean");
+        if fs::rename(first_staged.path(), &first_destination).is_ok() {
+            if fs::rename(repeat_staged.path(), runner.output.join("clean-repeat")).is_ok() {
+                return Ok([first, repeat]);
+            }
+            // Put the restored copy back in its own staging area before a fresh pair.
+            fs::rename(&first_destination, first_staged.path())?;
+        }
+    }
+    let mut pair = [
+        execute(runner, test, "clean".into(), None, &plans)?,
+        execute(runner, test, "clean-repeat".into(), None, &plans)?,
+    ];
+    if baseline_verdict(&pair) == Verdict::Passed && same_clean_routes(&pair[0], &pair[1]) {
+        for run in &mut pair {
+            store_run(
+                runner,
+                &run.report.directory,
+                None,
+                run.pending_cache.take(),
+            );
+        }
+    }
+    Ok(pair)
+}
+
 pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
     let options = Options::parse(args)?;
     fs::create_dir(&options.output)?;
     let output = fs::canonicalize(&options.output)?;
+    let node_cache = options
+        .node_cache
+        .as_ref()
+        .zip(options.node_inputs.as_ref())
+        .and_then(|(root, preload)| {
+            cache::Cache::open(root, options.command, preload.path(), options.timeout).ok()
+        });
     let runner = Runner {
         args: &options.command[1..],
         output: &output,
@@ -797,36 +1023,37 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
         declared_sites: None,
         law: None,
         node_inputs: options.node_inputs.as_ref(),
+        node_cache: node_cache.as_ref(),
+        cache_requested: options.node_cache.is_some(),
     };
     let test = TestCommand {
         executable: Path::new(&options.command[0]),
         directory: None,
     };
-    let baseline = Baselines::new(
-        None,
-        [
-            execute(&runner, test, "clean".into(), None, &RunPlans::default())?,
-            execute(
-                &runner,
-                test,
-                "clean-repeat".into(),
-                None,
-                &RunPlans::default(),
-            )?,
-        ],
-    );
+    let baseline = Baselines::new(None, run_node_baselines(&runner, test)?);
+    let runner = Runner {
+        node_cache: runner
+            .node_cache
+            .filter(|_| same_clean_routes(&baseline.clean[0], &baseline.clean[1])),
+        ..runner
+    };
     let mut mutants = Vec::new();
     if baseline.verdict == Verdict::Passed {
         for (index, site) in options.sites.into_iter().enumerate() {
             let plans = baseline.plans(site, runner.timeout, None);
-            let active = execute(
+            let mut active = execute(
                 &runner,
                 test,
                 format!("mutant-{}", index + 1),
                 Some(site),
                 &plans,
             )?;
-            mutants.push(examine(site.into(), active, &baseline.clean));
+            let pending = active.pending_cache.take();
+            let report = examine(site.into(), active, &baseline.clean);
+            if matches!(report.verdict, Verdict::Caught | Verdict::Survived) {
+                store_run(&runner, &report.run.directory, Some(site), pending);
+            }
+            mutants.push(report);
         }
     }
     baseline.publish(&output, mutants, Vec::new(), true)
@@ -899,6 +1126,8 @@ impl OwnedCargoRun {
             declared_sites: Some(&self.declared_sites),
             law: self.law.as_ref().map(|(id, test)| NamedLaw { id, test }),
             node_inputs: None,
+            node_cache: None,
+            cache_requested: false,
         };
         let checkout = prepare()?;
         let working_directory = checkout.path().join(&self.relative_directory);
