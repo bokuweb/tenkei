@@ -36,18 +36,22 @@ export class TodoApp {
     this.#allowDuplicate = allowDuplicate;
   }
 
-  dispatch(raw: Json): Json {
+  dispatch(raw: Json, duplicate?: (present: boolean) => boolean): Json {
     const command = decodeTodoCommand(raw);
     switch (command.tag) {
       case "Start":
         this.#todos = [];
         return this.#view("ready");
-      case "Add":
-        if (!this.#allowDuplicate && this.#todos.some(({ id }) => id === command.id)) {
-          return this.#view("duplicate");
+      case "Add": {
+        if (!this.#allowDuplicate) {
+          const present = this.#todos.some(({ id }) => id === command.id);
+          if (duplicate?.(present) ?? present) {
+            return this.#view("duplicate");
+          }
         }
         this.#todos.push({ id: command.id, title: command.title, done: false });
         return this.#view("added");
+      }
       case "Toggle": {
         const todo = this.#todos.find(({ id }) => id === command.id);
         if (!todo) return this.#view("missing");

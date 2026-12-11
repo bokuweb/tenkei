@@ -17,7 +17,7 @@ cargo build --locked --bin tenkei --example todo --example campaign
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
-node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/probe.test.ts ts/config.test.ts
+node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/probe.test.ts ts/config.test.ts
 
 replay_both() {
   "$binary" "$1"

@@ -3,6 +3,7 @@ pub mod config;
 pub mod evidence;
 
 mod itf;
+pub mod mutation;
 pub mod probe;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]

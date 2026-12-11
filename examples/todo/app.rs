@@ -40,13 +40,22 @@ pub struct TodoApp {
 
 impl TodoApp {
     pub fn apply(&mut self, command: Command, allow_duplicate: bool) -> Observation<'_> {
+        self.apply_with_duplicate_check(command, allow_duplicate, |present| present)
+    }
+
+    pub fn apply_with_duplicate_check(
+        &mut self,
+        command: Command,
+        allow_duplicate: bool,
+        duplicate: impl FnOnce(bool) -> bool,
+    ) -> Observation<'_> {
         let status = match command {
             Command::Start([]) => {
                 self.todos.clear();
                 Status::Ready
             }
             Command::Add { id, title } => {
-                if self.todos.iter().any(|todo| todo.id == id) && !allow_duplicate {
+                if !allow_duplicate && duplicate(self.todos.iter().any(|todo| todo.id == id)) {
                     Status::Duplicate
                 } else {
                     self.todos.push(Todo {
