@@ -80,3 +80,54 @@ cargo run --locked -- trace fixtures/todo-lifecycle.itf.json
 手順番号 `0` は初期状態です。`path` は最初の差分の JSON Pointer です。空文字列は観測値全体を指します。配列順を比較し、オブジェクトのキー順は無視します。欠落と `null` を区別し、欠落した側は差分の `expected` または `actual` から省略します。
 
 ITF から読むのは `command` と `observation` です。この二つは JSON の文字列・真偽値・レコード・リスト、JavaScript で安全に表現できる整数、タプルを使えます。タプルは配列に変換します。集合やマップを検証する場合は、Quint 側でドライバーと共有できる順序付きのリストに射影します。
+
+### Node.js から Quint を呼び出す
+
+[ts/quint.ts](ts/quint.ts) の `generateQuintTraces` は、固定テストまたはシミュレーションを実行し、ITF の文字列を返します。シミュレーションでファイルを保存したい場合は、次のコマンドを使います。
+
+```sh
+node examples/generate.ts target/histories 1
+node examples/replay.ts target/histories/run0.itf.json target/tenkei-wasm
+```
+
+固定テストには `{ spec: "specs/todo.qnt", test: "todoLifecycleTest" }` を使います。シミュレーションは `samples`、`maxSteps`、`count` を指定します。`seed` を保存しておくと、同じ版の Quint と仕様で操作列を再生成できます。仕様が変わった後も同じ操作と期待値を再生する場合は、元の ITF を保存してください。
+
+## TanStack Oracles と使う
+
+`npm ci` で固定版の TanStack Oracles、Vitest、ESLint をインストールします。[Todo の oracleProperty](examples/todo.oracle.test.ts) は Quint の ITF を履歴として使います。Wasm で期待値と観測値を比較し、重複 ID に到達したことと、誤った応答が規則違反になることを確かめます。
+
+```sh
+npm ci
+npm run oracle:test
+npm run oracle:lint
+npm run oracle:replay -- -t "Quint lifecycle"
+npm run oracle:gaps
+```
+
+Gap レポートは `target/oracle-gaps` に出力されます。互換経路と Rust ネイティブ側の対応範囲は [TanStack Oracles の対応表](docs/tanstack-compatibility.md) を参照してください。
+
+## Rust でキャンペーンを実行する
+
+キャンペーンでは、法則に対して複数の操作列を検査します。[Rust の Todo キャンペーン](examples/campaign.rs) は Quint の固定 ITF を入力にします。縮小候補の期待値は、登録済みの完了状態を持たない独立した ID 集合モデルで再計算します。
+
+```sh
+cargo run --locked --example campaign -- fixtures/todo-lifecycle.itf.json target/todo-replay.json
+cargo run --locked --example campaign -- --replay target/todo-replay.json
+```
+
+初回のコマンドは正常なドライバーが重複操作に到達したことを確認し、故障したドライバーの違反を検出します。縮小後の履歴には同じチェックポイントと JSON Pointer の違反が残ります。JSON には元の操作列と縮小後の操作列の両方が入ります。
+
+自分の実装で使う場合は `tenkei::campaign::History` に操作列を渡し、モデルから `Checkpoint` を返します。ドライバーはファクトリーで毎回初期化します。`run_campaign` は到達数、`calibrate` は意図した違反、`shrink` と `replay` は再現性を検査します。ドライバーの異常終了は仕様違反と区別します。
+
+`tenkei::schedule::Scheduler` は仮想時刻、同時刻の再現可能な順序変更、実行時刻の上限、ターン数の上限を提供します。実行する処理はコールバックで渡します。
+
+### Rust のソース変異を調べる
+
+cargo-mutants 27.1.0 を追加で用意します。検査する Rust ファイルと、まだ存在しない出力ディレクトリを指定します。
+
+```sh
+cargo install cargo-mutants --version 27.1.0 --locked
+cargo run --locked -- gap --file src/itf.rs --output target/itf-gap
+```
+
+`--file` は複数回指定できます。Tenkei は作業ツリーをコピーして変異を実行し、集計 JSON を標準出力に書きます。`caught` は Cargo のテストが変異を検出したことを示します。`survived`、`timeout`、`unviable` は別件として扱います。終了コードは、全候補検出が `0`、生存が `1`、入力やツールの異常が `2`、時間切れが `3`、ベースライン失敗が `4`、検査できる変異がない場合が `5` です。

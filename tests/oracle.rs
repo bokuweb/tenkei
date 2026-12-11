@@ -28,6 +28,8 @@ fn rejects_invalid_projections_with_step_context() {
     for observation in [
         json!({"#bigint": "9007199254740992"}),
         json!({"#bigint": "-0"}),
+        json!(9_007_199_254_740_992_i64),
+        json!(0.75),
         json!({"#tup": {}}),
         json!({"#set": []}),
         json!({"#map": []}),

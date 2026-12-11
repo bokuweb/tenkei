@@ -1,4 +1,8 @@
+pub mod campaign;
+
 mod itf;
+pub mod probe;
+pub mod schedule;
 
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 mod wasm;

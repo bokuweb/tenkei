@@ -1,3 +1,5 @@
+mod gap;
+
 use std::{
     env,
     error::Error,
@@ -25,7 +27,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        _ => Err("usage: tenkei trace <trace.itf.json> | tenkei compare".into()),
+        [command, args @ ..] if command == "gap" => {
+            Ok(ExitCode::from(gap::run(args)? as u8))
+        }
+        _ => Err("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei gap --output <directory> --file <source.rs>".into()),
     }
 }
 

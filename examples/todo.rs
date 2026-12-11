@@ -1,86 +1,12 @@
+#[path = "todo/app.rs"]
+mod app;
+
 use std::{env, error::Error, fs, process::ExitCode};
 
-use serde::{Deserialize, Serialize};
+use app::{Command, TodoApp};
 use tenkei::{compare, read_trace};
 
 const LAW: &str = "todo.unique_ids";
-
-#[derive(Deserialize)]
-#[serde(tag = "tag", content = "value", deny_unknown_fields)]
-enum Command {
-    Start([(); 0]),
-    Add { id: i64, title: String },
-    Toggle(i64),
-    Remove(i64),
-}
-
-#[derive(Serialize)]
-struct Todo {
-    id: i64,
-    title: String,
-    done: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "lowercase")]
-enum Status {
-    Ready,
-    Added,
-    Duplicate,
-    Toggled,
-    Removed,
-    Missing,
-}
-
-#[derive(Serialize)]
-struct Observation<'a> {
-    status: Status,
-    todos: &'a [Todo],
-}
-
-#[derive(Default)]
-struct TodoApp {
-    todos: Vec<Todo>,
-}
-
-impl TodoApp {
-    fn apply(&mut self, command: Command, allow_duplicate: bool) -> Observation<'_> {
-        let status = match command {
-            Command::Start([]) => Status::Ready,
-            Command::Add { id, title } => {
-                if self.todos.iter().any(|todo| todo.id == id) && !allow_duplicate {
-                    Status::Duplicate
-                } else {
-                    self.todos.push(Todo {
-                        id,
-                        title,
-                        done: false,
-                    });
-                    Status::Added
-                }
-            }
-            Command::Toggle(id) => match self.todos.iter_mut().find(|todo| todo.id == id) {
-                Some(todo) => {
-                    todo.done = !todo.done;
-                    Status::Toggled
-                }
-                None => Status::Missing,
-            },
-            Command::Remove(id) => match self.todos.iter().position(|todo| todo.id == id) {
-                Some(index) => {
-                    self.todos.remove(index);
-                    Status::Removed
-                }
-                None => Status::Missing,
-            },
-        };
-
-        Observation {
-            status,
-            todos: &self.todos,
-        }
-    }
-}
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();

@@ -3,17 +3,16 @@ set -eu
 cd "$(dirname "$0")/.."
 
 fixture=fixtures/todo-lifecycle.itf.json
-scratch=$(mktemp -d /tmp/tenkei-check-XXXXXXXX)
+scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$PWD/target"}
 
 ./scripts/generate-fixture.sh "$scratch/regenerated.itf.json"
 cmp "$fixture" "$scratch/regenerated.itf.json"
-quint run specs/todo.qnt --invariant=uniqueIds --mbt --seed=1 --max-samples=24 --max-steps=12 \
-  --n-traces=4 --out-itf="$scratch/run.itf.json" --verbosity=1
+node examples/generate.ts "$scratch" 1
 
 cargo test --locked
-cargo build --locked --example todo
+cargo build --locked --example todo --example campaign
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
@@ -24,6 +23,8 @@ replay_both() {
 }
 
 replay_both "$fixture"
+"$CARGO_TARGET_DIR/debug/examples/campaign" "$fixture" "$scratch/replay.json"
+"$CARGO_TARGET_DIR/debug/examples/campaign" --replay "$scratch/replay.json" > "$scratch/replayed.json"
 for trace in "$scratch"/run*.itf.json; do
   replay_both "$trace"
 done
@@ -42,11 +43,11 @@ check_fault() {
 
 check_fault rust "$binary" "$fixture" --allow-duplicate
 check_fault typescript node examples/replay.ts "$fixture" "$wasm_dir" --allow-duplicate
-node --input-type=module - "$scratch/rust.json" "$scratch/typescript.json" <<'JS'
+node --input-type=module - "$scratch/rust.json" "$scratch/typescript.json" "$scratch/replay.json" "$scratch/replayed.json" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const [rust, typescript] = process.argv.slice(2).map((file) =>
+const [rust, typescript, artifact, replayed] = process.argv.slice(2).map((file) =>
   JSON.parse(readFileSync(file, "utf8")),
 );
 assert.deepEqual(rust, {
@@ -57,5 +58,8 @@ assert.deepEqual(rust, {
   actual: "added",
 });
 assert.deepEqual(typescript, rust);
+assert.equal(artifact.witness.checkpoint, "duplicate.add");
+assert.ok(artifact.reduced.commands.length < artifact.original.commands.length);
+assert.deepEqual(replayed, { ...rust, step: 2 });
 console.log("Rust and TypeScript + Wasm reject the duplicate Todo at step 3.");
 JS
