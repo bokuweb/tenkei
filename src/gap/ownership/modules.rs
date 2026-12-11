@@ -13,7 +13,7 @@ use syn::{
 };
 
 use super::{
-    Failure, Ownership, ResolvedOwnership, SourceSnapshot, Span,
+    Failure, Ownership, PackageInputs, ResolvedOwnership, SourceSnapshot, Span, WorkspaceInputs,
     references::{Aliases, Reference, imports, references},
 };
 use crate::gap::Position;
@@ -28,12 +28,18 @@ struct Metadata {
 
 #[derive(Deserialize)]
 struct Package {
+    #[serde(default)]
+    name: String,
     manifest_path: PathBuf,
     targets: Vec<Target>,
 }
 
 #[derive(Deserialize, Ord, PartialOrd, PartialEq, Eq)]
 struct Target {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    kind: Vec<String>,
     src_path: PathBuf,
 }
 
@@ -49,6 +55,46 @@ impl Metadata {
         }
         Ok(serde_json::from_slice(&output.stdout)?)
     }
+}
+
+pub(super) fn workspace_inputs() -> Result<WorkspaceInputs, Failure> {
+    let metadata = Metadata::load()?;
+    let packages = metadata
+        .packages
+        .into_iter()
+        .map(|package| {
+            let tests = package
+                .targets
+                .into_iter()
+                .filter_map(|target| {
+                    if target.kind.iter().any(|kind| kind == "test") {
+                        Some((Some(target.name), target.src_path))
+                    } else if target.kind.iter().any(|kind| {
+                        matches!(
+                            kind.as_str(),
+                            "lib" | "rlib" | "dylib" | "staticlib" | "cdylib" | "proc-macro"
+                        )
+                    }) {
+                        Some((None, target.src_path))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            (
+                package.name,
+                PackageInputs {
+                    manifest: package.manifest_path,
+                    tests,
+                },
+            )
+        })
+        .collect();
+    Ok(WorkspaceInputs {
+        root: metadata.workspace_root.canonicalize()?,
+        packages,
+        inputs: BTreeMap::new(),
+    })
 }
 
 pub(super) fn resolve(owners: &Ownership, resolved: &mut ResolvedOwnership) -> Result<(), Failure> {

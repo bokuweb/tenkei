@@ -76,6 +76,7 @@ fn is_source_path(path: &str) -> bool {
         && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
+#[derive(Clone)]
 struct SourceSnapshot {
     location: PathBuf,
     canonical: PathBuf,
@@ -83,16 +84,18 @@ struct SourceSnapshot {
 }
 
 impl SourceSnapshot {
-    fn read(root: &Path, file: &str) -> Result<Self, Failure> {
+    fn read(root: &Path, file: impl AsRef<Path>) -> Result<Self, Failure> {
+        let file = file.as_ref();
         let location = root.join(file);
+        let name = file.display();
         let canonical = location
             .canonicalize()
-            .map_err(|error| format!("locate owned Rust source {file}: {error}"))?;
+            .map_err(|error| format!("locate owned Rust source {name}: {error}"))?;
         if !canonical.starts_with(root) {
-            return Err(format!("owned Rust source {file} is outside the Cargo workspace").into());
+            return Err(format!("owned Rust source {name} is outside the Cargo workspace").into());
         }
         let contents = fs::read_to_string(&canonical)
-            .map_err(|error| format!("read owned Rust source {file}: {error}"))?;
+            .map_err(|error| format!("read owned Rust source {name}: {error}"))?;
         Ok(Self {
             location,
             canonical,
@@ -162,5 +165,97 @@ impl ResolvedOwnership {
             }
         }
         Ok(())
+    }
+}
+
+struct PackageInputs {
+    manifest: PathBuf,
+    tests: BTreeMap<Option<String>, PathBuf>,
+}
+
+/// Retain one coherent snapshot for every law scope and selected test harness.
+pub(super) struct WorkspaceInputs {
+    root: PathBuf,
+    packages: BTreeMap<String, PackageInputs>,
+    inputs: BTreeMap<PathBuf, SourceSnapshot>,
+}
+
+impl WorkspaceInputs {
+    pub(super) fn load() -> Result<Self, Failure> {
+        let mut workspace = modules::workspace_inputs()?;
+        workspace.watch(Path::new("Cargo.toml"))?;
+        for optional in ["Cargo.lock", ".cargo/config", ".cargo/config.toml"] {
+            let path = Path::new(optional);
+            if workspace.root.join(path).is_file() {
+                workspace.watch(path)?;
+            }
+        }
+        Ok(workspace)
+    }
+
+    pub(super) fn include_test(
+        &mut self,
+        package: &str,
+        target: Option<&str>,
+    ) -> Result<(), Failure> {
+        if let Some(inputs) = self.packages.get(package) {
+            let manifest = inputs.manifest.clone();
+            let harness = inputs.tests.get(&target.map(str::to_owned)).cloned();
+            self.watch(&manifest)?;
+            if let Some(harness) = harness {
+                self.watch(&harness)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn include_ownership(
+        &mut self,
+        ownership: &ResolvedOwnership,
+    ) -> Result<(), Failure> {
+        for snapshot in ownership.sources.values() {
+            self.insert(snapshot.clone())?;
+        }
+        for file in ownership.files() {
+            self.watch(Path::new(file))?;
+        }
+        Ok(())
+    }
+
+    fn watch(&mut self, file: &Path) -> Result<(), Failure> {
+        if !self.inputs.contains_key(&self.root.join(file)) {
+            self.insert(SourceSnapshot::read(&self.root, file)?)?;
+        }
+        Ok(())
+    }
+
+    fn insert(&mut self, source: SourceSnapshot) -> Result<(), Failure> {
+        if let Some(previous) = self.inputs.get(&source.location) {
+            if previous.canonical != source.canonical || previous.contents != source.contents {
+                return Err(Self::changed(&source.location).into());
+            }
+        } else {
+            self.inputs.insert(source.location.clone(), source);
+        }
+        Ok(())
+    }
+
+    pub(super) fn ensure_current(&self) -> Result<(), Failure> {
+        for (path, input) in &self.inputs {
+            if !input
+                .matches_current()
+                .map_err(|error| format!("{}: {error}", Self::changed(path)))?
+            {
+                return Err(Self::changed(path).into());
+            }
+        }
+        Ok(())
+    }
+
+    fn changed(path: &Path) -> String {
+        format!(
+            "law test input {} changed during gap selection or execution",
+            path.display()
+        )
     }
 }

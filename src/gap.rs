@@ -1,4 +1,5 @@
 mod cache;
+mod law_baseline;
 mod mutant_cache;
 mod ownership;
 
@@ -23,6 +24,7 @@ struct Options {
     output: PathBuf,
     ownership: Ownership,
     law: Option<String>,
+    law_baseline: Option<law_baseline::Inputs>,
     cache: Option<PathBuf>,
     cache_inputs: Vec<PathBuf>,
     audit_reuse: bool,
@@ -38,6 +40,7 @@ impl Options {
         let mut ownership = Ownership::default();
         let mut law = None;
         let mut manifest = None;
+        let mut law_tests = None;
         let mut cache = None;
         let mut cache_inputs = Vec::new();
         let mut audit_reuse = false;
@@ -64,6 +67,9 @@ impl Options {
                 }
                 "--manifest" if manifest.is_none() && !value.is_empty() => {
                     manifest = Some(PathBuf::from(value));
+                }
+                "--law-tests" if law_tests.is_none() && !value.is_empty() => {
+                    law_tests = Some(PathBuf::from(value));
                 }
                 "--law" if law.is_none() && !value.is_empty() => {
                     law = Some(value.clone());
@@ -100,18 +106,40 @@ impl Options {
             }
         }
         let output = output.ok_or("gap requires --output <new-directory>")?;
-        match (&law, manifest) {
-            (Some(id), Some(path)) if ownership.is_empty() => {
+        let law_baseline = match (&law, manifest, law_tests) {
+            (None, Some(manifest), Some(bindings)) if ownership.is_empty() => {
+                if cache.is_some()
+                    || !cache_inputs.is_empty()
+                    || cache_mode.is_some()
+                    || audit_reuse
+                    || audit_sample.is_some()
+                    || audit_seed.is_some()
+                {
+                    return Err(
+                        "--law-tests uses fresh per-law runs and does not accept cache options"
+                            .into(),
+                    );
+                }
+                Some(law_baseline::Inputs { manifest, bindings })
+            }
+            (Some(id), Some(path), None) if ownership.is_empty() => {
                 let registry: Registry = read_json(&path)?;
                 for selector in &registry.get(id)?.owns {
                     ownership.insert_selector(selector)?;
                 }
+                None
             }
-            (None, None) if !ownership.is_empty() => {}
-            _ => return Err("gap requires --file, or both --manifest and --law".into()),
-        }
-        if require_reproducible && law.is_none() {
-            return Err("--require-reproducible requires --manifest and --law".into());
+            (None, None, None) if !ownership.is_empty() => None,
+            _ => {
+                return Err(
+                    "gap requires --file, or --manifest with either --law or --law-tests".into(),
+                );
+            }
+        };
+        if require_reproducible && law.is_none() && law_baseline.is_none() {
+            return Err(
+                "--require-reproducible requires --manifest and --law or --law-tests".into(),
+            );
         }
         if cache.is_none() && (audit_reuse || !cache_inputs.is_empty()) {
             return Err("--audit-reuse and --cache-input require --cache".into());
@@ -135,6 +163,7 @@ impl Options {
             output,
             ownership,
             law,
+            law_baseline,
             cache,
             cache_inputs,
             audit_reuse,
@@ -488,7 +517,10 @@ struct EvidenceLog {
     routed: BTreeSet<RoutedLawEvidence>,
 }
 
-fn law_evidence(dir: &Path, relative: &Path) -> Result<Option<EvidenceLog>, Box<dyn Error>> {
+fn report_log(
+    dir: &Path,
+    relative: &Path,
+) -> Result<Option<io::BufReader<fs::File>>, Box<dyn Error>> {
     use std::path::Component;
 
     if !relative
@@ -505,7 +537,13 @@ fn law_evidence(dir: &Path, relative: &Path) -> Result<Option<EvidenceLog>, Box<
     if !path.starts_with(dir.canonicalize()?) {
         return Err("cargo-mutants log path escapes its report directory".into());
     }
-    let reader = io::BufReader::new(fs::File::open(path)?);
+    Ok(Some(io::BufReader::new(fs::File::open(path)?)))
+}
+
+fn law_evidence(dir: &Path, relative: &Path) -> Result<Option<EvidenceLog>, Box<dyn Error>> {
+    let Some(reader) = report_log(dir, relative)? else {
+        return Ok(None);
+    };
     let mut evidence = EvidenceLog::default();
     for line in reader.lines() {
         let line = line?;
@@ -530,6 +568,9 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn E
 
 pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let options = Options::parse(args)?;
+    if let Some(inputs) = &options.law_baseline {
+        return law_baseline::run(&options, inputs);
+    }
     let resolved = options.ownership.resolve()?;
     if options.mutant_cache {
         return mutant_cache::run(&options, &resolved);
@@ -696,11 +737,24 @@ fn run_fresh(
     output: &Path,
     selection: Option<RunSelection<'_>>,
 ) -> Result<Report, Box<dyn Error>> {
+    run_with_target(options, resolved, output, selection, None)
+}
+
+fn run_with_target(
+    options: &Options,
+    resolved: &ResolvedOwnership,
+    output: &Path,
+    selection: Option<RunSelection<'_>>,
+    target: Option<&law_baseline::Binding>,
+) -> Result<Report, Box<dyn Error>> {
+    let law = target
+        .map(|target| target.law.clone())
+        .or_else(|| options.law.clone());
     if selection
         .as_ref()
         .is_some_and(|selection| selection.mutants.is_empty())
     {
-        return Ok(Report::empty(output.to_owned(), options.law.clone()));
+        return Ok(Report::empty(output.to_owned(), law));
     }
     let mut cargo = mutants_command(options);
     cargo
@@ -722,6 +776,9 @@ fn run_fresh(
                 .map(|mutant| format!("--re={}", exact_name_filter(&mutant.name))),
         );
     }
+    if let Some(target) = target {
+        target.arguments(&mut cargo);
+    }
     if options.mutant_cache {
         // cargo-mutants normally scopes the baseline to packages selected for mutation.
         // Cargo's --workspace makes both baseline and mutant test suites selection-independent.
@@ -740,7 +797,7 @@ fn run_fresh(
     let report = Report::read(
         output.join("mutants.out"),
         resolved,
-        options.law.clone(),
+        law,
         selection.map(|selection| selection.mutants),
     )?;
     let (expected, _) = report.status.codes();
