@@ -112,12 +112,19 @@ for mode in preload-child preload-worker; do
     "$replay_cli" runtime-gap --node-inputs ts/node-input-preload.ts --site todo.duplicate.skip \
     --output "$scratch/inputs-$mode" -- node examples/todo-runtime.ts "$wasm_dir" "--$mode" \
     > "$scratch/inputs-$mode.json"
-  "$replay_cli" node-inputs "$scratch/inputs-$mode/clean/node-inputs.ndjson" > "$scratch/inputs-$mode-stable.json"
+  TENKEI_TODO_RUNTIME_TRACE="$input_directory" \
+    "$replay_cli" node-inputs "$scratch/inputs-$mode/clean/node-inputs.ndjson" > "$scratch/inputs-$mode-stable.json"
+  input_status=0
+  TENKEI_TODO_RUNTIME_TRACE="$input_trace" \
+    "$replay_cli" node-inputs "$scratch/inputs-$mode/clean/node-inputs.ndjson" \
+    > "$scratch/inputs-$mode-env.json" || input_status=$?
+  test "$input_status" -eq 1
 done
 printf '\n' >> "$input_trace"
 for mode in preload-child preload-worker; do
   input_status=0
-  "$replay_cli" node-inputs "$scratch/inputs-$mode/clean/node-inputs.ndjson" \
+  TENKEI_TODO_RUNTIME_TRACE="$input_directory" \
+    "$replay_cli" node-inputs "$scratch/inputs-$mode/clean/node-inputs.ndjson" \
     > "$scratch/inputs-$mode-changed.json" || input_status=$?
   test "$input_status" -eq 1
 done
@@ -125,7 +132,8 @@ cp "$fixture" "$input_trace"
 cp "$fixture" "$input_directory/another.itf.json"
 for mode in preload-child preload-worker; do
   input_status=0
-  "$replay_cli" node-inputs "$scratch/inputs-$mode/clean/node-inputs.ndjson" \
+  TENKEI_TODO_RUNTIME_TRACE="$input_directory" \
+    "$replay_cli" node-inputs "$scratch/inputs-$mode/clean/node-inputs.ndjson" \
     > "$scratch/inputs-$mode-added.json" || input_status=$?
   test "$input_status" -eq 1
 done
@@ -145,6 +153,7 @@ for (const mode of ["preload-child", "preload-worker"]) {
   assert.deepEqual(report.baseline[0].node_inputs, stable);
   assert.equal(report.baseline[1].node_inputs.status, "stable");
   assert.equal(report.mutants[0].run.node_inputs.status, "stable");
+  assert.deepEqual(read(`inputs-${mode}-env.json`).changes, ["env:TENKEI_TODO_RUNTIME_TRACE"]);
   assert.deepEqual(read(`inputs-${mode}-changed.json`).changes.map((path) => realpathSync(path)), [realpathSync(trace)]);
   assert.deepEqual(read(`inputs-${mode}-added.json`).changes.map((path) => realpathSync(path)), [realpathSync(directory)]);
   const journal = readFileSync(`${scratch}/inputs-${mode}/clean/node-inputs.ndjson`, "utf8")
@@ -153,7 +162,7 @@ for (const mode of ["preload-child", "preload-worker"]) {
   assert.ok(journal.some(({ kind, path, pid, thread }) => kind === "read" &&
     path.endsWith("todo-replay-child.ts") && (pid !== root.pid || thread !== root.thread)));
 }
-console.log("Node input evidence follows the Todo child and Worker and expires after its Quint ITF or directory contents change.");
+console.log("Node input evidence follows the Todo child and Worker and expires after environment, Quint ITF or directory changes.");
 JS
 for mode in child-loop child-chain; do
   child_status=0

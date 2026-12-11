@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { types } from "node:util";
 import workers from "node:worker_threads";
 
+import { installEnvironmentCapture, type EnvironmentEntry } from "./node-input-env.ts";
 import { nodeInputTrackingEnabled } from "./node-input-scope.ts";
 
 const journalVariable = "TENKEI_ORACLE_NODE_INPUTS_FILE";
@@ -21,7 +22,8 @@ type InputKey = { path: string; source?: Exclude<InputSource, "file">; exclude?:
 type Entry =
   | { kind: "begin" | "end" | "incomplete" }
   | ({ kind: "read"; digest: string } & InputKey)
-  | { kind: "write"; path: string };
+  | { kind: "write"; path: string }
+  | EnvironmentEntry;
 
 type Input = { key: InputKey; digest: string; snapshot: () => string | undefined };
 type Operation = (...args: unknown[]) => unknown;
@@ -394,6 +396,7 @@ function installInputCapture(journal: string): void {
   });
 
   installWorkerPropagation(journal);
+  installEnvironmentCapture(record, markIncomplete);
   syncBuiltinESMExports();
 }
 

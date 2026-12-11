@@ -21,11 +21,17 @@ fn journal(path: &Path, events: &[Value]) {
 }
 
 fn check(path: &Path, code: i32) -> Value {
-    let output = Command::new(env!("CARGO_BIN_EXE_tenkei"))
-        .arg("node-inputs")
-        .arg(path)
-        .output()
-        .unwrap();
+    read_report(&mut check_command(path), code)
+}
+
+fn check_command(path: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tenkei"));
+    command.arg("node-inputs").arg(path);
+    command
+}
+
+fn read_report(command: &mut Command, code: i32) -> Value {
+    let output = command.output().unwrap();
     assert_eq!(
         output.status.code(),
         Some(code),
@@ -33,6 +39,171 @@ fn check(path: &Path, code: i32) -> Value {
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn named_environment_inputs_distinguish_missing_empty_and_changed_values() {
+    let directory = tempfile::tempdir().unwrap();
+    let log = directory.path().join("input.ndjson");
+    journal(
+        &log,
+        &[
+            json!({"kind":"begin","pid":1,"thread":0}),
+            json!({"kind":"env","pid":1,"thread":0,"name":"MODE","digest":digest("=β=1")}),
+            json!({"kind":"env","pid":1,"thread":0,"name":"EMPTY","digest":digest("=")}),
+            json!({"kind":"env","pid":1,"thread":0,"name":"MISSING","digest":"missing"}),
+            json!({"kind":"end","pid":1,"thread":0}),
+        ],
+    );
+    let check = |values: &[(&str, &str)], code| {
+        read_report(
+            check_command(&log).env_clear().envs(values.iter().copied()),
+            code,
+        )
+    };
+    assert_eq!(
+        check(&[("MODE", "β=1"), ("EMPTY", "")], 0),
+        json!({"status":"stable","tracked":3}),
+    );
+    assert_eq!(
+        check(&[("MODE", "production"), ("MISSING", "")], 1),
+        json!({"status":"changed","tracked":3,"changes":["env:EMPTY","env:MISSING","env:MODE"]}),
+    );
+}
+
+#[test]
+fn environment_keys_track_names_and_normalize_ignored_sets() {
+    let directory = tempfile::tempdir().unwrap();
+    let log = directory.path().join("input.ndjson");
+    let names = digest("ALPHA\0élément");
+    journal(
+        &log,
+        &[
+            json!({"kind":"begin","pid":1,"thread":0}),
+            json!({"kind":"begin","pid":2,"thread":0}),
+            json!({"kind":"env_keys","pid":1,"thread":0,"digest":names,"ignored":["SystemRoot","TEMPORARY"]}),
+            json!({"kind":"env_keys","pid":2,"thread":0,"digest":names,"ignored":["TEMPORARY","SystemRoot"]}),
+            json!({"kind":"end","pid":1,"thread":0}),
+            json!({"kind":"end","pid":2,"thread":0}),
+        ],
+    );
+    let mut command = check_command(&log);
+    command
+        .env_clear()
+        .envs([("ALPHA", "one"), ("élément", "two")]);
+    assert_eq!(
+        read_report(&mut command, 0),
+        json!({"status":"stable","tracked":1})
+    );
+    command
+        .env("ALPHA", "another value")
+        .env("TEMPORARY", "generated");
+    assert_eq!(
+        read_report(&mut command, 0),
+        json!({"status":"stable","tracked":1})
+    );
+    command.env("NEW_KEY", "");
+    assert_eq!(
+        read_report(&mut command, 1),
+        json!({"status":"changed","tracked":1,"changes":["env:*"]}),
+    );
+}
+
+#[test]
+fn divergent_environment_observations_remain_changed_at_the_original_value() {
+    let directory = tempfile::tempdir().unwrap();
+    let log = directory.path().join("input.ndjson");
+    journal(
+        &log,
+        &[
+            json!({"kind":"begin","pid":1,"thread":0}),
+            json!({"kind":"begin","pid":1,"thread":1}),
+            json!({"kind":"env","pid":1,"thread":0,"name":"MODE","digest":digest("=initial")}),
+            json!({"kind":"env","pid":1,"thread":1,"name":"MODE","digest":digest("=other")}),
+            json!({"kind":"end","pid":1,"thread":0}),
+            json!({"kind":"end","pid":1,"thread":1}),
+        ],
+    );
+    assert_eq!(
+        read_report(check_command(&log).env_clear().env("MODE", "initial"), 1),
+        json!({"status":"changed","tracked":1,"changes":["env:MODE"]}),
+    );
+}
+
+#[test]
+fn exact_environment_lookup_uses_the_spelled_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let log = directory.path().join("input.ndjson");
+    journal(
+        &log,
+        &[
+            json!({"kind":"begin","pid":1,"thread":1}),
+            json!({"kind":"env","pid":1,"thread":1,"name":"mode","exact":true,"digest":"missing"}),
+            json!({"kind":"env","pid":1,"thread":1,"name":"MODE","exact":true,"digest":digest("=upper")}),
+            json!({"kind":"end","pid":1,"thread":1}),
+        ],
+    );
+    assert_eq!(
+        read_report(check_command(&log).env_clear().env("MODE", "upper"), 0),
+        json!({"status":"stable","tracked":2}),
+    );
+}
+
+#[test]
+fn invalid_environment_records_are_incomplete() {
+    let directory = tempfile::tempdir().unwrap();
+    let log = directory.path().join("input.ndjson");
+    for record in [
+        json!({"kind":"env","pid":1,"thread":0,"name":"","digest":"missing"}),
+        json!({"kind":"env","pid":1,"thread":0,"name":"A=B","digest":"missing"}),
+        json!({"kind":"env","pid":1,"thread":0,"name":"A\0B","digest":"missing"}),
+        json!({"kind":"env_keys","pid":1,"thread":0,"digest":digest(""),"ignored":["A","A"]}),
+        json!({"kind":"env_keys","pid":1,"thread":0,"digest":"missing","ignored":[]}),
+    ] {
+        journal(
+            &log,
+            &[
+                json!({"kind":"begin","pid":1,"thread":0}),
+                record,
+                json!({"kind":"end","pid":1,"thread":0}),
+            ],
+        );
+        assert_eq!(check(&log, 2)["status"], "incomplete");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_environment_data_cannot_certify_inputs() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt as _};
+
+    let directory = tempfile::tempdir().unwrap();
+    let log = directory.path().join("input.ndjson");
+    for (key, value, record) in [
+        (
+            OsString::from("MODE"),
+            OsString::from_vec(vec![0xff]),
+            json!({"kind":"env","pid":1,"thread":0,"name":"MODE","digest":"missing"}),
+        ),
+        (
+            OsString::from_vec(vec![0xff]),
+            OsString::from("value"),
+            json!({"kind":"env_keys","pid":1,"thread":0,"digest":digest(""),"ignored":[]}),
+        ),
+    ] {
+        journal(
+            &log,
+            &[
+                json!({"kind":"begin","pid":1,"thread":0}),
+                record,
+                json!({"kind":"end","pid":1,"thread":0}),
+            ],
+        );
+        assert_eq!(
+            read_report(check_command(&log).env_clear().env(key, value), 2)["status"],
+            "incomplete",
+        );
+    }
 }
 
 #[test]

@@ -8,7 +8,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
-type Entry = { kind: string; path?: string; source?: string; digest?: string; exclude?: string; pid: number; thread: number };
+type Entry = {
+  kind: string;
+  path?: string;
+  source?: string;
+  digest?: string;
+  exclude?: string;
+  name?: string;
+  ignored?: string[];
+  exact?: boolean;
+  pid: number;
+  thread: number;
+};
 
 function fixture(t: TestContext) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "tenkei-input-capture-")));
@@ -18,12 +29,12 @@ function fixture(t: TestContext) {
   const journal = join(logs, "node-inputs.ndjson");
   writeFileSync(journal, "");
   const put = (name: string, contents: string) => writeFileSync(join(directory, name), contents);
-  const run = (source: string) => {
+  const run = (source: string, environment: NodeJS.ProcessEnv = {}) => {
     put("entry.mjs", source);
     const preload = `--import=${new URL("./node-input-preload.ts", import.meta.url).href}`;
     const child = spawnSync(process.execPath, ["entry.mjs"], {
       cwd: directory,
-      env: { ...process.env, NODE_OPTIONS: preload, TENKEI_ORACLE_NODE_INPUTS_FILE: journal },
+      env: { ...process.env, ...environment, NODE_OPTIONS: preload, TENKEI_ORACLE_NODE_INPUTS_FILE: journal },
       encoding: "utf8", timeout: 8000,
     });
     assert.ifError(child.error);
@@ -301,4 +312,103 @@ test("recursive reads containing parent components leave the journal incomplete"
   `);
   assert.equal(entries.some(({ kind }) => kind === "incomplete"), true);
   assert.equal(entries.some(({ source }) => source === "dirs"), false);
+});
+
+
+test("environment lookups and enumeration record digests while retaining native writes", (t) => {
+  const { journal, run } = fixture(t);
+  const privateValue = "test-only value ∆";
+  const { entries, pid } = run(`
+    import assert from "node:assert/strict";
+    import { env } from "node:process";
+    assert.equal(env, process.env);
+    assert.equal(env.TENKEI_ENV_LOOKUP, "test-only value ∆");
+    assert.equal("TENKEI_ENV_HAS" in process.env, true);
+    assert.equal(Object.getOwnPropertyDescriptor(env, "TENKEI_ENV_DESCRIPTOR").value, "descriptor");
+    assert.equal(process.env.TENKEI_ENV_MISSING, undefined);
+    assert.equal(process.env.TENKEI_ORACLE_BUT_USER_OWNED, "tracked");
+    assert.equal(process.env.TENKEI_ORACLE_ACTIVE_MUTATION, "runner-controlled");
+    const derived = Object.create(env);
+    derived.TENKEI_ENV_LOOKUP = "shadow";
+    assert.equal(Object.hasOwn(derived, "TENKEI_ENV_LOOKUP"), true);
+    assert.equal(derived.TENKEI_ENV_LOOKUP, "shadow");
+    assert.equal(env.TENKEI_ENV_LOOKUP, "test-only value ∆");
+
+    env.TENKEI_ENV_LOOKUP = 42;
+    assert.equal(env.TENKEI_ENV_LOOKUP, "42");
+    env.TENKEI_ENV_LOCAL = "temporary";
+    assert.equal(env.TENKEI_ENV_LOCAL, "temporary");
+    delete env.TENKEI_ENV_REMOVE;
+    assert.equal("TENKEI_ENV_REMOVE" in env, false);
+    Object.defineProperty(env, "TENKEI_ENV_DEFINED", {
+      value: 14, enumerable: true, configurable: true, writable: true,
+    });
+    assert.equal(env.TENKEI_ENV_DEFINED, "14");
+    assert.throws(() => Object.defineProperty(env, "TENKEI_ENV_DEFINE_FAILED", { value: "failed" }));
+    assert.equal(env.TENKEI_ENV_DEFINE_FAILED, "before");
+    assert.ok(Object.keys(env).includes("TENKEI_ENV_EMPTY"));
+    Reflect.ownKeys(env);
+  `, {
+    TENKEI_ENV_LOOKUP: privateValue,
+    TENKEI_ENV_HAS: "",
+    TENKEI_ENV_DESCRIPTOR: "descriptor",
+    TENKEI_ENV_MISSING: undefined,
+    TENKEI_ORACLE_BUT_USER_OWNED: "tracked",
+    TENKEI_ORACLE_ACTIVE_MUTATION: "runner-controlled",
+    TENKEI_ENV_REMOVE: "deleted",
+    TENKEI_ENV_DEFINE_FAILED: "before",
+    TENKEI_ENV_EMPTY: "",
+  });
+  const observations = entries.filter(({ kind, pid: producer }) => kind === "env" && producer === pid);
+  const find = (name: string) => observations.filter((entry) => entry.name === name).map(({ digest }) => digest);
+  assert.deepEqual(find("TENKEI_ENV_LOOKUP"), [sha("=" + privateValue)]);
+  assert.deepEqual(find("TENKEI_ENV_HAS"), [sha("=")]);
+  assert.deepEqual(find("TENKEI_ENV_DESCRIPTOR"), [sha("=descriptor")]);
+  assert.deepEqual(find("TENKEI_ENV_MISSING"), ["missing"]);
+  assert.deepEqual(find("TENKEI_ORACLE_BUT_USER_OWNED"), [sha("=tracked")]);
+  assert.deepEqual(find("TENKEI_ENV_DEFINE_FAILED"), [sha("=before")]);
+  for (const name of ["TENKEI_ENV_DEFINED", "TENKEI_ENV_LOCAL", "TENKEI_ENV_REMOVE", "TENKEI_ORACLE_ACTIVE_MUTATION"]) {
+    assert.deepEqual(find(name), []);
+  }
+  const listing = entries.find(({ kind, ignored }) => kind === "env_keys" && ignored?.includes("TENKEI_ENV_LOCAL"));
+  assert.ok(listing?.ignored);
+  assert.ok(listing.ignored.includes("TENKEI_ENV_LOOKUP"));
+  assert.ok(listing.ignored.includes("TENKEI_ENV_DEFINED"));
+  assert.ok(listing.ignored.includes("TENKEI_ENV_REMOVE"));
+  assert.equal(entries.some(({ kind }) => kind === "incomplete"), false);
+  assert.equal(readFileSync(journal, "utf8").includes(privateValue), false);
+});
+
+test("overridden and shared Worker environments record their observed values", (t) => {
+  const { entries, pid } = fixture(t).run(`
+    import assert from "node:assert/strict";
+    import { once } from "node:events";
+    import { SHARE_ENV, Worker } from "node:worker_threads";
+    const child = new Worker('require("node:assert/strict").equal(process.env.TENKEI_ENV_WORKER, "explicit");', {
+      eval: true, env: { TENKEI_ENV_WORKER: "explicit" },
+    });
+    assert.deepEqual(await once(child, "exit"), [0]);
+
+    process.env.TENKEI_ENV_SHARED = "local";
+    const shared = new Worker('process.env.TENKEI_ENV_SHARED = "changed";', { eval: true, env: SHARE_ENV });
+    assert.deepEqual(await once(shared, "exit"), [0]);
+    assert.equal(process.env.TENKEI_ENV_SHARED, "changed");
+  `);
+  const override = entries.find(({ kind, name }) => kind === "env" && name === "TENKEI_ENV_WORKER");
+  assert.equal(override?.digest, sha("=explicit"));
+  assert.equal(override.pid, pid);
+  assert.ok(override.thread > 0);
+  assert.equal(override.exact, process.platform === "win32" ? true : undefined);
+  const shared = entries.find(({ kind, name, thread }) => kind === "env" &&
+    name === "TENKEI_ENV_SHARED" && thread === 0);
+  assert.equal(shared?.digest, sha("=changed"));
+});
+
+test("replacing process.env makes observation incomplete", (t) => {
+  const { entries } = fixture(t).run(`
+    import assert from "node:assert/strict";
+    process.env = { TENKEI_ENV_REPLACED: "new" };
+    assert.equal(process.env.TENKEI_ENV_REPLACED, "new");
+  `);
+  assert.equal(entries.at(-2)?.kind, "incomplete");
 });

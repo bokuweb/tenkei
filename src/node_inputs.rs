@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     env,
     ffi::OsString,
@@ -150,6 +151,20 @@ enum Record {
         thread: u64,
         path: String,
     },
+    Env {
+        pid: u32,
+        thread: u64,
+        name: String,
+        digest: String,
+        #[serde(default)]
+        exact: bool,
+    },
+    EnvKeys {
+        pid: u32,
+        thread: u64,
+        digest: String,
+        ignored: Vec<String>,
+    },
     Incomplete {
         pid: u32,
         thread: u64,
@@ -174,21 +189,49 @@ impl Source {
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct ReadKey {
-    path: String,
-    source: Source,
-    exclude: Option<String>,
+enum ReadKey {
+    Path {
+        path: String,
+        source: Source,
+        exclude: Option<String>,
+    },
+    Env {
+        name: String,
+        exact: bool,
+    },
+    EnvKeys {
+        ignored: Vec<String>,
+    },
 }
 
 impl ReadKey {
+    fn label(&self) -> Cow<'_, str> {
+        match self {
+            Self::Path { path, .. } => path.as_str().into(),
+            Self::Env { name, .. } => format!("env:{name}").into(),
+            Self::EnvKeys { .. } => "env:*".into(),
+        }
+    }
+
     fn fingerprint(&self) -> io::Result<String> {
-        let path = Path::new(&self.path);
-        match self.source {
-            Source::File => fingerprint(path),
-            Source::Stat | Source::Lstat => metadata_fingerprint(path, self.source == Source::Stat),
-            Source::Dir | Source::Dirs => {
-                directory_fingerprint(path, self.source == Source::Dirs, self.exclude.as_deref())
-            }
+        match self {
+            Self::Path {
+                path,
+                source,
+                exclude,
+            } => match source {
+                Source::File => fingerprint(Path::new(path)),
+                Source::Stat | Source::Lstat => {
+                    metadata_fingerprint(Path::new(path), *source == Source::Stat)
+                }
+                Source::Dir | Source::Dirs => directory_fingerprint(
+                    Path::new(path),
+                    *source == Source::Dirs,
+                    exclude.as_deref(),
+                ),
+            },
+            Self::Env { name, exact } => env_fingerprint(name, *exact),
+            Self::EnvKeys { ignored } => env_keys_fingerprint(ignored),
         }
     }
 }
@@ -209,6 +252,8 @@ impl Inputs {
             | Record::End { pid, thread }
             | Record::Read { pid, thread, .. }
             | Record::Write { pid, thread, .. }
+            | Record::Env { pid, thread, .. }
+            | Record::EnvKeys { pid, thread, .. }
             | Record::Incomplete { pid, thread } => (*pid, *thread),
         };
         if pid == 0 {
@@ -247,29 +292,65 @@ impl Inputs {
                     return Err("invalid Node input digest");
                 }
                 if !self.written.contains(&path) {
-                    match self.reads.entry(ReadKey {
-                        path,
-                        source,
-                        exclude,
-                    }) {
-                        std::collections::btree_map::Entry::Vacant(entry) => {
-                            entry.insert(digest);
-                        }
-                        std::collections::btree_map::Entry::Occupied(entry) => {
-                            if entry.get() != &digest {
-                                self.changes.insert(entry.key().path.clone());
-                            }
-                        }
-                    }
+                    self.remember_input(
+                        ReadKey::Path {
+                            path,
+                            source,
+                            exclude,
+                        },
+                        digest,
+                    );
                 }
             }
             Record::Write { path, .. } => {
                 validate_path(&path)?;
                 self.written.insert(path);
             }
+            Record::Env {
+                name,
+                digest,
+                exact,
+                ..
+            } => {
+                validate_env_name(&name)?;
+                if digest != "missing" && !is_sha256(&digest) {
+                    return Err("invalid Node environment input digest");
+                }
+                self.remember_input(ReadKey::Env { name, exact }, digest);
+            }
+            Record::EnvKeys {
+                digest,
+                mut ignored,
+                ..
+            } => {
+                if !is_sha256(&digest) {
+                    return Err("invalid Node environment keys digest");
+                }
+                for name in &ignored {
+                    validate_env_name(name)?;
+                }
+                ignored.sort_unstable();
+                if ignored.windows(2).any(|pair| pair[0] == pair[1]) {
+                    return Err("duplicate ignored Node environment name");
+                }
+                self.remember_input(ReadKey::EnvKeys { ignored }, digest);
+            }
             Record::Begin { .. } => unreachable!(),
         }
         Ok(())
+    }
+
+    fn remember_input(&mut self, key: ReadKey, digest: String) {
+        match self.reads.entry(key) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(digest);
+            }
+            std::collections::btree_map::Entry::Occupied(entry) => {
+                if entry.get() != &digest {
+                    self.changes.insert(entry.key().label().into_owned());
+                }
+            }
+        }
     }
 
     fn report(mut self) -> Report {
@@ -284,11 +365,11 @@ impl Inputs {
             match key.fingerprint() {
                 Ok(observed) if observed == *expected => {}
                 Ok(_) => {
-                    self.changes.insert(key.path.clone());
+                    self.changes.insert(key.label().into_owned());
                 }
                 Err(error) => {
                     self.error.get_or_insert_with(|| {
-                        format!("could not recheck {:?}: {error}", key.path)
+                        format!("could not recheck {:?}: {error}", key.label())
                     });
                 }
             }
@@ -317,12 +398,62 @@ fn validate_path(path: &str) -> Result<(), &'static str> {
 }
 
 fn valid_digest(digest: &str, source: Source) -> bool {
-    digest == "missing"
-        || (source.is_listing() && digest == "not_directory")
-        || (digest.len() == 64
-            && digest
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+    digest == "missing" || (source.is_listing() && digest == "not_directory") || is_sha256(digest)
+}
+
+fn is_sha256(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn validate_env_name(name: &str) -> Result<(), &'static str> {
+    if name.is_empty() || name.contains(['=', '\0']) {
+        return Err("invalid Node environment name");
+    }
+    Ok(())
+}
+
+fn env_fingerprint(name: &str, exact: bool) -> io::Result<String> {
+    let value = if cfg!(windows) && exact {
+        env::vars_os().find_map(|(key, value)| (key == name).then_some(value))
+    } else {
+        env::var_os(name)
+    };
+    let Some(value) = value else {
+        return Ok("missing".into());
+    };
+    let value = value.to_str().ok_or_else(non_utf8_environment)?;
+    let mut digest = Sha256::new();
+    digest.update(b"=");
+    digest.update(value.as_bytes());
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+fn env_keys_fingerprint(ignored: &[String]) -> io::Result<String> {
+    let mut names = BTreeSet::new();
+    for (name, _) in env::vars_os() {
+        let name = name.into_string().map_err(|_| non_utf8_environment())?;
+        if ignored.binary_search(&name).is_err() {
+            names.insert(name);
+        }
+    }
+    let mut digest = Sha256::new();
+    for (index, name) in names.iter().enumerate() {
+        if index != 0 {
+            digest.update(b"\0");
+        }
+        digest.update(name.as_bytes());
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+fn non_utf8_environment() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "expected UTF-8 environment data",
+    )
 }
 
 fn regular_file(path: &Path, allow_symlink: bool) -> io::Result<File> {

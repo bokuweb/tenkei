@@ -672,10 +672,13 @@ TENKEI_TODO_RUNTIME_TRACE=target/todo-inputs \
   --node-inputs ts/node-input-preload.ts --output target/todo-input-gap -- \
   node examples/todo-runtime.ts target/tenkei-wasm --preload-worker
 
-target/debug/tenkei node-inputs target/todo-input-gap/clean/node-inputs.ndjson
+TENKEI_TODO_RUNTIME_TRACE=target/todo-inputs \
+  target/debug/tenkei node-inputs target/todo-input-gap/clean/node-inputs.ndjson
 ```
 
-`node-inputs` は記録したファイルを現在の状態と比較します。終了コードは、一致する `stable` が `0`、変化した `changed` が `1`、記録を検証できない `incomplete` が `2` です。Todo の例では、`TENKEI_TODO_RUNTIME_TRACE` に ITF ファイルまたは ITF が一つあるディレクトリを指定できます。上の例で ITF に改行を一つ加えると、`changes` にファイルのパスが出ます。元に戻してから同じディレクトリにファイルを追加すると、代わりにディレクトリのパスが出ます。各実行の `report.json` にも `node_inputs` が付きます。
+`node-inputs` は記録したファイルと環境変数を現在の状態と比較します。終了コードは、一致する `stable` が `0`、変化した `changed` が `1`、記録を検証できない `incomplete` が `2` です。Todo の例では、`TENKEI_TODO_RUNTIME_TRACE` に ITF ファイルまたは ITF が一つあるディレクトリを指定できます。上の例で ITF に改行を一つ加えると、`changes` にファイルのパスが出ます。元に戻してから同じディレクトリにファイルを追加すると、代わりにディレクトリのパスが出ます。各実行の `report.json` にも `node_inputs` が付きます。
+
+`process.env` から参照された変数は、名前と値のハッシュを記録します。列挙された環境変数名の集合が変わると `env:*` を報告します。同じ環境で照合したあと、上の最後のコマンドで `TENKEI_TODO_RUNTIME_TRACE` の値をファイルパスに変えると、`changes` に `env:TENKEI_TODO_RUNTIME_TRACE` が出ます。子がランチャーと異なる環境を参照した場合も差分として扱います。Tenkei が起動時に設定する変数と `NODE_OPTIONS` は照合から除外します。
 
 ### 同期起動する子にも比較回数の上限を適用する
 

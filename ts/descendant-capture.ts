@@ -55,9 +55,11 @@ const writers = new Map<string, { owner: DescendantOwner; sequence: number }>();
 const { clearInterval, setInterval } = timers;
 
 function childEnvironment(active: string | null): NodeJS.ProcessEnv {
-  const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-    !parentVariables.has(process.platform === "win32" ? name.toUpperCase() : name),
-  ));
+  const environment = withoutNodeInputTracking(() =>
+    Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+      !parentVariables.has(process.platform === "win32" ? name.toUpperCase() : name),
+    )),
+  );
   if (active !== null) environment[activeVariable] = active;
   return environment;
 }
