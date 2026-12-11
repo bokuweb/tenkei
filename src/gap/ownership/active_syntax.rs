@@ -1,7 +1,7 @@
 use syn::{
     Attribute, Block, Expr, ExprArray, ExprCall, ExprMatch, ExprMethodCall, ExprStruct, ExprTuple,
-    FieldsNamed, FieldsUnnamed, File, ImplItem, Item, ItemImpl, ItemMod, ItemTrait, Stmt,
-    TraitItem,
+    FieldsNamed, FieldsUnnamed, File, FnArg, ImplItem, Item, ItemImpl, ItemMod, ItemTrait,
+    Signature, Stmt, TraitItem,
     punctuated::Punctuated,
     spanned::Spanned,
     visit::Visit,
@@ -107,6 +107,17 @@ impl VisitMut for Active<'_> {
             )
         });
         visit_mut::visit_item_trait_mut(self, item);
+    }
+
+    fn visit_signature_mut(&mut self, signature: &mut Signature) {
+        prune_list(&mut signature.inputs, |argument| {
+            let attributes = match argument {
+                FnArg::Receiver(receiver) => &receiver.attrs,
+                FnArg::Typed(argument) => &argument.attrs,
+            };
+            self.keep(attributes, argument.span())
+        });
+        visit_mut::visit_signature_mut(self, signature);
     }
 
     fn visit_fields_named_mut(&mut self, fields: &mut FieldsNamed) {

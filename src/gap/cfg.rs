@@ -128,6 +128,15 @@ impl TargetCfg {
         ]);
         if kind.harness() {
             cargo.args(["--profile", "test"]);
+        } else {
+            // Preserve the flags used to build the production dependency of a
+            // test without asking Cargo to compile the root as a test harness.
+            cargo.args([
+                "--config",
+                "profile.tenkei-production-probe.inherits=\"test\"",
+                "--profile",
+                "tenkei-production-probe",
+            ]);
         }
         let (label, named) = match kind {
             TargetKind::Library | TargetKind::TestLibrary => {
@@ -176,19 +185,19 @@ impl TargetCfg {
             };
             return Err(format!("probe Cargo cfg for {label}: {}{hint}", stderr.trim()).into());
         }
-        let options = std::str::from_utf8(&output.stdout)?
+        let facts = std::str::from_utf8(&output.stdout)?
             .lines()
             .map(syn::parse_str)
             .collect::<syn::Result<BTreeSet<CfgOption>>>()?;
         if kind.harness()
-            && !options.contains(&CfgOption {
+            && !facts.contains(&CfgOption {
                 name: "test".into(),
                 value: None,
             })
         {
             return Err(format!("Cargo did not report a test cfg for {label}").into());
         }
-        Ok(Some(Self(options)))
+        Ok(Some(Self(facts)))
     }
 
     pub fn attributes(&self, attributes: &[Attribute]) -> syn::Result<Option<ActiveAttributes>> {

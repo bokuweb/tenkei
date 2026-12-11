@@ -1355,7 +1355,7 @@ fn ownership_resolves_the_active_production_functions_and_module_path() {
     fs::create_dir(root.join("tests")).unwrap();
     fs::write(
         root.join("Cargo.toml"),
-        "[package]\nname = \"ownership-fixture\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[features]\nalternate = []\n",
+        "[package]\nname = \"ownership-fixture\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[features]\nalternate = []\n[profile.test]\ndebug-assertions = false\n",
     )
     .unwrap();
     fs::write(
@@ -1375,19 +1375,30 @@ pub use implementation::Store;
 #[cfg(not(feature = "alternate"))]
 pub use standard_catalog::Store;
 
-#[cfg(all(feature = "alternate", not(test)))]
+#[cfg(all(feature = "alternate", not(test), not(debug_assertions)))]
 pub fn state() -> usize { 8 }
-#[cfg(all(not(feature = "alternate"), not(test)))]
+#[cfg(all(not(feature = "alternate"), not(test), not(debug_assertions)))]
 pub fn state() -> usize { 7 }
 #[cfg(test)]
 pub fn state() -> usize { 99 }
+#[cfg(all(debug_assertions, not(test)))]
+pub fn state() -> usize { 98 }
 
 fn ghost_statement() -> usize { 90 }
 fn ghost_match() -> usize { 91 }
 fn ghost_argument() -> usize { 92 }
 fn passthrough(value: usize) -> usize { value }
 
-pub fn entry(receiver: &Store) -> usize {
+pub struct Ghost;
+impl Ghost {
+    pub fn read(&self) -> usize { 93 }
+}
+
+pub fn entry(
+    #[cfg(feature = "alternate")] receiver: &Store,
+    #[cfg(not(feature = "alternate"))] receiver: &Store,
+    #[cfg(any())] receiver: &Ghost,
+) -> usize {
     #[cfg(any())]
     ghost_statement();
     match () {
@@ -1474,6 +1485,7 @@ fn observes_production_behavior() {
             ])
             .args(flags)
             .env_remove("CARGO_TARGET_DIR")
+            .env_remove("CARGO_PROFILE_TEST_DEBUG_ASSERTIONS")
             .env("CARGO_NET_OFFLINE", "true")
             .current_dir(root)
             .output()
@@ -1495,10 +1507,8 @@ fn observes_production_behavior() {
         );
         assert!(
             findings.iter().all(|finding| {
-                !finding["mutant"]["name"]
-                    .as_str()
-                    .unwrap()
-                    .contains("ghost_")
+                let name = finding["mutant"]["name"].as_str().unwrap();
+                !name.contains("ghost_") && !name.contains("Ghost::read")
             }),
             "{findings:?}"
         );
