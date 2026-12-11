@@ -136,6 +136,12 @@ if (!result.ok) {
 
 操作、観測値、期待値の受け渡しには JSON を使います。整数とシードは JavaScript の安全な整数の範囲で指定します。法則違反とモデル・ドライバーの失敗は `Result` で返り、JSON に変換できないリクエストは Promise が拒否されます。
 
+### 観測値を書き換えてオラクルを校正する
+
+`campaign.calibrateTrace` は正常なドライバーを一度実行します。同期コールバックに観測列のコピーとチェックポイントの計画を渡し、改変後の観測列が指定したチェックポイントと JSON Pointer で違反になるかを比べます。実際に観測した到達数も結果に残ります。観測列を改変できない場合は `undefined` を返します。[Todo の実行例](examples/campaign.ts) では、重複を拒否した応答を `added` に書き換えます。
+
+Rust の `tenkei::campaign::calibrate_trace` と非同期版も同じ判定を使います。[TypeScript のプローブ API](ts/probe.ts) では `createProbes` で呼び出し回数と到達数を記録し、指定したプローブの欠落や値の強制を校正できます。`checkWorkBound(wasm, 150, baseline, observed)` は観測した処理回数が基準の1.5倍を超えたときに結果を返します。
+
 ### JavaScript 固有の観測値を比較する
 
 Node.js では、モデルの `expected` とドライバーの `value` を両方 [encodeOracleData](ts/data.ts) に通すと、`Map` や `Set` の順序、`bigint`、`undefined`、`-0`、非有限数、Error の原因を Wasm で比較できます。たとえば `encodeOracleData(new Map([["count", 2n]]))` を期待値に使えます。通常の Quint ITF は従来どおり JSON として比較できます。
@@ -166,7 +172,7 @@ cargo run --locked --example campaign -- fixtures/todo-lifecycle.itf.json target
 cargo run --locked --example campaign -- --replay target/todo-replay.json
 ```
 
-Rust から既存の `.qnt` ファイルを使う場合は、`tenkei::quint::run_test_file` で名前付きテストを、`run_actions` で候補のアクション列を実行できます。どちらも相対インポートに対応します。Todo の例では Rust と TypeScript が [同じ表示モデル](specs/todo_view.qnt) をインポートする仕様から、同じ再生ファイルを生成します。文字列で仕様を渡す場合は `run_test` を使います。
+Rust から既存の `.qnt` ファイルを使う場合は、`tenkei::quint::run_test_file` で名前付きテストを、`run_actions` で候補のアクション列を実行できます。どちらも相対インポートに対応します。Todo の例では Rust と TypeScript が [同じ表示モデル](specs/todo_view.qnt) をインポートする仕様から、同じ再生ファイルを生成します。文字列で仕様を渡す場合は `run_test` を使います。実行ファイルや一回の実行時間の上限を指定するには `tenkei::quint::Runner` を使います。Todo の Rust 例は一回の Quint 実行に15秒を割り当てます。タイムアウト時はモデルの実行エラーになり、それまでの診断を確認できます。
 
 Rust で固定シードの操作列を生成するには `tenkei::quint::simulate` に `Simulation` を渡します。最大試行数、履歴あたりの最大手数、取得する履歴数を指定すると、正規化済みの操作と期待値が履歴ごとに返ります。実行例は [Quint の連携テスト](tests/quint_replay.rs) にあります。
 
@@ -196,7 +202,7 @@ cargo run --locked -- replay --artifact target/todo-replay.json --test todo.life
   -- target/debug/examples/campaign --guarded
 ```
 
-アダプターは [ReplayGuard::select](src/replay_guard.rs) に法則 ID とテスト名を渡し、選ばれた場合は `evaluate` または `evaluate_async` で記録済みの操作列を評価します。CLI は同じ操作列を評価し、元のチェックポイントに到達したことを確認します。レポートの `requested_path` は元の違反が起きた JSON Pointer です。今回の実行で違反が起きた場合、その実際の箇所は `verdict` に入ります。縮小後の履歴を既定で使います。`--history original` で元の履歴を選べます。
+アダプターは [ReplayGuard::select](src/replay_guard.rs) に法則 ID とテスト名を渡し、選ばれた場合は `evaluate` または `evaluate_async` で記録済みの操作列を評価します。CLI は同じ操作列を評価し、元のチェックポイントに到達したことを確認します。レポートの `requested_path` は元の違反が起きた JSON Pointer です。今回の実行で違反が起きた場合、その実際の箇所は `verdict` に入ります。縮小後の履歴を既定で使います。`--history original` で元の履歴を選べます。テストコマンドの実行時間に上限を設けるには `--timeout-ms` を指定します。
 
 テストコマンドが成功し、選んだ履歴を一度評価して法則を満たした場合は `0`、その評価で仕様違反が起きた場合は `1` です。対象テストが実行されなかった場合、複数の実行結果がある場合、アダプターやテストコマンドの異常終了は `2` です。アダプター内で判定を再度アサートせず、評価結果の終了コードは CLI に任せます。
 
@@ -211,7 +217,7 @@ cargo run --locked -- gap --file src/itf.rs --output target/itf-gap
 
 `--file` は複数回指定できます。Tenkei は作業ツリーをコピーして変異を実行し、集計 JSON を標準出力に書きます。`caught` は Cargo のテストが変異を検出したことを示します。`survived`、`timeout`、`unviable` は別件として扱います。終了コードは、全候補検出が `0`、生存が `1`、入力やツールの異常が `2`、時間切れが `3`、ベースライン失敗が `4`、検査できる変異がない場合が `5` です。
 
-所有範囲を [法則のマニフェスト](examples/laws.json) から指定することもできます。ファイル全体には `src/itf.rs`、関数を入口にする場合は `src/itf.rs#normalize_integer` のように `owns` に記述します。モジュール配下の関数やメソッドは `module::function`、`module::Type::method` と指定できます。入口から同じクレート内の静的に解決できる関数参照を追うため、相対パス、名前付きインポートや再エクスポートで別ファイルの関数を使う場合も対象になります。動的ディスパッチや展開後のマクロを通る参照を含める場合は、その定義を `owns` に明示します。指定が曖昧、または入口の関数が見つからない場合は実行前に失敗します。
+所有範囲を [法則のマニフェスト](examples/laws.json) から指定することもできます。ファイル全体には `src/itf.rs`、関数を入口にする場合は `src/itf.rs#normalize_integer` のように `owns` に記述します。モジュール配下の関数やメソッドは `module::function`、`module::Type::method` と指定できます。入口から同じクレート内の静的に解決できる関数参照を追うため、相対パス、名前付きインポートや再エクスポートで別ファイルの関数を使う場合も対象になります。明示型の引数やローカル変数、参照できるフィールド、型別名、同期関数の明示した戻り値型から受信側を一意に特定できる場合は、inherent メソッドも追跡します。受信側とメソッドの参照形を照合します。動的ディスパッチや展開後のマクロを通る参照を含める場合は、その定義を `owns` に明示します。指定が曖昧、または入口の関数が見つからない場合は実行前に失敗します。
 
 ```sh
 cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projection --output target/itf-law-gap
@@ -220,6 +226,16 @@ cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projecti
 テストが失敗するときに `tenkei::evidence::LawEvidence` を独立した行に出力すると、検出された変異の `evidence` に法則 ID とチェックポイントを含められます。目印のない失敗には、法則の検出証拠が付きません。`--law` は変異対象の所有範囲を選択します。検出済みの判定は Cargo の全テストから得られ、法則別の証拠は別フィールドに記録します。
 
 法則を指定した検査に `--require-reproducible` を付けると、検出済みとする条件に再現可能な経路を加えます。テストの失敗時に [RoutedLawEvidence](src/evidence.rs) を一行で出力し、テスト名、経路、法則 ID、違反箇所を記録します。固定シード、固定履歴、列挙ケース、名前付きの構築履歴が対象です。ランダムなシードでの失敗、校正、到達記録だけの失敗は、法則の検出数に含めません。集計には元の変異ツールの判定も `runner_status` に残ります。記録はテストコードから明示的に出力します。 [ITF のテスト例](tests/oracle.rs)
+
+### Rust のテストコードから法則を登録する
+
+`tenkei::oracle_test!` でテスト本体と法則の情報を同じ場所に書けます。[ITF のテスト](tests/oracle.rs) は、法則 ID、根拠、対象範囲をテストコード内に登録しています。マクロは通常の Rust テストを生成します。法則 ID はワークスペース内で一意にします。
+
+```sh
+cargo run --locked -- gap --discover-laws --require-reproducible --output target/discovered-gap
+```
+
+`--discover-laws` は Cargo のライブラリ・統合テストのソースから登録を読み取り、法則別のベースラインを実行します。ソースに宣言されたモジュールのパスから、libtest の完全なテスト名を求めます。マクロ展開や条件コンパイルが必要な登録には、次の節の明示的な対応表を使います。
 
 ### 法則ごとにベースラインを確認する
 
