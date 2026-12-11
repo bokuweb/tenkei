@@ -13,45 +13,73 @@ use app::{Command, TodoApp};
 use serde_json::{Value, json};
 use tenkei::{
     campaign::{
-        Checkpoint, Driver, History, Observation, ReplayArtifact, ReplayHistory, Witness,
-        calibrate, replay, run_campaign, shrink,
+        Checkpoint, Driver, History, ModelPlan, Observation, ReplayArtifact, ReplayHistory,
+        Witness, calibrate, replay, run_campaign, shrink,
     },
-    read_trace,
+    quint, read_trace,
 };
 
 const LAW: &str = "todo.unique_ids";
 const DUPLICATE: &str = "duplicate.add";
 
-fn model(commands: &[Value]) -> Option<Vec<Checkpoint>> {
-    let mut active = BTreeSet::new();
-    let mut checkpoints = Vec::new();
-    for (step, raw) in commands.iter().enumerate() {
-        let command = serde_json::from_value::<Command>(raw.clone()).ok()?;
-        if matches!(&command, Command::Start([])) != (step == 0) {
-            return None;
-        }
-        match command {
-            Command::Start([]) => {}
-            Command::Add { id, .. } if active.insert(id) => {}
-            Command::Add { .. } => {
-                checkpoints.push(Checkpoint {
-                    step,
-                    name: DUPLICATE.to_owned(),
-                    expected: json!({"status": "duplicate"}),
-                });
-                break;
-            }
-            Command::Toggle(_) => {}
-            Command::Remove(id) => {
-                active.remove(&id);
-            }
-        }
+const TODO_SPEC: &str = include_str!("../specs/todo.qnt");
+
+fn replay_source(commands: &[Value]) -> Option<String> {
+    let (initial, commands) = commands.split_first()?;
+    if !matches!(
+        serde_json::from_value(initial.clone()).ok()?,
+        Command::Start([])
+    ) {
+        return None;
     }
-    if checkpoints.is_empty() {
-        None
-    } else {
-        Some(checkpoints)
+    let mut source =
+        format!("{TODO_SPEC}\nmodule replay {{\n  import todo.*\n  run candidateTest = init");
+    for command in commands {
+        let action = match serde_json::from_value(command.clone()).ok()? {
+            Command::Start([]) => return None,
+            Command::Add { id, title } => {
+                if title.contains('"') {
+                    return None;
+                }
+                format!(r#"add({{ id: {id}, title: "{title}" }})"#)
+            }
+            Command::Toggle(id) => format!("toggle({id})"),
+            Command::Remove(id) => format!("remove({id})"),
+        };
+        source.push_str(&format!("\n    .then({action})"));
     }
+    source.push_str("\n}\n");
+    Some(source)
+}
+
+fn model(commands: &[Value]) -> ModelPlan {
+    let Some(source) = replay_source(commands) else {
+        return Ok(None);
+    };
+    let steps =
+        quint::run_test(&source, "replay", "candidateTest").map_err(|error| error.to_string())?;
+    if steps.iter().map(|step| &step.command).ne(commands) {
+        return Err("Quint replay returned different commands".into());
+    }
+    let duplicate = steps
+        .iter()
+        .position(|step| step.expected["status"] == "duplicate");
+    let step = duplicate.unwrap_or(0);
+    let status = steps[step]
+        .expected
+        .get("status")
+        .and_then(Value::as_str)
+        .ok_or("Quint replay returned no Todo status")?;
+    Ok(Some(vec![Checkpoint {
+        step,
+        name: if duplicate.is_some() {
+            DUPLICATE
+        } else {
+            "start"
+        }
+        .into(),
+        expected: json!({"status": status}),
+    }]))
 }
 
 fn driver(allow_duplicate: bool) -> impl Driver {
@@ -144,5 +172,31 @@ fn main() -> ExitCode {
             eprintln!("{error}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_a_title_that_could_close_a_quint_string() {
+        let commands = [
+            json!({"tag":"Start","value":[]}),
+            json!({"tag":"Add","value":{"id":1,"title":"a\x22b"}}),
+        ];
+
+        assert!(replay_source(&commands).is_none());
+    }
+
+    #[test]
+    fn rejects_a_candidate_without_initialization() {
+        assert!(replay_source(&[json!({"tag":"Toggle","value":1})]).is_none());
+    }
+
+    #[test]
+    fn rejects_a_second_initialization() {
+        let initial = json!({"tag":"Start","value":[]});
+        assert!(replay_source(&[initial.clone(), initial]).is_none());
     }
 }

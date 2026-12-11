@@ -1,7 +1,11 @@
 pub mod campaign;
+pub mod evidence;
 
 mod itf;
 pub mod probe;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod quint;
+pub mod registry;
 pub mod schedule;
 
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]

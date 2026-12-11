@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 use tenkei::campaign::{
-    CalibrationError, CampaignError, Checkpoint, Driver, ExecutionError, History, Observation,
-    ReplayArtifact, ReplayError, ReplayHistory, Witness, calibrate, evaluate, replay, run_campaign,
-    shrink,
+    CalibrationError, CampaignError, Checkpoint, Driver, ExecutionError, History, ModelPlan,
+    Observation, ReplayArtifact, ReplayError, ReplayHistory, Witness, calibrate, evaluate, replay,
+    run_campaign, shrink,
 };
 
 const LAW: &str = "todo.unique_ids";
@@ -17,7 +17,11 @@ fn history(id: &str, commands: &[&str]) -> History {
     }
 }
 
-fn model(commands: &[Value]) -> Option<Vec<Checkpoint>> {
+fn model(commands: &[Value]) -> ModelPlan {
+    Ok(plan(commands))
+}
+
+fn plan(commands: &[Value]) -> Option<Vec<Checkpoint>> {
     let mut expected = Vec::new();
     let mut started = false;
     let mut inserted = false;
@@ -39,7 +43,7 @@ fn model(commands: &[Value]) -> Option<Vec<Checkpoint>> {
             _ => return None,
         }
     }
-    started.then_some(expected)
+    (started && !expected.is_empty()).then_some(expected)
 }
 
 #[derive(Clone, Copy)]
@@ -242,17 +246,17 @@ fn shrink_with_zero_budget_retains_exact_original_history() {
 fn invalid_plans_and_driver_setup_cannot_pass_a_campaign() {
     let history = history("setup", &["start", "inspect"]);
     let driver = || Ok(make_driver(Fault::None));
-    let no_checkpoints = |_: &[Value]| Some(Vec::new());
+    let no_checkpoints = |_: &[Value]| Ok(Some(Vec::new()));
     assert!(matches!(
         evaluate(LAW, &history, &no_checkpoints, &driver),
         Err(ExecutionError::InvalidPlan { .. })
     ));
     let missing_step = |_: &[Value]| {
-        Some(vec![Checkpoint {
+        Ok(Some(vec![Checkpoint {
             step: 2,
             name: "missing step".into(),
             expected: Value::Null,
-        }])
+        }]))
     };
     assert!(matches!(
         evaluate(LAW, &history, &missing_step, &driver),
@@ -278,4 +282,62 @@ fn invalid_plans_and_driver_setup_cannot_pass_a_campaign() {
             ..
         })
     ));
+}
+
+#[test]
+fn shrink_does_not_hide_a_model_execution_error() {
+    let original = history("model error", &["start", "insert", "duplicate"]);
+    let intermittent = |candidate: &[Value]| {
+        if candidate.len() == 3 {
+            model(candidate)
+        } else {
+            Err("Quint subprocess did not complete".into())
+        }
+    };
+    assert!(matches!(
+        shrink(
+            LAW,
+            original,
+            &intermittent,
+            &|| Ok(make_driver(Fault::AcceptDuplicate)),
+            10
+        ),
+        Err(ReplayError::Execution(ExecutionError::Model { .. }))
+    ));
+}
+
+#[test]
+fn shrink_can_simplify_operands_without_changing_the_violation() {
+    use tenkei::campaign::shrink_with;
+
+    let original = History {
+        id: "large negative".into(),
+        seed: Some(8),
+        commands: vec![json!(-128)],
+    };
+    let model = |commands: &[Value]| {
+        Ok(commands.first().map(|_| {
+            vec![Checkpoint {
+                step: 0,
+                name: "negative".into(),
+                expected: json!({"negative": true}),
+            }]
+        }))
+    };
+    let driver =
+        || Ok(|command: &Value| Ok(json!({"negative": command.as_i64().unwrap() < -200}).into()));
+    let artifact = shrink_with(
+        LAW,
+        original,
+        &model,
+        &driver,
+        20,
+        |command| match command.as_i64() {
+            Some(value) if value < -1 => vec![json!(value / 2)],
+            _ => Vec::new(),
+        },
+    )
+    .unwrap();
+    assert_eq!(artifact.reduced.commands, vec![json!(-1)]);
+    assert_eq!(artifact.witness.path, "/negative");
 }

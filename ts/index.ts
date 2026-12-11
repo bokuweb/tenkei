@@ -22,6 +22,17 @@ export type OracleBindings = {
 
 export type Driver = (command: Json) => Json | Promise<Json>;
 
+function encodeObservation(_key: string, entry: unknown): unknown {
+  if (entry === undefined || typeof entry === "function" || typeof entry === "symbol") {
+    throw new Error("The driver returned a non-JSON observation");
+  }
+  if (typeof entry === "number" &&
+      (!Number.isFinite(entry) || (Number.isInteger(entry) && !Number.isSafeInteger(entry)))) {
+    throw new Error("The driver returned a number that JSON cannot preserve");
+  }
+  return entry;
+}
+
 export async function replay(
   bindings: OracleBindings,
   law: string,
@@ -29,12 +40,12 @@ export async function replay(
   drive: Driver,
 ): Promise<{ steps: number; mismatch: Mismatch | null }> {
   const trace: Step[] = JSON.parse(bindings.parseTrace(source));
-  const actual: Json[] = [];
-  for (const { command } of trace) {
-    actual.push(await drive(command));
+  for (const [step, { command, expected }] of trace.entries()) {
+    const actual = await drive(command);
+    const mismatch: Mismatch | null = JSON.parse(bindings.compareObservations(
+      JSON.stringify({ law, expected: [expected], actual: [actual] }, encodeObservation),
+    ));
+    if (mismatch) return { steps: step, mismatch: { ...mismatch, step } };
   }
-  const mismatch: Mismatch | null = JSON.parse(bindings.compareObservations(
-    JSON.stringify({ law, expected: trace.map(({ expected }) => expected), actual }),
-  ));
-  return { steps: trace.length - 1, mismatch };
+  return { steps: trace.length - 1, mismatch: null };
 }

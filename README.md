@@ -63,7 +63,7 @@ const result = await replay(bindings, "todo.unique_ids", trace, (command) => tod
 if (result.mismatch) throw new Error(JSON.stringify(result.mismatch));
 ```
 
-ドライバーは同期処理と `Promise` の両方を返せます。実行可能な Node.js の例は [examples/replay.ts](examples/replay.ts) にあります。
+ドライバーは同期処理と `Promise` の両方を返せます。各操作の直後に比較し、最初の差分で止まります。実行可能な Node.js の例は [examples/replay.ts](examples/replay.ts) にあります。
 
 ### Rust
 
@@ -108,18 +108,20 @@ Gap レポートは `target/oracle-gaps` に出力されます。互換経路と
 
 ## Rust でキャンペーンを実行する
 
-キャンペーンでは、法則に対して複数の操作列を検査します。[Rust の Todo キャンペーン](examples/campaign.rs) は Quint の固定 ITF を入力にします。縮小候補の期待値は、登録済みの完了状態を持たない独立した ID 集合モデルで再計算します。
+キャンペーンでは、法則に対して複数の操作列を検査します。[Rust の Todo キャンペーン](examples/campaign.rs) は Quint の固定 ITF を入力にします。縮小候補を `quint test` で再実行して、候補の操作列に対応する期待値を取得します。Quint のプロセスが失敗した場合は、仕様違反と区別して終了します。
 
 ```sh
 cargo run --locked --example campaign -- fixtures/todo-lifecycle.itf.json target/todo-replay.json
 cargo run --locked --example campaign -- --replay target/todo-replay.json
 ```
 
-初回のコマンドは正常なドライバーが重複操作に到達したことを確認し、故障したドライバーの違反を検出します。縮小後の履歴には同じチェックポイントと JSON Pointer の違反が残ります。JSON には元の操作列と縮小後の操作列の両方が入ります。
+`tenkei::quint::run_test` は渡された Quint ソースを一時ディレクトリで評価します。再実行するモジュールは一つのソースに含めます。
 
-自分の実装で使う場合は `tenkei::campaign::History` に操作列を渡し、モデルから `Checkpoint` を返します。ドライバーはファクトリーで毎回初期化します。`run_campaign` は到達数、`calibrate` は意図した違反、`shrink` と `replay` は再現性を検査します。ドライバーの異常終了は仕様違反と区別します。
+初回のコマンドは正常なドライバーが重複操作に到達したことを確認し、故障したドライバーの違反を検出します。縮小後の履歴には同じチェックポイントと JSON Pointer の違反が残ります。JSON には元の操作列と縮小後の操作列の両方が入ります。Todo の変換例は、Quint 0.33.1 の文字列で表現できない二重引用符を含むタイトルを拒否します。
 
-`tenkei::schedule::Scheduler` は仮想時刻、同時刻の再現可能な順序変更、実行時刻の上限、ターン数の上限を提供します。実行する処理はコールバックで渡します。
+自分の実装で使う場合は `tenkei::campaign::History` に操作列を渡し、モデルから `Checkpoint` を返します。ドライバーはファクトリーで毎回初期化します。`run_campaign` は到達数、`calibrate` は意図した違反、`shrink` と `replay` は再現性を検査します。`shrink_with` にはコマンド引数の簡略化候補を渡せます。ドライバーの異常終了は仕様違反と区別します。
+
+`tenkei::schedule::Scheduler` は仮想時刻、同時刻の再現可能な順序変更、実行時刻の上限、ターン数の上限を提供します。実行する処理はコールバックで渡します。`tenkei::probe::WorkBound` は同じ入力に対するサイト評価回数を整数の比率で比較します。
 
 ### Rust のソース変異を調べる
 
@@ -131,3 +133,11 @@ cargo run --locked -- gap --file src/itf.rs --output target/itf-gap
 ```
 
 `--file` は複数回指定できます。Tenkei は作業ツリーをコピーして変異を実行し、集計 JSON を標準出力に書きます。`caught` は Cargo のテストが変異を検出したことを示します。`survived`、`timeout`、`unviable` は別件として扱います。終了コードは、全候補検出が `0`、生存が `1`、入力やツールの異常が `2`、時間切れが `3`、ベースライン失敗が `4`、検査できる変異がない場合が `5` です。
+
+所有ファイルを [法則のマニフェスト](examples/laws.json) から指定することもできます。
+
+```sh
+cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projection --output target/itf-law-gap
+```
+
+テストが失敗するときに `tenkei::evidence::LawEvidence` を独立した行に出力すると、検出された変異の `evidence` に法則 ID とチェックポイントを含められます。目印のない失敗には、法則の検出証拠が付きません。`--law` は所有ファイルを選択します。検出済みの判定は Cargo の全テストから得られ、法則別の証拠は別フィールドに記録します。

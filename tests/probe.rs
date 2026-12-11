@@ -44,3 +44,22 @@ fn omitted_probes_and_forced_entries_fail_distinctly() {
         );
     }
 }
+
+#[test]
+fn work_bounds_compare_site_counts_without_rounding() {
+    use tenkei::probe::{WorkBound, WorkViolation};
+
+    assert_eq!(WorkBound::from_hundredths(99), None);
+    let bound = WorkBound::from_hundredths(120).unwrap();
+    assert_eq!(bound.check(10, 12), Ok(()));
+    assert_eq!(
+        bound.check(10, 13),
+        Err(WorkViolation {
+            ratio_hundredths: 120,
+            baseline: 10,
+            observed: 13,
+        }),
+    );
+    assert!(bound.check(0, 1).is_err());
+    assert!(bound.check(u64::MAX, u64::MAX).is_ok());
+}

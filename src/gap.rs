@@ -1,22 +1,30 @@
 use std::{
     collections::BTreeSet,
     error::Error,
-    fs, io,
+    fs,
+    io::{self, BufRead},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
 use serde::{Deserialize, Serialize};
+use tenkei::{
+    evidence::{LawEvidence, VIOLATION_PREFIX},
+    registry::Registry,
+};
 
 struct Options {
     output: PathBuf,
     files: BTreeSet<String>,
+    law: Option<String>,
 }
 
 impl Options {
     fn parse(args: &[String]) -> Result<Self, Box<dyn Error>> {
         let mut output = None;
         let mut files = BTreeSet::new();
+        let mut law = None;
+        let mut manifest = None;
         let mut args = args.iter();
         while let Some(flag) = args.next() {
             let value = args
@@ -25,6 +33,12 @@ impl Options {
             match flag.as_str() {
                 "--output" if output.is_none() && !value.is_empty() => {
                     output = Some(PathBuf::from(value));
+                }
+                "--manifest" if manifest.is_none() && !value.is_empty() => {
+                    manifest = Some(PathBuf::from(value));
+                }
+                "--law" if law.is_none() && !value.is_empty() => {
+                    law = Some(value.clone());
                 }
                 "--file" if is_source_path(value) => {
                     files.insert(value.clone());
@@ -38,10 +52,22 @@ impl Options {
             }
         }
         let output = output.ok_or("gap requires --output <new-directory>")?;
-        if files.is_empty() {
-            return Err("gap requires at least one --file <workspace-relative-source.rs>".into());
+        match (&law, manifest) {
+            (Some(id), Some(path)) if files.is_empty() => {
+                let registry: Registry = read_json(&path)?;
+                for file in &registry.get(id)?.owns {
+                    if !is_source_path(file) {
+                        return Err(
+                            format!("native gap requires file-level ownership: {file}").into()
+                        );
+                    }
+                    files.insert(file.clone());
+                }
+            }
+            (None, None) if !files.is_empty() => {}
+            _ => return Err("gap requires --file, or both --manifest and --law".into()),
         }
-        Ok(Self { output, files })
+        Ok(Self { output, files, law })
     }
 }
 
@@ -116,6 +142,7 @@ enum MutantStatus {
 struct Finding {
     mutant: Mutant,
     status: MutantStatus,
+    evidence: Vec<LawEvidence>,
     log_path: PathBuf,
     diff_path: Option<PathBuf>,
 }
@@ -153,6 +180,7 @@ impl Status {
 
 #[derive(Serialize)]
 struct Report {
+    law: Option<String>,
     status: Status,
     baseline: Option<Baseline>,
     planned_mutants: usize,
@@ -162,12 +190,17 @@ struct Report {
 }
 
 impl Report {
-    fn read(report_dir: PathBuf, files: &BTreeSet<String>) -> Result<Self, Box<dyn Error>> {
+    fn read(
+        report_dir: PathBuf,
+        files: &BTreeSet<String>,
+        law: Option<String>,
+    ) -> Result<Self, Box<dyn Error>> {
         let planned: Vec<Mutant> = read_json(&report_dir.join("mutants.json"))?;
         if planned.iter().any(|mutant| !files.contains(&mutant.file)) {
             return Err("cargo-mutants selected a file outside the declared ownership".into());
         }
         let mut report = Self {
+            law,
             status: Status::NoMutants,
             baseline: None,
             planned_mutants: planned.len(),
@@ -195,9 +228,8 @@ impl Report {
                         }
                     });
                 }
-                Scenario::Mutant(mutant) => report.findings.push(Finding {
-                    mutant,
-                    status: match outcome.summary {
+                Scenario::Mutant(mutant) => {
+                    let status = match outcome.summary {
                         Summary::CaughtMutant => MutantStatus::Caught,
                         Summary::MissedMutant => MutantStatus::Survived,
                         Summary::Unviable => MutantStatus::Unviable,
@@ -207,10 +239,20 @@ impl Report {
                                 "cargo-mutants returned an unclassified mutant outcome".into()
                             );
                         }
-                    },
-                    log_path: outcome.log_path,
-                    diff_path: outcome.diff_path,
-                }),
+                    };
+                    let evidence = if status == MutantStatus::Caught {
+                        law_evidence(&report.report_dir, &outcome.log_path)?
+                    } else {
+                        Vec::new()
+                    };
+                    report.findings.push(Finding {
+                        mutant,
+                        status,
+                        evidence,
+                        log_path: outcome.log_path,
+                        diff_path: outcome.diff_path,
+                    });
+                }
             }
         }
         report
@@ -262,6 +304,38 @@ impl Report {
     }
 }
 
+fn law_evidence(dir: &Path, relative: &Path) -> Result<Vec<LawEvidence>, Box<dyn Error>> {
+    use std::path::Component;
+
+    if !relative
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return Err("cargo-mutants returned an invalid log path".into());
+    }
+    let path = match dir.join(relative).canonicalize() {
+        Ok(path) => path,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    if !path.starts_with(dir.canonicalize()?) {
+        return Err("cargo-mutants log path escapes its report directory".into());
+    }
+    let reader = io::BufReader::new(fs::File::open(path)?);
+    let mut evidence = BTreeSet::new();
+    for line in reader.lines() {
+        let line = line?;
+        if let Some(json) = line.trim().strip_prefix(VIOLATION_PREFIX) {
+            let verdict: LawEvidence = serde_json::from_str(json)?;
+            if verdict.law.trim().is_empty() || verdict.checkpoint.trim().is_empty() {
+                return Err("oracle evidence needs a law and checkpoint".into());
+            }
+            evidence.insert(verdict);
+        }
+    }
+    Ok(evidence.into_iter().collect())
+}
+
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn Error>> {
     let file = fs::File::open(path).map_err(|error| format!("read {}: {error}", path.display()))?;
     serde_json::from_reader(io::BufReader::new(file))
@@ -290,7 +364,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let Some(code @ (0 | 2 | 3 | 4)) = status.code() else {
         return Err(format!("cargo mutants failed to run: {status}").into());
     };
-    let report = Report::read(output.join("mutants.out"), &options.files)?;
+    let report = Report::read(output.join("mutants.out"), &options.files, options.law)?;
     let (expected, exit) = report.status.codes();
     if code != expected {
         return Err(

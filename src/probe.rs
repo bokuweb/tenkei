@@ -79,3 +79,31 @@ impl Probes {
         Ok(())
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkBound(u32);
+
+impl WorkBound {
+    pub fn from_hundredths(maximum: u32) -> Option<Self> {
+        (maximum >= 100).then_some(Self(maximum))
+    }
+
+    pub fn check(self, baseline: u64, observed: u64) -> Result<(), WorkViolation> {
+        if u128::from(observed) * 100 > u128::from(baseline) * u128::from(self.0) {
+            Err(WorkViolation {
+                ratio_hundredths: self.0,
+                baseline,
+                observed,
+            })
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkViolation {
+    pub ratio_hundredths: u32,
+    pub baseline: u64,
+    pub observed: u64,
+}

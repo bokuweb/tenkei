@@ -1,0 +1,165 @@
+use std::{collections::BTreeMap, error::Error, fmt};
+
+use serde::{Deserialize, Serialize, Serializer};
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Law {
+    pub id: String,
+    pub statement: String,
+    pub authority: String,
+    pub limits: String,
+    pub owns: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(try_from = "Manifest")]
+pub struct Registry {
+    laws: BTreeMap<String, Law>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    laws: Vec<Law>,
+}
+
+impl TryFrom<Manifest> for Registry {
+    type Error = RegistryError;
+
+    fn try_from(manifest: Manifest) -> Result<Self, Self::Error> {
+        let mut registry = Self::default();
+        for law in manifest.laws {
+            registry.register(law)?;
+        }
+        Ok(registry)
+    }
+}
+
+impl Serialize for Registry {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct ManifestRef<'a> {
+            laws: Vec<&'a Law>,
+        }
+
+        ManifestRef {
+            laws: self.laws().collect(),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl Registry {
+    pub fn register(&mut self, mut law: Law) -> Result<(), RegistryError> {
+        for (field, value) in [
+            ("id", &law.id),
+            ("statement", &law.statement),
+            ("authority", &law.authority),
+            ("limits", &law.limits),
+        ] {
+            if value.trim().is_empty() {
+                return Err(RegistryError::BlankField {
+                    field,
+                    id: law.id.clone(),
+                });
+            }
+        }
+        if law.owns.is_empty() {
+            return Err(RegistryError::EmptyOwnership { id: law.id });
+        }
+        if let Some(selector) = law.owns.iter().find(|entry| !valid_selector(entry)) {
+            return Err(RegistryError::InvalidSelector {
+                id: law.id,
+                selector: selector.clone(),
+            });
+        }
+        if self.laws.contains_key(&law.id) {
+            return Err(RegistryError::DuplicateId { id: law.id });
+        }
+        law.owns.sort();
+        law.owns.dedup();
+        self.laws.insert(law.id.clone(), law);
+        Ok(())
+    }
+
+    pub fn get(&self, id: &str) -> Result<&Law, RegistryError> {
+        self.laws
+            .get(id)
+            .ok_or_else(|| RegistryError::UnknownId { id: id.to_owned() })
+    }
+
+    pub fn laws(&self) -> impl Iterator<Item = &Law> {
+        self.laws.values()
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RegistryError {
+    BlankField { field: &'static str, id: String },
+    EmptyOwnership { id: String },
+    InvalidSelector { id: String, selector: String },
+    DuplicateId { id: String },
+    UnknownId { id: String },
+}
+
+impl fmt::Display for RegistryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BlankField { field, id } => write!(f, "law {id:?} needs a nonblank {field}"),
+            Self::EmptyOwnership { id } => write!(f, "law {id:?} needs at least one owned source"),
+            Self::InvalidSelector { id, selector } => {
+                write!(f, "law {id:?} has invalid source selector {selector:?}")
+            }
+            Self::DuplicateId { id } => write!(f, "law {id:?} is already registered"),
+            Self::UnknownId { id } => write!(f, "unknown law {id:?}"),
+        }
+    }
+}
+
+impl Error for RegistryError {}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum HistoryRoute {
+    Constructed { name: String },
+    FixedHistory { id: String },
+    FixedSeed { seed: u64 },
+    EnumeratedCase { index: usize },
+    UnpinnedRandom { observed_seed: u64 },
+    Calibration { name: String },
+}
+
+impl HistoryRoute {
+    pub fn is_reproducible(&self) -> bool {
+        match self {
+            Self::Constructed { name } | Self::FixedHistory { id: name } => !name.trim().is_empty(),
+            Self::FixedSeed { .. } | Self::EnumeratedCase { .. } => true,
+            Self::UnpinnedRandom { .. } | Self::Calibration { .. } => false,
+        }
+    }
+}
+
+fn valid_selector(selector: &str) -> bool {
+    let (path, symbol) = selector
+        .split_once('#')
+        .map_or((selector, None), |(path, symbol)| (path, Some(symbol)));
+
+    let valid_path = !path.contains(['*', '?', '[', ']', '{', '}', '\\', ':'])
+        && !path.chars().any(char::is_control)
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part == part.trim() && !part.ends_with('.'));
+
+    valid_path && symbol.is_none_or(valid_symbol)
+}
+
+fn valid_symbol(symbol: &str) -> bool {
+    symbol.replace("::", ".").split('.').all(|part| {
+        let mut chars = part.chars();
+        chars
+            .next()
+            .is_some_and(|ch| ch.is_alphabetic() || matches!(ch, '_' | '$'))
+            && chars.all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '$'))
+    })
+}

@@ -69,7 +69,8 @@ test -d "$4"
 test "$5" = --file=src/lib.rs
 test "$6" = --file=src/model.rs
 test "$#" = 6
-mkdir "$4/mutants.out"
+mkdir -p "$4/mutants.out/log"
+printf '%s\n' 'TENKEI_ORACLE_VIOLATION {"law":"example.state","checkpoint":"saved","path":"/status"}' > "$4/mutants.out/log/change.log"
 cp "$TENKEI_GAP_FIXTURE/mutants.json" "$4/mutants.out/"
 cp "$TENKEI_GAP_FIXTURE/outcomes.json" "$4/mutants.out/"
 exit "$TENKEI_GAP_EXIT"
@@ -150,6 +151,11 @@ fn gap_preserves_survivors_and_caught_mutants_alongside_timeouts_and_unviable_mu
         .map(|finding| finding["status"].as_str().unwrap())
         .collect();
     assert_eq!(statuses, ["caught", "survived", "unviable", "timeout"]);
+    assert_eq!(
+        report["findings"][0]["evidence"],
+        json!([{ "law": "example.state", "checkpoint": "saved", "path": "/status" }]),
+    );
+    assert_eq!(report["findings"][1]["evidence"], json!([]));
 }
 
 #[test]

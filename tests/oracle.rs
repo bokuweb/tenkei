@@ -35,7 +35,17 @@ fn rejects_invalid_projections_with_step_context() {
         json!({"#map": []}),
     ] {
         let source = trace(json!([{"command": "start", "observation": observation}]));
-        let error = read_trace(&source).unwrap_err().to_string();
+        let error = match read_trace(&source) {
+            Err(error) => error.to_string(),
+            Ok(_) => panic!(
+                "\n{}",
+                tenkei::evidence::LawEvidence {
+                    law: "itf.valid_projection".into(),
+                    checkpoint: "decode observation".into(),
+                    path: "/states/0/observation".into(),
+                },
+            ),
+        };
         assert!(error.contains("step 0 observation"), "{error}");
     }
 

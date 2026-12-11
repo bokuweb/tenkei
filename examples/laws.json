@@ -1,0 +1,11 @@
+{
+  "laws": [
+    {
+      "id": "itf.valid_projection",
+      "statement": "Reject unsupported or unsafe JSON representations in a projected Quint command or observation.",
+      "authority": "README.md#比較の規則",
+      "limits": "Only projected command and observation values in successful ITF traces are inspected.",
+      "owns": ["src/itf.rs"]
+    }
+  ]
+}

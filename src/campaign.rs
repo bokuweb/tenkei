@@ -48,6 +48,8 @@ impl From<Value> for Observation {
     }
 }
 
+pub type ModelPlan = Result<Option<Vec<Checkpoint>>, String>;
+
 pub trait Driver {
     fn drive(&mut self, command: &Value) -> Result<Observation, String>;
 }
@@ -64,6 +66,7 @@ where
 #[derive(Debug, PartialEq, Eq)]
 pub enum ExecutionError {
     InvalidHistory,
+    Model { message: String },
     InvalidPlan { reason: String },
     DriverSetup { message: String },
     DriverStep { step: usize, message: String },
@@ -99,10 +102,12 @@ pub struct Evaluation {
 pub fn evaluate<D: Driver>(
     law: &str,
     history: &History,
-    model: &impl Fn(&[Value]) -> Option<Vec<Checkpoint>>,
+    model: &impl Fn(&[Value]) -> ModelPlan,
     driver: &impl Fn() -> Result<D, String>,
 ) -> Result<Evaluation, ExecutionError> {
-    let mut plan = model(&history.commands).ok_or(ExecutionError::InvalidHistory)?;
+    let mut plan = model(&history.commands)
+        .map_err(|message| ExecutionError::Model { message })?
+        .ok_or(ExecutionError::InvalidHistory)?;
     if plan.is_empty() {
         return Err(ExecutionError::InvalidPlan {
             reason: "model produced no checkpoints".into(),
@@ -187,7 +192,7 @@ pub enum CampaignError {
 pub fn run_campaign<D: Driver>(
     law: &str,
     histories: &[History],
-    model: &impl Fn(&[Value]) -> Option<Vec<Checkpoint>>,
+    model: &impl Fn(&[Value]) -> ModelPlan,
     driver: &impl Fn() -> Result<D, String>,
     required_reach: &BTreeMap<String, usize>,
 ) -> Result<CampaignReport, CampaignError> {
@@ -239,7 +244,7 @@ pub fn calibrate<D: Driver, M: Driver>(
     law: &str,
     history: &History,
     witness: &Witness,
-    model: &impl Fn(&[Value]) -> Option<Vec<Checkpoint>>,
+    model: &impl Fn(&[Value]) -> ModelPlan,
     driver: &impl Fn() -> Result<D, String>,
     mutant: &impl Fn() -> Result<M, String>,
 ) -> Result<Violation, CalibrationError> {
@@ -277,9 +282,20 @@ pub enum ReplayError {
 pub fn shrink<D: Driver>(
     law: &str,
     history: History,
-    model: &impl Fn(&[Value]) -> Option<Vec<Checkpoint>>,
+    model: &impl Fn(&[Value]) -> ModelPlan,
     driver: &impl Fn() -> Result<D, String>,
     budget: usize,
+) -> Result<ReplayArtifact, ReplayError> {
+    shrink_with(law, history, model, driver, budget, |_| Vec::new())
+}
+
+pub fn shrink_with<D: Driver>(
+    law: &str,
+    history: History,
+    model: &impl Fn(&[Value]) -> ModelPlan,
+    driver: &impl Fn() -> Result<D, String>,
+    budget: usize,
+    simplify: impl Fn(&Value) -> Vec<Value>,
 ) -> Result<ReplayArtifact, ReplayError> {
     let violation = evaluate(law, &history, model, driver)
         .map_err(ReplayError::Execution)?
@@ -288,29 +304,68 @@ pub fn shrink<D: Driver>(
     let witness = violation.witness();
     let mut reduced = history.clone();
     let mut attempts = 0;
-    let mut chunk = reduced.commands.len().div_ceil(2);
-    while chunk > 0 && attempts < budget {
-        let mut found = false;
-        for start in 0..reduced.commands.len() {
-            if attempts == budget || start + chunk > reduced.commands.len() {
-                break;
+    let mut visited =
+        BTreeSet::from([serde_json::Value::Array(reduced.commands.clone()).to_string()]);
+    while attempts < budget {
+        let count = reduced.commands.len();
+        let chunks = std::iter::successors(Some(count.div_ceil(2)), |chunk| Some(chunk / 2))
+            .take_while(|chunk| *chunk > 0);
+        let commands = &reduced.commands;
+        let deletions = chunks.flat_map(|chunk| {
+            (0..=count - chunk).map(move |start| {
+                let mut commands = commands.clone();
+                commands.drain(start..start + chunk);
+                commands
+            })
+        });
+        let simplifications = reduced
+            .commands
+            .iter()
+            .enumerate()
+            .flat_map(|(index, command)| {
+                simplify(command).into_iter().map(move |simplified| {
+                    let mut commands = commands.clone();
+                    commands[index] = simplified;
+                    commands
+                })
+            });
+        let mut accepted = None;
+        for commands in deletions.chain(simplifications) {
+            if !visited.insert(serde_json::Value::Array(commands.clone()).to_string()) {
+                continue;
             }
             attempts += 1;
-            let mut candidate = reduced.clone();
-            candidate.commands.drain(start..start + chunk);
-            if evaluate(law, &candidate, model, driver).is_ok_and(|result| {
-                result
-                    .violation
-                    .is_some_and(|found| found.witness() == witness)
-            }) {
-                reduced = candidate;
-                chunk = reduced.commands.len().div_ceil(2);
-                found = true;
+            let candidate = History {
+                id: reduced.id.clone(),
+                seed: reduced.seed,
+                commands,
+            };
+            match evaluate(law, &candidate, model, driver) {
+                Ok(result)
+                    if result
+                        .violation
+                        .as_ref()
+                        .is_some_and(|found| found.witness() == witness) =>
+                {
+                    accepted = Some(candidate);
+                    break;
+                }
+                Err(
+                    error @ (ExecutionError::Model { .. }
+                    | ExecutionError::InvalidPlan { .. }
+                    | ExecutionError::DriverSetup { .. }),
+                ) => {
+                    return Err(ReplayError::Execution(error));
+                }
+                _ => {}
+            }
+            if attempts == budget {
                 break;
             }
         }
-        if !found {
-            chunk /= 2;
+        match accepted {
+            Some(candidate) => reduced = candidate,
+            None => break,
         }
     }
     Ok(ReplayArtifact {
@@ -331,7 +386,7 @@ pub enum ReplayHistory {
 pub fn replay<D: Driver>(
     artifact: &ReplayArtifact,
     history: ReplayHistory,
-    model: &impl Fn(&[Value]) -> Option<Vec<Checkpoint>>,
+    model: &impl Fn(&[Value]) -> ModelPlan,
     driver: &impl Fn() -> Result<D, String>,
 ) -> Result<Violation, ReplayError> {
     let history = match history {
