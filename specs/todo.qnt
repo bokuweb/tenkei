@@ -1,14 +1,11 @@
 module todo {
+  import todo_view.* from "./todo_view"
+
   type AddRequest = { id: int, title: str }
   type Command = Start | Add(AddRequest) | Toggle(int) | Remove(int)
-  type Todo = { id: int, title: str, done: bool }
-  type Observation = { status: str, todos: List[Todo] }
 
   var command: Command
   var observation: Observation
-
-  pure def result(status: str, todos: List[Todo]): Observation =
-    { status: status, todos: todos }
 
   pure def hasId(todos: List[Todo], id: int): bool =
     todos.indices().exists(index => todos[index].id == id)

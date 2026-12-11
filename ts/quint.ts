@@ -41,21 +41,14 @@ function literalMatch(value: string): string {
   return `^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
 }
 
-async function outputDirectory(): Promise<string> {
-  for (const directory of new Set([tmpdir(), "/tmp"])) {
-    if (!directory.includes(".")) return mkdtemp(join(directory, "tenkei-quint-"));
-  }
-  throw new Error("Quint 0.33.1 needs a dot-free directory for multiple ITF traces");
-}
-
 export async function generateQuintTraces(input: QuintHistorySource): Promise<string[]> {
-  const output = await outputDirectory();
+  const output = await mkdtemp(join(tmpdir(), "tenkei-quint-"));
   try {
     const args = [
       "test" in input ? "test" : "run",
       input.spec,
       `--seed=${input.seed ?? "1"}`,
-      `--out-itf=${join(output, "history.itf.json")}`,
+      `--out-itf=${join(output, "test" in input ? "history.itf.json" : "history{seq}.itf.json")}`,
     ];
     if (input.main !== undefined) args.push(`--main=${input.main}`);
 
@@ -121,7 +114,7 @@ export function createQuintModel(bindings: Pick<OracleBindings, "parseTrace">, o
       throw new Error("Quint replay needs one action per command, including the initial action");
     }
     const [initial, ...subsequent] = actions;
-    const directory = await outputDirectory();
+    const directory = await mkdtemp(join(tmpdir(), "tenkei-quint-"));
     try {
       const spec = join(directory, "candidate.qnt");
       let imported = "";

@@ -6,6 +6,7 @@ use std::{
     env,
     error::Error,
     fs,
+    path::Path,
     process::ExitCode,
 };
 
@@ -23,9 +24,9 @@ use tenkei::{
 const LAW: &str = "todo.unique_ids";
 const DUPLICATE: &str = "duplicate.add";
 
-const TODO_SPEC: &str = include_str!("../specs/todo.qnt");
+const TODO_SPEC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/specs/todo.qnt");
 
-fn replay_source(commands: &[Value]) -> Option<String> {
+fn replay_actions(commands: &[Value]) -> Option<Vec<String>> {
     let (initial, commands) = commands.split_first()?;
     if !matches!(
         serde_json::from_value(initial.clone()).ok()?,
@@ -33,8 +34,7 @@ fn replay_source(commands: &[Value]) -> Option<String> {
     ) {
         return None;
     }
-    let mut source =
-        format!("{TODO_SPEC}\nmodule replay {{\n  import todo.*\n  run candidateTest = init");
+    let mut actions = vec!["init".into()];
     for command in commands {
         let action = match serde_json::from_value(command.clone()).ok()? {
             Command::Start([]) => return None,
@@ -47,18 +47,17 @@ fn replay_source(commands: &[Value]) -> Option<String> {
             Command::Toggle(id) => format!("toggle({id})"),
             Command::Remove(id) => format!("remove({id})"),
         };
-        source.push_str(&format!("\n    .then({action})"));
+        actions.push(action);
     }
-    source.push_str("\n}\n");
-    Some(source)
+    Some(actions)
 }
 
 fn model(commands: &[Value]) -> ModelPlan {
-    let Some(source) = replay_source(commands) else {
+    let Some(actions) = replay_actions(commands) else {
         return Ok(None);
     };
-    let steps =
-        quint::run_test(&source, "replay", "candidateTest").map_err(|error| error.to_string())?;
+    let steps = quint::run_actions(Path::new(TODO_SPEC), "todo", &actions)
+        .map_err(|error| error.to_string())?;
     if steps.iter().map(|step| &step.command).ne(commands) {
         return Err("Quint replay returned different commands".into());
     }
@@ -201,17 +200,17 @@ mod tests {
             json!({"tag":"Add","value":{"id":1,"title":"a\x22b"}}),
         ];
 
-        assert!(replay_source(&commands).is_none());
+        assert!(replay_actions(&commands).is_none());
     }
 
     #[test]
     fn rejects_a_candidate_without_initialization() {
-        assert!(replay_source(&[json!({"tag":"Toggle","value":1})]).is_none());
+        assert!(replay_actions(&[json!({"tag":"Toggle","value":1})]).is_none());
     }
 
     #[test]
     fn rejects_a_second_initialization() {
         let initial = json!({"tag":"Start","value":[]});
-        assert!(replay_source(&[initial.clone(), initial]).is_none());
+        assert!(replay_actions(&[initial.clone(), initial]).is_none());
     }
 }

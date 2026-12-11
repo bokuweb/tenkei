@@ -9,9 +9,10 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$PWD/target"}
 
 ./scripts/generate-fixture.sh "$scratch/regenerated.itf.json"
 cmp "$fixture" "$scratch/regenerated.itf.json"
-node examples/generate.ts "$scratch" 1
+TMPDIR="$scratch" node examples/generate.ts "$scratch" 1
 
 cargo test --locked
+TMPDIR="$scratch" cargo test --locked --test quint_replay -- --ignored
 cargo build --locked --bin tenkei --example todo --example campaign
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
