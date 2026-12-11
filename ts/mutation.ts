@@ -75,5 +75,22 @@ export function classifyRuntimeEvidence(
   repeat: readonly RuntimeEvidence[],
   mutant: readonly RuntimeEvidence[],
 ): RuntimeDiagnostic {
-  return JSON.parse(bindings.classifyRuntimeEvidence(JSON.stringify({ site, first, repeat, mutant })));
+  for (const run of [first, repeat, mutant]) {
+    for (const record of run) {
+      for (const count of Object.values(record.sites)) {
+        if (![count.evaluations, count.infections, count.original_true].every(Number.isSafeInteger)) {
+          throw new RangeError("Runtime evidence counts must be safe integers");
+        }
+      }
+    }
+  }
+  const diagnostic: RuntimeDiagnostic = JSON.parse(
+    bindings.classifyRuntimeEvidence(JSON.stringify({ site, first, repeat, mutant })),
+  );
+  for (const { work } of diagnostic.routes) {
+    if (work && ![work.baseline, work.observed].every(Number.isSafeInteger)) {
+      throw new RangeError("Runtime work totals must be safe integers");
+    }
+  }
+  return diagnostic;
 }

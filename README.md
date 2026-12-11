@@ -492,6 +492,8 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/runti
 
 たとえば比率上限 `116`（1.16倍）で25回が29回に増えた場合、観測値が同じなら `extra_work` と報告します。30回に増えた場合は、実行が成功していても `caught` となり、`work_evidence` に計測値が残ります。上限を設定せず増加だけを報告するには Rust で `RuntimeWorkPolicy::default()`、Node.js で `{}` を渡します。タイマーや外部 I/O の実行順に回数が左右される履歴は、この検査の対象から外してください。
 
+TypeScript の `classifyRuntimeEvidence` は、JavaScript の安全整数の範囲で計測値と合計を扱います。それを超える記録は、元の JSON を文字列で受け取る Wasm の低レベル関数か、Rust の診断器で確認できます。
+
 ### Rust の比較式に計測を挿入する
 
 `tenkei instrument` は指定した Rust ソースの比較式を計測用の呼び出しに置き換え、新しいファイルに出力します。位置は演算子の先頭で、行番号と UTF-8 のバイト列番号をそれぞれ1から数えます。`--list` は候補を行・列・演算子の JSON として表示します。Todo の重複判定を一件指定する例です。

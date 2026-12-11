@@ -115,4 +115,14 @@ test("Wasm classifies extra work and detects exact ratio violations without chan
       }],
     });
   }
+
+  const unsafeCounter = capture(site, 30);
+  unsafeCounter[0].sites.visit.evaluations = Number.MAX_SAFE_INTEGER + 1;
+  assert.throws(() => classifyRuntimeEvidence(wasm, site, first, repeat, unsafeCounter), /counts/);
+
+  const highBaseline = capture(undefined, 25);
+  const highActive = capture(site, 30);
+  highBaseline[0].sites.visit.evaluations = Number.MAX_SAFE_INTEGER - 1;
+  highActive[0].sites.visit.evaluations = Number.MAX_SAFE_INTEGER;
+  assert.throws(() => classifyRuntimeEvidence(wasm, site, highBaseline, highBaseline, highActive), /totals/);
 });
