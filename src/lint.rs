@@ -7,8 +7,9 @@ use std::{
 use proc_macro2::Span;
 use serde::Serialize;
 use syn::{
-    Attribute, Block, Expr, ExprCall, Item, ItemFn, ItemMod, Macro, Meta, Path, Stmt, Token,
-    UseTree, parse::Parser, punctuated::Punctuated, spanned::Spanned, visit::Visit,
+    Attribute, BinOp, Block, Expr, ExprCall, ExprMethodCall, FnArg, Item, ItemFn, ItemMod, Macro,
+    Meta, Pat, Path, Signature, Stmt, Token, Type, UseTree, parse::Parser, punctuated::Punctuated,
+    spanned::Spanned, visit::Visit,
 };
 
 #[derive(Serialize, Ord, PartialOrd, Eq, PartialEq)]
@@ -40,6 +41,7 @@ impl Findings<'_> {
 
 enum Target<'a> {
     Oracle(&'a str),
+    Production(&'a str),
     Model { file: &'a str, function: &'a str },
 }
 
@@ -52,6 +54,7 @@ fn targets(args: &[String]) -> Result<Vec<Target<'_>>, Box<dyn Error>> {
             .ok_or_else(|| format!("missing value for {flag}"))?;
         match flag {
             "--oracle" if !value.is_empty() => targets.push(Target::Oracle(value)),
+            "--production" if !value.is_empty() => targets.push(Target::Production(value)),
             "--model" => {
                 let (file, function) = value
                     .rsplit_once('#')
@@ -65,7 +68,7 @@ fn targets(args: &[String]) -> Result<Vec<Target<'_>>, Box<dyn Error>> {
         }
     }
     if targets.is_empty() {
-        return Err("lint requires --oracle <source.rs> or --model <source.rs#function>".into());
+        return Err("lint requires --oracle <source.rs>, --production <source.rs>, or --model <source.rs#function>".into());
     }
     Ok(targets)
 }
@@ -74,7 +77,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let mut diagnostics = Vec::new();
     for target in targets(args)? {
         let file = match target {
-            Target::Oracle(file) | Target::Model { file, .. } => file,
+            Target::Oracle(file) | Target::Production(file) | Target::Model { file, .. } => file,
         };
         let source = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
         let syntax = syn::parse_file(&source).map_err(|error| format!("{file}: {error}"))?;
@@ -83,10 +86,15 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
             diagnostics: Vec::new(),
         };
         let result = match target {
-            Target::Oracle(_) => {
-                let mut lint = OracleLint {
+            Target::Oracle(_) | Target::Production(_) => {
+                let mut lint = SourceLint {
                     findings,
+                    production: matches!(target, Target::Production(_)),
                     disabled_module: false,
+                    development_only: false,
+                    imports: Vec::new(),
+                    bindings: Vec::new(),
+                    macros: Vec::new(),
                 };
                 lint.visit_file(&syntax);
                 lint.findings
@@ -108,6 +116,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                     imports: vec![imports],
                     functions,
                     visited: BTreeSet::new(),
+                    bindings: Vec::new(),
                 };
                 lint.visit_function(entry);
                 lint.findings
@@ -121,73 +130,607 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     Ok(i32::from(!diagnostics.is_empty()))
 }
 
-struct OracleLint<'a> {
-    findings: Findings<'a>,
-    disabled_module: bool,
+#[derive(Clone, Copy, Default)]
+struct Binding {
+    probe: bool,
+    ambient_seed: bool,
 }
 
-impl<'ast> Visit<'ast> for OracleLint<'_> {
+struct SourceLint<'a> {
+    findings: Findings<'a>,
+    production: bool,
+    disabled_module: bool,
+    development_only: bool,
+    imports: Vec<Imports>,
+    bindings: Vec<BTreeMap<String, Binding>>,
+    macros: Vec<BTreeSet<String>>,
+}
+
+impl SourceLint<'_> {
+    fn resolve(&self, path: &Path) -> Vec<String> {
+        if path.leading_colon.is_none()
+            && let Some(name) = path.get_ident()
+            && self.binding(&name.to_string()).is_some()
+        {
+            return Vec::new();
+        }
+        resolve(path, &self.imports)
+    }
+
+    fn binding(&self, name: &str) -> Option<Binding> {
+        self.bindings
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name).copied())
+    }
+
+    fn in_module(&mut self, items: &[Item]) {
+        let previous_imports = std::mem::replace(&mut self.imports, vec![item_imports(items)]);
+        let previous_bindings = std::mem::take(&mut self.bindings);
+        self.macros.push(BTreeSet::new());
+        for item in items {
+            self.visit_item(item);
+        }
+        self.macros.pop();
+        self.bindings = previous_bindings;
+        self.imports = previous_imports;
+    }
+
+    fn guarded(&mut self, attributes: &[Attribute], visit: impl FnOnce(&mut Self)) {
+        let guarded = self.development_only;
+        self.development_only |= attributes.iter().any(development_only);
+        visit(self);
+        self.development_only = guarded;
+    }
+
+    fn function<'ast>(&mut self, sig: &'ast Signature, body: &'ast Block) {
+        let previous = std::mem::replace(&mut self.bindings, vec![BTreeMap::new()]);
+        for input in &sig.inputs {
+            if let FnArg::Typed(input) = input {
+                self.bind(
+                    &input.pat,
+                    Binding {
+                        probe: self.probe_type(&input.ty),
+                        ..Binding::default()
+                    },
+                );
+            }
+        }
+        self.visit_block(body);
+        self.bindings = previous;
+    }
+
+    fn conditional_block(&mut self, condition: &Expr, body: &Block) {
+        self.bindings.push(BTreeMap::new());
+        self.visit_condition(condition);
+        self.visit_block(body);
+        self.bindings.pop();
+    }
+
+    fn visit_condition(&mut self, condition: &Expr) {
+        match unparen(condition) {
+            Expr::Let(expression) => {
+                syn::visit::visit_expr_let(self, expression);
+                self.bind(&expression.pat, Binding::default());
+            }
+            Expr::Binary(expression) if matches!(expression.op, BinOp::And(_)) => {
+                self.visit_condition(&expression.left);
+                self.visit_condition(&expression.right);
+            }
+            _ => self.visit_expr(condition),
+        }
+    }
+
+    fn bind(&mut self, pattern: &Pat, binding: Binding) {
+        let names = pattern_names(pattern);
+        if let Some(scope) = self.bindings.last_mut() {
+            let entry = if names.len() == 1 {
+                binding
+            } else {
+                Binding::default()
+            };
+            scope.extend(names.into_iter().map(|name| (name, entry)));
+        }
+    }
+
+    fn probe_type(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Reference(reference) => self.probe_type(&reference.elem),
+            Type::Paren(paren) => self.probe_type(&paren.elem),
+            Type::Path(value) if value.qself.is_none() => {
+                self.resolve(&value.path) == ["tenkei", "probe", "Probes"]
+            }
+            _ => false,
+        }
+    }
+
+    fn probe_receiver(&self, expr: &Expr) -> bool {
+        match unparen(expr) {
+            Expr::Path(path) => path
+                .path
+                .get_ident()
+                .and_then(|ident| self.binding(&ident.to_string()))
+                .is_some_and(|binding| binding.probe),
+            Expr::Reference(reference) => self.probe_receiver(&reference.expr),
+            Expr::Call(call) => self.callee(call) == ["tenkei", "probe", "Probes", "new"],
+            _ => false,
+        }
+    }
+
+    fn callee(&self, call: &ExprCall) -> Vec<String> {
+        match unparen(&call.func) {
+            Expr::Path(callee) if callee.qself.is_none() => self.resolve(&callee.path),
+            _ => Vec::new(),
+        }
+    }
+
+    fn ambient_seed(&self, expr: &Expr) -> bool {
+        struct Seed<'a, 'src> {
+            lint: &'a SourceLint<'src>,
+            ambient: bool,
+        }
+        impl<'ast> Visit<'ast> for Seed<'_, '_> {
+            fn visit_expr_call(&mut self, node: &'ast ExprCall) {
+                let path = self.lint.callee(node);
+                let parts: Vec<_> = path.iter().map(String::as_str).collect();
+                if matches!(parts.first(), Some(&("rand" | "chrono" | "getrandom")))
+                    && ambient(&parts)
+                    || matches!(
+                        parts.as_slice(),
+                        ["std", "time", "SystemTime" | "Instant", "now"]
+                            | ["tokio", "time", "Instant", "now"]
+                    )
+                {
+                    self.ambient = true;
+                }
+                syn::visit::visit_expr_call(self, node);
+            }
+
+            fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+                if let Some(name) = node.path.get_ident()
+                    && self
+                        .lint
+                        .binding(&name.to_string())
+                        .is_some_and(|binding| binding.ambient_seed)
+                {
+                    self.ambient = true;
+                }
+            }
+
+            fn visit_expr_closure(&mut self, _node: &'ast syn::ExprClosure) {}
+        }
+
+        let mut seed = Seed {
+            lint: self,
+            ambient: false,
+        };
+        seed.visit_expr(expr);
+        seed.ambient
+    }
+
+    fn probe_call<'ast>(
+        &self,
+        expr: &'ast Expr,
+    ) -> Option<(&'ast [Attribute], &'ast Expr, &'ast Expr)> {
+        match unparen(expr) {
+            Expr::Call(call)
+                if self.callee(call) == ["tenkei", "probe", "Probes", "record"]
+                    && call.args.len() == 3 =>
+            {
+                Some((&call.attrs, &call.args[1], &call.args[2]))
+            }
+            Expr::MethodCall(call) if self.probe_method(call) && call.args.len() == 2 => {
+                Some((&call.attrs, &call.args[0], &call.args[1]))
+            }
+            _ => None,
+        }
+    }
+
+    fn probe_method(&self, call: &ExprMethodCall) -> bool {
+        call.method == "record" && self.probe_receiver(&call.receiver)
+    }
+
+    fn invalid_probe(&mut self, span: Span) {
+        self.findings.report(span, "probe-form",
+            "use a standalone, compile-time development-only probe with a literal package#name and a side-effect-free condition");
+    }
+}
+
+impl<'ast> Visit<'ast> for SourceLint<'_> {
+    fn visit_file(&mut self, file: &'ast syn::File) {
+        self.disabled_module = file.attrs.iter().any(|attr| disabled_cfg(&attr.meta));
+        self.guarded(&file.attrs, |lint| {
+            lint.in_module(&file.items);
+            for attr in &file.attrs {
+                lint.visit_attribute(attr);
+            }
+        });
+    }
+
     fn visit_item_mod(&mut self, node: &'ast ItemMod) {
         let inherited = self.disabled_module;
         self.disabled_module |= node.attrs.iter().any(|attr| disabled_cfg(&attr.meta));
-        syn::visit::visit_item_mod(self, node);
+        for attr in &node.attrs {
+            self.visit_attribute(attr);
+        }
+        if let Some((_, items)) = &node.content {
+            self.guarded(&node.attrs, |lint| lint.in_module(items));
+        }
         self.disabled_module = inherited;
     }
 
     fn visit_item_fn(&mut self, node: &'ast ItemFn) {
-        let is_test = node.attrs.iter().any(|attr| attr_matches(attr, "test"));
-        if is_test
-            && (self.disabled_module
+        if !self.production
+            && node
+                .attrs
+                .iter()
+                .any(|attr| contains_attr(&attr.meta, "test"))
+        {
+            if self.disabled_module
                 || node
                     .attrs
                     .iter()
-                    .any(|attr| attr_matches(attr, "ignore") || disabled_cfg(&attr.meta)))
+                    .any(|attr| contains_attr(&attr.meta, "ignore") || disabled_cfg(&attr.meta))
+            {
+                self.findings.report(
+                    node.sig.ident.span(),
+                    "no-disabled",
+                    "oracle test is disabled",
+                );
+            } else if node.block.stmts.is_empty() {
+                self.findings.report(
+                    node.sig.ident.span(),
+                    "no-unit-test",
+                    "empty oracle test enforces no law",
+                );
+            }
+        }
+        for attr in &node.attrs {
+            self.visit_attribute(attr);
+        }
+        self.guarded(&node.attrs, |lint| lint.function(&node.sig, &node.block));
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+        for attr in &node.attrs {
+            self.visit_attribute(attr);
+        }
+        self.guarded(&node.attrs, |lint| lint.function(&node.sig, &node.block));
+    }
+
+    fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
+        self.guarded(&node.attrs, |lint| syn::visit::visit_item_impl(lint, node));
+    }
+
+    fn visit_block(&mut self, block: &'ast Block) {
+        self.imports
+            .push(item_imports(block.stmts.iter().filter_map(
+                |stmt| match stmt {
+                    Stmt::Item(item) => Some(item),
+                    _ => None,
+                },
+            )));
+        self.bindings.push(BTreeMap::new());
+        self.macros.push(BTreeSet::new());
+        syn::visit::visit_block(self, block);
+        self.macros.pop();
+        self.bindings.pop();
+        self.imports.pop();
+    }
+
+    fn visit_expr_block(&mut self, node: &'ast syn::ExprBlock) {
+        self.guarded(&node.attrs, |lint| syn::visit::visit_expr_block(lint, node));
+    }
+
+    fn visit_expr_if(&mut self, node: &'ast syn::ExprIf) {
+        self.guarded(&node.attrs, |lint| {
+            lint.conditional_block(&node.cond, &node.then_branch);
+            if let Some((_, otherwise)) = &node.else_branch {
+                lint.visit_expr(otherwise);
+            }
+        });
+    }
+
+    fn visit_expr_while(&mut self, node: &'ast syn::ExprWhile) {
+        self.guarded(&node.attrs, |lint| {
+            lint.conditional_block(&node.cond, &node.body);
+        });
+    }
+
+    fn visit_arm(&mut self, node: &'ast syn::Arm) {
+        self.bindings.push(BTreeMap::new());
+        self.bind(&node.pat, Binding::default());
+        self.guarded(&node.attrs, |lint| syn::visit::visit_arm(lint, node));
+        self.bindings.pop();
+    }
+
+    fn visit_expr_for_loop(&mut self, node: &'ast syn::ExprForLoop) {
+        self.guarded(&node.attrs, |lint| {
+            lint.visit_expr(&node.expr);
+            lint.bindings.push(BTreeMap::new());
+            lint.bind(&node.pat, Binding::default());
+            lint.visit_block(&node.body);
+            lint.bindings.pop();
+        });
+    }
+
+    fn visit_expr_closure(&mut self, node: &'ast syn::ExprClosure) {
+        self.bindings.push(BTreeMap::new());
+        for input in &node.inputs {
+            self.bind(input, Binding::default());
+        }
+        syn::visit::visit_expr_closure(self, node);
+        self.bindings.pop();
+    }
+
+    fn visit_local(&mut self, local: &'ast syn::Local) {
+        syn::visit::visit_local(self, local);
+        let probe = match &local.pat {
+            Pat::Type(pattern) => self.probe_type(&pattern.ty),
+            _ => local
+                .init
+                .as_ref()
+                .is_some_and(|init| self.probe_receiver(&init.expr)),
+        };
+        let ambient_seed = matches!(&local.pat, Pat::Ident(name) if name.mutability.is_none())
+            && !self.production
+            && local
+                .init
+                .as_ref()
+                .is_some_and(|init| self.ambient_seed(&init.expr));
+        self.bind(
+            &local.pat,
+            Binding {
+                probe,
+                ambient_seed,
+            },
+        );
+    }
+
+    fn visit_stmt(&mut self, node: &'ast Stmt) {
+        if self.production
+            && let Stmt::Expr(expr, Some(_)) = node
+            && let Some((attributes, name, condition)) = self.probe_call(expr)
+            && (self.development_only || attributes.iter().any(development_only))
+            && valid_probe_name(name)
+            && safe_condition(condition)
+        {
+            match unparen(expr) {
+                Expr::Call(call) => self.visit_expr(&call.args[0]),
+                Expr::MethodCall(call) => self.visit_expr(&call.receiver),
+                _ => unreachable!("probe_call matched a call"),
+            }
+            self.visit_expr(condition);
+            return;
+        }
+        syn::visit::visit_stmt(self, node);
+    }
+
+    fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+        if self.production
+            && node.qself.is_none()
+            && self.resolve(&node.path) == ["tenkei", "probe", "Probes", "record"]
+        {
+            self.invalid_probe(node.span());
+        }
+        syn::visit::visit_expr_path(self, node);
+    }
+
+    fn visit_expr_method_call(&mut self, node: &'ast ExprMethodCall) {
+        if self.production && self.probe_method(node) {
+            self.invalid_probe(node.method.span());
+        }
+        syn::visit::visit_expr_method_call(self, node);
+    }
+
+    fn visit_expr_struct(&mut self, node: &'ast syn::ExprStruct) {
+        if !self.production
+            && node.qself.is_none()
+            && self.resolve(&node.path) == ["tenkei", "registry", "HistoryRoute", "FixedSeed"]
+            && let Some(seed) = node
+                .fields
+                .iter()
+                .find(|field| matches!(&field.member, syn::Member::Named(name) if name == "seed"))
+            && self.ambient_seed(&seed.expr)
         {
             self.findings.report(
-                node.sig.ident.span(),
-                "no-disabled",
-                "oracle test is disabled",
+                seed.span(),
+                "replayable-seed",
+                "use a fixed or recorded seed, or declare the campaign as UnpinnedRandom",
             );
         }
-        syn::visit::visit_item_fn(self, node);
+        syn::visit::visit_expr_struct(self, node);
     }
 
     fn visit_macro(&mut self, node: &'ast Macro) {
-        if let Some(name) = node.path.segments.last()
-            && matches!(
-                name.ident.to_string().as_str(),
-                "proptest" | "quickcheck" | "prop_state_machine"
-            )
-        {
+        let name = resolve(&node.path, &self.imports);
+        let shadowed = node.path.get_ident().is_some_and(|name| {
+            self.macros
+                .iter()
+                .rev()
+                .any(|scope| scope.contains(&name.to_string()))
+        });
+        if !self.production && !shadowed && raw_property_registration(&name) {
             self.findings.report(
                 node.path.span(),
                 "oracle-property-only",
-                format!(
-                    "register the history with a Tenkei campaign instead of {}!",
-                    name.ident
-                ),
+                "register the history with a Tenkei campaign instead of a raw property macro",
             );
         }
         syn::visit::visit_macro(self, node);
     }
 
+    fn visit_item_macro(&mut self, node: &'ast syn::ItemMacro) {
+        syn::visit::visit_item_macro(self, node);
+        if node.mac.path.is_ident("macro_rules")
+            && let Some(name) = &node.ident
+            && let Some(scope) = self.macros.last_mut()
+        {
+            scope.insert(name.to_string());
+        }
+    }
+
     fn visit_attribute(&mut self, node: &'ast Attribute) {
-        if attr_matches(node, "quickcheck") {
+        let name = self.resolve(node.path());
+        if !self.production
+            && (name == ["quickcheck"] || name == ["quickcheck_macros", "quickcheck"])
+        {
             self.findings.report(
                 node.path().span(),
                 "oracle-property-only",
                 "register the history with a Tenkei campaign instead of #[quickcheck]",
             );
         }
+        if attempts_to_disable(&node.meta) {
+            self.findings.report(
+                node.path().span(),
+                "no-oracle-disable",
+                "Tenkei lint rules cannot be disabled inline",
+            );
+        }
         syn::visit::visit_attribute(self, node);
     }
 }
 
-fn attr_matches(attr: &Attribute, name: &str) -> bool {
-    attr.path()
+fn raw_property_registration(path: &[String]) -> bool {
+    match path {
+        [name] => matches!(
+            name.as_str(),
+            "proptest" | "quickcheck" | "prop_state_machine"
+        ),
+        [package, name] => matches!(
+            (package.as_str(), name.as_str()),
+            ("proptest", "proptest")
+                | ("quickcheck", "quickcheck")
+                | ("proptest_state_machine", "prop_state_machine")
+        ),
+        _ => false,
+    }
+}
+
+fn contains_attr(meta: &Meta, name: &str) -> bool {
+    if meta
+        .path()
         .segments
         .last()
         .is_some_and(|last| last.ident == name)
+    {
+        return true;
+    }
+    enabled_cfg_attr(meta, |meta| contains_attr(meta, name))
+}
+
+fn enabled_cfg_attr(meta: &Meta, matches: impl Fn(&Meta) -> bool) -> bool {
+    if let Meta::List(list) = meta
+        && list.path.is_ident("cfg_attr")
+        && let Some(items) = args(list)
+        && let Some(condition) = items.first()
+        && cfg_value(condition, CfgContext::Test) == Some(true)
+    {
+        return items.iter().skip(1).any(matches);
+    }
+    false
+}
+
+fn attempts_to_disable(meta: &Meta) -> bool {
+    let Meta::List(list) = meta else { return false };
+    let Some(items) = args(list) else {
+        return false;
+    };
+    if list.path.is_ident("cfg_attr") {
+        return items.iter().skip(1).any(attempts_to_disable);
+    }
+    list.path.is_ident("allow")
+        && items.iter().any(|item| {
+            let mut segments = item.path().segments.iter();
+            segments
+                .next()
+                .is_some_and(|tool| tool.ident == "tenkei" || tool.ident == "oracle")
+                && segments.next().is_some()
+        })
+}
+
+fn development_only(attr: &Attribute) -> bool {
+    let Meta::List(list) = &attr.meta else {
+        return false;
+    };
+    if !list.path.is_ident("cfg") {
+        return false;
+    }
+    args(list).is_some_and(|items| {
+        items.len() == 1 && cfg_value(&items[0], CfgContext::Production) == Some(false)
+    })
+}
+
+fn unparen(expr: &Expr) -> &Expr {
+    match expr {
+        Expr::Paren(paren) => unparen(&paren.expr),
+        Expr::Group(group) => unparen(&group.expr),
+        _ => expr,
+    }
+}
+
+fn valid_probe_name(expr: &Expr) -> bool {
+    let Expr::Lit(literal) = unparen(expr) else {
+        return false;
+    };
+    let syn::Lit::Str(name) = &literal.lit else {
+        return false;
+    };
+    let name = name.value();
+    let Some((package, site)) = name.split_once('#') else {
+        return false;
+    };
+    let mut package = package.bytes();
+    let mut site = site.bytes();
+    package.next().is_some_and(|byte| byte.is_ascii_lowercase())
+        && package.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && site.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+        && site.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+}
+
+fn safe_condition(condition: &Expr) -> bool {
+    struct Condition {
+        safe: bool,
+    }
+    impl<'ast> Visit<'ast> for Condition {
+        fn visit_expr(&mut self, node: &'ast Expr) {
+            let forbidden = match node {
+                Expr::Assign(_)
+                | Expr::Await(_)
+                | Expr::Yield(_)
+                | Expr::Return(_)
+                | Expr::Break(_)
+                | Expr::Continue(_)
+                | Expr::Unsafe(_)
+                | Expr::Macro(_) => true,
+                Expr::Reference(expr) => expr.mutability.is_some(),
+                Expr::Closure(expr) => matches!(&*expr.body, Expr::Block(_)),
+                Expr::Binary(expr) => matches!(
+                    expr.op,
+                    BinOp::AddAssign(_)
+                        | BinOp::SubAssign(_)
+                        | BinOp::MulAssign(_)
+                        | BinOp::DivAssign(_)
+                        | BinOp::RemAssign(_)
+                        | BinOp::BitXorAssign(_)
+                        | BinOp::BitAndAssign(_)
+                        | BinOp::BitOrAssign(_)
+                        | BinOp::ShlAssign(_)
+                        | BinOp::ShrAssign(_)
+                ),
+                _ => false,
+            };
+            if forbidden {
+                self.safe = false;
+            } else {
+                syn::visit::visit_expr(self, node);
+            }
+        }
+    }
+    let mut check = Condition { safe: true };
+    check.visit_expr(condition);
+    check.safe
 }
 
 fn args(meta: &syn::MetaList) -> Option<Punctuated<Meta, Token![,]>> {
@@ -198,25 +741,40 @@ fn args(meta: &syn::MetaList) -> Option<Punctuated<Meta, Token![,]>> {
 
 fn disabled_cfg(meta: &Meta) -> bool {
     let Meta::List(list) = meta else { return false };
+    if list.path.is_ident("cfg_attr") {
+        return enabled_cfg_attr(meta, disabled_cfg);
+    }
     if !list.path.is_ident("cfg") {
         return false;
     }
     args(list).and_then(|items| {
         if items.len() == 1 {
-            cfg_value(&items[0])
+            cfg_value(&items[0], CfgContext::Test)
         } else {
             None
         }
     }) == Some(false)
 }
 
-fn cfg_value(meta: &Meta) -> Option<bool> {
+#[derive(Clone, Copy)]
+enum CfgContext {
+    Test,
+    Production,
+}
+
+fn cfg_value(meta: &Meta, context: CfgContext) -> Option<bool> {
+    if meta.path().is_ident("test") {
+        return Some(matches!(context, CfgContext::Test));
+    }
+    if meta.path().is_ident("debug_assertions") && matches!(context, CfgContext::Production) {
+        return Some(false);
+    }
     let Meta::List(list) = meta else { return None };
     let items = args(list)?;
     let name = list.path.get_ident()?.to_string();
     if name == "not" {
         return (items.len() == 1)
-            .then(|| cfg_value(&items[0]).map(|value| !value))
+            .then(|| cfg_value(&items[0], context).map(|value| !value))
             .flatten();
     }
     let decisive = match name.as_str() {
@@ -226,7 +784,7 @@ fn cfg_value(meta: &Meta) -> Option<bool> {
     };
     let mut unknown = false;
     for item in items {
-        match cfg_value(&item) {
+        match cfg_value(&item, context) {
             Some(value) if value == decisive => return Some(decisive),
             Some(_) => {}
             None => unknown = true,
@@ -301,9 +859,18 @@ fn add_import(tree: &UseTree, prefix: &mut Vec<String>, aliases: &mut Imports) {
 fn item_imports<'a>(items: impl IntoIterator<Item = &'a Item>) -> Imports {
     let mut imports = Imports::new();
     for item in items {
-        if let Item::Use(item) = item {
-            add_import(&item.tree, &mut Vec::new(), &mut imports);
-        }
+        let local = match item {
+            Item::Use(item) => {
+                add_import(&item.tree, &mut Vec::new(), &mut imports);
+                continue;
+            }
+            Item::Struct(item) => &item.ident,
+            Item::Enum(item) => &item.ident,
+            Item::Mod(item) => &item.ident,
+            Item::Type(item) => &item.ident,
+            _ => continue,
+        };
+        imports.insert(local.to_string(), vec!["<local>".into(), local.to_string()]);
     }
     imports
 }
@@ -313,6 +880,7 @@ struct ModelLint<'a, 'ast> {
     imports: Vec<Imports>,
     functions: BTreeMap<String, &'ast ItemFn>,
     visited: BTreeSet<String>,
+    bindings: Vec<BTreeSet<String>>,
 }
 
 impl<'ast> ModelLint<'_, 'ast> {
@@ -321,35 +889,47 @@ impl<'ast> ModelLint<'_, 'ast> {
             return;
         }
         let local_imports = self.imports.split_off(1);
+        let parameters = function
+            .sig
+            .inputs
+            .iter()
+            .filter_map(|input| match input {
+                FnArg::Typed(typed) => Some(pattern_names(&typed.pat)),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let caller_bindings = std::mem::replace(&mut self.bindings, vec![parameters]);
         self.visit_block(&function.block);
         self.imports.extend(local_imports);
+        self.bindings = caller_bindings;
     }
+}
 
-    fn resolve(&self, path: &Path) -> Vec<String> {
-        let mut segments: Vec<_> = path
-            .segments
-            .iter()
-            .map(|part| part.ident.to_string())
-            .collect();
-        if path.leading_colon.is_some() {
-            return segments;
-        }
-        let mut seen = BTreeSet::new();
-        while let Some(first) = segments.first() {
-            let Some(target) = self.imports.iter().rev().find_map(|scope| scope.get(first)) else {
-                break;
-            };
-            if target.first() == Some(first) {
-                segments.splice(..1, target.iter().cloned());
-                break;
-            }
-            if !seen.insert(first.clone()) {
-                break;
-            }
-            segments.splice(..1, target.iter().cloned());
-        }
-        segments
+fn resolve(path: &Path, imports: &[Imports]) -> Vec<String> {
+    let mut segments: Vec<_> = path
+        .segments
+        .iter()
+        .map(|part| part.ident.to_string())
+        .collect();
+    if path.leading_colon.is_some() {
+        return segments;
     }
+    let mut seen = BTreeSet::new();
+    while let Some(first) = segments.first() {
+        let Some(target) = imports.iter().rev().find_map(|scope| scope.get(first)) else {
+            break;
+        };
+        if target.first() == Some(first) {
+            segments.splice(..1, target.iter().cloned());
+            break;
+        }
+        if !seen.insert(first.clone()) {
+            break;
+        }
+        segments.splice(..1, target.iter().cloned());
+    }
+    segments
 }
 
 impl<'ast> Visit<'ast> for ModelLint<'_, 'ast> {
@@ -361,19 +941,40 @@ impl<'ast> Visit<'ast> for ModelLint<'_, 'ast> {
                     _ => None,
                 },
             )));
+        self.bindings.push(BTreeSet::new());
         for stmt in &block.stmts {
             if !matches!(stmt, Stmt::Item(_)) {
                 self.visit_stmt(stmt);
             }
         }
+        self.bindings.pop();
         self.imports.pop();
+    }
+
+    fn visit_local(&mut self, node: &'ast syn::Local) {
+        syn::visit::visit_local(self, node);
+        if let Some(scope) = self.bindings.last_mut() {
+            scope.extend(pattern_names(&node.pat));
+        }
+    }
+
+    fn visit_expr_closure(&mut self, node: &'ast syn::ExprClosure) {
+        self.bindings
+            .push(node.inputs.iter().flat_map(pattern_names).collect());
+        syn::visit::visit_expr_closure(self, node);
+        self.bindings.pop();
     }
 
     fn visit_expr_call(&mut self, call: &'ast ExprCall) {
         if let Expr::Path(callee) = call.func.as_ref()
             && callee.qself.is_none()
+            && !callee.path.get_ident().is_some_and(|name| {
+                self.bindings
+                    .iter()
+                    .any(|scope| scope.contains(&name.to_string()))
+            })
         {
-            let path = self.resolve(&callee.path);
+            let path = resolve(&callee.path, &self.imports);
             let parts: Vec<_> = path.iter().map(String::as_str).collect();
             if ambient(&parts) {
                 self.findings.report(
@@ -392,6 +993,20 @@ impl<'ast> Visit<'ast> for ModelLint<'_, 'ast> {
         }
         syn::visit::visit_expr_call(self, call);
     }
+}
+
+fn pattern_names(pattern: &Pat) -> Vec<String> {
+    struct Names(Vec<String>);
+    impl<'ast> Visit<'ast> for Names {
+        fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
+            self.0.push(node.ident.to_string());
+            syn::visit::visit_pat_ident(self, node);
+        }
+    }
+
+    let mut names = Names(Vec::new());
+    names.visit_pat(pattern);
+    names.0
 }
 
 fn ambient(parts: &[&str]) -> bool {
