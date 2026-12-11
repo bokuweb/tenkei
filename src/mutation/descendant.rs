@@ -44,7 +44,66 @@ fn invalid(message: &'static str) -> DescendantMergeError {
     DescendantMergeError::Invalid(io::Error::new(io::ErrorKind::InvalidData, message))
 }
 
+fn evaluation_count(sites: &BTreeMap<String, SiteCount>) -> Option<u64> {
+    sites
+        .values()
+        .try_fold(0u64, |total, count| total.checked_add(count.evaluations))
+}
+
+impl DescendantCounts {
+    fn since(mut self, previous: &Self) -> Result<Self, DescendantMergeError> {
+        if self.active != previous.active || !self.active.as_deref().is_none_or(valid_site) {
+            return Err(invalid(
+                "descendant snapshots must use the same active mutation",
+            ));
+        }
+        if !valid_sites(&self.sites) || !valid_sites(&previous.sites) {
+            return Err(invalid("invalid descendant site counts"));
+        }
+        evaluation_count(&self.sites).ok_or_else(|| invalid("descendant counts overflow"))?;
+
+        for (site, previous) in &previous.sites {
+            let current = self
+                .sites
+                .get_mut(site)
+                .ok_or_else(|| invalid("descendant snapshot removed a site"))?;
+            let decreased = || invalid("descendant snapshot counts decreased");
+            *current = SiteCount {
+                evaluations: current
+                    .evaluations
+                    .checked_sub(previous.evaluations)
+                    .ok_or_else(decreased)?,
+                infections: current
+                    .infections
+                    .checked_sub(previous.infections)
+                    .ok_or_else(decreased)?,
+                original_true: current
+                    .original_true
+                    .checked_sub(previous.original_true)
+                    .ok_or_else(decreased)?,
+            };
+        }
+        Ok(self)
+    }
+}
+
 impl MutationSwitch {
+    /// Charge the work added since the previous snapshot of this descendant.
+    pub fn try_merge_descendant_snapshot(
+        &mut self,
+        current: DescendantCounts,
+        previous: Option<&DescendantCounts>,
+    ) -> Result<(), DescendantMergeError> {
+        if let Some(cut) = self.call_cut() {
+            return Err(DescendantMergeError::CallCut(Box::new(cut.clone())));
+        }
+        let delta = match previous {
+            Some(previous) => current.since(previous)?,
+            None => current,
+        };
+        self.try_merge_descendant_counts(delta)
+    }
+
     /// Snapshot the completed counts to pass to the descendant's owner.
     pub fn descendant_counts(&self) -> DescendantCounts {
         DescendantCounts {
@@ -69,13 +128,8 @@ impl MutationSwitch {
         }
 
         let overflow = || invalid("descendant counts overflow");
-        let calls = |sites: &BTreeMap<String, SiteCount>| {
-            sites
-                .values()
-                .try_fold(0u64, |total, count| total.checked_add(count.evaluations))
-        };
-        let evaluations = calls(&batch.sites).ok_or_else(overflow)?;
-        calls(&self.counts)
+        let evaluations = evaluation_count(&batch.sites).ok_or_else(overflow)?;
+        evaluation_count(&self.counts)
             .and_then(|total| total.checked_add(evaluations))
             .ok_or_else(overflow)?;
         let selected_infections = batch
@@ -270,6 +324,120 @@ mod tests {
         assert_eq!(first.call_cut(), Some(cut.as_ref()));
         assert!(first.call_cut_clocked() && second.call_cut_clocked());
         assert!(second.descendant_counts().sites.is_empty());
+    }
+
+    #[test]
+    fn descendant_snapshots_merge_only_new_counts_and_sites() {
+        let first = batch([(ACTIVE, site(1, 1, 1)), ("todo.id", site(8, 0, 8))]);
+        let next = batch([
+            (ACTIVE, site(3, 2, 1)),
+            ("todo.id", site(8, 0, 8)),
+            ("todo.other", SiteCount::default()),
+        ]);
+        let mut parent = switch();
+        parent.try_choose(ACTIVE, false, true).unwrap();
+        parent
+            .try_merge_descendant_snapshot(first.clone(), None)
+            .unwrap();
+        parent
+            .try_merge_descendant_snapshot(next.clone(), Some(&first))
+            .unwrap();
+        parent
+            .try_merge_descendant_snapshot(next.clone(), Some(&next))
+            .unwrap();
+        assert_eq!(parent.count(ACTIVE), Some(site(4, 3, 1)));
+        assert_eq!(parent.count("todo.id"), Some(site(8, 0, 8)));
+        assert_eq!(parent.count("todo.other"), Some(SiteCount::default()));
+    }
+
+    #[test]
+    fn incompatible_descendant_snapshots_do_not_change_parent_evidence() {
+        let first = batch([(ACTIVE, site(3, 1, 1)), ("todo.id", site(3, 0, 0))]);
+        let mut parent = switch();
+        parent
+            .try_merge_descendant_snapshot(first.clone(), None)
+            .unwrap();
+        let before = parent.descendant_counts();
+        let next_id = ("todo.id", site(4, 1, 0));
+        for invalid in [
+            batch([(ACTIVE, site(2, 1, 1)), next_id]),
+            batch([(ACTIVE, site(4, 0, 1)), next_id]),
+            batch([(ACTIVE, site(4, 1, 0)), next_id]),
+            batch([(ACTIVE, site(4, 3, 1)), next_id]),
+            batch([(ACTIVE, site(4, 1, 3)), next_id]),
+            batch([(ACTIVE, site(4, 1, 1))]),
+            batch([(ACTIVE, site(4, 5, 1)), next_id]),
+            batch([(ACTIVE, site(u64::MAX, 1, 1)), next_id]),
+            DescendantCounts {
+                active: None,
+                sites: first.sites.clone(),
+            },
+        ] {
+            assert!(matches!(
+                parent.try_merge_descendant_snapshot(invalid, Some(&first)),
+                Err(DescendantMergeError::Invalid(_))
+            ));
+            assert_eq!(parent.descendant_counts(), before);
+        }
+        let invalid_previous = batch([(ACTIVE, site(1, 2, 1)), next_id]);
+        let valid_current = batch([(ACTIVE, site(4, 3, 1)), next_id]);
+        assert!(matches!(
+            parent.try_merge_descendant_snapshot(valid_current, Some(&invalid_previous)),
+            Err(DescendantMergeError::Invalid(_))
+        ));
+        assert_eq!(parent.descendant_counts(), before);
+    }
+
+    #[test]
+    fn descendant_snapshot_differences_keep_counts_above_javascript_safe_integers() {
+        let exact = (1u64 << 53) + 1;
+        let first = batch([(ACTIVE, site(exact, exact - 1, exact - 2))]);
+        let next = batch([(ACTIVE, site(exact + 1, exact, exact - 1))]);
+        let mut parent = switch();
+        parent
+            .try_merge_descendant_snapshot(first.clone(), None)
+            .unwrap();
+        parent
+            .try_merge_descendant_snapshot(next.clone(), Some(&first))
+            .unwrap();
+        assert_eq!(parent.descendant_counts(), next);
+    }
+
+    #[test]
+    fn a_descendant_update_charges_only_its_delta_and_preserves_a_clocked_cut() {
+        let mut parent = switch();
+        let route = key("child");
+        parent
+            .enable_call_budget(
+                route.clone(),
+                Some(CallBudget {
+                    key: route.clone(),
+                    active_site: ACTIVE.into(),
+                    limit: 3,
+                    baseline: CallBudgetBaseline::Stable,
+                }),
+            )
+            .unwrap();
+        let first = batch([(ACTIVE, site(2, 1, 1))]);
+        let next = batch([(ACTIVE, site(3, 2, 1))]);
+        parent
+            .try_merge_descendant_snapshot(first.clone(), None)
+            .unwrap();
+        parent
+            .try_merge_descendant_snapshot(next.clone(), Some(&first))
+            .unwrap();
+
+        let Err(DescendantMergeError::CallCut(cut)) =
+            parent.try_merge_descendant_snapshot(batch([(ACTIVE, site(4, 3, 2))]), Some(&next))
+        else {
+            panic!("expected descendant update to cross the limit");
+        };
+        assert_eq!(cut.key, route);
+        assert_eq!(cut.evaluations, 4);
+        assert_eq!(cut.selected_infections, 2);
+        assert_eq!(parent.descendant_counts(), next);
+        assert!(parent.call_cut_clocked());
+        assert_eq!(parent.try_choose(ACTIVE, false, true), Err(cut));
     }
 
     #[test]

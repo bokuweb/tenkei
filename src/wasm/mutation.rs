@@ -138,8 +138,25 @@ impl MutationSwitch {
 
     #[wasm_bindgen(js_name = mergeDescendantCounts)]
     pub fn merge_descendant_counts(&mut self, batch: &str) -> Result<(), JsValue> {
-        let batch = serde_json::from_str(batch).map_err(JsError::from)?;
-        match self.0.try_merge_descendant_counts(batch) {
+        self.merge_descendant_snapshot(batch, None)
+    }
+
+    #[wasm_bindgen(js_name = mergeDescendantSnapshot)]
+    pub fn merge_descendant_snapshot(
+        &mut self,
+        current: &str,
+        previous: Option<String>,
+    ) -> Result<(), JsValue> {
+        let current = serde_json::from_str(current).map_err(JsError::from)?;
+        let previous = previous
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(JsError::from)?;
+        match self
+            .0
+            .try_merge_descendant_snapshot(current, previous.as_ref())
+        {
             Ok(()) => Ok(()),
             Err(DescendantMergeError::Invalid(error)) => {
                 Err(JsError::new(&error.to_string()).into())

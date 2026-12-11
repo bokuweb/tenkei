@@ -7,6 +7,7 @@ import { createConnection, createServer } from "node:net";
 import type { Socket } from "node:net";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { launchRuntimeDescendant } from "./descendant-capture.ts";
 import { trackNodeProgress } from "./node-progress.ts";
 
 const idleOptions = { idleMs: 80, horizonMs: 1_500 };
@@ -34,6 +35,26 @@ test("reports idle on an unresolved promise while a runner-owned heartbeat is li
   } finally {
     clearTimeout(deadline);
     clearInterval(heartbeat);
+  }
+});
+
+test("a pending descendant journal does not make an idle route look active", testOptions, async () => {
+  const pending = deferred<number>();
+  const deadline = setTimeout(pending.resolve, 2_000, -1);
+  try {
+    const result = await trackNodeProgress(() => launchRuntimeDescendant(
+      { law: "todo.idle", test: "journal idle", route: { kind: "fixed_history", id: "idle" } },
+      null,
+      () => pending.promise,
+      () => assert.fail("the unresolved launch published no comparisons"),
+    ), {
+      ...idleOptions,
+      onIdle: pending.resolve,
+    });
+    assert.ok(result.value >= idleOptions.idleMs);
+    assert.equal(result.telemetry, "missing");
+  } finally {
+    clearTimeout(deadline);
   }
 });
 

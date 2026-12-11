@@ -21,6 +21,7 @@ export type MutationBindings = {
     enableProgressTracking(key: string): void;
     descendantCounts(): string;
     mergeDescendantCounts(batch: string): void;
+    mergeDescendantSnapshot(current: string, previous?: string): void;
     evidence(observation: string, work?: string, clocked?: boolean): string;
     choose(site: string, original: boolean, replacement: boolean): boolean;
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean;
@@ -146,6 +147,13 @@ export function createMutationSwitch(
     mergeDescendantCounts(batch: string): void {
       try {
         core.mergeDescendantCounts(batch);
+      } catch (error) {
+        rethrowRuntimeCallCut(error, onCallCut);
+      }
+    },
+    mergeDescendantSnapshot(current: string, previous?: string): void {
+      try {
+        core.mergeDescendantSnapshot(current, previous);
       } catch (error) {
         rethrowRuntimeCallCut(error, onCallCut);
       }

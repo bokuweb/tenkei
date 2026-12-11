@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -6,7 +7,8 @@ import { isMainThread, parentPort, Worker, workerData } from "node:worker_thread
 
 import { TodoApp } from "./todo.ts";
 import {
-  captureRuntimeDescendantCounts, captureRuntimeEvidence, createRuntimeMutationSwitch, withRuntimeDescendant,
+  captureRuntimeDescendantCounts, captureRuntimeEvidence, checkpointRuntimeDescendantCounts,
+  createRuntimeMutationSwitch, withRuntimeDescendant,
 } from "../ts/observation-capture.ts";
 import type { Json, Mismatch, Step } from "../ts/index.ts";
 import { RUNTIME_VIOLATION_EXIT_CODE } from "../ts/mutation.ts";
@@ -25,10 +27,13 @@ const key: ObservationRoute = {
 };
 const site = "todo.duplicate.skip";
 
-function replay(runtime: ReturnType<typeof createRuntimeMutationSwitch>): Json[] {
+function replay(
+  runtime: ReturnType<typeof createRuntimeMutationSwitch>,
+  history = steps,
+  app = new TodoApp(),
+): Json[] {
   runtime.declare(site);
-  const app = new TodoApp();
-  return steps.map(({ command }) =>
+  return history.map(({ command }) =>
     app.dispatch(command, (present) => runtime.choose(site, present, false)));
 }
 
@@ -39,33 +44,66 @@ function replayInChild(env: NodeJS.ProcessEnv): Json[] {
   return JSON.parse(output);
 }
 
-function replayInWorker(env: NodeJS.ProcessEnv): Promise<Json[]> {
-  const worker = new Worker(new URL(import.meta.url), { workerData: { directory }, env, execArgv: [] });
+function replayInWorker(
+  env: NodeJS.ProcessEnv,
+  signal: AbortSignal,
+  streaming: boolean,
+  runtime: ReturnType<typeof createRuntimeMutationSwitch>,
+): Promise<Json[]> {
+  const worker = new Worker(new URL(import.meta.url), { workerData: { directory, streaming }, env, execArgv: [] });
   return new Promise((fulfilled, rejected) => {
     let observations: Json[] | undefined;
-    worker.once("message", (message: Json[]) => { observations = message; });
+    let checkpoint: ReturnType<typeof setInterval> | undefined;
+    const stop = () => { void worker.terminate(); };
+    signal.addEventListener("abort", stop, { once: true });
+    worker.on("message", (message: Json[] | "checkpoint") => {
+      if (message !== "checkpoint") {
+        observations = message;
+        return;
+      }
+      checkpoint = setInterval(() => {
+        if ((runtime.count(site)?.evaluations ?? 0) > 0) {
+          clearInterval(checkpoint);
+          worker.postMessage("continue");
+        }
+      }, 10);
+    });
     worker.once("error", rejected);
     worker.once("exit", (code) => {
+      clearInterval(checkpoint);
+      signal.removeEventListener("abort", stop);
       if (code === 0 && observations !== undefined) fulfilled(observations);
       else rejected(new Error(`Todo worker exited with status ${code} without a successful replay`));
     });
   });
 }
 
+async function replayWithCheckpoint(runtime: ReturnType<typeof createRuntimeMutationSwitch>): Promise<Json[]> {
+  if (!parentPort) throw new Error("Todo streaming replay requires a worker");
+  const app = new TodoApp();
+  const actual = replay(runtime, steps.slice(0, 3), app);
+  if (!checkpointRuntimeDescendantCounts(runtime)) throw new Error("Could not publish the Todo checkpoint");
+  const resume = once(parentPort, "message");
+  parentPort.postMessage("checkpoint");
+  await resume;
+  return [...actual, ...replay(runtime, steps.slice(3), app)];
+}
+
 const runtime = createRuntimeMutationSwitch(wasm);
 try {
   if (!isMainThread || process.argv[3] === "--descendant") {
-    const actual = replay(runtime);
+    const actual = workerData?.streaming ? await replayWithCheckpoint(runtime) : replay(runtime);
     captureRuntimeDescendantCounts(runtime);
     if (parentPort) parentPort.postMessage(actual);
     else process.stdout.write(JSON.stringify(actual));
   } else {
     const mode = process.argv[3];
     let actual: Json[];
-    if (mode === "--worker" || mode === "--child-process") {
-      const result = mode === "--worker"
-        ? await withRuntimeDescendant(runtime, key, replayInWorker)
-        : withRuntimeDescendant(runtime, key, replayInChild);
+    if (mode === "--worker" || mode === "--worker-stream" || mode === "--child-process") {
+      const result = mode === "--child-process"
+        ? withRuntimeDescendant(runtime, key, replayInChild)
+        : await withRuntimeDescendant(runtime, key, (env, signal) =>
+          replayInWorker(env, signal, mode === "--worker-stream", runtime));
       if (result.telemetry !== "captured") throw new Error(`Expected Todo descendant telemetry, received ${result.telemetry}`);
       actual = result.value;
     } else {

@@ -23,6 +23,12 @@ type ProgressOptions = {
   onIdle(elapsedMs: number): void;
 };
 
+const runnerWork = new AsyncLocalStorage<boolean>();
+
+export function withoutNodeProgressTracking<T>(run: () => T): T {
+  return runnerWork.run(true, run);
+}
+
 function timerStart(timer: object): number | undefined {
   const { _idleStart: start } = timer as NodeTimer;
   if (typeof start === "number" && Number.isSafeInteger(start) && start >= 0) return start;
@@ -75,7 +81,7 @@ export async function trackNodeProgress<T>(
   let reported = false;
   const hook = createHook({
     init(id, type, trigger, resource) {
-      if (type === "PROMISE") return;
+      if (type === "PROMISE" || runnerWork.getStore()) return;
       if (!scope.getStore() && !owned.has(trigger)) return;
       if (type === "Timeout") {
         owned.set(id, { kind: "timer", timer: resource as NodeTimer });

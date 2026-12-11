@@ -608,11 +608,13 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-
   node examples/todo-runtime.ts target/tenkei-wasm --child-process
 target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-worker-gap -- \
   node examples/todo-runtime.ts target/tenkei-wasm --worker
+target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-worker-stream-gap -- \
+  node examples/todo-runtime.ts target/tenkei-wasm --worker-stream
 ```
 
-どちらも同じ Quint ITF を子側で再生します。親側の `mutant-1/runtime.ndjson` に集計した比較回数と `clocked: true` が残り、`report.json` の `evidence` で重複した Todo を追加したチェックポイントを確認できます。 [Todo の子プロセスと Worker の例](examples/todo-runtime.ts)
+いずれも同じ Quint ITF を子側で再生します。`--worker-stream` では Worker が再生の途中で計数を公開し、親がその回数を取り込んでから再生を続けます。親側の `mutant-1/runtime.ndjson` に集計した比較回数と `clocked: true` が残り、`report.json` の `evidence` で重複した Todo を追加したチェックポイントを確認できます。 [Todo の子プロセスと Worker の例](examples/todo-runtime.ts)
 
-集計結果の `telemetry` は、正常に取り込めた場合に `captured`、証跡がない場合に `missing`、証跡が不正な場合に `invalid` になります。実行結果は `value` で受け取ります。起動ごとに個別の証跡を使います。同期コールバックが戻るか、コールバックの Promise が成功した時点で集計します。`withRuntimeCallBudget` を使う経路では、取り込んだ回数が上限を超えると親の経路に時計依存の打ち切り証跡を残します。子の実行中も、テスト全体にランナーの `--timeout-ms` が適用されます。
+集計結果の `telemetry` は、正常に取り込めた場合に `captured`、証跡がない場合に `missing`、証跡が不正な場合に `invalid` になります。実行結果は `value` で受け取ります。起動ごとに個別の証跡を使います。子側で `checkpointRuntimeDescendantCounts(runtime)` を呼ぶと、途中までの累計を公開できます。親は Promise を待っている間にも新しい比較回数を取り込み、子は最後に `captureRuntimeDescendantCounts(runtime)` を呼びます。同期コールバックでは、コールバックが戻ってから集計します。`withRuntimeCallBudget` を使う経路では、取り込んだ回数が上限を超えると親の経路に時計依存の打ち切り証跡を残します。途中の計数を取り込んだ結果、上限に達すると、`launch(env, signal)` に渡したシグナルで中断を通知します。非同期の子プロセスにはこのシグナルを渡し、Worker はシグナルを受けて終了させます。子の実行中も、テスト全体にランナーの `--timeout-ms` が適用されます。
 
 ### 複数の法則の比較回数を合算する
 

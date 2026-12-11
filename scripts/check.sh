@@ -60,7 +60,7 @@ campaign_driver="$CARGO_TARGET_DIR/debug/examples/campaign"
   "$binary" --runtime > "$scratch/runtime-rust.json"
 "$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-wasm" -- \
   node examples/todo-runtime.ts "$wasm_dir" > "$scratch/runtime-wasm.json"
-for descendant in child-process worker; do
+for descendant in child-process worker worker-stream; do
   "$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-$descendant" -- \
     node examples/todo-runtime.ts "$wasm_dir" "--$descendant" > "$scratch/runtime-$descendant.json"
 done
@@ -70,7 +70,7 @@ import { readFileSync } from "node:fs";
 
 const scratch = process.argv[2];
 const read = (directory, file) => JSON.parse(readFileSync(`${scratch}/runtime-${directory}/${file}`, "utf8"));
-for (const mode of ["child-process", "worker"]) {
+for (const mode of ["child-process", "worker", "worker-stream"]) {
   for (const run of ["clean", "clean-repeat", "mutant-1"]) {
     const local = read("wasm", `${run}/runtime.ndjson`);
     const { clocked, ...merged } = read(mode, `${run}/runtime.ndjson`);

@@ -76,26 +76,31 @@ function bindRuntimeRoute(runtime: RuntimeMutationSwitch, key: ObservationRoute,
   state.route.ambiguous ||= different;
 }
 
-/** Collect one completed run from a process or Worker created with the supplied environment. */
+/** Collect telemetry from a descendant created with the supplied environment and abort signal. */
 export function withRuntimeDescendant<T>(
   runtime: RuntimeMutationSwitch,
   key: ObservationRoute,
-  launch: (env: NodeJS.ProcessEnv) => T,
+  launch: (env: NodeJS.ProcessEnv, signal: AbortSignal) => T,
 ): T extends Promise<infer Value> ? Promise<RuntimeDescendantResult<Value>> : RuntimeDescendantResult<T>;
 export function withRuntimeDescendant<T>(
   runtime: RuntimeMutationSwitch,
   key: ObservationRoute,
-  launch: (env: NodeJS.ProcessEnv) => T | Promise<T>,
+  launch: (env: NodeJS.ProcessEnv, signal: AbortSignal) => T | Promise<T>,
 ): RuntimeDescendantResult<T> | Promise<RuntimeDescendantResult<T>> {
   bindRuntimeRoute(runtime, key, true);
   const state = runtime[runtimeClock];
   state.clocked = true;
-  return launchRuntimeDescendant(key, state.active, launch, runtime.mergeDescendantCounts);
+  return launchRuntimeDescendant(key, state.active, launch, runtime.mergeDescendantSnapshot);
 }
 
 /** Publish this descendant's completed comparison counts to its launch owner once. */
 export function captureRuntimeDescendantCounts(runtime: RuntimeMutationSwitch): boolean {
-  return writeDescendantCounts(runtime.descendantCounts);
+  return writeDescendantCounts(runtime.descendantCounts, true);
+}
+
+/** Publish the current comparison counts without closing the descendant's telemetry. */
+export function checkpointRuntimeDescendantCounts(runtime: RuntimeMutationSwitch): boolean {
+  return writeDescendantCounts(runtime.descendantCounts, false);
 }
 
 /**

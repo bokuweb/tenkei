@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
 
 import { encodeOracleData } from "./data.ts";
 import type { Json } from "./index.ts";
@@ -258,16 +260,89 @@ test("An unbounded switch keeps its legacy multi-route observation capture", () 
   }
 });
 
-test("Node issues a clocked parent cutoff from a completed process or Worker batch", () => {
+test("Node merges Worker checkpoints while the Worker is still running", async () => {
+  const runtime = createRuntimeMutationSwitch(wasm);
+  const child = `
+    import assert from "node:assert/strict";
+    import { once } from "node:events";
+    import { readFileSync } from "node:fs";
+    import { parentPort } from "node:worker_threads";
+    import {
+      captureRuntimeDescendantCounts, checkpointRuntimeDescendantCounts, createRuntimeMutationSwitch,
+    } from ${JSON.stringify(new URL("./observation-capture.ts", import.meta.url).href)};
+    import * as wasm from ${JSON.stringify(pathToFileURL(resolve(directory, "tenkei.js")).href)};
+    await wasm.default({ module_or_path: readFileSync(${JSON.stringify(resolve(directory, "tenkei_bg.wasm"))}) });
+    const runtime = createRuntimeMutationSwitch(wasm);
+    runtime.choose("checkpoint", true, false);
+    assert.equal(checkpointRuntimeDescendantCounts(runtime), true);
+    parentPort.postMessage("checkpoint");
+    await once(parentPort, "message");
+    runtime.choose("checkpoint", false, true);
+    assert.equal(captureRuntimeDescendantCounts(runtime), true);
+    assert.equal(checkpointRuntimeDescendantCounts(runtime), false);
+    runtime.free();
+  `;
+  let worker!: Worker;
+  try {
+    const result = withRuntimeDescendant(runtime, route, (env) => {
+      worker = new Worker(new URL("data:text/javascript," + encodeURIComponent(child)), { env });
+      return once(worker, "exit");
+    });
+    void result.catch(() => {});
+    assert.deepEqual(await once(worker, "message"), ["checkpoint"]);
+    const deadline = performance.now() + 5000;
+    while (runtime.count("checkpoint") === null && performance.now() < deadline) await delay(10);
+    assert.deepEqual(runtime.count("checkpoint"), { evaluations: 1, infections: 1, original_true: 1 });
+    worker.postMessage("finish");
+    assert.deepEqual(await result, { value: [0], telemetry: "captured" });
+    assert.deepEqual(runtime.count("checkpoint"), { evaluations: 2, infections: 2, original_true: 1 });
+  } finally {
+    await worker?.terminate();
+    runtime.free();
+  }
+});
+
+test("Node rejects legacy final receipts after a journal claim and checkpoints past the terminal sequence", () => {
+  const runtime = createRuntimeMutationSwitch(wasm);
+  const contextVariable = "TENKEI_ORACLE_DESCENDANT_CONTEXT";
+  try {
+    for (const conflict of ["legacy", "after-terminal"]) {
+      const result = withRuntimeDescendant(runtime, route, (env) => {
+        const { directory, owner } = JSON.parse(env[contextVariable]!);
+        const producer = { pid: process.pid, threadId: 0 };
+        const counts = JSON.stringify({
+          active: owner.active, sites: { unrelated: { evaluations: 1, infections: 1, original_true: 1 } },
+        });
+        writeFileSync(join(directory, "producer.json"), JSON.stringify(producer));
+        writeFileSync(join(directory, "counts.json"), JSON.stringify(conflict === "legacy"
+          ? { owner, counts }
+          : { owner, counts, producer, sequence: 0 }));
+        if (conflict === "after-terminal") {
+          writeFileSync(join(directory, "checkpoint-0000000000000000.json"), JSON.stringify({
+            owner, counts, producer, sequence: 0,
+          }));
+        }
+        return "unchanged";
+      });
+      assert.deepEqual(result, { value: "unchanged", telemetry: "invalid" });
+      assert.equal(runtime.count("unrelated"), null);
+    }
+  } finally {
+    runtime.free();
+  }
+});
+
+test("Node issues a clocked parent cutoff from completed or live descendant telemetry", () => {
   const output = mkdtempSync(join(tmpdir(), "tenkei-descendant-cut-"));
   const plan = join(output, "plan.json");
   const observations = join(output, "observations.ndjson");
   const active = "todo.scan.stop";
   const setup = `
     import assert from "node:assert/strict";
-    import { readFileSync } from "node:fs";
+    import { readFileSync, writeFileSync } from "node:fs";
     import {
-      captureRuntimeDescendantCounts, createRuntimeMutationSwitch, withRuntimeCallBudget, withRuntimeDescendant,
+      captureRuntimeDescendantCounts, checkpointRuntimeDescendantCounts,
+      createRuntimeMutationSwitch, withRuntimeCallBudget, withRuntimeDescendant,
     } from ${JSON.stringify(new URL("./observation-capture.ts", import.meta.url).href)};
     import * as wasm from ${JSON.stringify(pathToFileURL(resolve(directory, "tenkei.js")).href)};
     await wasm.default({ module_or_path: readFileSync(${JSON.stringify(resolve(directory, "tenkei_bg.wasm"))}) });
@@ -284,6 +359,11 @@ test("Node issues a clocked parent cutoff from a completed process or Worker bat
     const runtime = createRuntimeMutationSwitch(wasm);
     assert.equal(runtime.choose(active, true, false), false);
     assert.equal(runtime.choose(active, true, false), false);
+    if (process.env.TENKEI_DESCENDANT_TEST_LIVE) {
+      assert.equal(checkpointRuntimeDescendantCounts(runtime), true);
+      setInterval(() => {}, 50);
+      await new Promise(() => {});
+    }
     assert.equal(captureRuntimeDescendantCounts(runtime), true);
     assert.equal(captureRuntimeDescendantCounts(runtime), false);
     runtime.free();
@@ -291,10 +371,11 @@ test("Node issues a clocked parent cutoff from a completed process or Worker bat
 
   try {
     writeFileSync(plan, JSON.stringify([{ key: route, active_site: active, limit: 2 }]));
-    for (const mode of ["process", "worker"] as const) {
+    for (const mode of ["process", "worker", "live-process", "live-worker"] as const) {
       const receipt = join(output, `${mode}.json`);
+      const aborted = join(output, `${mode}.aborted`);
       const parent = spawnSync(process.execPath, ["--input-type=module", "--eval", `${setup}
-        import { spawnSync } from "node:child_process";
+        import { spawn, spawnSync } from "node:child_process";
         import { once } from "node:events";
         import { Worker } from "node:worker_threads";
 
@@ -309,16 +390,31 @@ test("Node issues a clocked parent cutoff from a completed process or Worker bat
           assert.ifError(child.error);
           assert.equal(child.status, 0, child.stderr);
         };
-        const launchWorker = async (env) => {
+        const mode = ${JSON.stringify(mode)};
+        const recordAbort = () => writeFileSync(${JSON.stringify(aborted)}, "stopped");
+        const launchWorker = async (env, signal) => {
           const worker = new Worker(new URL("data:text/javascript," + encodeURIComponent(descendant)), { env });
+          signal.addEventListener("abort", () => {
+            recordAbort();
+            void worker.terminate();
+          }, { once: true });
           const [status] = await once(worker, "exit");
           assert.equal(status, 0);
         };
-        const launch = ${JSON.stringify(mode)} === "process" ? launchProcess : launchWorker;
+        const launchLiveProcess = async (env, signal) => {
+          signal.addEventListener("abort", recordAbort, { once: true });
+          const child = spawn(process.execPath, ["--input-type=module", "--eval", descendant], {
+            env, signal, stdio: "ignore",
+          });
+          const [status] = await once(child, "exit");
+          assert.equal(status, 0);
+        };
+        const launch = mode === "process" ? launchProcess : mode === "live-process" ? launchLiveProcess : launchWorker;
         await withRuntimeCallBudget(runtime, route, () => {
           process.env.TENKEI_ORACLE_CALL_CUT_FILE += ".different";
           runtime.choose("visit", true, true);
-          return withRuntimeDescendant(runtime, route, launch);
+          return withRuntimeDescendant(runtime, route, (env, signal) =>
+            launch(mode.startsWith("live-") ? { ...env, TENKEI_DESCENDANT_TEST_LIVE: "1" } : env, signal));
         });
         throw new Error("Expected parent cutoff");
       `], {
@@ -344,6 +440,7 @@ test("Node issues a clocked parent cutoff from a completed process or Worker bat
         clocked: true,
       });
       assert.throws(() => readFileSync(receipt + ".different"), { code: "ENOENT" });
+      if (mode.startsWith("live-")) assert.equal(readFileSync(aborted, "utf8"), "stopped");
     }
     assert.throws(() => readFileSync(observations), { code: "ENOENT" });
   } finally {
