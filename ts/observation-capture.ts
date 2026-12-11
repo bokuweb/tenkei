@@ -3,8 +3,10 @@ import { isDeepStrictEqual } from "node:util";
 import { isMainThread } from "node:worker_threads";
 
 import type { Json } from "./index.ts";
-import { createMutationSwitch, RUNTIME_CALL_CUT_EXIT_CODE, RuntimeCallCut } from "./mutation.ts";
-import type { MutationBindings, RuntimeCallBudget, RuntimeWorkPolicy } from "./mutation.ts";
+import { createMutationSwitch, createTestCallMeter, RUNTIME_CALL_CUT_EXIT_CODE, RuntimeCallCut } from "./mutation.ts";
+import type {
+  MutationBindings, RuntimeCallBudget, RuntimeTestCallBudget, RuntimeTestCallMeter, RuntimeWorkPolicy,
+} from "./mutation.ts";
 import { withNodeClockTracking } from "./node-clock.ts";
 import type { NodeClockState } from "./node-clock.ts";
 import { trackNodeProgress } from "./node-progress.ts";
@@ -24,13 +26,32 @@ export function captureObservations(
 }
 
 const runtimeClock = Symbol("runtime clock");
-type RuntimeClockState = NodeClockState & { clockedAtCut?: boolean };
+type RuntimeClock = NodeClockState & { clockedAtCut?: boolean };
+type RunningTestCalls = RuntimeClock & {
+  plan: RuntimeTestCallBudget;
+  meter: RuntimeTestCallMeter;
+};
+type RuntimeClockState = RuntimeClock & {
+  bindings: MutationBindings;
+  testCalls?: RunningTestCalls;
+};
 type RuntimeMutationSwitch = ReturnType<typeof createMutationSwitch> & { [runtimeClock]: RuntimeClockState };
 
+const testCallsByBinding = new WeakMap<MutationBindings["TestCallMeter"], Map<string, RunningTestCalls>>();
+
 export function createRuntimeMutationSwitch(bindings: MutationBindings): RuntimeMutationSwitch {
-  const state: RuntimeClockState = { clocked: false };
+  let clocked = false;
+  const state: RuntimeClockState = {
+    bindings,
+    get clocked() { return clocked; },
+    set clocked(value) {
+      clocked = value;
+      if (value && state.testCalls) state.testCalls.clocked = true;
+    },
+  };
   const runtime = createMutationSwitch(bindings, process.env.TENKEI_ORACLE_ACTIVE_MUTATION, () => {
-    state.clockedAtCut ??= state.clocked;
+    const clock = state.testCalls ?? state;
+    clock.clockedAtCut ??= clock.clocked;
   });
   return { ...runtime, [runtimeClock]: state };
 }
@@ -43,26 +64,65 @@ export function withRuntimeClockTracking<T>(runtime: RuntimeMutationSwitch, run:
   return withNodeClockTracking(runtime[runtimeClock], run);
 }
 
+function attachTestCallBudget(
+  runtime: RuntimeMutationSwitch,
+  key: ObservationRoute,
+  planFile: string,
+  plan: RuntimeTestCallBudget,
+): void {
+  const state = runtime[runtimeClock];
+  const { bindings } = state;
+  let plans = testCallsByBinding.get(bindings.TestCallMeter);
+  if (plans === undefined) {
+    plans = new Map();
+    testCallsByBinding.set(bindings.TestCallMeter, plans);
+  }
+  let current = plans.get(planFile);
+  if (current !== undefined) {
+    if (!isDeepStrictEqual(current.plan, plan)) throw new Error("Test call budget changed during execution");
+  } else {
+    const meter = createTestCallMeter(bindings, plan);
+    current = { plan, meter, clocked: false };
+    plans.set(planFile, current);
+  }
+  if (key.law !== plan.law || key.test !== plan.test) {
+    runtime.enableCallBudget(key);
+    return;
+  }
+  runtime.enableTestCallBudget(key, current.meter);
+  state.testCalls = current;
+  current.clocked ||= state.clocked;
+}
+
 /** Run one synchronous route with the budget supplied by the native runner. */
 export function withRuntimeCallBudget<T>(
   runtime: RuntimeMutationSwitch,
   key: ObservationRoute,
   run: () => T,
 ): T {
-  const plan = process.env.TENKEI_ORACLE_CALL_BUDGET_FILE;
-  const budgets: RuntimeCallBudget[] = plan === undefined ? [] : JSON.parse(readFileSync(plan, "utf8"));
-  const matching = budgets.filter((budget) => isDeepStrictEqual(budget.key, key));
-  if (matching.length > 1) throw new Error("Duplicate call budget for the same observation route");
-  runtime.enableCallBudget(key, matching[0]);
+  const planFile = process.env.TENKEI_ORACLE_CALL_BUDGET_FILE;
+  if (planFile === undefined) {
+    runtime.enableCallBudget(key);
+  } else {
+    const plan: RuntimeCallBudget[] | RuntimeTestCallBudget = JSON.parse(readFileSync(planFile, "utf8"));
+    if (Array.isArray(plan)) {
+      const matching = plan.filter((budget) => isDeepStrictEqual(budget.key, key));
+      if (matching.length > 1) throw new Error("Duplicate call budget for the same observation route");
+      runtime.enableCallBudget(key, matching[0]);
+    } else {
+      attachTestCallBudget(runtime, key, planFile, plan);
+    }
+  }
   try {
     return withRuntimeClockTracking(runtime, run);
   } catch (error) {
     const path = process.env.TENKEI_ORACLE_CALL_CUT_FILE;
     if (!(error instanceof RuntimeCallCut) || path === undefined) throw error;
+    const state = runtime[runtimeClock];
     const receipt = {
       pid: process.pid,
       cut: error.receipt,
-      ...(runtime[runtimeClock].clockedAtCut ? { clocked: true } : {}),
+      ...((state.testCalls ?? state).clockedAtCut ? { clocked: true } : {}),
     };
     writeFileSync(path, JSON.stringify(receipt) + "\n", { flag: "wx", encoding: "utf8" });
     process.exit(RUNTIME_CALL_CUT_EXIT_CODE);

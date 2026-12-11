@@ -3,10 +3,25 @@ use wasm_bindgen::prelude::*;
 
 use crate::evidence::{ObservationEvidence, ObservationRoute};
 use crate::mutation::{
-    AggregateWork as CoreAggregateWork, CallBudget, CallCut, CallCutJudgment, Comparison,
-    MutationSwitch as CoreSwitch, RuntimeEvidence, RuntimeWorkPolicy, call_budgets,
-    classify_runtime, index_runtime_evidence, judge_call_cut, runtime_route_work,
+    AggregateWork as CoreAggregateWork, CallBudget, CallCut, CallCutJudgment, CallPlan, Comparison,
+    MutationSwitch as CoreSwitch, RuntimeEvidence, RuntimeWorkPolicy,
+    TestCallMeter as CoreTestCallMeter, call_budgets, classify_runtime, index_runtime_evidence,
+    runtime_route_work,
 };
+
+#[wasm_bindgen]
+pub struct TestCallMeter(CoreTestCallMeter);
+
+#[wasm_bindgen]
+impl TestCallMeter {
+    #[wasm_bindgen(constructor)]
+    pub fn new(budget: &str) -> Result<TestCallMeter, JsError> {
+        let budget = serde_json::from_str(budget)?;
+        CoreTestCallMeter::new(budget)
+            .map(Self)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+}
 
 #[wasm_bindgen]
 pub struct MutationSwitch(CoreSwitch);
@@ -31,6 +46,18 @@ impl MutationSwitch {
             .transpose()?;
         self.0
             .enable_call_budget(key, budget)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = enableTestCallBudget)]
+    pub fn enable_test_call_budget(
+        &mut self,
+        key: &str,
+        meter: &TestCallMeter,
+    ) -> Result<(), JsError> {
+        let key = serde_json::from_str(key)?;
+        self.0
+            .enable_test_call_budget(key, &meter.0)
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
@@ -143,7 +170,7 @@ pub fn calibrate_runtime_call_budgets(source: &str) -> Result<String, JsError> {
 #[serde(deny_unknown_fields)]
 struct RuntimeCallCutRequest {
     cut: CallCut,
-    budgets: Vec<CallBudget>,
+    budgets: CallPlan,
     #[serde(default)]
     clocked: bool,
 }
@@ -151,16 +178,16 @@ struct RuntimeCallCutRequest {
 #[wasm_bindgen(js_name = validateRuntimeCallCut)]
 pub fn validate_runtime_call_cut(source: &str) -> Result<bool, JsError> {
     let request: RuntimeCallCutRequest = serde_json::from_str(source)?;
-    Ok(
-        judge_call_cut(&request.cut, &request.budgets, request.clocked)
-            == Some(CallCutJudgment::Caught),
-    )
+    Ok(request.budgets.judge_cut(&request.cut, request.clocked) == Some(CallCutJudgment::Caught))
 }
 
 #[wasm_bindgen(js_name = matchRuntimeCallCut)]
 pub fn match_runtime_call_cut(source: &str) -> Result<bool, JsError> {
     let request: RuntimeCallCutRequest = serde_json::from_str(source)?;
-    Ok(judge_call_cut(&request.cut, &request.budgets, request.clocked).is_some())
+    Ok(request
+        .budgets
+        .judge_cut(&request.cut, request.clocked)
+        .is_some())
 }
 
 #[derive(Deserialize)]

@@ -14,8 +14,9 @@ use crate::evidence::ObservationRoute;
 
 pub use aggregate_work::{AggregateWork, RuntimeRouteWork, runtime_route_work};
 pub use call_budget::{
-    CallBudget, CallBudgetBaseline, CallCut, CallCutJudgment, ProcessCallCut,
-    UnjudgedCallCutReason, call_budgets, call_budgets_for_file, judge_call_cut, validates_call_cut,
+    CallBudget, CallBudgetBaseline, CallCut, CallCutJudgment, CallPlan, ProcessCallCut,
+    TestCallBudget, TestCallMeter, UnjudgedCallCutReason, call_budgets, judge_call_cut,
+    judge_test_call_cut, test_call_baseline, test_call_budget, validates_call_cut,
 };
 pub use classification::{
     RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence, RuntimeRouteDiagnostic,
@@ -146,12 +147,7 @@ impl MutationSwitch {
         key: ObservationRoute,
         budget: Option<CallBudget>,
     ) -> io::Result<()> {
-        if self.meter.is_some() || self.counts.values().any(|count| count.evaluations != 0) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "call budget must be declared once before the first comparison",
-            ));
-        }
+        self.require_fresh_meter()?;
         if !valid_route(&key)
             || budget.as_ref().is_some_and(|budget| {
                 !budget.is_valid()
@@ -165,6 +161,33 @@ impl MutationSwitch {
             ));
         }
         self.meter = Some(CallMeter::new(key, budget));
+        Ok(())
+    }
+
+    /// Attach a fresh route to this test execution's shared comparison meter.
+    pub fn enable_test_call_budget(
+        &mut self,
+        key: ObservationRoute,
+        meter: &TestCallMeter,
+    ) -> io::Result<()> {
+        self.require_fresh_meter()?;
+        if !meter.matches(&key, self.active.as_deref()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "test call budget must match the declared test, route and active mutation",
+            ));
+        }
+        self.meter = Some(CallMeter::for_test(key, meter));
+        Ok(())
+    }
+
+    fn require_fresh_meter(&self) -> io::Result<()> {
+        if self.meter.is_some() || self.counts.values().any(|count| count.evaluations != 0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "call budget must be declared once before the first comparison",
+            ));
+        }
         Ok(())
     }
 
@@ -199,12 +222,13 @@ impl MutationSwitch {
         original: bool,
         replacement: bool,
     ) -> Result<bool, Box<CallCut>> {
+        let infected = original != replacement;
         if let Some(meter) = &mut self.meter {
-            meter.before_call(&self.counts)?;
+            meter.before_call(site, infected)?;
         }
         let count = self.counts.entry(site.into()).or_default();
         count.evaluations += 1;
-        count.infections += u64::from(original != replacement);
+        count.infections += u64::from(infected);
         count.original_true += u64::from(original);
         Ok(if self.active.as_deref() == Some(site) {
             replacement

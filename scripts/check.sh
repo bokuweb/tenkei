@@ -27,6 +27,21 @@ replay_both() {
 
 replay_both "$fixture"
 node examples/todo-call-budget.ts "$wasm_dir" > "$scratch/runtime-call-wasm-pure.json"
+node examples/todo-call-budget.ts "$wasm_dir" --test-scope > "$scratch/runtime-call-shared-wasm.json"
+node --input-type=module - "$scratch/runtime-call-shared-wasm.json" "$fixture" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const { completed, cut } = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const trace = JSON.parse(readFileSync(process.argv[3], "utf8"));
+const steps = trace.states.length;
+assert.equal(completed.sites["todo.replay.dispatch"].evaluations, steps);
+assert.equal(completed.sites["todo.replay.advance"].infections, 1);
+assert.equal(cut.key.route.id, "todo-lifecycle-retry");
+assert.equal(cut.limit, steps * 2);
+assert.equal(cut.evaluations, cut.limit + 1);
+assert.equal(cut.selected_infections, 1);
+JS
 node examples/todo-aggregate-work.ts "$wasm_dir"
 (
   unset TENKEI_TODO_PATH TENKEI_TODO_PROPERTY TENKEI_TODO_UNIT

@@ -550,9 +550,9 @@ target/debug/tenkei cargo-runtime-gap --package tenkei --discover-laws \
 
 ### 比較回数が上限を超えた実行を打ち切る
 
-現在のプロセス内で完結する同期処理は、Rust の `with_bounded_mutation_switch` に再現経路を渡して実行できます。返されたスイッチから、同じ経路の観測を記録します。`runtime-gap` と、Cargo ターゲットを直接指定する `cargo-runtime-gap` は、経路ごとに未変異実行で観測した最大比較回数の100倍と10万回の大きい方を上限にします。`cargo-runtime-gap --discover-laws` では、同じ法則ファイル内で未変異のテストが記録した最大比較回数を使います。ファイル内の各経路に同じ上限を適用します。未変異実行2回の記録が異なる場合や、時計を使った場合の比較回数も、上限の算定に使います。 [Todo の法則テスト](tests/todo_laws.rs)
+現在のプロセス内で完結する同期処理は、Rust の `with_bounded_mutation_switch` に再現経路を渡して実行できます。返されたスイッチから、同じ経路の観測を記録します。`runtime-gap` と、Cargo ターゲットを直接指定する `cargo-runtime-gap` は、経路ごとに未変異実行で観測した最大比較回数の100倍と10万回の大きい方を上限にします。`cargo-runtime-gap --discover-laws` では、同じ法則ファイル内で未変異のテストが記録した最大比較回数を使います。ファイル内ではテストごとに同じ上限を適用し、一つのテストが実行する複数の再現経路の比較回数を通算します。未変異実行2回の記録が異なる場合や、時計を使った場合の比較回数も、上限の算定に使います。 [Todo の法則テスト](tests/todo_laws.rs)
 
-上限が10万回なら、10万1回目の比較を実行する前にテストプロセスが終了します。未変異実行2回の記録が一致し、いずれの実行にも時計の記録がなく、選んだ変異が経路内の比較結果を変えていれば `caught` と判定します。`call_cut` に上限と回数が残ります。打ち切り証跡が有効でも検出の条件を満たさない場合は `survived` になり、`unjudged_call_cut` に理由と回数が残ります。`--timeout-ms` による時間切れの判定は `timeout` です。
+上限が10万回なら、10万1回目の比較を実行する前にテストプロセスが終了します。未変異実行2回の観測と比較回数が一致し、いずれの実行にも時計の記録がなく、選んだ変異が計測対象の比較結果を変えていれば `caught` と判定します。`call_cut` に上限と回数が残ります。打ち切り証跡が有効でも検出の条件を満たさない場合は `survived` になり、`unjudged_call_cut` に理由と回数が残ります。`--timeout-ms` による時間切れの判定は `timeout` です。
 
 TypeScript では、Wasm のスイッチに `enableCallBudget` で経路を登録します。`calibrateRuntimeCallBudgets` が未変異の記録から上限を決め、上限を超える呼び出しは `RuntimeCallCut` を送出します。`matchRuntimeCallCut` で証跡を上限と照合できます。`validateRuntimeCallCut` は、未変異実行の記録が検出判定に使え、選んだ変異が比較結果を変えたことも確認します。打ち切り前に時計を使ったことをホストで記録した場合は、第4引数に `true` を渡します。
 
@@ -562,6 +562,14 @@ node examples/todo-call-budget.ts target/tenkei-wasm
 ```
 
 この例は同じ Quint ITF を二度再生して上限を決め、Todo 履歴のカーソルが進まなくなる変異を打ち切ります。 [TypeScript の Todo 例](examples/todo-call-budget.ts)
+
+一つのテストが複数の経路を実行する場合は、`createTestCallMeter` にテスト名、法則 ID、変異箇所、上限を渡し、各経路の新しいスイッチを `enableTestCallBudget` で同じ計数器につなぎます。観測値と箇所別の回数は各スイッチに残り、打ち切り証跡の回数はテストの合計です。`matchRuntimeCallCut` と `validateRuntimeCallCut` には、計数器を作成するときに渡した設定を使います。終了時には各スイッチと計数器を `free()` します。
+
+```sh
+node examples/todo-call-budget.ts target/tenkei-wasm --test-scope
+```
+
+このモードは、最初の再生で観測値を照合し、経路の証跡を出力します。選んだ変異は最初の経路で作用し、再試行のカーソルを止めます。再試行で合計回数が上限を超えると、その経路の ID とテスト全体の回数を `cut` に出力します。
 
 Node.js のテストを Rust のランナーから実行する場合は、`withRuntimeCallBudget` に同じ再現経路を渡します。ランナーが上限を渡し、打ち切り証跡を検証します。
 
@@ -583,7 +591,7 @@ Todo の例は、同じ履歴で時計を読む位置だけを変えられます
 | `before-cut` | 変異がカーソルを止めた直後 | `survived`、理由は `clocked_execution` |
 | `after-cut` | 変異実行の打ち切り後の `finally` | `caught` |
 
-`survived` の場合、CLI は `1` で終了します。打ち切りの理由は `report.json` の `unjudged_call_cut.reason` で確認できます。未変異の記録が一致しない場合は `unstable_baseline`、変異が比較結果を一度も変えていない場合は `uninfected_execution` です。`caught` の場合、CLI は `0` で終了します。
+`survived` の場合、CLI は `1` で終了します。打ち切りの理由は `report.json` の `unjudged_call_cut.reason` で確認できます。未変異の記録が一致しない場合は `unstable_baseline`、変異が比較結果を一度も変えていない場合は `uninfected_execution` です。テスト単位で計測するとき、計数器に登録していない経路の観測が変異実行で記録された場合は `unbounded_execution` です。`caught` の場合、CLI は `0` で終了します。
 
 アプリのコードが子プロセスや `Worker` を起動すると、起動した経路と、その Node.js の実行環境で後から始まる経路に `clocked: true` を記録します。モジュールを読み込む間の起動も含みます。Todo の例に `--runtime-gap native-setup` を渡すと、子プロセスから ITF を読み込みます。変異は比較回数の上限で止まり、`clocked_baseline` が残ります。
 

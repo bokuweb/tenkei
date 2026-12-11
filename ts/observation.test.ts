@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -99,6 +100,99 @@ test("Node route capture carries real clock use into Wasm without changing obser
   } finally {
     if (previous === undefined) delete process.env[captureEnv];
     else process.env[captureEnv] = previous;
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
+test("Node keeps earlier clock use in a shared cutoff receipt and ignores cleanup after the cut", () => {
+  const output = mkdtempSync(join(tmpdir(), "tenkei-test-call-"));
+  const active = "todo.scan.stop";
+  const plan = { law: route.law, test: route.test, active_site: active, limit: 3 };
+  const planFile = join(output, "plan.json");
+  const cutoffRoute: ObservationRoute = { ...route, route: { kind: "fixed_history", id: "next" } };
+
+  try {
+    for (const clocked of [false, true]) {
+      const cut = join(output, `clocked-${clocked}.ndjson`);
+      const capture = join(output, `clocked-${clocked}-capture.ndjson`);
+      writeFileSync(planFile, JSON.stringify(plan));
+      const child = spawnSync(process.execPath, ["--input-type=module", "--eval", `
+        import assert from 'node:assert/strict';
+        import { readFileSync, writeFileSync } from 'node:fs';
+        import {
+          captureRuntimeEvidence, createRuntimeMutationSwitch, withRuntimeCallBudget,
+        } from ${JSON.stringify(new URL("./observation-capture.ts", import.meta.url).href)};
+        import * as wasm from ${JSON.stringify(pathToFileURL(resolve(directory, "tenkei.js")).href)};
+        await wasm.default({ module_or_path: readFileSync(${JSON.stringify(resolve(directory, "tenkei_bg.wasm"))}) });
+
+        const active = ${JSON.stringify(active)};
+        const route = ${JSON.stringify(route)};
+        const first = createRuntimeMutationSwitch(wasm);
+        const observations = withRuntimeCallBudget(first, route, () => {
+          if (${clocked}) Date.now();
+          assert.equal(first.choose(active, true, false), false);
+          assert.equal(first.choose('visit', true, true), true);
+          return [{ status: 'added' }];
+        });
+        captureRuntimeEvidence(wasm, first, route, observations);
+        first.free();
+
+        const other = createRuntimeMutationSwitch(wasm);
+        withRuntimeCallBudget(other, { ...route, test: 'different-test' }, () => {
+          for (let index = 0; index < 4; index++) other.choose('visit', true, true);
+        });
+        other.free();
+
+        const planPath = process.env.TENKEI_ORACLE_CALL_BUDGET_FILE;
+        const originalPlan = readFileSync(planPath, 'utf8');
+        const independentPath = planPath + '.independent';
+        writeFileSync(independentPath, originalPlan);
+        process.env.TENKEI_ORACLE_CALL_BUDGET_FILE = independentPath;
+        const independent = createRuntimeMutationSwitch(wasm);
+        withRuntimeCallBudget(independent, route, () => {
+          for (let index = 0; index < 3; index++) independent.choose('visit', true, true);
+        });
+        independent.free();
+        process.env.TENKEI_ORACLE_CALL_BUDGET_FILE = planPath;
+
+        writeFileSync(planPath, JSON.stringify({ ...JSON.parse(originalPlan), limit: 5 }));
+        const changed = createRuntimeMutationSwitch(wasm);
+        assert.throws(() => withRuntimeCallBudget(changed, route, () => {}), /budget changed/);
+        changed.free();
+        writeFileSync(planPath, originalPlan);
+
+        const second = createRuntimeMutationSwitch(wasm);
+        withRuntimeCallBudget(second, ${JSON.stringify(cutoffRoute)}, () => {
+          assert.equal(second.choose('visit', true, true), true);
+          try {
+            second.choose('visit', true, true);
+          } finally {
+            Date.now();
+          }
+        });
+      `], {
+        encoding: "utf8", timeout: 5_000,
+        env: {
+          ...process.env,
+          TENKEI_ORACLE_ACTIVE_MUTATION: active,
+          TENKEI_ORACLE_CALL_BUDGET_FILE: planFile,
+          TENKEI_ORACLE_CALL_CUT_FILE: cut,
+          TENKEI_ORACLE_RUNTIME_FILE: capture,
+        },
+      });
+      assert.ifError(child.error);
+      assert.equal(child.status, 87, child.stderr);
+      const evidence: RuntimeEvidence = JSON.parse(readFileSync(capture, "utf8"));
+      assert.deepEqual(evidence.observation.key, route);
+      assert.equal(evidence.clocked, clocked || undefined);
+      assert.deepEqual(evidence.sites[active], { evaluations: 1, infections: 1, original_true: 1 });
+      assert.deepEqual(JSON.parse(readFileSync(cut, "utf8")), {
+        pid: child.pid,
+        cut: { key: cutoffRoute, active_site: active, limit: 3, evaluations: 4, selected_infections: 1 },
+        ...(clocked ? { clocked } : {}),
+      });
+    }
+  } finally {
     rmSync(output, { recursive: true, force: true });
   }
 });

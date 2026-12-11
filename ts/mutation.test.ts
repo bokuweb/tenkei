@@ -16,6 +16,7 @@ import {
   classifyRuntimeEvidence,
   createAggregateWork,
   createMutationSwitch,
+  createTestCallMeter,
   runtimeRouteWork,
   validateRuntimeCallCut,
 } from "./mutation.ts";
@@ -205,6 +206,54 @@ test("Wasm blocks the first over-budget comparison and preserves its exact route
       /safe integers/);
   } finally {
     active.free();
+  }
+});
+
+test("Wasm shares one test budget across switches with independent route counts", () => {
+  const budget = { law: "todo.scan_terminates", test: "runtime-shared-budget", active_site: "scan", limit: 3 };
+  const first: ObservationRoute = {
+    law: budget.law, test: budget.test, route: { kind: "fixed_history", id: "first" },
+  };
+  const next: ObservationRoute = { ...first, route: { kind: "fixed_history", id: "next" } };
+  const other: ObservationRoute = { ...next, test: "different" };
+  assert.throws(() => createTestCallMeter(wasm, { ...budget, limit: Number.MAX_SAFE_INTEGER }), /safe integers/);
+  const meter = createTestCallMeter(wasm, budget);
+  const independent = createTestCallMeter(wasm, budget);
+  const firstSwitch = createMutationSwitch(wasm, budget.active_site);
+  const nextSwitch = createMutationSwitch(wasm, budget.active_site);
+  const otherSwitch = createMutationSwitch(wasm, budget.active_site);
+  try {
+    assert.throws(() => nextSwitch.enableTestCallBudget(other, meter), /test|owner|match/);
+    firstSwitch.enableTestCallBudget(first, meter);
+    nextSwitch.enableTestCallBudget(next, meter);
+    otherSwitch.enableTestCallBudget(next, independent);
+    assert.equal(firstSwitch.choose(budget.active_site, true, false), false);
+    assert.equal(firstSwitch.choose("visit", true, true), true);
+    assert.equal(nextSwitch.choose("visit", true, true), true);
+    assert.equal(otherSwitch.choose("visit", true, true), true);
+
+    const expected = { key: next, active_site: budget.active_site, limit: 3, evaluations: 4, selected_infections: 1 };
+    const checkCut = (error: unknown) => {
+      assert.ok(error instanceof RuntimeCallCut);
+      assert.deepEqual(error.receipt, expected);
+      assert.equal(matchRuntimeCallCut(wasm, error.receipt, budget), true);
+      assert.equal(validateRuntimeCallCut(wasm, error.receipt, budget), true);
+      assert.equal(validateRuntimeCallCut(wasm, error.receipt, budget, true), false);
+      assert.equal(matchRuntimeCallCut(wasm, error.receipt, { ...budget, test: "different" }), false);
+      return true;
+    };
+    assert.throws(() => nextSwitch.choose("visit", true, true), checkCut);
+    assert.throws(() => firstSwitch.choose("visit", true, true), checkCut);
+    assert.equal(firstSwitch.count("visit")?.evaluations, 1);
+    assert.equal(nextSwitch.count("visit")?.evaluations, 1);
+    assert.equal(nextSwitch.count(budget.active_site), null);
+    assert.equal(otherSwitch.choose("visit", true, true), true);
+  } finally {
+    firstSwitch.free();
+    nextSwitch.free();
+    otherSwitch.free();
+    meter.free();
+    independent.free();
   }
 });
 

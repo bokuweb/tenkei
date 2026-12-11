@@ -10,10 +10,14 @@ export type SiteCount = {
   original_true: number;
 };
 
+type TestCallMeterBinding = { free(): void };
+
 export type MutationBindings = {
+  TestCallMeter: new (budget: string) => TestCallMeterBinding;
   MutationSwitch: new (active?: string) => {
     declare(site: string): void;
     enableCallBudget(key: string, budget?: string): void;
+    enableTestCallBudget(key: string, meter: TestCallMeterBinding): void;
     enableProgressTracking(key: string): void;
     evidence(observation: string, work?: string, clocked?: boolean): string;
     choose(site: string, original: boolean, replacement: boolean): boolean;
@@ -31,6 +35,14 @@ type RuntimeCallLimit = {
 
 export type RuntimeCallBudget = RuntimeCallLimit & {
   baseline?: "clocked" | "unstable";
+};
+
+export type RuntimeTestCallBudget = Omit<RuntimeCallBudget, "key"> & Pick<ObservationRoute, "law" | "test">;
+
+const meterBinding = Symbol("test call meter binding");
+export type RuntimeTestCallMeter = {
+  [meterBinding]: TestCallMeterBinding;
+  free(): void;
 };
 
 export type RuntimeCallCutReceipt = RuntimeCallLimit & {
@@ -58,7 +70,11 @@ function checkRouteNumbers({ route }: ObservationRoute): void {
 
 function checkBudgetNumbers(budget: RuntimeCallLimit): void {
   checkRouteNumbers(budget.key);
-  if (!Number.isSafeInteger(budget.limit) || !Number.isSafeInteger(budget.limit + 1)) {
+  checkLimit(budget.limit);
+}
+
+function checkLimit(limit: number): void {
+  if (!Number.isSafeInteger(limit) || !Number.isSafeInteger(limit + 1)) {
     throw new RangeError("Runtime call budget and its first blocked call must be safe integers");
   }
 }
@@ -82,6 +98,16 @@ function rethrowRuntimeCallCut(error: unknown, onCallCut?: () => void): never {
   throw error;
 }
 
+/** Share one test's comparison limit across its reproducible routes. */
+export function createTestCallMeter(
+  bindings: Pick<MutationBindings, "TestCallMeter">,
+  budget: RuntimeTestCallBudget,
+): RuntimeTestCallMeter {
+  checkLimit(budget.limit);
+  const core = new bindings.TestCallMeter(JSON.stringify(budget));
+  return { [meterBinding]: core, free: () => core.free() };
+}
+
 /** Measure the clean decision and execute the named mutation, when selected. */
 export function createMutationSwitch(
   bindings: MutationBindings,
@@ -97,6 +123,10 @@ export function createMutationSwitch(
       checkRouteNumbers(key);
       if (budget !== undefined) checkBudgetNumbers(budget);
       core.enableCallBudget(JSON.stringify(key), budget === undefined ? undefined : JSON.stringify(budget));
+    },
+    enableTestCallBudget(key: ObservationRoute, meter: RuntimeTestCallMeter): void {
+      checkRouteNumbers(key);
+      core.enableTestCallBudget(JSON.stringify(key), meter[meterBinding]);
     },
     enableProgressTracking(key: ObservationRoute): void {
       checkRouteNumbers(key);
@@ -208,7 +238,7 @@ export function calibrateRuntimeCallBudgets(
 export function validateRuntimeCallCut(
   bindings: { validateRuntimeCallCut(source: string): boolean },
   cut: RuntimeCallCutReceipt,
-  budgets: readonly RuntimeCallBudget[],
+  budgets: readonly RuntimeCallBudget[] | RuntimeTestCallBudget,
   clocked?: boolean,
 ): boolean {
   return bindings.validateRuntimeCallCut(callCutRequest(cut, budgets, clocked));
@@ -218,18 +248,19 @@ export function validateRuntimeCallCut(
 export function matchRuntimeCallCut(
   bindings: { matchRuntimeCallCut(source: string): boolean },
   cut: RuntimeCallCutReceipt,
-  budgets: readonly RuntimeCallBudget[],
+  budgets: readonly RuntimeCallBudget[] | RuntimeTestCallBudget,
 ): boolean {
   return bindings.matchRuntimeCallCut(callCutRequest(cut, budgets));
 }
 
 function callCutRequest(
   cut: RuntimeCallCutReceipt,
-  budgets: readonly RuntimeCallBudget[],
+  budgets: readonly RuntimeCallBudget[] | RuntimeTestCallBudget,
   clocked?: boolean,
 ): string {
   checkCutNumbers(cut);
-  budgets.forEach(checkBudgetNumbers);
+  if ("limit" in budgets) checkLimit(budgets.limit);
+  else budgets.forEach(checkBudgetNumbers);
   return JSON.stringify({ cut, budgets, clocked });
 }
 

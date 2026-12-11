@@ -12,13 +12,13 @@ use serde::{Serialize, de::DeserializeOwned};
 use tenkei::{
     evidence::{ObservationRoute, ROUTED_VIOLATION_PREFIX, RoutedLawEvidence},
     mutation::{
-        ACTIVE_MUTATION_ENV, CALL_BUDGET_ENV, CALL_CUT_ENV, CALL_CUT_EXIT_CODE, CallBudget,
-        CallCut, CallCutJudgment, PROGRESS_CUT_ENV, PROGRESS_CUT_EXIT_CODE, PROGRESS_PLAN_ENV,
-        ProcessCallCut, ProcessProgressCut, ProgressCut, ProgressPlan, RUNTIME_CAPTURE_ENV,
-        RUNTIME_SITES_ENV, RUNTIME_VIOLATION_EXIT_CODE, RuntimeClassification, RuntimeDiagnostic,
-        RuntimeEvidence, RuntimeRouteDiagnostic, RuntimeRouteWork, UnjudgedCallCutReason,
-        call_budgets, call_budgets_for_file, classify_runtime, judge_call_cut, progress_routes,
-        runtime_route_work, validates_progress_cut,
+        ACTIVE_MUTATION_ENV, CALL_BUDGET_ENV, CALL_CUT_ENV, CALL_CUT_EXIT_CODE, CallBudgetBaseline,
+        CallCut, CallCutJudgment, CallPlan, PROGRESS_CUT_ENV, PROGRESS_CUT_EXIT_CODE,
+        PROGRESS_PLAN_ENV, ProcessCallCut, ProcessProgressCut, ProgressCut, ProgressPlan,
+        RUNTIME_CAPTURE_ENV, RUNTIME_SITES_ENV, RUNTIME_VIOLATION_EXIT_CODE, RuntimeClassification,
+        RuntimeDiagnostic, RuntimeEvidence, RuntimeRouteDiagnostic, RuntimeRouteWork,
+        UnjudgedCallCutReason, call_budgets, classify_runtime, progress_routes, runtime_route_work,
+        test_call_baseline, test_call_budget, validates_progress_cut,
     },
     process::{self, Completion},
 };
@@ -141,7 +141,7 @@ enum TestCompletion {
 
 #[derive(Default)]
 struct Recorded {
-    traces: BTreeMap<ObservationRoute, RuntimeEvidence>,
+    capture: CapturedRoutes,
     evidence: BTreeSet<RoutedLawEvidence>,
     call_cut: Option<VerifiedCallCut>,
     progress_cut: Option<ProgressCut>,
@@ -160,7 +160,7 @@ struct UnjudgedCallCut {
 
 impl Recorded {
     fn pending_at(&self, key: &ObservationRoute) -> bool {
-        !self.traces.contains_key(key)
+        !self.capture.rows.contains_key(key)
             && !self.evidence.iter().any(|record| {
                 record.witness.law == key.law
                     && record.test == key.test
@@ -273,16 +273,78 @@ fn read_snapshot(path: &Path) -> io::Result<impl BufRead> {
     Ok(BufReader::new(file.take(metadata.len())))
 }
 
-fn read_capture(
-    file: &Path,
-    active: Option<&str>,
-) -> Result<BTreeMap<ObservationRoute, RuntimeEvidence>, Box<dyn Error>> {
+#[derive(Default)]
+struct CapturedRoutes {
+    rows: BTreeMap<ObservationRoute, RuntimeEvidence>,
+    order: Vec<ObservationRoute>,
+}
+
+impl CapturedRoutes {
+    fn retain_law(&mut self, law: NamedLaw<'_>) {
+        self.rows.retain(|key, _| law.matches(&key.law, &key.test));
+        self.order.retain(|key| law.matches(&key.law, &key.test));
+    }
+
+    fn ordered(&self) -> Vec<&RuntimeEvidence> {
+        self.order.iter().map(|key| &self.rows[key]).collect()
+    }
+
+    fn clocked(&self) -> bool {
+        self.rows.values().any(|row| row.clocked)
+    }
+
+    fn unbounded(&self) -> bool {
+        self.rows.values().any(|row| !row.bounded_calls)
+    }
+
+    fn judge_call_cut(&self, receipt: &ProcessCallCut, plan: &CallPlan) -> Option<CallCutJudgment> {
+        if matches!(plan, CallPlan::Route(_)) {
+            return plan.judge_cut(&receipt.cut, receipt.clocked);
+        }
+        if !self.supports_test_cut(&receipt.cut) {
+            return None;
+        }
+        match plan.judge_cut(&receipt.cut, receipt.clocked || self.clocked()) {
+            Some(CallCutJudgment::Caught) if self.unbounded() => Some(CallCutJudgment::Unjudged(
+                UnjudgedCallCutReason::UnboundedExecution,
+            )),
+            judgment => judgment,
+        }
+    }
+
+    fn supports_test_cut(&self, cut: &CallCut) -> bool {
+        let (mut calls, mut selected_infections) = (0u128, 0u128);
+        for (key, row) in self.rows.iter().filter(|(_, row)| row.bounded_calls) {
+            if cut.key.law != key.law || cut.key.test != key.test {
+                continue;
+            }
+            calls += row
+                .sites
+                .values()
+                .map(|count| u128::from(count.evaluations))
+                .sum::<u128>();
+            selected_infections += row
+                .sites
+                .get(&cut.active_site)
+                .map_or(0, |count| u128::from(count.infections));
+        }
+        let limit = u128::from(cut.limit);
+        let receipt_infections = u128::from(cut.selected_infections);
+        calls <= limit
+            && selected_infections <= receipt_infections
+            && receipt_infections - selected_infections <= limit - calls
+    }
+}
+
+fn read_capture(file: &Path, active: Option<&str>) -> Result<CapturedRoutes, Box<dyn Error>> {
     let mut reader = match read_snapshot(file) {
         Ok(reader) => reader,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(CapturedRoutes::default());
+        }
         Err(error) => return Err(error.into()),
     };
-    let mut records = BTreeMap::new();
+    let mut records = CapturedRoutes::default();
     let mut line = Vec::new();
     while reader.read_until(b'\n', &mut line)? != 0 {
         if !line.ends_with(b"\n") {
@@ -297,9 +359,10 @@ fn read_capture(
             return Err("runtime capture does not match the requested active site".into());
         }
         let key = row.observation.key().clone();
-        if records.insert(key, row).is_some() {
+        if records.rows.insert(key.clone(), row).is_some() {
             return Err("duplicate runtime capture route".into());
         }
+        records.order.push(key);
     }
     Ok(records)
 }
@@ -423,7 +486,7 @@ struct TestCommand<'a> {
 
 #[derive(Default)]
 struct RunPlans {
-    calls: Vec<CallBudget>,
+    calls: CallPlan,
     progress: Option<ProgressPlan>,
 }
 
@@ -509,15 +572,13 @@ fn execute(
             )?);
         }
         let mut recorded = Recorded {
-            traces: read_capture(&logs.join(CAPTURE), active)?,
+            capture: read_capture(&logs.join(CAPTURE), active)?,
             evidence: read_evidence(&logs)?,
             call_cut: None,
             progress_cut: None,
         };
         if let Some(law) = runner.law {
-            recorded
-                .traces
-                .retain(|key, _| law.matches(&key.law, &key.test));
+            recorded.capture.retain_law(law);
             recorded
                 .evidence
                 .retain(|record| law.matches(&record.witness.law, &record.test));
@@ -539,7 +600,7 @@ fn execute(
                         && receipt.pid == pid
                         && is_pending(&receipt.cut.key, &receipt.cut.active_site)
                         && let Some(judgment) =
-                            judge_call_cut(&receipt.cut, &plans.calls, receipt.clocked)
+                            recorded.capture.judge_call_cut(&receipt, &plans.calls)
                     {
                         recorded.call_cut = Some(match judgment {
                             CallCutJudgment::Caught => VerifiedCallCut::Caught(receipt.cut),
@@ -605,8 +666,8 @@ fn compare_original(original: &Run, clean: &Run) -> Option<OriginalCheckError> {
     if original.report.capture_error.is_some() || clean.report.capture_error.is_some() {
         return Some(OriginalCheckError::InvalidCapture);
     }
-    let original = &original.recorded.traces;
-    let clean = &clean.recorded.traces;
+    let original = &original.recorded.capture.rows;
+    let clean = &clean.recorded.capture.rows;
     if original.is_empty() || clean.is_empty() {
         return Some(OriginalCheckError::MissingObservations);
     }
@@ -659,9 +720,9 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
         _ => {
             let diagnostic = classify_runtime(
                 &report.site,
-                &baseline[0].recorded.traces,
-                &baseline[1].recorded.traces,
-                &run.recorded.traces,
+                &baseline[0].recorded.capture.rows,
+                &baseline[1].recorded.capture.rows,
+                &run.recorded.capture.rows,
             );
             let verdict = if report.run.passed() {
                 if diagnostic
@@ -856,14 +917,28 @@ impl Baselines {
         }
     }
 
-    fn plans(&self, site: &str, timeout: Duration, owner_maximum: Option<u128>) -> RunPlans {
-        let first = &self.clean[0].recorded.traces;
-        let repeat = &self.clean[1].recorded.traces;
-        let routes = progress_routes(site, first, repeat);
+    fn plans(
+        &self,
+        site: &str,
+        timeout: Duration,
+        owner: Option<(NamedLaw<'_>, u128)>,
+    ) -> RunPlans {
+        let first = &self.clean[0].recorded.capture;
+        let repeat = &self.clean[1].recorded.capture;
+        let routes = progress_routes(site, &first.rows, &repeat.rows);
         RunPlans {
-            calls: match owner_maximum {
-                Some(maximum) => call_budgets_for_file(site, first, repeat, maximum),
-                None => call_budgets(site, first, repeat),
+            calls: match owner {
+                Some((law, maximum)) => test_call_budget(
+                    law.id,
+                    law.test,
+                    site,
+                    &first.ordered(),
+                    &repeat.ordered(),
+                    maximum,
+                )
+                .map(CallPlan::Test)
+                .unwrap_or_default(),
+                None => CallPlan::Route(call_budgets(site, &first.rows, &repeat.rows)),
             },
             progress: (!routes.is_empty()).then(|| ProgressPlan {
                 active_site: site.to_owned(),
@@ -984,7 +1059,8 @@ impl PreparedCargo {
             .filter(|run| terminal_capture(&run.report))
             .map(|run| {
                 run.recorded
-                    .traces
+                    .capture
+                    .rows
                     .values()
                     .flat_map(|row| row.sites.values())
                     .map(|count| u128::from(count.evaluations))
@@ -1008,9 +1084,14 @@ impl PreparedCargo {
         {
             return Err(format!("cannot launch unassigned or repeated mutation {site:?}").into());
         }
+        let law = self
+            .config
+            .law
+            .as_ref()
+            .map(|(id, test)| NamedLaw { id, test });
         let plans = self
             .baseline
-            .plans(site, self.config.timeout, owner_maximum);
+            .plans(site, self.config.timeout, law.zip(owner_maximum));
         let active = self.config.invoke(
             &self.config.instrumented,
             format!("mutant-{}", self.launched.len() + 1),
@@ -1019,15 +1100,28 @@ impl PreparedCargo {
             prepare,
         )?;
         self.launched.insert(site.to_owned());
-        let counted_work = if terminal_capture(&active.report)
-            || active.recorded.call_cut.is_some()
-            || active.recorded.progress_cut.is_some()
+        let test_work_eligible = owner_maximum.is_none()
+            || (test_call_baseline(
+                &self.baseline.clean[0].recorded.capture.ordered(),
+                &self.baseline.clean[1].recorded.capture.ordered(),
+            ) == CallBudgetBaseline::Stable
+                && !active.recorded.capture.clocked()
+                && !active.recorded.capture.unbounded()
+                && !matches!(
+                    &active.recorded.call_cut,
+                    Some(VerifiedCallCut::Unjudged(cut))
+                        if cut.reason == UnjudgedCallCutReason::ClockedExecution
+                ));
+        let counted_work = if test_work_eligible
+            && (terminal_capture(&active.report)
+                || active.recorded.call_cut.is_some()
+                || active.recorded.progress_cut.is_some())
         {
             runtime_route_work(
                 site,
-                &self.baseline.clean[0].recorded.traces,
-                &self.baseline.clean[1].recorded.traces,
-                &active.recorded.traces,
+                &self.baseline.clean[0].recorded.capture.rows,
+                &self.baseline.clean[1].recorded.capture.rows,
+                &active.recorded.capture.rows,
             )
         } else {
             Vec::new()
@@ -1035,7 +1129,8 @@ impl PreparedCargo {
         let infected_work = counted_work.iter().any(|row| {
             active
                 .recorded
-                .traces
+                .capture
+                .rows
                 .get(&row.key)
                 .and_then(|trace| trace.sites.get(site))
                 .is_some_and(|count| count.infections > 0)
@@ -1138,7 +1233,7 @@ mod tests {
     use serde_json::{Value, json};
     use tenkei::{
         evidence::{EvidenceKind, LawEvidence, ObservationEvidence},
-        mutation::MutationSwitch,
+        mutation::{CallBudget, MutationSwitch},
         registry::HistoryRoute,
     };
 
@@ -1252,6 +1347,23 @@ mod tests {
         );
         if mode == "bad-capture" {
             fs::write(env::var_os(RUNTIME_CAPTURE_ENV).unwrap(), b"{}\n").unwrap();
+            return;
+        }
+        if mode == "clocked-no-test-grant" {
+            for (name, clocked) in [("deterministic", false), ("clocked", true)] {
+                let key = ObservationRoute {
+                    law: "named".into(),
+                    test: NAMED_TEST.into(),
+                    route: HistoryRoute::Constructed { name: name.into() },
+                };
+                let mut switch = MutationSwitch::from_environment().unwrap();
+                switch.enable_call_budget(key.clone(), None).unwrap();
+                assert!(switch.choose("unscheduled", true, false));
+                let mut row =
+                    switch.evidence(ObservationEvidence::new(key, &[json!(true)]).unwrap());
+                row.clocked = clocked;
+                row.append_to_capture().unwrap();
+            }
             return;
         }
         let mut switch = MutationSwitch::from_environment().unwrap();
@@ -1439,6 +1551,136 @@ mod tests {
                 assert!(mutant.get("aggregate_cut").is_none());
             }
         }
+    }
+
+    #[test]
+    fn clocked_test_cannot_supply_aggregate_work_without_a_live_grant() {
+        let scratch = tempfile::tempdir().unwrap();
+        let output = scratch.path().join("output");
+        fs::create_dir(&output).unwrap();
+        let binary = env::current_exe().unwrap();
+        let checkout = || {
+            let checkout = tempfile::tempdir_in(scratch.path())?;
+            fs::write(
+                checkout.path().join("named-fixture.txt"),
+                "clocked-no-test-grant",
+            )?;
+            Ok(checkout)
+        };
+        let mut prepared = prepare_cargo(
+            CargoRun {
+                output: &output,
+                original: &binary,
+                instrumented: &binary,
+                relative_directory: Path::new(""),
+                args: &[],
+                sites: &["comparison".into()],
+                declared_sites: Some(&["comparison".into(), "unscheduled".into()]),
+                timeout: None,
+                law: Some(NamedLaw {
+                    id: "named",
+                    test: NAMED_TEST,
+                }),
+            },
+            checkout,
+        )
+        .unwrap();
+        assert_eq!(prepared.baseline_exit(), 0);
+        let mutant = prepared
+            .execute_mutant("comparison", Some(2), checkout)
+            .unwrap();
+        assert_eq!(mutant.outcome(), Verdict::Survived);
+        assert!(!output.join("mutant-1").join(CALL_PLAN).exists());
+        assert!(mutant.counted_work().is_empty());
+    }
+
+    #[test]
+    fn a_test_cut_cannot_claim_infections_beyond_the_completed_prefix() {
+        let key = ObservationRoute {
+            law: "test.law".into(),
+            test: "test::case".into(),
+            route: HistoryRoute::Constructed {
+                name: "completed".into(),
+            },
+        };
+        let mut switch = MutationSwitch::new(Some("choice".into()));
+        switch.enable_call_budget(key.clone(), None).unwrap();
+        for _ in 0..3 {
+            assert!(switch.choose("other", true, true));
+        }
+        let row = switch.evidence(ObservationEvidence::new(key.clone(), &[json!(true)]).unwrap());
+        let capture = CapturedRoutes {
+            rows: BTreeMap::from([(key.clone(), row)]),
+            order: vec![key.clone()],
+        };
+        let mut cut = CallCut {
+            key: ObservationRoute {
+                route: HistoryRoute::Constructed {
+                    name: "pending".into(),
+                },
+                ..key
+            },
+            active_site: "choice".into(),
+            limit: 3,
+            evaluations: 4,
+            selected_infections: 1,
+        };
+        assert!(!capture.supports_test_cut(&cut));
+        cut.selected_infections = 0;
+        assert!(capture.supports_test_cut(&cut));
+        cut.limit += 1;
+        cut.evaluations += 1;
+        cut.selected_infections = 1;
+        assert!(capture.supports_test_cut(&cut));
+        cut.selected_infections = 2;
+        assert!(!capture.supports_test_cut(&cut));
+    }
+
+    #[test]
+    fn a_test_cut_after_an_unbounded_sibling_stays_physical_only() {
+        let key = ObservationRoute {
+            law: "test.law".into(),
+            test: "test::case".into(),
+            route: HistoryRoute::Constructed {
+                name: "completed".into(),
+            },
+        };
+        let switch = MutationSwitch::new(Some("choice".into()));
+        let row = switch.evidence(ObservationEvidence::new(key.clone(), &[json!(true)]).unwrap());
+        let capture = CapturedRoutes {
+            rows: BTreeMap::from([(key.clone(), row)]),
+            order: vec![key.clone()],
+        };
+        let grant = tenkei::mutation::TestCallBudget {
+            law: key.law.clone(),
+            test: key.test.clone(),
+            active_site: "choice".into(),
+            limit: 3,
+            baseline: CallBudgetBaseline::Stable,
+        };
+        let cut = CallCut {
+            key: ObservationRoute {
+                route: HistoryRoute::Constructed {
+                    name: "pending".into(),
+                },
+                ..key
+            },
+            active_site: "choice".into(),
+            limit: 3,
+            evaluations: 4,
+            selected_infections: 1,
+        };
+        let receipt = ProcessCallCut {
+            pid: std::process::id(),
+            cut,
+            clocked: false,
+        };
+        assert_eq!(
+            capture.judge_call_cut(&receipt, &CallPlan::Test(grant)),
+            Some(CallCutJudgment::Unjudged(
+                UnjudgedCallCutReason::UnboundedExecution
+            ))
+        );
     }
 
     const CUT_TEST: &str = "runtime_gap::tests::call_cut_fixture";

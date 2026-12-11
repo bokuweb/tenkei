@@ -41,22 +41,60 @@ pub fn with_bounded_mutation_switch<R>(
     key: &crate::evidence::ObservationRoute,
     run: impl FnOnce() -> R,
 ) -> std::io::Result<(R, MutationSwitch)> {
-    let budget = if let Some(path) = std::env::var_os(super::CALL_BUDGET_ENV) {
-        let plan: Vec<super::CallBudget> = serde_json::from_reader(std::fs::File::open(path)?)?;
-        let mut matches = plan.into_iter().filter(|budget| &budget.key == key);
-        let selected = matches.next();
-        if matches.next().is_some() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "duplicate call budget for the same observation route",
-            ));
+    use super::CallPlan;
+
+    match std::env::var_os(super::CALL_BUDGET_ENV) {
+        Some(path) => {
+            let plan: CallPlan = serde_json::from_reader(std::fs::File::open(&path)?)?;
+            match plan {
+                CallPlan::Route(budgets) => {
+                    let mut matches = budgets.into_iter().filter(|budget| &budget.key == key);
+                    let selected = matches.next();
+                    if matches.next().is_some() {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "duplicate call budget for the same observation route",
+                        ));
+                    }
+                    switch.enable_call_budget(key.clone(), selected)?;
+                }
+                CallPlan::Test(budget) if budget.law == key.law && budget.test == key.test => {
+                    switch
+                        .enable_test_call_budget(key.clone(), &test_meter(path.into(), budget)?)?;
+                }
+                CallPlan::Test(_) => switch.enable_call_budget(key.clone(), None)?,
+            }
         }
-        selected
-    } else {
-        None
-    };
-    switch.enable_call_budget(key.clone(), budget)?;
+        None => switch.enable_call_budget(key.clone(), None)?,
+    }
     Ok(with_mutation_switch(switch, run))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn test_meter(
+    path: std::path::PathBuf,
+    budget: super::TestCallBudget,
+) -> std::io::Result<super::TestCallMeter> {
+    use std::collections::btree_map::Entry;
+    use std::{
+        collections::BTreeMap,
+        sync::{Mutex, OnceLock},
+    };
+
+    static METERS: OnceLock<Mutex<BTreeMap<std::path::PathBuf, super::TestCallMeter>>> =
+        OnceLock::new();
+    let mut meters = METERS
+        .get_or_init(Mutex::default)
+        .lock()
+        .expect("test meter registry was poisoned");
+    match meters.entry(path) {
+        Entry::Occupied(entry) if entry.get().grant() == &budget => Ok(entry.get().clone()),
+        Entry::Occupied(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "test call budget changed after metering started",
+        )),
+        Entry::Vacant(entry) => Ok(entry.insert(super::TestCallMeter::new(budget)?).clone()),
+    }
 }
 
 mod private {

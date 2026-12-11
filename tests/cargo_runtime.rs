@@ -441,6 +441,9 @@ pub fn guarded(value: u64, driver: impl FnOnce() -> bool) -> bool {
 pub fn spin(value: u64, driver: impl FnOnce() -> bool) -> bool {
     if value != 0 { driver() } else { true }
 }
+pub fn meter(value: u64, driver: impl FnOnce() -> bool) -> bool {
+    if value != 0 { driver() } else { true }
+}
 "#,
     );
     write(
@@ -460,9 +463,13 @@ pub fn driver(ticks: u64, result: bool) -> bool {
 }
 
 pub fn check(law: &str, test: &str, clocked: bool, run: impl FnOnce() -> bool) {
+    check_route(law, test, "aggregate", clocked, run);
+}
+
+pub fn check_route(law: &str, test: &str, history: &str, clocked: bool, run: impl FnOnce() -> bool) {
     let mut switch = MutationSwitch::from_environment().unwrap();
     switch.declare("fixture.tick");
-    let route = HistoryRoute::FixedHistory { id: "aggregate".into() };
+    let route = HistoryRoute::FixedHistory { id: history.into() };
     let key = ObservationRoute { law: law.into(), test: test.into(), route: route.clone() };
     let (observed, switch) = with_bounded_mutation_switch(switch, &key, run).unwrap();
     let mut evidence = switch.evidence(ObservationEvidence::new(key, &[observed.into()]).unwrap());
@@ -527,9 +534,30 @@ pub fn check(law: &str, test: &str, clocked: bool, run: impl FnOnce() -> bool) {
     limits: "A fixed synchronous history",
     owns: ["src/lib.rs#spin"],
     fn spin_calibration() {
-        common::check("aggregate.a.spin_calibration", "spin_calibration", true, || {
-            common::driver(1200, true);
-            aggregate_fixture::spin(0, || true)
+        common::check_route("aggregate.a.spin_calibration", "spin_calibration", "clocked", true, || {
+            common::driver(1199, true)
+        });
+        common::check_route("aggregate.a.spin_calibration", "spin_calibration", "local", false, || {
+            common::driver(2, true)
+        });
+    }
+}
+tenkei::oracle_test! {
+    id: "aggregate.a.test_meter",
+    statement: "One test's route transitions share its comparison budget",
+    authority: "The unmutated gate",
+    limits: "Two fixed histories",
+    owns: ["src/lib.rs#meter"],
+    fn checks_test_meter() {
+        let mut entered = false;
+        common::check_route("aggregate.a.test_meter", "checks_test_meter", "first", false, || {
+            aggregate_fixture::meter(0, || {
+                entered = true;
+                common::driver(60_000, true)
+            })
+        });
+        common::check_route("aggregate.a.test_meter", "checks_test_meter", "tail", false, || {
+            common::driver(if entered { 60_100 } else { 1 }, true)
         });
     }
 }
@@ -744,6 +772,17 @@ tenkei::oracle_test! {
         followup["mutants"][0]["evidence"][0]["witness"]["checkpoint"],
         "decision"
     );
+    let test_meter = mutation_of("aggregate.a.test_meter");
+    assert_eq!(test_meter["exit_code"], 0);
+    assert_eq!(test_meter["work"]["observed"], 60_001);
+    let test_meter_report = report_of("aggregate.a.test_meter");
+    let test_cut = &test_meter_report["mutants"][0];
+    assert_eq!(test_cut["verdict"], "caught");
+    assert_eq!(test_cut["run"]["exit_code"], 87);
+    assert_eq!(test_cut["call_cut"]["key"]["route"]["id"], "tail");
+    assert_eq!(test_cut["call_cut"]["limit"], 120_100);
+    assert_eq!(test_cut["call_cut"]["evaluations"], 120_101);
+    assert_eq!(test_cut["call_cut"]["selected_infections"], 1);
     let failing = report_of("aggregate.c.failing");
     assert_eq!(failing["verdict"], "baseline_failed");
     assert!(failing["mutants"].as_array().unwrap().is_empty());

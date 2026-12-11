@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type { Json, Step } from "../ts/index.ts";
 import {
-  RuntimeCallCut, calibrateRuntimeCallBudgets, createMutationSwitch, validateRuntimeCallCut,
+  RuntimeCallCut, calibrateRuntimeCallBudgets, createMutationSwitch, createTestCallMeter, validateRuntimeCallCut,
 } from "../ts/mutation.ts";
 import type { RuntimeCallBudget, RuntimeEvidence } from "../ts/mutation.ts";
 import {
@@ -65,10 +65,14 @@ function observeReplay(
     if (stalled && clockRead === "after-cut") Date.now();
   }
   if (clockRead === "clean-clock") Date.now();
+  checkObservations(actual);
+  return actual;
+}
+
+function checkObservations(actual: Json[]): void {
   const expected = steps.map((step) => step.expected);
   const mismatch = JSON.parse(wasm.compareObservations(JSON.stringify({ law: key.law, expected, actual })));
   if (mismatch) throw new Error(JSON.stringify(mismatch));
-  return actual;
 }
 
 function replay(active?: string, budget?: RuntimeCallBudget): RuntimeEvidence {
@@ -81,7 +85,51 @@ function replay(active?: string, budget?: RuntimeCallBudget): RuntimeEvidence {
   }
 }
 
-if (managed) {
+function replayWithSharedBudget(): void {
+  const grant = { law: key.law, test: key.test, active_site: site, limit: steps.length * 2 };
+  const meter = createTestCallMeter(wasm, grant);
+  const first = createMutationSwitch(wasm, site);
+  const second = createMutationSwitch(wasm, site);
+  const nextKey: ObservationRoute = {
+    ...key,
+    route: { kind: "fixed_history", id: "todo-lifecycle-retry" },
+  };
+  const dispatchSite = "todo.replay.dispatch";
+  try {
+    first.enableTestCallBudget(key, meter);
+    const canAdvance = first.choose(site, true, false);
+    const app = new TodoApp();
+    const actual = steps.map(({ command }) => {
+      first.choose(dispatchSite, true, true);
+      return app.dispatch(command);
+    });
+    checkObservations(actual);
+    const completed = JSON.parse(first.evidence(encodeObservationEvidence(wasm, key, actual)));
+
+    second.enableTestCallBudget(nextKey, meter);
+    const retry = new TodoApp();
+    try {
+      for (let index = 0; index < steps.length;) {
+        second.choose(dispatchSite, true, true);
+        retry.dispatch(steps[index].command);
+        if (canAdvance) index++;
+      }
+    } catch (error) {
+      if (!(error instanceof RuntimeCallCut) || !validateRuntimeCallCut(wasm, error.receipt, grant)) throw error;
+      console.log(JSON.stringify({ completed, cut: error.receipt }));
+      return;
+    }
+    throw new Error("Retry should have reached the shared comparison limit");
+  } finally {
+    first.free();
+    second.free();
+    meter.free();
+  }
+}
+
+if (process.argv[3] === "--test-scope") {
+  replayWithSharedBudget();
+} else if (managed) {
   const clockRead = mode === "native-setup" ? undefined : mode;
   const runtime = createRuntimeMutationSwitch(wasm);
   try {
