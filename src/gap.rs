@@ -1,5 +1,6 @@
 mod cache;
 mod law_baseline;
+mod law_discovery;
 mod mutant_cache;
 mod ownership;
 
@@ -41,6 +42,7 @@ impl Options {
         let mut law = None;
         let mut manifest = None;
         let mut law_tests = None;
+        let mut discover_laws = false;
         let mut cache = None;
         let mut cache_inputs = Vec::new();
         let mut audit_reuse = false;
@@ -56,6 +58,10 @@ impl Options {
             }
             if flag == "--require-reproducible" && !require_reproducible {
                 require_reproducible = true;
+                continue;
+            }
+            if flag == "--discover-laws" && !discover_laws {
+                discover_laws = true;
                 continue;
             }
             let value = args
@@ -106,39 +112,40 @@ impl Options {
             }
         }
         let output = output.ok_or("gap requires --output <new-directory>")?;
-        let law_baseline = match (&law, manifest, law_tests) {
-            (None, Some(manifest), Some(bindings)) if ownership.is_empty() => {
-                if cache.is_some()
-                    || !cache_inputs.is_empty()
-                    || cache_mode.is_some()
-                    || audit_reuse
-                    || audit_sample.is_some()
-                    || audit_seed.is_some()
-                {
-                    return Err(
-                        "--law-tests uses fresh per-law runs and does not accept cache options"
-                            .into(),
-                    );
-                }
-                Some(law_baseline::Inputs { manifest, bindings })
+        let law_baseline = match (&law, manifest, law_tests, discover_laws) {
+            (None, Some(manifest), Some(bindings), false) if ownership.is_empty() => {
+                Some(law_baseline::Inputs::Explicit { manifest, bindings })
             }
-            (Some(id), Some(path), None) if ownership.is_empty() => {
+            (None, None, None, true) if ownership.is_empty() => {
+                Some(law_baseline::Inputs::Discovered)
+            }
+            (Some(id), Some(path), None, false) if ownership.is_empty() => {
                 let registry: Registry = read_json(&path)?;
                 for selector in &registry.get(id)?.owns {
                     ownership.insert_selector(selector)?;
                 }
                 None
             }
-            (None, None, None) if !ownership.is_empty() => None,
+            (None, None, None, false) if !ownership.is_empty() => None,
             _ => {
                 return Err(
-                    "gap requires --file, or --manifest with either --law or --law-tests".into(),
+                    "gap requires --file, --discover-laws, or --manifest with either --law or --law-tests".into(),
                 );
             }
         };
+        if law_baseline.is_some()
+            && (cache.is_some()
+                || !cache_inputs.is_empty()
+                || cache_mode.is_some()
+                || audit_reuse
+                || audit_sample.is_some()
+                || audit_seed.is_some())
+        {
+            return Err("per-law gap checks use fresh runs and do not accept cache options".into());
+        }
         if require_reproducible && law.is_none() && law_baseline.is_none() {
             return Err(
-                "--require-reproducible requires --manifest and --law or --law-tests".into(),
+                "--require-reproducible requires --discover-laws or --manifest with --law or --law-tests".into(),
             );
         }
         if cache.is_none() && (audit_reuse || !cache_inputs.is_empty()) {

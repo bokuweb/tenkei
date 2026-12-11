@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use syn::{
-    BinOp, Block, Expr, Fields, FnArg, GenericParam, Item, Pat, Signature, Stmt, UseTree,
+    BinOp, Block, Expr, Fields, FnArg, GenericParam, Item, Pat, ReturnType, Signature, Stmt, Type,
+    UseTree,
     ext::IdentExt,
     visit::{self, Visit},
 };
@@ -74,8 +75,92 @@ pub(super) fn imports(items: &[Item]) -> Aliases {
     aliases
 }
 
-pub(super) struct Reference {
-    pub path: Name,
+pub(super) enum Reference {
+    Path(Name),
+    Method { receiver: TypeFact, name: String },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReceiverMode {
+    Value,
+    Shared,
+    Mutable,
+}
+
+pub(super) fn explicit_receiver(receiver: &syn::Receiver) -> Option<ReceiverMode> {
+    if receiver.colon_token.is_some() {
+        return None;
+    }
+    Some(if receiver.reference.is_none() {
+        ReceiverMode::Value
+    } else if receiver.mutability.is_some() {
+        ReceiverMode::Mutable
+    } else {
+        ReceiverMode::Shared
+    })
+}
+
+#[derive(Clone)]
+pub(super) enum TypeFact {
+    Nominal {
+        path: Name,
+        mode: ReceiverMode,
+    },
+    Field {
+        owner: Box<TypeFact>,
+        field: String,
+    },
+    Borrow {
+        value: Box<TypeFact>,
+        mode: ReceiverMode,
+    },
+    Returned(Name),
+}
+
+/// Only named Rust types and a single explicit reference are assumed here.
+/// Tuples, generic parameters and deref coercions need a type checker.
+pub(super) fn named_type(ty: &Type) -> Option<(Name, ReceiverMode)> {
+    let (ty, mode) = match ty {
+        Type::Reference(reference) => (
+            reference.elem.as_ref(),
+            if reference.mutability.is_some() {
+                ReceiverMode::Mutable
+            } else {
+                ReceiverMode::Shared
+            },
+        ),
+        ty => (ty, ReceiverMode::Value),
+    };
+    let Type::Path(path) = ty else { return None };
+    if path.qself.is_some() || path.path.leading_colon.is_some() || !lifetime_arguments(&path.path)
+    {
+        return None;
+    }
+    let path = path
+        .path
+        .segments
+        .iter()
+        .map(|segment| segment.ident.unraw().to_string())
+        .collect();
+    Some((path, mode))
+}
+
+pub(super) fn lifetime_arguments(path: &syn::Path) -> bool {
+    path.segments
+        .iter()
+        .all(|segment| match &segment.arguments {
+            syn::PathArguments::None => true,
+            syn::PathArguments::AngleBracketed(arguments) => arguments
+                .args
+                .iter()
+                .all(|argument| matches!(argument, syn::GenericArgument::Lifetime(_))),
+            syn::PathArguments::Parenthesized(_) => false,
+        })
+}
+
+pub(super) struct FunctionFacts {
+    pub references: Vec<Reference>,
+    pub result: Option<TypeFact>,
 }
 
 enum Namespace {
@@ -88,6 +173,7 @@ struct Scope {
     values: BTreeSet<String>,
     types: BTreeSet<String>,
     imports: Aliases,
+    typed: BTreeMap<String, TypeFact>,
 }
 
 impl Scope {
@@ -106,15 +192,27 @@ impl Scope {
         }
     }
 
-    fn bind(&mut self, pattern: &Pat) {
-        struct Bindings<'a>(&'a mut BTreeSet<String>);
+    fn bind(&mut self, pattern: &Pat, fact: Option<TypeFact>) {
+        struct Bindings<'a>(&'a mut Scope);
         impl<'ast> Visit<'ast> for Bindings<'_> {
             fn visit_pat_ident(&mut self, ident: &'ast syn::PatIdent) {
-                self.0.insert(ident.ident.unraw().to_string());
+                let name = ident.ident.unraw().to_string();
+                self.0.typed.remove(&name);
+                self.0.values.insert(name);
                 visit::visit_pat_ident(self, ident);
             }
         }
-        Bindings(&mut self.values).visit_pat(pattern);
+        Bindings(self).visit_pat(pattern);
+        let pattern = match pattern {
+            Pat::Type(typed) => typed.pat.as_ref(),
+            pattern => pattern,
+        };
+        if let (Pat::Ident(ident), Some(fact)) = (pattern, fact)
+            && ident.by_ref.is_none()
+            && ident.subpat.is_none()
+        {
+            self.typed.insert(ident.ident.unraw().to_string(), fact);
+        }
     }
 }
 
@@ -123,6 +221,7 @@ struct References<'a> {
     references: Vec<Reference>,
     self_type: Option<&'a [String]>,
     local_module_depth: usize,
+    typed_floor: usize,
 }
 
 pub(super) fn references(
@@ -130,38 +229,44 @@ pub(super) fn references(
     body: &Block,
     self_type: Option<&[String]>,
     local_module_depth: usize,
-) -> Vec<Reference> {
+) -> FunctionFacts {
     let mut collector = References {
         scopes: vec![],
         references: vec![],
         self_type,
         local_module_depth,
+        typed_floor: 0,
     };
-    collector.visit_function(signature, body);
-    collector.references
+    let result = collector.visit_function(signature, body);
+    FunctionFacts {
+        references: collector.references,
+        result,
+    }
 }
 
 impl References<'_> {
-    fn scope(&mut self, body: impl FnOnce(&mut Self)) {
+    fn scope<T>(&mut self, body: impl FnOnce(&mut Self) -> T) -> T {
         self.scopes.push(Scope::default());
-        body(self);
+        let result = body(self);
         self.scopes.pop();
+        result
     }
 
-    fn bind(&mut self, pattern: &Pat) {
+    fn bind(&mut self, pattern: &Pat, inferred: Option<TypeFact>) {
+        let fact = match pattern {
+            Pat::Type(typed) => self.type_fact(&typed.ty),
+            _ => inferred,
+        };
         self.scopes
             .last_mut()
             .expect("a function scope")
-            .bind(pattern);
+            .bind(pattern, fact);
     }
 
-    fn visit_function(&mut self, signature: &Signature, body: &Block) {
-        self.scope(|this| {
-            for input in &signature.inputs {
-                if let FnArg::Typed(argument) = input {
-                    this.bind(&argument.pat);
-                }
-            }
+    fn visit_function(&mut self, signature: &Signature, body: &Block) -> Option<TypeFact> {
+        let old_floor = self.typed_floor;
+        self.typed_floor = self.scopes.len();
+        let result = self.scope(|this| {
             for generic in &signature.generics.params {
                 let (namespace, identifier) = match generic {
                     GenericParam::Type(parameter) => (Namespace::Type, &parameter.ident),
@@ -173,31 +278,132 @@ impl References<'_> {
                     .expect("function scope")
                     .declare(namespace, identifier);
             }
+            for input in &signature.inputs {
+                match input {
+                    FnArg::Typed(argument) => {
+                        let fact = this.type_fact(&argument.ty);
+                        this.bind(&argument.pat, fact);
+                    }
+                    FnArg::Receiver(receiver) => {
+                        if let (Some(path), Some(mode)) =
+                            (this.self_type, explicit_receiver(receiver))
+                        {
+                            let parameters = this.scopes.last_mut().expect("a function scope");
+                            parameters.values.insert("self".to_owned());
+                            parameters.typed.insert(
+                                "self".to_owned(),
+                                TypeFact::Nominal {
+                                    path: path.to_vec(),
+                                    mode,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+            let result = match &signature.output {
+                // An async invocation yields a future, not the declared payload.
+                ReturnType::Type(_, ty) if signature.asyncness.is_none() => this.type_fact(ty),
+                _ => None,
+            };
             this.visit_block(body);
+            result
         });
+        self.typed_floor = old_floor;
+        result
     }
 
-    fn path(&mut self, mut parts: Name) {
-        let Some(first) = parts.first() else { return };
-        if first == "Self" {
-            if let Some(ty) = self.self_type {
-                self.add_path([ty, &parts[1..]].concat());
+    fn type_fact(&self, ty: &Type) -> Option<TypeFact> {
+        let (path, mode) = named_type(ty)?;
+        Some(TypeFact::Nominal {
+            path: self.lexical_path(path, Namespace::Type)?,
+            mode,
+        })
+    }
+
+    fn expression_fact(&self, expression: &Expr) -> Option<TypeFact> {
+        match expression {
+            Expr::Paren(paren) => self.expression_fact(&paren.expr),
+            Expr::Group(group) => self.expression_fact(&group.expr),
+            Expr::Path(path) if path.qself.is_none() && path.path.leading_colon.is_none() => {
+                let name = path.path.get_ident()?.unraw().to_string();
+                self.scopes[self.typed_floor..]
+                    .iter()
+                    .rev()
+                    .find(|scope| scope.values.contains(&name))?
+                    .typed
+                    .get(&name)
+                    .cloned()
             }
-            return;
+            Expr::Reference(reference) => Some(TypeFact::Borrow {
+                value: Box::new(self.expression_fact(&reference.expr)?),
+                mode: if reference.mutability.is_some() {
+                    ReceiverMode::Mutable
+                } else {
+                    ReceiverMode::Shared
+                },
+            }),
+            Expr::Field(field) => Some(TypeFact::Field {
+                owner: Box::new(self.expression_fact(&field.base)?),
+                field: match &field.member {
+                    syn::Member::Named(name) => name.unraw().to_string(),
+                    syn::Member::Unnamed(index) => index.index.to_string(),
+                },
+            }),
+            Expr::Struct(value)
+                if value.qself.is_none()
+                    && value.path.leading_colon.is_none()
+                    && lifetime_arguments(&value.path) =>
+            {
+                let path = value
+                    .path
+                    .segments
+                    .iter()
+                    .map(|part| part.ident.unraw().to_string())
+                    .collect();
+                Some(TypeFact::Nominal {
+                    path: self.lexical_path(path, Namespace::Type)?,
+                    mode: ReceiverMode::Value,
+                })
+            }
+            Expr::Call(call) => {
+                let Expr::Path(function) = call.func.as_ref() else {
+                    return None;
+                };
+                if function.qself.is_some()
+                    || function.path.leading_colon.is_some()
+                    || !lifetime_arguments(&function.path)
+                {
+                    return None;
+                }
+                let path: Name = function
+                    .path
+                    .segments
+                    .iter()
+                    .map(|part| part.ident.unraw().to_string())
+                    .collect();
+                let namespace = if path.len() == 1 {
+                    Namespace::Value
+                } else {
+                    Namespace::Type
+                };
+                Some(TypeFact::Returned(self.lexical_path(path, namespace)?))
+            }
+            _ => None,
+        }
+    }
+
+    fn lexical_path(&self, mut parts: Name, namespace: Namespace) -> Option<Name> {
+        let first = parts.first()?;
+        if first == "Self" {
+            return self.module_path([self.self_type?, &parts[1..]].concat());
         }
         if matches!(first.as_str(), "crate" | "self" | "super") {
-            self.add_path(parts);
-            return;
+            return self.module_path(parts);
         }
-
-        let namespace = if parts.len() == 1 {
-            Namespace::Value
-        } else {
-            Namespace::Type
-        };
         for scope in self.scopes.iter().rev() {
             if scope.shadows(&namespace, first) {
-                return;
+                return None;
             }
             if scope.imports.contains(first) {
                 let mut seen = BTreeSet::new();
@@ -207,42 +413,39 @@ impl References<'_> {
                         break;
                     }
                     if !seen.insert(first.clone()) {
-                        return;
+                        return None;
                     }
-                    let Some(imported) = scope.imports.unique(first) else {
-                        return;
-                    };
+                    let imported = scope.imports.unique(first)?;
                     let rooted = imported.first() == Some(first);
                     parts = [imported, &parts[1..]].concat();
                     if rooted {
                         break;
                     }
                 }
-                self.add_path(parts);
-                return;
+                return self.module_path(parts);
             }
             // A glob in a block can introduce a binding which shadows an
             // enclosing name. Without resolving it, do not guess that name.
             if scope.imports.glob {
-                return;
+                return None;
             }
         }
-        self.add_path(parts);
+        self.module_path(parts)
     }
 
-    fn add_path(&mut self, mut path: Name) {
+    fn module_path(&self, mut path: Name) -> Option<Name> {
         if self.local_module_depth > 0 && path.first().is_none_or(|head| head != "crate") {
             let parents = path.iter().take_while(|part| *part == "super").count();
             if parents < self.local_module_depth {
                 // A function-local module has no crate-level symbol path.
-                return;
+                return None;
             }
             path.drain(..self.local_module_depth);
             if parents == self.local_module_depth {
                 path.insert(0, "self".into());
             }
         }
-        self.references.push(Reference { path });
+        Some(path)
     }
 
     fn condition(&mut self, expression: &Expr) {
@@ -253,7 +456,7 @@ impl References<'_> {
             }
             Expr::Let(binding) => {
                 self.visit_expr(&binding.expr);
-                self.bind(&binding.pat);
+                self.bind(&binding.pat, None);
             }
             _ => self.visit_expr(expression),
         }
@@ -317,6 +520,7 @@ impl<'ast> Visit<'ast> for References<'_> {
             references: Vec::new(),
             self_type: None,
             local_module_depth: self.local_module_depth + 1,
+            typed_floor: 0,
         };
         for item in items {
             nested.visit_item(item);
@@ -326,19 +530,29 @@ impl<'ast> Visit<'ast> for References<'_> {
 
     fn visit_local(&mut self, local: &'ast syn::Local) {
         visit::visit_local(self, local);
-        self.bind(&local.pat);
+        let inferred = local
+            .init
+            .as_ref()
+            .and_then(|init| self.expression_fact(&init.expr));
+        self.bind(&local.pat, inferred);
     }
 
     fn visit_expr_path(&mut self, expression: &'ast syn::ExprPath) {
         if expression.qself.is_none() && expression.path.leading_colon.is_none() {
-            self.path(
-                expression
-                    .path
-                    .segments
-                    .iter()
-                    .map(|part| part.ident.unraw().to_string())
-                    .collect(),
-            );
+            let parts: Name = expression
+                .path
+                .segments
+                .iter()
+                .map(|part| part.ident.unraw().to_string())
+                .collect();
+            let namespace = if parts.len() == 1 {
+                Namespace::Value
+            } else {
+                Namespace::Type
+            };
+            if let Some(path) = self.lexical_path(parts, namespace) {
+                self.references.push(Reference::Path(path));
+            }
         }
         visit::visit_expr_path(self, expression);
     }
@@ -348,8 +562,13 @@ impl<'ast> Visit<'ast> for References<'_> {
             && receiver.path.is_ident("self")
             && let Some(ty) = self.self_type
         {
-            self.references.push(Reference {
-                path: [ty, &[call.method.unraw().to_string()]].concat(),
+            self.references.push(Reference::Path(
+                [ty, &[call.method.unraw().to_string()]].concat(),
+            ));
+        } else if let Some(receiver) = self.expression_fact(&call.receiver) {
+            self.references.push(Reference::Method {
+                receiver,
+                name: call.method.unraw().to_string(),
             });
         }
         visit::visit_expr_method_call(self, call);
@@ -358,7 +577,7 @@ impl<'ast> Visit<'ast> for References<'_> {
     fn visit_expr_closure(&mut self, expression: &'ast syn::ExprClosure) {
         self.scope(|this| {
             for argument in &expression.inputs {
-                this.bind(argument);
+                this.bind(argument, None);
             }
             this.visit_expr(&expression.body);
         });
@@ -384,14 +603,14 @@ impl<'ast> Visit<'ast> for References<'_> {
     fn visit_expr_for_loop(&mut self, expression: &'ast syn::ExprForLoop) {
         self.visit_expr(&expression.expr);
         self.scope(|this| {
-            this.bind(&expression.pat);
+            this.bind(&expression.pat, None);
             this.visit_block(&expression.body);
         });
     }
 
     fn visit_arm(&mut self, arm: &'ast syn::Arm) {
         self.scope(|this| {
-            this.bind(&arm.pat);
+            this.bind(&arm.pat, None);
             if let Some((_, guard)) = &arm.guard {
                 this.condition(guard);
             }

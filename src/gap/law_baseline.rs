@@ -18,9 +18,12 @@ use super::{
 
 type Failure = Box<dyn Error>;
 
-pub(super) struct Inputs {
-    pub manifest: PathBuf,
-    pub bindings: PathBuf,
+pub(super) enum Inputs {
+    Explicit {
+        manifest: PathBuf,
+        bindings: PathBuf,
+    },
+    Discovered,
 }
 
 #[derive(Deserialize)]
@@ -33,10 +36,10 @@ struct Bindings {
 #[serde(deny_unknown_fields)]
 pub(super) struct Binding {
     pub law: String,
-    package: String,
+    pub package: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    target: Option<String>,
-    test: String,
+    pub target: Option<String>,
+    pub test: String,
 }
 
 impl Binding {
@@ -50,6 +53,7 @@ impl Binding {
         cargo_name(&self.package)
             && self.target.as_deref().is_none_or(cargo_name)
             && self.test.split("::").all(|name| {
+                let name = name.strip_prefix("r#").unwrap_or(name);
                 name.starts_with(|c: char| c.is_alphabetic() || c == '_')
                     && name.chars().all(|c| c.is_alphanumeric() || c == '_')
             })
@@ -84,22 +88,22 @@ fn plans(
     inputs: &Inputs,
     workspace: &mut WorkspaceInputs,
 ) -> Result<Vec<Plan>, Failure> {
-    let registry: Registry = read_json(&inputs.manifest)?;
-    let mut bindings: Bindings = read_json(&inputs.bindings)?;
-    bindings.bindings.sort_by(|a, b| a.law.cmp(&b.law));
-    if bindings.bindings.is_empty() {
+    let (registry, mut bindings) = match inputs {
+        Inputs::Explicit { manifest, bindings } => {
+            let bindings: Bindings = read_json(bindings)?;
+            (read_json::<Registry>(manifest)?, bindings.bindings)
+        }
+        Inputs::Discovered => super::law_discovery::discover(workspace)?,
+    };
+    bindings.sort_by(|a, b| a.law.cmp(&b.law));
+    if bindings.is_empty() {
         return Err("law test bindings must select at least one law".into());
     }
-    if bindings
-        .bindings
-        .windows(2)
-        .any(|pair| pair[0].law == pair[1].law)
-    {
+    if bindings.windows(2).any(|pair| pair[0].law == pair[1].law) {
         return Err("law test bindings must contain one test per law".into());
     }
 
     bindings
-        .bindings
         .into_iter()
         .map(|binding| {
             if !binding.valid_names() {

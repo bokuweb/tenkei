@@ -28,43 +28,49 @@ fn projects_only_commands_and_observations() {
     );
 }
 
-#[test]
-fn rejects_invalid_projections_with_step_context() {
-    for observation in [
-        json!({"#bigint": "9007199254740992"}),
-        json!({"#bigint": "-0"}),
-        json!(9_007_199_254_740_992_i64),
-        json!(0.75),
-        json!({"#tup": {}}),
-        json!({"#set": []}),
-        json!({"#map": []}),
-    ] {
-        let source = trace(json!([{"command": "start", "observation": observation}]));
-        let error = match read_trace(&source) {
-            Err(error) => error.to_string(),
-            Ok(_) => {
-                let witness = LawEvidence {
-                    law: "itf.valid_projection".into(),
-                    checkpoint: "decode observation".into(),
-                    path: "/states/0/observation".into(),
-                };
-                let routed = RoutedLawEvidence {
-                    test: "rejects_invalid_projections_with_step_context".into(),
-                    route: HistoryRoute::Constructed {
-                        name: "invalid ITF projections".into(),
-                    },
-                    kind: EvidenceKind::Behavior,
-                    witness: witness.clone(),
-                };
-                panic!("\n{witness}\n{routed}");
-            }
-        };
-        assert!(error.contains("step 0 observation"), "{error}");
-    }
+tenkei::oracle_test! {
+    id: "itf.valid_projection",
+    statement: "Reject unsupported or unsafe JSON representations in a projected Quint command or observation.",
+    authority: "README.md#比較の規則",
+    limits: "Only projected command and observation values in successful ITF traces are inspected.",
+    owns: ["src/itf.rs"],
+    fn rejects_invalid_projections_with_step_context() {
+        for observation in [
+            json!({"#bigint": "9007199254740992"}),
+            json!({"#bigint": "-0"}),
+            json!(9_007_199_254_740_992_i64),
+            json!(0.75),
+            json!({"#tup": {}}),
+            json!({"#set": []}),
+            json!({"#map": []}),
+        ] {
+            let source = trace(json!([{"command": "start", "observation": observation}]));
+            let error = match read_trace(&source) {
+                Err(error) => error.to_string(),
+                Ok(_) => {
+                    let witness = LawEvidence {
+                        law: "itf.valid_projection".into(),
+                        checkpoint: "decode observation".into(),
+                        path: "/states/0/observation".into(),
+                    };
+                    let routed = RoutedLawEvidence {
+                        test: "rejects_invalid_projections_with_step_context".into(),
+                        route: HistoryRoute::Constructed {
+                            name: "invalid ITF projections".into(),
+                        },
+                        kind: EvidenceKind::Behavior,
+                        witness: witness.clone(),
+                    };
+                    panic!("\n{witness}\n{routed}");
+                }
+            };
+            assert!(error.contains("step 0 observation"), "{error}");
+        }
 
-    let failed = r##"{"#meta":{"format":"ITF","status":"violation"},"states":[{"command":1,"observation":2}]}"##;
-    assert!(read_trace(failed).is_err());
-    assert!(read_trace(&trace(json!([]))).is_err());
+        let failed = r##"{"#meta":{"format":"ITF","status":"violation"},"states":[{"command":1,"observation":2}]}"##;
+        assert!(read_trace(failed).is_err());
+        assert!(read_trace(&trace(json!([]))).is_err());
+    }
 }
 
 #[test]

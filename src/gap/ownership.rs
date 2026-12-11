@@ -173,6 +173,14 @@ struct PackageInputs {
     tests: BTreeMap<Option<String>, PathBuf>,
 }
 
+pub(super) use modules::{ModuleChild, module_child};
+
+pub(super) struct TestTarget {
+    pub package: String,
+    pub target: Option<String>,
+    pub source: PathBuf,
+}
+
 /// Retain one coherent snapshot for every law scope and selected test harness.
 pub(super) struct WorkspaceInputs {
     root: PathBuf,
@@ -191,6 +199,46 @@ impl WorkspaceInputs {
             }
         }
         Ok(workspace)
+    }
+
+    pub(super) fn test_targets(&self) -> Vec<TestTarget> {
+        self.packages
+            .iter()
+            .flat_map(|(package, inputs)| {
+                inputs.tests.iter().map(move |(target, source)| TestTarget {
+                    package: package.clone(),
+                    target: target.clone(),
+                    source: source.clone(),
+                })
+            })
+            .collect()
+    }
+
+    pub(super) fn read_test_source(
+        &mut self,
+        package: &str,
+        file: &Path,
+    ) -> Result<Option<(PathBuf, syn::File)>, Failure> {
+        let source = SourceSnapshot::read(&self.root, file)?;
+        let owner = self
+            .packages
+            .iter()
+            .filter_map(|(name, package)| {
+                let parent = package.manifest.parent()?;
+                source
+                    .canonical
+                    .starts_with(parent)
+                    .then_some((name, parent))
+            })
+            .max_by_key(|(_, parent)| parent.components().count());
+        if owner.is_none_or(|(name, _)| name != package) {
+            return Ok(None);
+        }
+        let canonical = source.canonical.clone();
+        let parsed = syn::parse_file(&source.contents)
+            .map_err(|error| format!("parse Rust test source {}: {error}", file.display()))?;
+        self.insert(source)?;
+        Ok(Some((canonical, parsed)))
     }
 
     pub(super) fn include_test(

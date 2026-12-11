@@ -1,0 +1,257 @@
+use std::{
+    collections::BTreeSet,
+    error::Error,
+    path::{Path, PathBuf},
+};
+
+use syn::{
+    Block, Ident, Item, LitStr, Token, Type, UseTree, bracketed,
+    ext::IdentExt,
+    parenthesized,
+    parse::{Parse, ParseStream},
+    punctuated::Punctuated,
+    spanned::Spanned,
+};
+use tenkei::registry::{Law, Registry};
+
+use super::{
+    law_baseline::Binding,
+    ownership::{ModuleChild, TestTarget, WorkspaceInputs, module_child},
+};
+
+type Failure = Box<dyn Error>;
+
+struct Registration {
+    law: Law,
+    test: String,
+}
+
+impl Parse for Registration {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        fn field(input: ParseStream<'_>, expected: &str) -> syn::Result<()> {
+            let key: Ident = input.parse()?;
+            if key != expected {
+                return Err(syn::Error::new(key.span(), format!("expected {expected}:")));
+            }
+            input.parse::<Token![:]>()?;
+            Ok(())
+        }
+
+        fn string(input: ParseStream<'_>, key: &str) -> syn::Result<String> {
+            field(input, key)?;
+            let value = input.parse::<LitStr>()?.value();
+            input.parse::<Token![,]>()?;
+            Ok(value)
+        }
+
+        let id = string(input, "id")?;
+        let statement = string(input, "statement")?;
+        let authority = string(input, "authority")?;
+        let limits = string(input, "limits")?;
+        field(input, "owns")?;
+        let list;
+        bracketed!(list in input);
+        let owns = Punctuated::<LitStr, Token![,]>::parse_terminated(&list)?
+            .into_iter()
+            .map(|path| path.value())
+            .collect();
+        input.parse::<Token![,]>()?;
+        input.parse::<Token![fn]>()?;
+        let test = input.parse::<Ident>()?.to_string();
+        let arguments;
+        parenthesized!(arguments in input);
+        if !arguments.is_empty() {
+            return Err(arguments.error("an oracle test cannot accept parameters"));
+        }
+        if input.peek(Token![->]) {
+            input.parse::<Token![->]>()?;
+            input.parse::<Type>()?;
+        }
+        input.parse::<Block>()?;
+        Ok(Self {
+            law: Law {
+                id,
+                statement,
+                authority,
+                limits,
+                owns,
+            },
+            test,
+        })
+    }
+}
+
+pub(super) fn discover(
+    workspace: &mut WorkspaceInputs,
+) -> Result<(Registry, Vec<Binding>), Failure> {
+    let mut registry = Registry::default();
+    let mut bindings = Vec::new();
+    for target in workspace.test_targets() {
+        let directory = target
+            .source
+            .parent()
+            .ok_or("Cargo test target has no source directory")?
+            .to_owned();
+        let mut scanner = Scanner {
+            workspace,
+            target: &target,
+            registry: &mut registry,
+            bindings: &mut bindings,
+            ancestors: BTreeSet::new(),
+            registered: BTreeSet::new(),
+        };
+        scanner.file(&target.source, &[], &directory)?;
+    }
+    if bindings.is_empty() {
+        return Err("no native law tests found; register a module-scope tenkei::oracle_test! in a Cargo library or integration test".into());
+    }
+    Ok((registry, bindings))
+}
+
+struct Scanner<'a> {
+    workspace: &'a mut WorkspaceInputs,
+    target: &'a TestTarget,
+    registry: &'a mut Registry,
+    bindings: &'a mut Vec<Binding>,
+    ancestors: BTreeSet<PathBuf>,
+    registered: BTreeSet<String>,
+}
+
+// A relative `tenkei::...` path can refer to an ordinary local module or
+// import. Only the external package spelling is a discovery protocol.
+fn relative_package_is_shadowed(items: &[Item]) -> bool {
+    fn imported_name(tree: &UseTree, parent: Option<&Ident>) -> bool {
+        match tree {
+            UseTree::Path(path) => imported_name(&path.tree, Some(&path.ident)),
+            UseTree::Group(group) => group.items.iter().any(|item| imported_name(item, parent)),
+            UseTree::Name(name) if name.ident == "self" => {
+                parent.is_some_and(|name| name == "tenkei")
+            }
+            UseTree::Name(name) => parent.is_some() && name.ident == "tenkei",
+            UseTree::Rename(rename) => {
+                rename.rename == "tenkei" && (parent.is_some() || rename.ident != "tenkei")
+            }
+            UseTree::Glob(_) => false,
+        }
+    }
+    items.iter().any(|item| match item {
+        Item::Mod(module) => module.ident == "tenkei",
+        Item::Use(import) => imported_name(&import.tree, None),
+        Item::ExternCrate(import) => import.rename.as_ref().is_some_and(|(_, alias)| {
+            alias == "tenkei" && import.ident != "tenkei" && import.ident != "self"
+        }),
+        _ => false,
+    })
+}
+
+impl Scanner<'_> {
+    fn file(&mut self, path: &Path, modules: &[String], directory: &Path) -> Result<(), Failure> {
+        let Some((canonical, source)) = self
+            .workspace
+            .read_test_source(&self.target.package, path)?
+        else {
+            return Ok(());
+        };
+        if !self.ancestors.insert(canonical.clone()) {
+            return Ok(());
+        }
+        let parent = path.parent().ok_or("Rust test source has no parent")?;
+        self.items(path, modules, directory, parent, &source.items)?;
+        self.ancestors.remove(&canonical);
+        Ok(())
+    }
+
+    fn items(
+        &mut self,
+        source: &Path,
+        modules: &[String],
+        directory: &Path,
+        path_directory: &Path,
+        items: &[Item],
+    ) -> Result<(), Failure> {
+        let shadowed = relative_package_is_shadowed(items);
+        for item in items {
+            match item {
+                Item::Macro(item)
+                    if item.mac.path.segments.len() == 2
+                        && item.mac.path.segments[0].ident == "tenkei"
+                        && item.mac.path.segments[1].ident == "oracle_test"
+                        && (!shadowed || item.mac.path.leading_colon.is_some()) =>
+                {
+                    let location = || format!("{}:{}", source.display(), item.span().start().line);
+                    let registration: Registration =
+                        syn::parse2(item.mac.tokens.clone()).map_err(|error| {
+                            format!("{}: invalid oracle test registration: {error}", location())
+                        })?;
+                    let test = [modules, &[registration.test]].concat().join("::");
+                    if !self.registered.insert(test.clone()) {
+                        return Err(
+                            format!("{}: duplicate oracle test {test:?}", location()).into()
+                        );
+                    }
+                    let id = registration.law.id.clone();
+                    self.registry
+                        .register(registration.law)
+                        .map_err(|error| format!("{}: {error}", location()))?;
+                    self.bindings.push(Binding {
+                        law: id,
+                        package: self.target.package.clone(),
+                        target: self.target.target.clone(),
+                        test,
+                    });
+                }
+                Item::Mod(module) => {
+                    let name = module.ident.to_string();
+                    let child = [modules, &[name]].concat();
+                    let member = module.ident.unraw().to_string();
+                    match module_child(module, &member, directory, path_directory) {
+                        Some(ModuleChild::Inline(items, nested)) => {
+                            self.items(source, &child, &nested, &nested, items)?;
+                        }
+                        Some(ModuleChild::File(path, next_directory)) => {
+                            self.file(&path, &child, &next_directory)?;
+                        }
+                        None => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_literal_registration_and_returning_test() {
+        let registration: Registration = syn::parse_str(
+            r#"
+            id: "fixture.law",
+            statement: "an invariant",
+            authority: "fixture",
+            limits: "test",
+            owns: ["src/lib.rs#run", "src/input.rs",],
+            fn r#match() -> Result<(), String> {
+                Ok(())
+            }
+        "#,
+        )
+        .unwrap();
+        assert_eq!(registration.test, "r#match");
+        assert_eq!(registration.law.owns, ["src/lib.rs#run", "src/input.rs"]);
+    }
+
+    #[test]
+    fn malformed_literals_and_arguments_are_rejected() {
+        let metadata = r#"id: "ok", statement: "a", authority: "fixture", limits: "small", owns: ["src/lib.rs"],"#;
+        assert!(
+            syn::parse_str::<Registration>(&format!("{metadata} fn check(value: usize) {{}}"))
+                .is_err()
+        );
+        let metadata = metadata.replace(r#""ok""#, "concat!(\"o\", \"k\")");
+        assert!(syn::parse_str::<Registration>(&format!("{metadata} fn check() {{}}")).is_err());
+    }
+}

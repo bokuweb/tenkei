@@ -163,3 +163,27 @@ fn valid_symbol(symbol: &str) -> bool {
             && chars.all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '$'))
     })
 }
+
+/// Declare a libtest test and the metadata that `tenkei gap --discover-laws` reads.
+///
+/// Put this invocation at module scope in a Cargo library or integration test.
+/// The metadata is read from source, and the function is compiled as a normal
+/// Rust test, so it also runs under `cargo test`.
+#[macro_export]
+macro_rules! oracle_test {
+    (
+        id: $id:literal,
+        statement: $statement:literal,
+        authority: $authority:literal,
+        limits: $limits:literal,
+        owns: [$($owned:literal),+ $(,)?],
+        fn $name:ident() $(-> $output:ty)? $body:block
+    ) => {
+        #[test]
+        fn $name() $(-> $output)? {
+            let _: (&str, &str, &str, &str, &[&str]) =
+                ($id, $statement, $authority, $limits, &[$($owned),+]);
+            $body
+        }
+    };
+}

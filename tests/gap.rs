@@ -893,6 +893,175 @@ fn function_ownership_stops_at_ambiguous_transitive_definitions() {
     assert_eq!(report["planned_mutants"], 1);
 }
 
+#[test]
+fn typed_ownership_resolves_imported_nominal_receivers_and_module_type_aliases() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model; use model::Store as Imported; pub type Handle<'a> = &'a Imported;\nfn entry(input: Handle<'_>) -> usize { let local: Handle<'_> = input; local.read() }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/model.rs"),
+        "pub struct Store;\nimpl Store {\npub fn read(&self) -> usize { 1 }\npub fn unrelated(&self) -> usize { 2 }\n}\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    let receiver_alias = report(run_owned(&fixture.0, "typed-alias", "whole", &[]), 0);
+    assert_eq!(fixture.runs(), ["2 3"]);
+    assert_eq!(receiver_alias["planned_mutants"], 2);
+
+    fs::write(
+        repo.join("src/model.rs"),
+        "pub struct Store; pub type Alias = Store;\nimpl Alias {\npub fn read(&self) -> usize { 1 }\npub fn unrelated(&self) -> usize { 2 }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model;\nfn entry(input: &model::Store) -> usize { input.read() }\n",
+    )
+    .unwrap();
+    let alias_impl = report(run_owned(&fixture.0, "typed-alias-impl", "whole", &[]), 0);
+    assert_eq!(alias_impl["planned_mutants"], 2);
+    assert_eq!(fixture.runs(), ["2 3", "2 3"]);
+}
+
+#[test]
+fn typed_ownership_follows_explicit_fields_and_constructor_return_types() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    let model = "pub struct Store; pub struct Outer<'a> { pub field: &'a Store }\nimpl Store {\npub fn new() -> Self { Store }\npub fn read(&self) -> usize { 1 }\n}\n";
+    fs::write(repo.join("src/model.rs"), model).unwrap();
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model;\nfn entry(input: &model::Outer<'_>) -> usize { input.field.read() }\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    let fields = report(run_owned(&fixture.0, "typed-fields", "whole", &[]), 0);
+    assert_eq!(fields["planned_mutants"], 2);
+    assert_eq!(fixture.runs(), ["2 4"]);
+
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model;\nfn entry() -> usize { let local = model::Store::new(); (&local).read() }\n",
+    )
+    .unwrap();
+    let constructors = report(run_owned(&fixture.0, "typed-constructor", "whole", &[]), 0);
+    assert_eq!(constructors["planned_mutants"], 3);
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model; pub struct Holder<'a> { target: &'a model::Store } impl Holder<'_> {\npub fn entry(&self) -> usize { self.target.read() }\n}\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#Holder::entry"]);
+    let self_field = report(run_owned(&fixture.0, "self-field", "whole", &[]), 0);
+    assert_eq!(self_field["planned_mutants"], 2);
+    assert_eq!(fixture.runs(), ["2 4", "2 3 4", "2 4"]);
+}
+
+#[test]
+fn typed_ownership_does_not_infer_shadowed_ambiguous_or_adjusted_receivers() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    fs::write(
+        repo.join("src/model.rs"),
+        "pub struct Store;\nimpl Store {\npub fn read(&self) -> usize { 1 }\npub fn unrelated(&self) -> usize { 2 }\n}\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model; struct Remote; impl Remote { fn read(&self) -> usize { 0 } }\nfn entry(input: &model::Store, make: impl FnOnce() -> Remote) -> usize { let input = make(); input.read() }\n",
+    )
+    .unwrap();
+    let shadowed = report(run_owned(&fixture.0, "shadowed-type", "whole", &[]), 0);
+    assert_eq!(shadowed["planned_mutants"], 1);
+
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model;\nfn entry(input: model::Store) -> usize { input.read() }\n",
+    )
+    .unwrap();
+    let adjusted = report(run_owned(&fixture.0, "adjusted-type", "whole", &[]), 0);
+    assert_eq!(adjusted["planned_mutants"], 1);
+
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model;\nfn entry(input: &model::Store) -> usize { input.read() }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/model.rs"),
+        "pub struct Store;\nimpl Store {\n#[cfg(unix)] pub fn read(&self) -> usize { 1 }\n#[cfg(windows)] pub fn read(&self) -> usize { 2 }\n}\n",
+    )
+    .unwrap();
+    let ambiguous = report(run_owned(&fixture.0, "ambiguous-type", "whole", &[]), 0);
+    assert_eq!(ambiguous["planned_mutants"], 1);
+    assert_eq!(fixture.runs(), ["2", "2", "2"]);
+}
+
+#[test]
+fn typed_ownership_does_not_replace_an_accessible_trait_with_a_private_inherent_method() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model; trait Read { fn read(&self) -> usize; } impl Read for model::Store { fn read(&self) -> usize { 3 } }\nfn entry(input: &model::Store) -> usize { input.read() }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/model.rs"),
+        "pub struct Store;\nimpl Store {\nfn read(&self) -> usize { 1 }\npub fn unrelated(&self) -> usize { 2 }\n}\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    let report = report(run_owned(&fixture.0, "private-type", "whole", &[]), 0);
+    assert_eq!(report["planned_mutants"], 1);
+    assert_eq!(fixture.runs(), ["2"]);
+}
+
+#[test]
+fn typed_ownership_does_not_treat_an_async_call_as_its_eventual_result() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model; trait Read { fn read(self) -> usize; } impl<F: std::future::Future> Read for F { fn read(self) -> usize { 9 } }\nfn entry() -> usize { make().read() }\nasync fn make() -> model::Store { model::Store }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/model.rs"),
+        "pub struct Store;\nimpl Store {\npub fn read(self) -> usize { 7 }\npub fn other(self) -> usize { 8 }\n}\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    let report = report(run_owned(&fixture.0, "async-result", "whole", &[]), 0);
+    assert_eq!(report["planned_mutants"], 1);
+    assert_eq!(fixture.runs(), ["2"]);
+}
+
+#[test]
+fn typed_ownership_does_not_follow_inaccessible_fields_before_deref() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model;\nfn entry(input: &model::Outer) -> usize { input.field.read() }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/model.rs"),
+        "pub struct Store; pub struct Outer { field: Store, other: Other } pub struct Other { pub field: Remote } pub struct Remote;\nimpl Store {\npub fn read(&self) -> usize { 7 }\npub fn other(&self) -> usize { 8 }\n}\nimpl Remote { pub fn read(&self) -> usize { 9 } }\nimpl std::ops::Deref for Outer { type Target = Other; fn deref(&self) -> &Other { &self.other } }\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    let report = report(run_owned(&fixture.0, "private-field", "whole", &[]), 0);
+    assert_eq!(report["planned_mutants"], 1);
+    assert_eq!(fixture.runs(), ["2"]);
+}
+
 fn route_witness(law: &str, route: HistoryRoute, kind: EvidenceKind) -> RoutedLawEvidence {
     RoutedLawEvidence {
         test: "save_is_visible".to_owned(),

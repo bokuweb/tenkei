@@ -14,7 +14,10 @@ use syn::{
 
 use super::{
     Failure, Ownership, PackageInputs, ResolvedOwnership, SourceSnapshot, Span, WorkspaceInputs,
-    references::{Aliases, Reference, imports, references},
+    references::{
+        Aliases, ReceiverMode, Reference, TypeFact, explicit_receiver, imports, lifetime_arguments,
+        named_type, references,
+    },
 };
 use crate::gap::Position;
 
@@ -40,6 +43,7 @@ struct Target {
     name: String,
     #[serde(default)]
     kind: Vec<String>,
+    test: Option<bool>,
     src_path: PathBuf,
 }
 
@@ -67,6 +71,9 @@ pub(super) fn workspace_inputs() -> Result<WorkspaceInputs, Failure> {
                 .targets
                 .into_iter()
                 .filter_map(|target| {
+                    if target.test == Some(false) {
+                        return None;
+                    }
                     if target.kind.iter().any(|kind| kind == "test") {
                         Some((Some(target.name), target.src_path))
                     } else if target.kind.iter().any(|kind| {
@@ -145,6 +152,7 @@ pub(super) fn resolve(owners: &Ownership, resolved: &mut ResolvedOwnership) -> R
                 }
                 .load(&relative, &[], directory)?;
             }
+            graph.index_typed_methods();
             crates.insert(target.src_path.clone(), graph);
         }
 
@@ -155,6 +163,7 @@ pub(super) fn resolve(owners: &Ownership, resolved: &mut ResolvedOwnership) -> R
             let ast = syn::parse_file(&owner.contents)
                 .map_err(|error| format!("parse owned Rust source {file}: {error}"))?;
             graph.record(file, &[], &[], &ast.items);
+            graph.index_typed_methods();
             detached.insert(file.clone(), graph);
         }
         for symbol in &scope.symbols {
@@ -282,40 +291,60 @@ impl Loader<'_> {
         }) {
             let member = module.ident.unraw().to_string();
             let child = [name, std::slice::from_ref(&member)].concat();
-            let explicit_path = module_path(module);
-            if let Some((_, items)) = &module.content {
-                let nested = explicit_path
-                    .as_deref()
-                    .map_or_else(|| directory.join(&member), |path| path_directory.join(path));
-                self.children(&child, &nested, &nested, items)?;
-            } else {
-                let (path, next_directory) = match explicit_path {
-                    Some(path) => {
-                        let path = path_directory.join(path);
-                        let Some(parent) = path.parent() else {
-                            continue;
-                        };
-                        (path.clone(), parent.to_owned())
-                    }
-                    None => {
-                        let flat = directory.join(format!("{member}.rs"));
-                        let nested = directory.join(&member);
-                        let index = nested.join("mod.rs");
-                        match (flat.is_file(), index.is_file()) {
-                            (true, false) => (flat, nested),
-                            (false, true) => (index, nested),
-                            _ => continue,
-                        }
-                    }
-                };
-                if let Some(relative) = package_file(self.root, self.package, self.packages, &path)
-                {
-                    self.load(&relative, &child, next_directory)?;
+            match module_child(module, &member, directory, path_directory) {
+                Some(ModuleChild::Inline(items, nested)) => {
+                    self.children(&child, &nested, &nested, items)?;
                 }
+                Some(ModuleChild::File(path, next_directory)) => {
+                    if let Some(relative) =
+                        package_file(self.root, self.package, self.packages, &path)
+                    {
+                        self.load(&relative, &child, next_directory)?;
+                    }
+                }
+                None => {}
             }
         }
         Ok(())
     }
+}
+
+pub(in crate::gap) enum ModuleChild<'a> {
+    Inline(&'a [Item], PathBuf),
+    File(PathBuf, PathBuf),
+}
+
+pub(in crate::gap) fn module_child<'a>(
+    module: &'a ItemMod,
+    member: &str,
+    directory: &Path,
+    path_directory: &Path,
+) -> Option<ModuleChild<'a>> {
+    let explicit_path = module_path(module);
+    if let Some((_, items)) = &module.content {
+        let nested = explicit_path
+            .as_deref()
+            .map_or_else(|| directory.join(member), |path| path_directory.join(path));
+        return Some(ModuleChild::Inline(items, nested));
+    }
+    let (path, next_directory) = if let Some(path) = explicit_path {
+        let path = path_directory.join(path);
+        let parent = path.parent()?.to_owned();
+        if !path.is_file() {
+            return None;
+        }
+        (path, parent)
+    } else {
+        let flat = directory.join(format!("{member}.rs"));
+        let nested = directory.join(member);
+        let index = nested.join("mod.rs");
+        match (flat.is_file(), index.is_file()) {
+            (true, false) => (flat, nested),
+            (false, true) => (index, nested),
+            _ => return None,
+        }
+    };
+    Some(ModuleChild::File(path, next_directory))
 }
 
 fn module_path(module: &ItemMod) -> Option<String> {
@@ -340,6 +369,44 @@ struct Unit {
     span: Span,
     module: Name,
     references: Vec<Reference>,
+    result: Option<TypeFact>,
+    method: Option<Method>,
+}
+
+struct Method {
+    receiver_mode: Option<ReceiverMode>,
+    visible_in: Option<Name>,
+}
+
+impl Method {
+    fn visible_from(&self, module: &[String]) -> bool {
+        self.visible_in
+            .as_ref()
+            .is_some_and(|scope| module.starts_with(scope))
+    }
+}
+
+enum TypeDeclaration {
+    Concrete(BTreeMap<String, Field>),
+    Alias(TypeFact),
+    Opaque,
+}
+
+struct Field {
+    fact: TypeFact,
+    visible_in: Name,
+}
+
+fn lifetime_generics(generics: &syn::Generics) -> bool {
+    generics
+        .params
+        .iter()
+        .all(|parameter| matches!(parameter, syn::GenericParam::Lifetime(_)))
+}
+
+struct ResolvedType {
+    path: Name,
+    mode: ReceiverMode,
 }
 
 #[derive(Default)]
@@ -347,6 +414,8 @@ struct Crate {
     files: BTreeSet<String>,
     modules: BTreeMap<Name, Vec<Aliases>>,
     definitions: BTreeMap<Name, Vec<usize>>,
+    typed_methods: BTreeMap<Name, Vec<usize>>,
+    types: BTreeMap<Name, Vec<TypeDeclaration>>,
     units: Vec<Unit>,
 }
 
@@ -354,6 +423,13 @@ struct Site<'a> {
     file: &'a str,
     module: &'a [String],
     prefix: &'a [String],
+}
+
+#[derive(Clone, Copy)]
+struct Inherent<'a> {
+    path: &'a [String],
+    direct_receiver: bool,
+    visibility: &'a syn::Visibility,
 }
 
 impl Crate {
@@ -391,6 +467,50 @@ impl Crate {
                         None,
                     );
                 }
+                Item::Struct(item) => {
+                    let fields = item
+                        .fields
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, field)| {
+                            let (path, mode) = named_type(&field.ty)?;
+                            let name = field.ident.as_ref().map_or_else(
+                                || index.to_string(),
+                                |ident| ident.unraw().to_string(),
+                            );
+                            Some((
+                                name,
+                                Field {
+                                    fact: TypeFact::Nominal { path, mode },
+                                    visible_in: visible_scope(module, &field.vis)?,
+                                },
+                            ))
+                        })
+                        .collect();
+                    let declaration = if lifetime_generics(&item.generics) {
+                        TypeDeclaration::Concrete(fields)
+                    } else {
+                        TypeDeclaration::Opaque
+                    };
+                    self.add_type(module, &item.ident, declaration);
+                }
+                Item::Enum(item) => {
+                    let declaration = if lifetime_generics(&item.generics) {
+                        TypeDeclaration::Concrete(BTreeMap::new())
+                    } else {
+                        TypeDeclaration::Opaque
+                    };
+                    self.add_type(module, &item.ident, declaration);
+                }
+                Item::Type(item) => {
+                    let declaration = match named_type(&item.ty) {
+                        Some((path, mode)) if lifetime_generics(&item.generics) => {
+                            TypeDeclaration::Alias(TypeFact::Nominal { path, mode })
+                        }
+                        _ => TypeDeclaration::Opaque,
+                    };
+                    self.add_type(module, &item.ident, declaration);
+                }
                 Item::Impl(block) => {
                     let Type::Path(path) = block.self_ty.as_ref() else {
                         continue;
@@ -411,14 +531,18 @@ impl Crate {
                         let syn::ImplItem::Fn(method) = item else {
                             continue;
                         };
-                        let self_type = block.trait_.is_none().then_some(resolved_type.as_slice());
+                        let inherent = block.trait_.is_none().then_some(Inherent {
+                            path: &resolved_type,
+                            direct_receiver: lifetime_arguments(&path.path),
+                            visibility: &method.vis,
+                        });
                         self.add(
                             &site,
                             &method.sig,
                             method.span(),
                             &method.block,
                             &ty,
-                            self_type,
+                            inherent,
                         );
                     }
                 }
@@ -438,6 +562,13 @@ impl Crate {
         }
     }
 
+    fn add_type(&mut self, module: &[String], ident: &syn::Ident, declaration: TypeDeclaration) {
+        self.types
+            .entry([module, &[ident.unraw().to_string()]].concat())
+            .or_default()
+            .push(declaration);
+    }
+
     fn add(
         &mut self,
         site: &Site<'_>,
@@ -445,8 +576,9 @@ impl Crate {
         location: proc_macro2::Span,
         body: &syn::Block,
         qualifier: &[String],
-        self_type: Option<&[String]>,
+        inherent: Option<Inherent<'_>>,
     ) {
+        let self_type = inherent.map(|method| method.path);
         let ident = [signature.ident.unraw().to_string()];
         let selector = [site.prefix, qualifier, &ident].concat();
         let qualified = if let Some(ty) = self_type {
@@ -464,12 +596,23 @@ impl Crate {
                 .or_default()
                 .push(self.units.len());
         }
+        let facts = references(signature, body, self_type, 0);
+        let method = inherent.map(|inherent| Method {
+            receiver_mode: if inherent.direct_receiver {
+                signature.receiver().and_then(explicit_receiver)
+            } else {
+                None
+            },
+            visible_in: visible_scope(site.module, inherent.visibility),
+        });
         self.units.push(Unit {
             file: site.file.into(),
             selector: selector.clone(),
             span: source_span(location),
             module: site.module.to_vec(),
-            references: references(signature, body, self_type, 0),
+            references: facts.references,
+            result: facts.result,
+            method,
         });
         Nested {
             graph: self,
@@ -491,13 +634,141 @@ impl Crate {
             let unit = &self.units[index];
             destination.include(unit.file.clone(), unit.span.clone());
             for reference in &unit.references {
-                if let Some(target) =
-                    self.resolve(&unit.module, &reference.path, &mut BTreeSet::new())
-                {
+                let target = match reference {
+                    Reference::Path(path) => self.resolve(&unit.module, path, &mut BTreeSet::new()),
+                    Reference::Method { receiver, name } => {
+                        self.resolve_method(&unit.module, receiver, name)
+                    }
+                };
+                if let Some(target) = target {
                     frontier.push_back(target);
                 }
             }
         }
+    }
+
+    fn index_typed_methods(&mut self) {
+        // All files and aliases are known here. An inherent impl declared on
+        // a local type alias still belongs to the underlying nominal type.
+        for (path, definitions) in &self.definitions {
+            let inherent: Vec<_> = definitions
+                .iter()
+                .copied()
+                .filter(|target| self.units[*target].method.is_some())
+                .collect();
+            if inherent.is_empty() {
+                continue;
+            }
+            let Some((name, owner)) = path.split_last() else {
+                continue;
+            };
+            let Some(mut owner) = self
+                .lookup_type(owner.to_vec(), ReceiverMode::Value, &mut BTreeSet::new())
+                .filter(|owner| owner.mode == ReceiverMode::Value)
+            else {
+                continue;
+            };
+            owner.path.push(name.to_owned());
+            self.typed_methods
+                .entry(owner.path)
+                .or_default()
+                .extend(inherent);
+        }
+    }
+
+    fn resolve_method(&self, module: &[String], fact: &TypeFact, name: &str) -> Option<usize> {
+        let receiver = self.resolve_type(module, fact, &mut BTreeSet::new())?;
+        let mut path = receiver.path;
+        path.push(name.to_owned());
+        // Do not guess autoderef or autoref. At the receiver type itself a
+        // matching inherent method takes precedence over trait candidates.
+        let [method] = self.typed_methods.get(&path)?.as_slice() else {
+            return None;
+        };
+        let declaration = self.units[*method].method.as_ref()?;
+        (declaration.receiver_mode == Some(receiver.mode) && declaration.visible_from(module))
+            .then_some(*method)
+    }
+
+    fn resolve_type(
+        &self,
+        module: &[String],
+        fact: &TypeFact,
+        seen: &mut BTreeSet<Name>,
+    ) -> Option<ResolvedType> {
+        match fact {
+            TypeFact::Nominal { path, mode } => {
+                self.lookup_type(qualify(module, path)?, *mode, seen)
+            }
+            TypeFact::Borrow { value, mode } => {
+                let mut base = self.resolve_type(module, value, seen)?;
+                if base.mode != ReceiverMode::Value {
+                    return None;
+                }
+                base.mode = *mode;
+                Some(base)
+            }
+            TypeFact::Field { owner, field } => {
+                let base = self.resolve_type(module, owner, seen)?;
+                let [TypeDeclaration::Concrete(fields)] = self.types.get(&base.path)?.as_slice()
+                else {
+                    return None;
+                };
+                let field = fields.get(field)?;
+                if !module.starts_with(&field.visible_in) {
+                    return None;
+                }
+                self.resolve_type(&base.path[..base.path.len() - 1], &field.fact, seen)
+            }
+            TypeFact::Returned(path) => {
+                let declaration = self.resolve(module, path, &mut BTreeSet::new())?;
+                let function = &self.units[declaration];
+                if function
+                    .method
+                    .as_ref()
+                    .is_some_and(|method| !method.visible_from(module))
+                {
+                    return None;
+                }
+                self.resolve_type(&function.module, function.result.as_ref()?, seen)
+            }
+        }
+    }
+
+    fn lookup_type(
+        &self,
+        path: Name,
+        mode: ReceiverMode,
+        seen: &mut BTreeSet<Name>,
+    ) -> Option<ResolvedType> {
+        // Only aliases recurse through declarations. Returning to the same
+        // nominal type through a field is ordinary (e.g. a linked node).
+        if !seen.insert(path.clone()) {
+            return None;
+        }
+        let result = match self.types.get(&path).map(Vec::as_slice) {
+            Some([TypeDeclaration::Concrete(_)]) => Some(ResolvedType {
+                path: path.clone(),
+                mode,
+            }),
+            Some([TypeDeclaration::Alias(target)]) => self
+                .resolve_type(&path[..path.len() - 1], target, seen)
+                .and_then(|mut target| {
+                    if mode != ReceiverMode::Value {
+                        if target.mode != ReceiverMode::Value {
+                            return None;
+                        }
+                        target.mode = mode;
+                    }
+                    Some(target)
+                }),
+            Some(_) => None,
+            None => self
+                .redirect(&path)
+                .and_then(|next| self.lookup_type(next, mode, seen)),
+        };
+        seen.remove(&path);
+        result
     }
 
     fn resolve(
@@ -520,6 +791,10 @@ impl Crate {
                 _ => None,
             };
         }
+        self.lookup(self.redirect(&name)?, seen)
+    }
+
+    fn redirect(&self, name: &[String]) -> Option<Name> {
         // A qualified path can cross a re-export before its final component.
         for split in (0..name.len()).rev() {
             let Some(aliases) = self.modules.get(&name[..split]).and_then(|definitions| {
@@ -533,7 +808,7 @@ impl Crate {
             let Some(target) = aliases.unique(&name[split]) else {
                 continue;
             };
-            return self.resolve(&name[..split], &[target, &name[split + 1..]].concat(), seen);
+            return qualify(&name[..split], &[target, &name[split + 1..]].concat());
         }
         None
     }
@@ -558,15 +833,41 @@ impl<'ast> Visit<'ast> for Nested<'_> {
 
     fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
         self.selector.push(item.sig.ident.unraw().to_string());
+        let facts = references(&item.sig, &item.block, None, self.module_depth);
         self.graph.units.push(Unit {
             file: self.file.into(),
             selector: self.selector.clone(),
             span: source_span(item.span()),
             module: self.module.to_vec(),
-            references: references(&item.sig, &item.block, None, self.module_depth),
+            references: facts.references,
+            result: facts.result,
+            method: None,
         });
         visit::visit_item_fn(self, item);
         self.selector.pop();
+    }
+}
+
+fn visible_scope(module: &[String], visibility: &syn::Visibility) -> Option<Name> {
+    match visibility {
+        syn::Visibility::Public(_) => Some(vec![]),
+        syn::Visibility::Inherited => Some(module.to_vec()),
+        syn::Visibility::Restricted(restricted) => {
+            let path: Name = restricted
+                .path
+                .segments
+                .iter()
+                .map(|part| part.ident.unraw().to_string())
+                .collect();
+            if restricted.path.leading_colon.is_some()
+                || path
+                    .first()
+                    .is_none_or(|name| !matches!(name.as_str(), "crate" | "self" | "super"))
+            {
+                return None;
+            }
+            qualify(module, &path)
+        }
     }
 }
 
