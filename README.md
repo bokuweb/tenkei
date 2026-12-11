@@ -658,15 +658,16 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-
 
 ### Node.js の検査が読み込んだ入力を記録する
 
-`runtime-gap --node-inputs ts/node-input-preload.ts` は、各実行で Node.js が読み込んだファイルのパスと SHA-256 を `node-inputs.ndjson` に保存します。Node.js の ESM 読み込みと `fs.readFile`、`fs.readFileSync`、`fs.promises.readFile` を追跡します。ファイルが存在しなかった場合も記録します。追跡している実行が先に書き込んだファイルは、その後で読んでも外部入力から外れます。Node.js の子プロセスは起動環境を引き継ぎ、Worker は起動時に同じ記録先を受け取ります。
+`runtime-gap --node-inputs ts/node-input-preload.ts` は、各実行で Node.js が参照したファイルやディレクトリの証跡を `node-inputs.ndjson` に保存します。対象は ESM の読み込みと、同期・コールバック・Promise 版の `readFile`、`stat`、`lstat`、`readdir`、`opendir` です。ファイルの内容は SHA-256 で比較します。属性の比較にはファイルの種別、サイズ、Unix のモード、内容を使います。`lstat` ではシンボリックリンクの行き先も比較します。ディレクトリ一覧では名前と種別を照合し、再帰版ではサブディレクトリも対象にします。再帰 `readdir` でシンボリックリンクが見つかった場合や、再帰一覧の起点に `..` が含まれる場合は `incomplete` を返します。追跡している実行が先に書いたファイルは、その後で読んでも外部入力から外れます。Node.js の子プロセスは起動環境を引き継ぎ、Worker は起動時に同じ記録先を受け取ります。
 
 ```sh
 npm ci
 cargo build --locked --bin tenkei
 ./scripts/build-wasm.sh
-cp fixtures/todo-lifecycle.itf.json target/todo-input.itf.json
+mkdir -p target/todo-inputs
+cp fixtures/todo-lifecycle.itf.json target/todo-inputs/todo-lifecycle.itf.json
 
-TENKEI_TODO_RUNTIME_TRACE=target/todo-input.itf.json \
+TENKEI_TODO_RUNTIME_TRACE=target/todo-inputs \
   target/debug/tenkei runtime-gap --site todo.duplicate.skip \
   --node-inputs ts/node-input-preload.ts --output target/todo-input-gap -- \
   node examples/todo-runtime.ts target/tenkei-wasm --preload-worker
@@ -674,7 +675,7 @@ TENKEI_TODO_RUNTIME_TRACE=target/todo-input.itf.json \
 target/debug/tenkei node-inputs target/todo-input-gap/clean/node-inputs.ndjson
 ```
 
-`node-inputs` は記録したファイルを現在の状態と比較します。終了コードは、一致する `stable` が `0`、変化した `changed` が `1`、記録を検証できない `incomplete` が `2` です。例えばコピーした ITF に改行を一つ加えて同じコマンドを実行すると、`changes` にそのパスが出ます。各実行の `report.json` にも `node_inputs` が付きます。追跡対象は上記のファイルアクセスで、記録は入力変更の確認に使います。
+`node-inputs` は記録したファイルを現在の状態と比較します。終了コードは、一致する `stable` が `0`、変化した `changed` が `1`、記録を検証できない `incomplete` が `2` です。Todo の例では、`TENKEI_TODO_RUNTIME_TRACE` に ITF ファイルまたは ITF が一つあるディレクトリを指定できます。上の例で ITF に改行を一つ加えると、`changes` にファイルのパスが出ます。元に戻してから同じディレクトリにファイルを追加すると、代わりにディレクトリのパスが出ます。各実行の `report.json` にも `node_inputs` が付きます。
 
 ### 同期起動する子にも比較回数の上限を適用する
 

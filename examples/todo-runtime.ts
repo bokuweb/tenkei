@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 
@@ -18,8 +18,17 @@ const directory = resolve(isMainThread ? process.argv[2] ?? "target/tenkei-wasm"
 const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
 await wasm.default({ module_or_path: readFileSync(resolve(directory, "tenkei_bg.wasm")) });
 
-const trace = process.env.TENKEI_TODO_RUNTIME_TRACE
-  ?? new URL("../fixtures/todo-lifecycle.itf.json", import.meta.url);
+function todoTrace(): string | URL {
+  const path = process.env.TENKEI_TODO_RUNTIME_TRACE;
+  if (path === undefined) return new URL("../fixtures/todo-lifecycle.itf.json", import.meta.url);
+  if (!statSync(path).isDirectory()) return path;
+  const histories = readdirSync(path, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".itf.json"));
+  if (histories.length !== 1) throw new Error(`Expected one Todo ITF file in ${path}, found ${histories.length}`);
+  return `${path}${sep}${histories[0].name}`;
+}
+
+const trace = todoTrace();
 const steps: Step[] = JSON.parse(wasm.parseTrace(readFileSync(trace, "utf8")));
 const key: ObservationRoute = {
   law: "todo.unique_ids",

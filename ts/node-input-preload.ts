@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
-import { dirname, isAbsolute, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { types } from "node:util";
 import workers from "node:worker_threads";
@@ -12,18 +12,49 @@ const journalVariable = "TENKEI_ORACLE_NODE_INPUTS_FILE";
 const workerContext = "tenkei.node-inputs.journal";
 const inherited = workers.isMainThread ? undefined : workers.getEnvironmentData(workerContext);
 const journal = typeof inherited === "string" ? inherited : process.env[journalVariable];
+const unknownOption = Symbol("uninspectable file option");
+const listingKinds = { directory: "d", link: "l", file: "f", block: "b", character: "c", fifo: "p", socket: "s", other: "o" } as const;
 if (typeof journal === "string" && isAbsolute(journal)) installInputCapture(journal);
 
+type InputSource = "file" | "stat" | "lstat" | "dir" | "dirs";
+type InputKey = { path: string; source?: Exclude<InputSource, "file">; exclude?: string };
 type Entry =
   | { kind: "begin" | "end" | "incomplete" }
-  | { kind: "read"; path: string; digest: string }
+  | ({ kind: "read"; digest: string } & InputKey)
   | { kind: "write"; path: string };
 
-type Input = { path: string; digest: string };
+type Input = { key: InputKey; digest: string; snapshot: () => string | undefined };
 type Operation = (...args: unknown[]) => unknown;
 
+type Entries = Pick<fs.Dirent, "isDirectory" | "isSymbolicLink" | "isFile" | "isBlockDevice" |
+  "isCharacterDevice" | "isFIFO" | "isSocket">;
+
+function fileKind(entry: Entries): keyof typeof listingKinds {
+  if (entry.isDirectory()) return "directory";
+  if (entry.isSymbolicLink()) return "link";
+  if (entry.isFile()) return "file";
+  if (entry.isBlockDevice()) return "block";
+  if (entry.isCharacterDevice()) return "character";
+  if (entry.isFIFO()) return "fifo";
+  if (entry.isSocket()) return "socket";
+  return "other";
+}
+
+function optionValue(options: unknown, name: string): unknown {
+  try {
+    for (let owner = options; typeof owner === "object" && owner !== null; owner = Object.getPrototypeOf(owner)) {
+      if (types.isProxy(owner)) return unknownOption;
+      const property = Object.getOwnPropertyDescriptor(owner, name);
+      if (property) return "value" in property ? property.value as unknown : unknownOption;
+    }
+  } catch {
+    return unknownOption;
+  }
+  return undefined;
+}
+
 function installInputCapture(journal: string): void {
-  const { closeSync, fstatSync, lstatSync, openSync, readSync, statSync, writeSync } = fs;
+  const { closeSync, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, statSync, writeSync } = fs;
   const realpath = fs.realpathSync.native;
   const { O_APPEND, O_CREAT, O_EXCL, O_NOCTTY, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_WRONLY } = fs.constants;
   const producer = { pid: process.pid, thread: workers.threadId };
@@ -86,9 +117,9 @@ function installInputCapture(journal: string): void {
     try { return realpath(path); } catch { return undefined; }
   }
 
-  function ownedByRunner(path: string): boolean {
-    const real = tryRealpath(path);
-    const candidate = real ?? tryRealpath(dirname(path));
+  function ownedByRunner(path: string, followFinal: boolean): boolean {
+    const parent = tryRealpath(dirname(path));
+    const candidate = (followFinal ? tryRealpath(path) : undefined) ?? (parent && join(parent, basename(path)));
     return candidate !== undefined && (candidate === journalDirectory || candidate.startsWith(journalDirectory + sep));
   }
 
@@ -113,12 +144,12 @@ function installInputCapture(journal: string): void {
     return `${process.cwd()}${sep}${path}`;
   }
 
-  function watchedPath(target: unknown): string | undefined {
+  function watchedPath(target: unknown, followFinal = true): string | undefined {
     if (lost || !nodeInputTrackingEnabled()) return undefined;
     try {
       const path = requestedPath(target);
       if (path === undefined) markIncomplete();
-      else if (!ownedByRunner(path)) return path;
+      else if (!ownedByRunner(path, followFinal)) return path;
     } catch {
       markIncomplete();
     }
@@ -152,22 +183,88 @@ function installInputCapture(journal: string): void {
     }
   }
 
-  function observe(path: string): Input | undefined {
-    const observed = digest(path);
+  function metadataDigest(path: string, follow: boolean): string | undefined {
+    try {
+      const metadata = (follow ? statSync : lstatSync)(path, { bigint: true });
+      const hash = createHash("sha256");
+      if (metadata.isSymbolicLink()) {
+        return hash.update("link\0").update(readlinkSync(path, { encoding: "buffer" })).digest("hex");
+      }
+      if (metadata.isFile()) {
+        const content = digest(path);
+        if (content === undefined || content === "missing") return undefined;
+        const mode = process.platform === "win32" ? 0 : metadata.mode;
+        return hash.update(`file\0${mode}\0${metadata.size}\0${content}`).digest("hex");
+      }
+      return hash.update(fileKind(metadata)).digest("hex");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      return code === "ENOENT" || code === "ENOTDIR" ? "missing" : undefined;
+    }
+  }
+
+  function directoryDigest(path: string, recursive: boolean, followsLinks: boolean): string | undefined {
+    const pending = [{ path, relative: "" }];
+    const names: Buffer[] = [];
+    for (const directory of pending) {
+      let entries: fs.Dirent<Buffer>[];
+      try {
+        if (directory.relative !== "" && !lstatSync(directory.path).isDirectory()) return undefined;
+        entries = readdirSync(directory.path, { encoding: "buffer", withFileTypes: true });
+      } catch (error) {
+        if (directory.relative !== "") return undefined;
+        const code = (error as NodeJS.ErrnoException)?.code;
+        return code === "ENOENT" ? "missing" : code === "ENOTDIR" ? "not_directory" : undefined;
+      }
+      const parent = tryRealpath(directory.path);
+      if (parent === undefined) return undefined;
+      for (const entry of entries) {
+        const name = entry.name.toString();
+        if (!entry.name.equals(Buffer.from(name))) return undefined;
+        if (join(parent, name) === journalDirectory) continue;
+        const relative = directory.relative === "" ? name : `${directory.relative}/${name}`;
+        const kind = listingKinds[fileKind(entry)];
+        names.push(Buffer.from(`${relative}\0${kind}\0`));
+        // Keep the requested path spelling for kernel resolution of symlink/.. components.
+        const child = `${directory.path}${sep}${name}`;
+        if (recursive && kind === "d") pending.push({ path: child, relative });
+        // A link can begin resolving to a directory without changing this listing.
+        if (recursive && followsLinks && kind === "l") return undefined;
+      }
+    }
+    const hash = createHash("sha256");
+    for (const name of names.sort(Buffer.compare)) hash.update(name);
+    return hash.digest("hex");
+  }
+
+  function observe(path: string, source: InputSource = "file", followsLinks = false): Input | undefined {
+    const key: InputKey = { path };
+    if (source !== "file") key.source = source;
+    if (source === "dir" || source === "dirs") key.exclude = journalDirectory;
+    const snapshot = () => {
+      switch (source) {
+        case "file": return digest(path);
+        case "stat":
+        case "lstat": return metadataDigest(path, source === "stat");
+        case "dir":
+        case "dirs": return directoryDigest(path, source === "dirs", followsLinks);
+      }
+    };
+    const observed = snapshot();
     if (observed === undefined) markIncomplete();
     else {
-      record({ kind: "read", path, digest: observed });
-      return { path, digest: observed };
+      record({ kind: "read", ...key, digest: observed });
+      return { key, digest: observed, snapshot };
     }
     return undefined;
   }
 
   function verify(input: Input | undefined): void {
     if (input === undefined) return;
-    const after = digest(input.path);
+    const after = input.snapshot();
     if (after === undefined) markIncomplete();
     else if (after !== input.digest) {
-      record({ kind: "read", path: input.path, digest: after });
+      record({ kind: "read", ...input.key, digest: after });
     }
   }
 
@@ -177,29 +274,17 @@ function installInputCapture(journal: string): void {
     if (real !== undefined && real !== path) record({ kind: "write", path: real });
   }
 
-  function read(target: unknown): Input | undefined {
-    const path = watchedPath(target);
-    return path === undefined ? undefined : observe(path);
+  function read(target: unknown, source: InputSource = "file"): Input | undefined {
+    const path = watchedPath(target, source !== "lstat");
+    return path === undefined ? undefined : observe(path, source);
   }
 
   function startWrite(target: unknown, options: unknown, append: boolean): string | undefined {
     const path = watchedPath(target);
     if (path === undefined) return undefined;
-    try {
-      let flag: PropertyDescriptor | undefined;
-      for (let owner = options; typeof owner === "object" && owner !== null; owner = Object.getPrototypeOf(owner)) {
-        if (types.isProxy(owner)) {
-          markIncomplete();
-          return path;
-        }
-        flag = Object.getOwnPropertyDescriptor(owner, "flag");
-        if (flag) break;
-      }
-      if (flag && !("value" in flag)) markIncomplete();
-      else if (append || flagKeepsContents(flag?.value)) observe(path);
-    } catch {
-      markIncomplete();
-    }
+    const flag = optionValue(options, "flag");
+    if (flag === unknownOption) markIncomplete();
+    else if (append || flagKeepsContents(flag)) observe(path);
     return path;
   }
 
@@ -255,8 +340,20 @@ function installInputCapture(journal: string): void {
     });
   }
 
-  const readCapture = (args: unknown[]) => {
-    const input = read(args[0]);
+  const readCapture = (source: "file" | "stat" | "lstat") => (args: unknown[]) => {
+    const input = read(args[0], source);
+    return () => verify(input);
+  };
+  const listingCapture = (mayFollowLinks: boolean) => (args: unknown[]) => {
+    const path = watchedPath(args[0]);
+    let input: Input | undefined;
+    if (path !== undefined) {
+      const recursive = optionValue(args[1], "recursive");
+      const separators = process.platform === "win32" ? /[/\\]/ : "/";
+      // Native recursive directory APIs can normalize child paths after opening the requested root.
+      if (recursive === unknownOption || (recursive === true && path.split(separators).includes(".."))) markIncomplete();
+      else input = observe(path, recursive === true ? "dirs" : "dir", mayFollowLinks);
+    }
     return () => verify(input);
   };
   const writeCapture = (append: boolean) => (args: unknown[]) => {
@@ -268,9 +365,20 @@ function installInputCapture(journal: string): void {
 
   const wrap = <T>(operation: T, wrapping: (fn: Operation) => Operation): T =>
     wrapping(operation as Operation) as T;
-  fs.readFileSync = wrap(fs.readFileSync, (fn) => wrapSync(fn, readCapture));
-  fs.readFile = wrap(fs.readFile, (fn) => wrapCallback(fn, readCapture));
-  fs.promises.readFile = wrap(fs.promises.readFile, (fn) => wrapPromise(fn, readCapture));
+  const fileReads = [
+    ["readFileSync", "readFile", readCapture("file")],
+    ["statSync", "stat", readCapture("stat")],
+    ["lstatSync", "lstat", readCapture("lstat")],
+    ["readdirSync", "readdir", listingCapture(true)],
+    ["opendirSync", "opendir", listingCapture(false)],
+  ] as const;
+  for (const [sync, callback, capture] of fileReads) {
+    Object.assign(fs, {
+      [sync]: wrap(fs[sync], (fn) => wrapSync(fn, capture)),
+      [callback]: wrap(fs[callback], (fn) => wrapCallback(fn, capture)),
+    });
+    Object.assign(fs.promises, { [callback]: wrap(fs.promises[callback], (fn) => wrapPromise(fn, capture)) });
+  }
   fs.writeFileSync = wrap(fs.writeFileSync, (fn) => wrapSync(fn, writeCapture(false)));
   fs.writeFile = wrap(fs.writeFile, (fn) => wrapCallback(fn, writeCapture(false)));
   fs.promises.writeFile = wrap(fs.promises.writeFile, (fn) => wrapPromise(fn, writeCapture(false)));

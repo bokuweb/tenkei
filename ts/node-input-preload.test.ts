@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
-type Entry = { kind: string; path?: string; digest?: string; pid: number; thread: number };
+type Entry = { kind: string; path?: string; source?: string; digest?: string; exclude?: string; pid: number; thread: number };
 
 function fixture(t: TestContext) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "tenkei-input-capture-")));
@@ -146,4 +148,157 @@ test("a later exit listener cannot write into a descriptor reused after journal 
   assert.equal(readFileSync(join(directory, "late.txt"), "utf8"), "application output");
   assert.equal(entries.at(-1)?.kind, "end");
   assert.equal(existsSync(journal + ".lost"), true);
+});
+
+test("stat, lstat and directory APIs record comparable inputs without changing their results", (t) => {
+  const { directory, put, run } = fixture(t);
+  mkdirSync(join(directory, "tree", "nested"), { recursive: true });
+  put("source.txt", "text");
+  put("tree/nested/deep.txt", "nested input");
+  put("tree/surface.txt", "surface input");
+  put("out/ephemeral.txt", "runner output");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { lstat, opendir, opendirSync, readdir, readdirSync, stat, statSync } from "node:fs";
+    import * as promises from "node:fs/promises";
+    import { promisify } from "node:util";
+
+    assert.equal(statSync("source.txt").size, 4);
+    assert.equal((await promisify(stat)("source.txt", { bigint: true })).size, 4n);
+    assert.equal((await promises.lstat("source.txt")).isFile(), true);
+    assert.equal((await promisify(lstat)("tree")).isDirectory(), true);
+    assert.equal(statSync("absent", { throwIfNoEntry: false }), undefined);
+    assert.deepEqual(readdirSync(process.cwd()).sort(), ["entry.mjs", "out", "source.txt", "tree"]);
+    assert.deepEqual((await promisify(readdir)("tree", { encoding: "buffer" })).map(String).sort(), ["nested", "surface.txt"]);
+    const recursive = Object.create({ recursive: true, withFileTypes: true });
+    assert.deepEqual((await promises.readdir("tree", recursive)).map((entry) => entry.name).sort(),
+      ["deep.txt", "nested", "surface.txt"]);
+
+    const syncDirectory = opendirSync("tree");
+    assert.ok(syncDirectory.readSync());
+    syncDirectory.closeSync();
+    const callbackDirectory = await promisify(opendir)("tree");
+    await callbackDirectory.close();
+    const promiseDirectory = await promises.opendir("tree", { recursive: true });
+    const names = [];
+    for await (const entry of promiseDirectory) names.push(entry.name);
+    assert.deepEqual(names.sort(), ["deep.txt", "nested", "surface.txt"]);
+    assert.throws(() => readdirSync("source.txt"), { code: "ENOTDIR" });
+    await assert.rejects(promises.readdir("absent"), { code: "ENOENT" });
+  `);
+  assert.equal(entries.some(({ kind }) => kind === "incomplete"), false);
+  const find = (name: string, source: string) => entries.find((entry) =>
+    entry.kind === "read" && entry.path === join(directory, name) && entry.source === source);
+  const mode = process.platform === "win32" ? 0 : statSync(join(directory, "source.txt")).mode;
+  assert.equal(find("source.txt", "stat")?.digest, sha(["file", mode, 4, sha("text")].join("\0")));
+  assert.equal(find("source.txt", "lstat")?.digest, find("source.txt", "stat")?.digest);
+  assert.equal(find("tree", "lstat")?.digest, sha("directory"));
+  assert.equal(find("absent", "stat")?.digest, "missing");
+  assert.equal(find("source.txt", "dir")?.digest, "not_directory");
+  assert.equal(find("absent", "dir")?.digest, "missing");
+  assert.equal(find("", "dir")?.digest, sha("entry.mjs\0f\0source.txt\0f\0tree\0d\0"));
+  assert.equal(find("", "dir")?.exclude, join(directory, "out"));
+  assert.equal(find("tree", "dir")?.digest, sha("nested\0d\0surface.txt\0f\0"));
+  assert.equal(find("tree", "dirs")?.digest, sha("nested\0d\0nested/deep.txt\0f\0surface.txt\0f\0"));
+  assert.equal(entries.filter((entry) => entry.path === join(directory, "tree") && entry.source === "dir").length, 3);
+  assert.equal(entries.filter((entry) => entry.path === join(directory, "tree") && entry.source === "dirs").length, 2);
+});
+
+test("recursive directory inspection preserves symbolic links and rejects untracked link traversal", (t) => {
+  if (process.platform === "win32") {
+    t.skip("symlink creation can require Windows developer mode");
+    return;
+  }
+  const { directory, put, run } = fixture(t);
+  mkdirSync(join(directory, "tree"));
+  mkdirSync(join(directory, "external"));
+  put("external/member.txt", "outside listing");
+  symlinkSync("../external", join(directory, "tree", "alias"), "dir");
+  symlinkSync("../out", join(directory, "tree", "output"), "dir");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { lstatSync, opendirSync, readdirSync, statSync } from "node:fs";
+    import { opendir } from "node:fs/promises";
+    assert.equal(lstatSync("tree/alias").isSymbolicLink(), true);
+    assert.equal(lstatSync("tree/output").isSymbolicLink(), true);
+    assert.equal(statSync("tree/alias").isDirectory(), true);
+    const recursively = { recursive: true, withFileTypes: true };
+    assert.equal(readdirSync("tree", recursively).some((entry) => entry.name === "alias" && entry.isSymbolicLink()), true);
+    const directory = opendirSync("tree", recursively);
+    const output = [];
+    try {
+      for (let entry = directory.readSync(); entry; entry = directory.readSync()) output.push(entry.name);
+    } finally {
+      directory.closeSync();
+    }
+    assert.deepEqual(output.sort(), ["alias", "output"]);
+    const asyncOutput = [];
+    for await (const entry of await opendir("tree", recursively)) asyncOutput.push(entry.name);
+    assert.deepEqual(asyncOutput.sort(), ["alias", "output"]);
+    const names = readdirSync("tree", { recursive: true });
+    assert.ok(names.includes("alias/member.txt"));
+  `);
+  const alias = entries.find((entry) => entry.path === join(directory, "tree", "alias") && entry.source === "lstat");
+  const output = entries.find((entry) => entry.path === join(directory, "tree", "output") && entry.source === "lstat");
+  assert.equal(alias?.digest, sha("link\0../external"));
+  assert.equal(output?.digest, sha("link\0../out"));
+  const recursive = entries.filter((entry) => entry.path === join(directory, "tree") && entry.source === "dirs");
+  assert.equal(recursive.length, 2);
+  assert.ok(recursive.every(({ digest }) => digest === sha("alias\0l\0output\0l\0")));
+  assert.equal(entries.filter(({ kind }) => kind === "incomplete").length, 1);
+});
+
+test("directory and metadata records distinguish sockets from ordinary files", (t) => {
+  if (process.platform === "win32") {
+    t.skip("Windows domain socket paths use named pipes");
+    return;
+  }
+  const { directory, put, run } = fixture(t);
+  mkdirSync(join(directory, "tree"));
+  put("tree/member.txt", "regular file");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { once } from "node:events";
+    import { readdirSync, statSync } from "node:fs";
+    import { createServer } from "node:net";
+    const server = createServer().listen("tree/service.sock");
+    await once(server, "listening");
+    try {
+      assert.equal(statSync("tree/service.sock").isSocket(), true);
+      assert.deepEqual(readdirSync("tree", { withFileTypes: true }).map((entry) => entry.isSocket()), [false, true]);
+    } finally {
+      const close = once(server, "close");
+      server.close();
+      await close;
+    }
+  `);
+  const metadata = entries.find((entry) =>
+    entry.path === join(directory, "tree", "service.sock") && entry.source === "stat");
+  const listing = entries.find((entry) => entry.path === join(directory, "tree") && entry.source === "dir");
+  assert.equal(metadata?.digest, sha("socket"));
+  assert.equal(listing?.digest, sha("member.txt\0f\0service.sock\0s\0"));
+  assert.equal(entries.some(({ kind }) => kind === "incomplete"), false);
+});
+
+test("recursive reads containing parent components leave the journal incomplete", (t) => {
+  const { directory, put, run } = fixture(t);
+  mkdirSync(join(directory, "tree", "level"), { recursive: true });
+  put("tree/level/value.txt", "nested");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { opendirSync, readdirSync } from "node:fs";
+    const requested = "tree/level/../.";
+    const names = readdirSync(requested, { recursive: true, withFileTypes: true });
+    assert.ok(names.some((entry) => entry.name === "value.txt"));
+    const directory = opendirSync(requested, { recursive: true });
+    try {
+      const names = [];
+      for (let entry = directory.readSync(); entry; entry = directory.readSync()) names.push(entry.name);
+      assert.ok(names.includes("value.txt"));
+    } finally {
+      directory.closeSync();
+    }
+  `);
+  assert.equal(entries.some(({ kind }) => kind === "incomplete"), true);
+  assert.equal(entries.some(({ source }) => source === "dirs"), false);
 });

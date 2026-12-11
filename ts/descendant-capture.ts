@@ -77,6 +77,10 @@ function readRecord(filePath: string): unknown {
   });
 }
 
+function listRecords(directory: string): string[] {
+  return withoutNodeInputTracking(() => readdirSync(directory));
+}
+
 function isMissing(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
@@ -167,7 +171,7 @@ function collector(context: DescendantContext, merge: MergeSnapshot) {
       if (terminal?.cut !== undefined) return final ? "invalid" : "missing";
       drainCheckpoints(terminal?.sequence);
       if (!final) return "missing";
-      if (readdirSync(context.directory).some((file) => checkpointFile.test(file) && file >= checkpointName(sequence))) {
+      if (listRecords(context.directory).some((file) => checkpointFile.test(file) && file >= checkpointName(sequence))) {
         throw new Error("Missing descendant checkpoint");
       }
       if (terminal === undefined) return "missing";
@@ -191,7 +195,7 @@ function collector(context: DescendantContext, merge: MergeSnapshot) {
         cut.limit !== context.owner.limit || cut.active_site !== context.owner.active ||
         !isDeepStrictEqual(cut.key, context.owner.key)) return;
 
-      const unread = readdirSync(context.directory).filter((file) =>
+      const unread = listRecords(context.directory).filter((file) =>
         checkpointFile.test(file) && file >= checkpointName(sequence),
       ).sort();
       if (unread.length !== terminal.sequence - sequence) return;
