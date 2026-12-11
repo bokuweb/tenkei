@@ -7,6 +7,10 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use tenkei::{
+    evidence::{EvidenceKind, LawEvidence, RoutedLawEvidence},
+    registry::HistoryRoute,
+};
 
 fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")
@@ -255,4 +259,43 @@ test "$(cat rule.rs)" = reject
 "#;
     let report = assert_verdict(run(script, replacement(), "5000").0, 4, "baseline_failed");
     assert_eq!(report["evidence"], json!([]));
+}
+
+#[test]
+fn strict_authored_gap_requires_a_reproducible_route_from_the_named_law() {
+    let mut record = RoutedLawEvidence {
+        test: "rejects_duplicate".into(),
+        route: HistoryRoute::FixedSeed { seed: 42 },
+        kind: EvidenceKind::Behavior,
+        witness: LawEvidence {
+            law: "todo.unique_ids".into(),
+            checkpoint: "duplicate".into(),
+            path: "/status".into(),
+        },
+    };
+    let run = |script: &str| {
+        let root = fixture(&format!(
+            "test \"$RUST_TEST_NOCAPTURE\" = 1 || exit 91\n{script}"
+        ));
+        fs::write(root.path().join("mutation.json"), replacement().to_string()).unwrap();
+        invoke(
+            root.path(),
+            &["--mutation", "mutation.json", "--require-reproducible"],
+            "5000",
+        )
+    };
+    let mutant_only = |record: &RoutedLawEvidence| {
+        format!(
+            "if [ \"$(cat rule.rs)\" = reject ]; then exit 0; fi\nprintf '%s\n' '{record}'\nexit 1\n"
+        )
+    };
+    let caught = assert_verdict(run(&mutant_only(&record)), 0, "caught");
+    assert_eq!(caught["routed_evidence"], json!([record]));
+    assert_eq!(caught["evidence"], json!([]));
+
+    let baseline = format!("printf '%s\n' '{record}'\ntest \"$(cat rule.rs)\" = reject\n");
+    assert_verdict(run(&baseline), 4, "baseline_failed");
+    record.route = HistoryRoute::UnpinnedRandom { observed_seed: 42 };
+    let random = assert_verdict(run(&mutant_only(&record)), 2, "unattributed_failure");
+    assert_eq!(random["routed_evidence"], json!([record]));
 }

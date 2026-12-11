@@ -1,5 +1,10 @@
 use serde_json::{Value, json};
-use tenkei::{compare, compare_json, read_trace};
+use tenkei::{
+    compare, compare_json,
+    evidence::{EvidenceKind, LawEvidence, RoutedLawEvidence},
+    read_trace,
+    registry::HistoryRoute,
+};
 
 fn trace(states: Value) -> String {
     json!({"#meta": {"format": "ITF", "status": "ok"}, "states": states}).to_string()
@@ -37,14 +42,22 @@ fn rejects_invalid_projections_with_step_context() {
         let source = trace(json!([{"command": "start", "observation": observation}]));
         let error = match read_trace(&source) {
             Err(error) => error.to_string(),
-            Ok(_) => panic!(
-                "\n{}",
-                tenkei::evidence::LawEvidence {
+            Ok(_) => {
+                let witness = LawEvidence {
                     law: "itf.valid_projection".into(),
                     checkpoint: "decode observation".into(),
                     path: "/states/0/observation".into(),
-                },
-            ),
+                };
+                let routed = RoutedLawEvidence {
+                    test: "rejects_invalid_projections_with_step_context".into(),
+                    route: HistoryRoute::Constructed {
+                        name: "invalid ITF projections".into(),
+                    },
+                    kind: EvidenceKind::Behavior,
+                    witness: witness.clone(),
+                };
+                panic!("\n{witness}\n{routed}");
+            }
         };
         assert!(error.contains("step 0 observation"), "{error}");
     }

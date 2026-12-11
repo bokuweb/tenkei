@@ -119,7 +119,7 @@ impl fmt::Display for RegistryError {
 
 impl Error for RegistryError {}
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, Ord, PartialOrd)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HistoryRoute {
     Constructed { name: String },

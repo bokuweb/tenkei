@@ -13,7 +13,7 @@ use std::{
 use cache::Cache;
 use serde::{Deserialize, Serialize};
 use tenkei::{
-    evidence::{LawEvidence, VIOLATION_PREFIX},
+    evidence::{LawEvidence, RoutedLawEvidence, VIOLATION_PREFIX},
     registry::Registry,
 };
 
@@ -24,6 +24,7 @@ struct Options {
     cache: Option<PathBuf>,
     cache_inputs: Vec<PathBuf>,
     audit_reuse: bool,
+    require_reproducible: bool,
     mutant_cache: bool,
     audit_sample: u8,
     audit_seed: u64,
@@ -38,6 +39,7 @@ impl Options {
         let mut cache = None;
         let mut cache_inputs = Vec::new();
         let mut audit_reuse = false;
+        let mut require_reproducible = false;
         let mut cache_mode = None;
         let mut audit_sample = None;
         let mut audit_seed = None;
@@ -45,6 +47,10 @@ impl Options {
         while let Some(flag) = args.next() {
             if flag == "--audit-reuse" && !audit_reuse {
                 audit_reuse = true;
+                continue;
+            }
+            if flag == "--require-reproducible" && !require_reproducible {
+                require_reproducible = true;
                 continue;
             }
             let value = args
@@ -114,6 +120,9 @@ impl Options {
             (None, None) if !files.is_empty() => {}
             _ => return Err("gap requires --file, or both --manifest and --law".into()),
         }
+        if require_reproducible && law.is_none() {
+            return Err("--require-reproducible requires --manifest and --law".into());
+        }
         if cache.is_none() && (audit_reuse || !cache_inputs.is_empty()) {
             return Err("--audit-reuse and --cache-input require --cache".into());
         }
@@ -139,6 +148,7 @@ impl Options {
             cache,
             cache_inputs,
             audit_reuse,
+            require_reproducible,
             mutant_cache,
             audit_sample: audit_sample.unwrap_or(if audit_reuse { 100 } else { 0 }),
             audit_seed: audit_seed.unwrap_or(0),
@@ -218,6 +228,8 @@ struct Finding {
     mutant: Mutant,
     status: MutantStatus,
     evidence: Vec<LawEvidence>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    routed_evidence: Vec<RoutedLawEvidence>,
     log_path: PathBuf,
     diff_path: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -232,7 +244,7 @@ enum Baseline {
     Timeout,
 }
 
-#[derive(Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Status {
     Passed,
@@ -275,11 +287,15 @@ struct Report {
     cached_report_dir: Option<PathBuf>,
     law: Option<String>,
     status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runner_status: Option<Status>,
     baseline: Option<Baseline>,
     #[serde(skip_serializing_if = "Option::is_none")]
     baseline_report_dir: Option<PathBuf>,
     #[serde(skip)]
     baseline_log_path: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    baseline_routed_evidence: Option<BTreeSet<RoutedLawEvidence>>,
     planned_mutants: usize,
     findings: Vec<Finding>,
     cargo_mutants_version: Option<String>,
@@ -294,9 +310,11 @@ impl Report {
             cached_report_dir: None,
             law,
             status: Status::NoMutants,
+            runner_status: None,
             baseline: None,
             baseline_report_dir: None,
             baseline_log_path: None,
+            baseline_routed_evidence: None,
             planned_mutants: 0,
             findings: Vec::new(),
             cargo_mutants_version: None,
@@ -312,16 +330,17 @@ impl Report {
         self.law == other.law
             && self.status == other.status
             && self.baseline == other.baseline
+            && self.baseline_routed_evidence == other.baseline_routed_evidence
             && self.planned_mutants == other.planned_mutants
             && self.cargo_mutants_version == other.cargo_mutants_version
             && self
                 .findings
                 .iter()
-                .map(|f| (&f.mutant, &f.status, &f.evidence))
+                .map(|f| (&f.mutant, &f.status, &f.evidence, &f.routed_evidence))
                 .eq(other
                     .findings
                     .iter()
-                    .map(|f| (&f.mutant, &f.status, &f.evidence)))
+                    .map(|f| (&f.mutant, &f.status, &f.evidence, &f.routed_evidence)))
     }
 
     fn read(
@@ -346,6 +365,11 @@ impl Report {
                     if report.baseline.is_some() {
                         return Err("cargo-mutants returned multiple baseline outcomes".into());
                     }
+                    if matches!(outcome.summary, Summary::Success) {
+                        report.baseline_routed_evidence =
+                            law_evidence(&report.report_dir, &outcome.log_path)?
+                                .map(|log| log.routed);
+                    }
                     report.baseline_log_path = Some(outcome.log_path);
                     report.baseline = Some(match outcome.summary {
                         Summary::Success => Baseline::Passed,
@@ -369,14 +393,15 @@ impl Report {
                         }
                     };
                     let evidence = if status == MutantStatus::Caught {
-                        law_evidence(&report.report_dir, &outcome.log_path)?
+                        law_evidence(&report.report_dir, &outcome.log_path)?.unwrap_or_default()
                     } else {
-                        Vec::new()
+                        EvidenceLog::default()
                     };
                     report.findings.push(Finding {
                         mutant,
                         status,
-                        evidence,
+                        evidence: evidence.legacy.into_iter().collect(),
+                        routed_evidence: evidence.routed.into_iter().collect(),
                         log_path: outcome.log_path,
                         diff_path: outcome.diff_path,
                         report_dir: None,
@@ -412,6 +437,35 @@ impl Report {
         Ok(report)
     }
 
+    fn apply_route_policy(&mut self, options: &Options) {
+        if !options.require_reproducible {
+            return;
+        }
+
+        self.runner_status = Some(self.status);
+        let law = self
+            .law
+            .as_deref()
+            .expect("reproducible mode selects a law");
+        let counts = |evidence: &RoutedLawEvidence| evidence.supports_reproducible_detection(law);
+
+        if self.baseline == Some(Baseline::Passed)
+            && self
+                .baseline_routed_evidence
+                .as_ref()
+                .is_none_or(|evidence| evidence.iter().any(counts))
+        {
+            self.status = Status::BaselineFailed;
+        } else if self.status == Status::Passed
+            && self.findings.iter().any(|finding| {
+                finding.status == MutantStatus::Caught
+                    && !finding.routed_evidence.iter().any(counts)
+            })
+        {
+            self.status = Status::Gaps;
+        }
+    }
+
     fn classify(&mut self) {
         if self.planned_mutants == 0 {
             self.status = Status::NoMutants;
@@ -441,7 +495,13 @@ impl Report {
     }
 }
 
-fn law_evidence(dir: &Path, relative: &Path) -> Result<Vec<LawEvidence>, Box<dyn Error>> {
+#[derive(Default)]
+struct EvidenceLog {
+    legacy: BTreeSet<LawEvidence>,
+    routed: BTreeSet<RoutedLawEvidence>,
+}
+
+fn law_evidence(dir: &Path, relative: &Path) -> Result<Option<EvidenceLog>, Box<dyn Error>> {
     use std::path::Component;
 
     if !relative
@@ -452,14 +512,14 @@ fn law_evidence(dir: &Path, relative: &Path) -> Result<Vec<LawEvidence>, Box<dyn
     }
     let path = match dir.join(relative).canonicalize() {
         Ok(path) => path,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     if !path.starts_with(dir.canonicalize()?) {
         return Err("cargo-mutants log path escapes its report directory".into());
     }
     let reader = io::BufReader::new(fs::File::open(path)?);
-    let mut evidence = BTreeSet::new();
+    let mut evidence = EvidenceLog::default();
     for line in reader.lines() {
         let line = line?;
         if let Some(json) = line.trim().strip_prefix(VIOLATION_PREFIX) {
@@ -467,10 +527,12 @@ fn law_evidence(dir: &Path, relative: &Path) -> Result<Vec<LawEvidence>, Box<dyn
             if verdict.law.trim().is_empty() || verdict.checkpoint.trim().is_empty() {
                 return Err("oracle evidence needs a law and checkpoint".into());
             }
-            evidence.insert(verdict);
+            evidence.legacy.insert(verdict);
+        } else if let Some(verdict) = RoutedLawEvidence::parse_line(&line)? {
+            evidence.routed.insert(verdict);
         }
     }
-    Ok(evidence.into_iter().collect())
+    Ok(Some(evidence))
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn Error>> {
@@ -496,6 +558,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let cached = match cached {
         Some(mut report) if !options.audit_reuse => {
             report.cache = Some(CacheState::Hit);
+            report.apply_route_policy(&options);
             return print_report(report);
         }
         evidence => evidence,
@@ -524,6 +587,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                     eprintln!(
                         "gap evidence audit found different outcomes; preserving the cached report"
                     );
+                    report.apply_route_policy(&options);
                     print_report(report)?;
                     return Ok(2);
                 }
@@ -538,6 +602,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
             }
         }
     }
+    report.apply_route_policy(&options);
     print_report(report)
 }
 
@@ -564,6 +629,9 @@ fn run_fresh(
 ) -> Result<Report, Box<dyn Error>> {
     let mut cargo = mutants_command(options);
     cargo
+        // Keep baseline witnesses visible even when libtest reports success.
+        // The same evidence supports either policy when the run is cached.
+        .env("RUST_TEST_NOCAPTURE", "1")
         .arg("--output")
         .arg(output)
         .args(options.files.iter().map(|file| format!("--file={file}")))

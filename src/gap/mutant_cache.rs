@@ -7,6 +7,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tenkei::evidence::RoutedLawEvidence;
 
 use super::{
     Baseline, Finding, Mutant, MutantStatus, Options, Report, Status,
@@ -48,6 +49,7 @@ enum AuditOutcome {
 struct Record {
     finding: Finding,
     baseline_log_path: PathBuf,
+    baseline_routed_evidence: Option<BTreeSet<RoutedLawEvidence>>,
     runner_version: String,
     digest: String,
 }
@@ -118,6 +120,10 @@ impl Cache {
         frame(&mut digest, self.fingerprint.as_bytes());
         frame(&mut digest, shared.as_bytes());
         frame(&mut digest, record.runner_version.as_bytes());
+        frame(
+            &mut digest,
+            &serde_json::to_vec(&record.baseline_routed_evidence)?,
+        );
         frame(&mut digest, &serde_json::to_vec(finding)?);
         hash_artifact(&mut digest, dir, &finding.log_path)?;
         let diff = finding.diff_path.as_deref().ok_or("missing mutant diff")?;
@@ -274,7 +280,7 @@ pub(super) fn run(options: &Options) -> Result<i32, Failure> {
     }
     report.planned_mutants = discovered.len();
     if report.status == Status::BaselineFailed {
-        return finish(report, stats, &output);
+        return finish(report, stats, &output, options);
     }
 
     stats.executed = report.findings.len();
@@ -287,6 +293,16 @@ pub(super) fn run(options: &Options) -> Result<i32, Failure> {
             return Err("a selected mutant was quarantined during reuse; run gap again".into());
         }
         report.baseline = Some(Baseline::Passed);
+        if report.baseline_report_dir.is_none() {
+            report.baseline_routed_evidence = record.baseline_routed_evidence;
+        } else if let (Some(combined), Some(evidence)) = (
+            &mut report.baseline_routed_evidence,
+            record.baseline_routed_evidence,
+        ) {
+            combined.extend(evidence);
+        } else {
+            report.baseline_routed_evidence = None;
+        }
         report
             .baseline_report_dir
             .get_or_insert_with(|| record.finding.report_dir.clone().unwrap());
@@ -308,7 +324,7 @@ pub(super) fn run(options: &Options) -> Result<i32, Failure> {
         return Err("gap findings do not cover the discovered mutants".into());
     }
     report.classify();
-    finish(report, stats, &output)
+    finish(report, stats, &output, options)
 }
 
 fn record_fresh(
@@ -326,6 +342,7 @@ fn record_fresh(
                 .baseline_log_path
                 .clone()
                 .ok_or("missing fresh baseline log")?,
+            baseline_routed_evidence: report.baseline_routed_evidence.clone(),
             runner_version: report
                 .cargo_mutants_version
                 .clone()
@@ -340,6 +357,8 @@ fn record_fresh(
                 AuditOutcome::Inconclusive
             } else if previous.finding.status == finding.status
                 && previous.finding.evidence == finding.evidence
+                && previous.finding.routed_evidence == finding.routed_evidence
+                && previous.baseline_routed_evidence == fresh.baseline_routed_evidence
                 && previous.runner_version == fresh.runner_version
             {
                 AuditOutcome::Matched
@@ -363,12 +382,18 @@ fn record_fresh(
     Ok(())
 }
 
-fn finish(mut report: Report, stats: Stats, output: &Path) -> Result<i32, Failure> {
+fn finish(
+    mut report: Report,
+    stats: Stats,
+    output: &Path,
+    options: &Options,
+) -> Result<i32, Failure> {
     let audit_failed = stats
         .audits
         .iter()
         .any(|audit| audit.outcome != AuditOutcome::Matched);
     report.mutant_cache = Some(stats);
+    report.apply_route_policy(options);
     publish(&output.join("report.json"), &report)?;
     let result = print_report(report)?;
     Ok(if audit_failed { 2 } else { result })

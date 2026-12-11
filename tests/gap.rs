@@ -9,6 +9,10 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use tenkei::{
+    evidence::{EvidenceKind, LawEvidence, RoutedLawEvidence},
+    registry::HistoryRoute,
+};
 
 struct TestDir(PathBuf);
 
@@ -65,6 +69,7 @@ set -eu
 test "$1" = mutants
 test "$2" = --no-config
 test "$3" = --output
+test "$RUST_TEST_NOCAPTURE" = 1
 test -d "$4"
 test "$5" = --file=src/lib.rs
 test "$6" = --file=src/model.rs
@@ -225,6 +230,15 @@ impl CacheFixture {
         fs::write(repo.join("src/lib.rs"), "fn example() {}\n").unwrap();
         fs::write(repo.join("Cargo.lock"), "version = 4\n").unwrap();
         fs::write(&inputs, "fixture version one").unwrap();
+        fs::write(
+            setup.join("laws.json"),
+            json!({"laws": [{
+                "id": "example.state", "statement": "Save is visible", "authority": "test",
+                "limits": "fixture", "owns": ["src/lib.rs"]
+            }]})
+            .to_string(),
+        )
+        .unwrap();
         let fake = setup.join("cargo");
         fs::write(
             &fake,
@@ -236,10 +250,14 @@ esac
 test "$1" = mutants
 test "$2" = --no-config
 test "$3" = --output
+test "$RUST_TEST_NOCAPTURE" = 1
 test "$5" = --file=src/lib.rs
 printf '%s\n' 'ran' >> "$SETUP/runs"
 mkdir -p "$4/mutants.out/log"
 printf '%s\n' 'TENKEI_ORACLE_VIOLATION {"law":"example.state","checkpoint":"saved","path":"/status"}' > "$4/mutants.out/log/change.log"
+printf '%s\n' baseline > "$4/mutants.out/log/baseline.log"
+if [ -f "$SETUP/routed" ]; then cat "$SETUP/routed" >> "$4/mutants.out/log/change.log"; fi
+if [ -f "$SETUP/baseline-route" ]; then cat "$SETUP/baseline-route" >> "$4/mutants.out/log/baseline.log"; fi
 cp "$SETUP/mutants.json" "$4/mutants.out/"
 cp "$SETUP/outcomes.json" "$4/mutants.out/"
 if [ -f "$SETUP/change-input" ]; then cp "$SETUP/change-input" src/lib.rs; fi
@@ -497,6 +515,7 @@ if [ "$list" = yes ]; then
   exit 0
 fi
 test "$mode" = yes
+test "$RUST_TEST_NOCAPTURE" = 1
 test "$locked" = yes
 printf '%s\n' "$selected" >> "$SETUP/runs"
 if [ -e "$SETUP/wrong-plan" ]; then selected='1'; fi
@@ -504,6 +523,7 @@ root="$dir/mutants.out"
 mkdir -p "$root/log" "$root/diff"
 print_selected "$selected" > "$root/mutants.json"
 printf '%s\n' baseline > "$root/log/baseline.log"
+if [ -f "$SETUP/baseline-route" ]; then cat "$SETUP/baseline-route" >> "$root/log/baseline.log"; fi
 printf '%s' '{"cargo_mutants_version":"27.1.0","outcomes":[' > "$root/outcomes.json"
 if [ -e "$SETUP/fail" ]; then
   cat "$SETUP/baseline-fail" >> "$root/outcomes.json"
@@ -521,6 +541,7 @@ for line in $selected; do
     cat "$SETUP/caught-$line" >> "$root/outcomes.json"
   fi
   printf 'log %s\n' "$line" > "$root/log/$line.log"
+  if [ -f "$SETUP/route-$line" ]; then cat "$SETUP/route-$line" >> "$root/log/$line.log"; fi
   printf 'diff %s\n' "$line" > "$root/diff/$line.diff"
 done
 printf ']}' >> "$root/outcomes.json"
@@ -663,4 +684,224 @@ fn native_mutant_cache_keeps_baseline_and_plan_failures_out_of_reused_evidence()
     assert!(bad.stdout.is_empty());
     let cached = report(fixture.run("kept", false, &[]), 0);
     assert_eq!(cached["mutant_cache"]["reused"], 2);
+}
+
+fn run_owned(fixture: &CacheFixture, output: &str, mode: &str, flags: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_tenkei"))
+        .current_dir(&fixture.repo)
+        .args(["gap", "--manifest"])
+        .arg(fixture.temp.0.join("setup/laws.json"))
+        .args(["--law", "example.state", "--cache-mode", mode, "--cache"])
+        .arg(&fixture.cache)
+        .arg("--output")
+        .arg(fixture.temp.0.join(output))
+        .env("PATH", &fixture.path)
+        .env("SETUP", fixture.temp.0.join("setup"))
+        .args(flags)
+        .output()
+        .unwrap()
+}
+
+fn route_witness(law: &str, route: HistoryRoute, kind: EvidenceKind) -> RoutedLawEvidence {
+    RoutedLawEvidence {
+        test: "save_is_visible".to_owned(),
+        route,
+        kind,
+        witness: LawEvidence {
+            checkpoint: "saved".to_owned(),
+            law: law.to_owned(),
+            path: "/status".to_owned(),
+        },
+    }
+}
+
+fn write_route(fixture: &CacheFixture, log: &str, evidence: &RoutedLawEvidence) {
+    fs::write(
+        fixture.temp.0.join("setup").join(log),
+        format!("{evidence}\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn only_behavioral_witnesses_by_the_named_law_on_a_reproducible_route_count() {
+    use EvidenceKind::{Behavior, ReachAgreement};
+    use HistoryRoute::*;
+
+    for (name, route, kind, law, passed) in [
+        (
+            "random",
+            UnpinnedRandom { observed_seed: 1 },
+            Behavior,
+            "example.state",
+            false,
+        ),
+        (
+            "calibration",
+            Calibration {
+                name: "checks check".into(),
+            },
+            Behavior,
+            "example.state",
+            false,
+        ),
+        (
+            "agreement",
+            FixedSeed { seed: 42 },
+            ReachAgreement,
+            "example.state",
+            false,
+        ),
+        (
+            "other-law",
+            FixedSeed { seed: 42 },
+            Behavior,
+            "example.other",
+            false,
+        ),
+        (
+            "fixed-seed",
+            FixedSeed { seed: 42 },
+            Behavior,
+            "example.state",
+            true,
+        ),
+        (
+            "case",
+            EnumeratedCase { index: 1 },
+            Behavior,
+            "example.state",
+            true,
+        ),
+        (
+            "history",
+            FixedHistory {
+                id: "history one".into(),
+            },
+            Behavior,
+            "example.state",
+            true,
+        ),
+        (
+            "constructed",
+            Constructed {
+                name: "tie case".into(),
+            },
+            Behavior,
+            "example.state",
+            true,
+        ),
+    ] {
+        let fixture = CacheFixture::new();
+        let routed = route_witness(law, route, kind);
+        write_route(&fixture, "routed", &routed);
+        let outcome = report(
+            run_owned(&fixture, name, "whole", &["--require-reproducible"]),
+            if passed { 0 } else { 1 },
+        );
+        assert_eq!(outcome["status"], if passed { "passed" } else { "gaps" });
+        assert_eq!(outcome["runner_status"], "passed");
+        assert_eq!(outcome["findings"][0]["status"], "caught");
+        assert_eq!(outcome["findings"][0]["routed_evidence"], json!([routed]));
+    }
+}
+
+#[test]
+fn whole_cache_rejudges_legacy_records_and_audits_change_of_route() {
+    let fixture = CacheFixture::new();
+    let legacy = report(run_owned(&fixture, "legacy", "whole", &[]), 0);
+    assert_eq!(legacy["status"], "passed");
+    let strict = ["--require-reproducible"];
+    let hit = report(run_owned(&fixture, "strict", "whole", &strict), 1);
+    assert_eq!(hit["cache"], "hit");
+    assert_eq!(hit["status"], "gaps");
+
+    write_route(
+        &fixture,
+        "routed",
+        &route_witness(
+            "example.state",
+            HistoryRoute::FixedSeed { seed: 42 },
+            EvidenceKind::Behavior,
+        ),
+    );
+    let audited = report(
+        run_owned(
+            &fixture,
+            "audit",
+            "whole",
+            &["--require-reproducible", "--audit-reuse"],
+        ),
+        2,
+    );
+    assert_eq!(audited["cache"], "audit_mismatch");
+    assert_eq!(audited["status"], "passed");
+
+    let fresh = report(run_owned(&fixture, "fresh", "whole", &strict), 0);
+    assert_eq!(fresh["cache"], "quarantined");
+    assert_eq!(fresh["status"], "passed");
+}
+
+#[test]
+fn per_mutant_audit_compares_reproducible_route_and_baseline_evidence() {
+    let fixture = MutantCacheFixture::new();
+    let base = &fixture.0;
+    let strict = ["--require-reproducible"];
+    let audit = ["--require-reproducible", "--audit-reuse"];
+    let fixed = route_witness(
+        "example.state",
+        HistoryRoute::FixedSeed { seed: 42 },
+        EvidenceKind::Behavior,
+    );
+    write_route(base, "route-1", &fixed);
+    write_route(base, "route-2", &fixed);
+    assert_eq!(
+        report(run_owned(base, "first", "mutant", &strict), 0)["status"],
+        "passed"
+    );
+    assert_eq!(
+        report(run_owned(base, "hit", "mutant", &strict), 0)["mutant_cache"]["reused"],
+        2
+    );
+
+    let random = route_witness(
+        "example.state",
+        HistoryRoute::UnpinnedRandom { observed_seed: 42 },
+        EvidenceKind::Behavior,
+    );
+    write_route(base, "route-1", &random);
+    let drift = report(run_owned(base, "audit", "mutant", &audit), 2);
+    assert_eq!(drift["status"], "gaps");
+    assert_eq!(drift["mutant_cache"]["audits"][0]["outcome"], "mismatch");
+    assert_eq!(drift["mutant_cache"]["audits"][1]["outcome"], "matched");
+    let quarantined = report(run_owned(base, "quarantined", "mutant", &strict), 1);
+    assert_eq!(quarantined["mutant_cache"]["quarantined"], 1);
+    assert_eq!(quarantined["mutant_cache"]["reused"], 1);
+    assert_eq!(quarantined["mutant_cache"]["executed"], 1);
+
+    write_route(base, "baseline-route", &fixed);
+    let drift = report(run_owned(base, "audit-baseline", "mutant", &audit), 2);
+    assert_eq!(drift["status"], "baseline_failed");
+    assert_eq!(drift["runner_status"], "passed");
+    assert_eq!(drift["baseline_routed_evidence"], json!([fixed]));
+    assert_eq!(drift["mutant_cache"]["audits"][0]["outcome"], "mismatch");
+}
+
+#[test]
+fn a_successful_baseline_cannot_report_the_same_reproducible_behavioral_violation() {
+    let fixture = CacheFixture::new();
+    let fixed = route_witness(
+        "example.state",
+        HistoryRoute::FixedHistory { id: "saved".into() },
+        EvidenceKind::Behavior,
+    );
+    write_route(&fixture, "routed", &fixed);
+    write_route(&fixture, "baseline-route", &fixed);
+    let outcome = report(
+        run_owned(&fixture, "baseline", "whole", &["--require-reproducible"]),
+        4,
+    );
+    assert_eq!(outcome["status"], "baseline_failed");
+    assert_eq!(outcome["runner_status"], "passed");
+    assert_eq!(outcome["baseline_routed_evidence"], json!([fixed]));
 }

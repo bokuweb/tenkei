@@ -11,7 +11,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tenkei::{
-    evidence::{LawEvidence, VIOLATION_PREFIX},
+    evidence::{LawEvidence, RoutedLawEvidence, VIOLATION_PREFIX},
     registry::Registry,
 };
 
@@ -53,7 +53,24 @@ struct Report {
     files: Vec<PathBuf>,
     revision: String,
     verdict: Verdict,
-    evidence: Vec<LawEvidence>,
+    #[serde(flatten)]
+    evidence: Evidence,
+}
+
+#[derive(Default, Serialize)]
+struct Evidence {
+    #[serde(rename = "evidence")]
+    legacy: BTreeSet<LawEvidence>,
+    #[serde(rename = "routed_evidence", skip_serializing_if = "BTreeSet::is_empty")]
+    routed: BTreeSet<RoutedLawEvidence>,
+}
+
+impl Evidence {
+    fn reproducibly_detects(&self, law: &str) -> bool {
+        self.routed
+            .iter()
+            .any(|verdict| verdict.supports_reproducible_detection(law))
+    }
 }
 
 enum Run {
@@ -174,6 +191,7 @@ fn execute(
     directory: &Path,
     logs: &Path,
     timeout: Duration,
+    require_reproducible: bool,
 ) -> Result<Run, Box<dyn Error>> {
     fs::create_dir(logs)?;
     let mut command = Command::new(&args[0]);
@@ -184,6 +202,9 @@ fn execute(
         .stdin(Stdio::null())
         .stdout(File::create(logs.join("stdout.log"))?)
         .stderr(File::create(logs.join("stderr.log"))?);
+    if require_reproducible {
+        command.env("RUST_TEST_NOCAPTURE", "1");
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -192,20 +213,25 @@ fn execute(
     Ok(wait(&mut command.spawn()?, timeout)?)
 }
 
-fn read_evidence(logs: &Path, law: &str) -> Result<Vec<LawEvidence>, Box<dyn Error>> {
-    let mut evidence = std::collections::BTreeSet::new();
+fn read_evidence(logs: &Path, law: &str, routed: bool) -> Result<Evidence, Box<dyn Error>> {
+    let mut evidence = Evidence::default();
     for name in ["stdout.log", "stderr.log"] {
         for line in io::BufReader::new(File::open(logs.join(name))?).lines() {
             let line = line?;
             if let Some(payload) = line.trim().strip_prefix(VIOLATION_PREFIX) {
                 let record: LawEvidence = serde_json::from_str(payload)?;
                 if record.law == law && !record.checkpoint.trim().is_empty() {
-                    evidence.insert(record);
+                    evidence.legacy.insert(record);
                 }
+            } else if routed
+                && let Some(record) = RoutedLawEvidence::parse_line(&line)?
+                && record.witness.law == law
+            {
+                evidence.routed.insert(record);
             }
         }
     }
-    Ok(evidence.into_iter().collect())
+    Ok(evidence)
 }
 
 enum Edit {
@@ -218,6 +244,7 @@ struct Options {
     edit: Edit,
     output: PathBuf,
     timeout: Duration,
+    require_reproducible: bool,
 }
 
 fn flags(args: &[String]) -> Result<Options, Box<dyn Error>> {
@@ -227,8 +254,13 @@ fn flags(args: &[String]) -> Result<Options, Box<dyn Error>> {
     let mut law = None;
     let mut output = None;
     let mut timeout = None;
+    let mut require_reproducible = false;
     let mut args = args.iter();
     while let Some(flag) = args.next() {
+        if flag == "--require-reproducible" && !require_reproducible {
+            require_reproducible = true;
+            continue;
+        }
         let value = args
             .next()
             .filter(|value| !value.is_empty())
@@ -262,6 +294,7 @@ fn flags(args: &[String]) -> Result<Options, Box<dyn Error>> {
         edit,
         output: output.ok_or("authored-gap requires --output")?.into(),
         timeout: timeout.unwrap_or(Duration::from_secs(120)),
+        require_reproducible,
     })
 }
 
@@ -369,6 +402,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         edit,
         output,
         timeout,
+        require_reproducible,
     } = flags(&args[..split])?;
     let registry: Registry = serde_json::from_reader(File::open(manifest)?)?;
     let revision = revision()?;
@@ -397,28 +431,43 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     };
     fs::create_dir(&output)?;
 
-    let mut evidence = Vec::new();
+    let mut evidence = Evidence::default();
     let baseline_logs = output.join("baseline");
-    let verdict = match execute(command, &baseline, &baseline_logs, timeout)? {
-        Run::Finished(status)
-            if status.success() && read_evidence(&baseline_logs, &law)?.is_empty() =>
-        {
-            let logs = output.join("mutant");
-            match execute(command, &mutant, &logs, timeout)? {
-                Run::Finished(status) if status.success() => Verdict::Survived,
-                Run::Finished(status) if status.code().is_none() => Verdict::UnattributedFailure,
-                Run::Finished(_) => {
-                    evidence = read_evidence(&logs, &law)?;
-                    if evidence.is_empty() {
-                        Verdict::UnattributedFailure
-                    } else {
-                        Verdict::Caught
-                    }
-                }
-                Run::Timeout => Verdict::Timeout,
-            }
+    let baseline_passed = match execute(
+        command,
+        &baseline,
+        &baseline_logs,
+        timeout,
+        require_reproducible,
+    )? {
+        Run::Finished(status) if status.success() => {
+            let baseline = read_evidence(&baseline_logs, &law, require_reproducible)?;
+            baseline.legacy.is_empty() && !baseline.reproducibly_detects(&law)
         }
-        _ => Verdict::BaselineFailed,
+        _ => false,
+    };
+    let verdict = if baseline_passed {
+        let logs = output.join("mutant");
+        match execute(command, &mutant, &logs, timeout, require_reproducible)? {
+            Run::Finished(status) if status.success() => Verdict::Survived,
+            Run::Finished(status) if status.code().is_none() => Verdict::UnattributedFailure,
+            Run::Finished(_) => {
+                evidence = read_evidence(&logs, &law, require_reproducible)?;
+                let detected = if require_reproducible {
+                    evidence.reproducibly_detects(&law)
+                } else {
+                    !evidence.legacy.is_empty()
+                };
+                if detected {
+                    Verdict::Caught
+                } else {
+                    Verdict::UnattributedFailure
+                }
+            }
+            Run::Timeout => Verdict::Timeout,
+        }
+    } else {
+        Verdict::BaselineFailed
     };
     let exit = verdict.exit();
     let report = Report {
