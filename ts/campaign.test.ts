@@ -214,6 +214,10 @@ test("synchronous plans are captured before the next microtask", async () => {
   });
 });
 
+function jsDiagnostic(kind: string, name: string | null, message: string): string {
+  return JSON.stringify([kind, name, message]);
+}
+
 test("detailed shrinking preserves the first mismatch and reports the final rejected failure", async () => {
   const history = { id: "faulty workflow", seed: 12, commands: ["start", "arm", "noise", "fail"] };
   const model: Model = async (commands) => {
@@ -243,7 +247,7 @@ test("detailed shrinking preserves the first mismatch and reports the final reje
   });
   assert.deepEqual(non_reproducing.at(-1), {
     history: { ...history, commands: ["arm", "fail"] },
-    failure: { kind: "driver_step", detail: { step: 1, message: "missing start" } },
+    failure: { kind: "driver_step", detail: { step: 1, message: jsDiagnostic("object", "Error", "missing start") } },
   });
   const roundTrip = JSON.parse(JSON.stringify(artifact));
   assert.deepEqual(await oracle.replayFailure(roundTrip, "original"), { ok: true, value: original_failure });
@@ -265,13 +269,13 @@ test("detailed shrinking preserves a driver error and treats model failure as in
   assert.ok(result.ok, JSON.stringify(result));
   const { artifact, original_failure, reduced_failure } = result.value;
   assert.deepEqual(artifact.reduced.commands, ["write"]);
-  assert.deepEqual(artifact.fingerprint, { kind: "driver_step", detail: { message: "connection lost" } });
-  assert.deepEqual(original_failure, { kind: "driver_step", detail: { message: "connection lost", step: 1 } });
-  assert.deepEqual(reduced_failure, { kind: "driver_step", detail: { message: "connection lost", step: 0 } });
+  assert.deepEqual(artifact.fingerprint, { kind: "driver_step", detail: { message: jsDiagnostic("object", "Error", "connection lost") } });
+  assert.deepEqual(original_failure, { kind: "driver_step", detail: { message: jsDiagnostic("object", "Error", "connection lost"), step: 1 } });
+  assert.deepEqual(reduced_failure, { kind: "driver_step", detail: { message: jsDiagnostic("object", "Error", "connection lost"), step: 0 } });
   const failingSetup = createCampaign(bindings, model, () => { throw new Error("connection lost"); });
   assert.deepEqual(await failingSetup.replayFailure(artifact), {
     ok: false, error: { kind: "wrong_failure", detail: {
-      kind: "driver_setup", detail: { message: "connection lost" },
+      kind: "driver_setup", detail: { message: jsDiagnostic("object", "Error", "connection lost") },
     } },
   });
   const faultyModel = createCampaign(bindings, (commands) => {
@@ -280,5 +284,47 @@ test("detailed shrinking preserves a driver error and treats model failure as in
   }, factory);
   assert.deepEqual(await faultyModel.shrinkFailure(law, history, 10), {
     ok: false, error: { kind: "execution", detail: { kind: "model", detail: { message: "Quint unavailable" } } },
+  });
+});
+
+test("detailed replay distinguishes error names and uses the first nested aggregate failure", async () => {
+  const history = { id: "broken write", seed: null, commands: ["write"] };
+  const model: Model = () => [{ step: 0, name: "write", expected: "saved" }];
+  const throws = (cause: unknown) => createCampaign(bindings, model, () => () => { throw cause; });
+  const failure = new TypeError("broken write");
+  const original = throws(new AggregateError([
+    new AggregateError([failure, new Error("initial cleanup")], "nested wrapper"),
+    new Error("outer cleanup"),
+  ], "outer wrapper"));
+  const result = await original.shrinkFailure(law, history, 0);
+  assert.ok(result.ok, JSON.stringify(result));
+  const { artifact, original_failure } = result.value;
+  assert.deepEqual(artifact.fingerprint, {
+    kind: "driver_step", detail: { message: jsDiagnostic("object", "TypeError", "broken write") },
+  });
+  assert.deepEqual(await throws(new AggregateError([failure, "different cleanup"])).replayFailure(artifact), {
+    ok: true, value: original_failure,
+  });
+
+  for (const [cause, diagnostic] of [
+    [new RangeError("broken write"), jsDiagnostic("object", "RangeError", "broken write")],
+    ["broken write", jsDiagnostic("string", null, "broken write")],
+  ]) {
+    assert.deepEqual(await throws(cause).replayFailure(artifact), {
+      ok: false, error: { kind: "wrong_failure", detail: {
+        kind: "driver_step", detail: { step: 0, message: diagnostic },
+      } },
+    });
+  }
+
+  const cycle = new AggregateError([], "self");
+  cycle.errors.push(cycle);
+  assert.deepEqual(await throws(cycle).replayFailure(artifact), {
+    ok: false, error: { kind: "wrong_failure", detail: {
+      kind: "driver_step", detail: { step: 0, message: jsDiagnostic("object", "AggregateError", "self") },
+    } },
+  });
+  assert.deepEqual(await throws(failure).evaluate(law, history), {
+    ok: false, error: { kind: "driver_step", detail: { step: 0, message: "broken write" } },
   });
 });

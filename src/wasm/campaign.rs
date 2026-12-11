@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use js_sys::{Error, Function, Promise};
+use js_sys::{AggregateError, Array, Error, Function, JSON, JsString, Promise, Reflect, Set};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
@@ -64,6 +64,61 @@ fn js_message(error: JsValue) -> String {
     }
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(catch, js_name = String)]
+    fn js_string(value: &JsValue) -> Result<JsString, JsValue>;
+}
+
+fn get(value: &JsValue, key: &str) -> Option<JsValue> {
+    Reflect::get(value, &JsValue::from_str(key)).ok()
+}
+
+fn primary_error(mut error: JsValue) -> JsValue {
+    let seen = Set::new(&JsValue::UNDEFINED);
+    while error.is_instance_of::<AggregateError>() && !seen.has(&error) {
+        seen.add(&error);
+        let Some(errors) = get(&error, "errors").filter(Array::is_array) else {
+            break;
+        };
+        let Some(length) = get(&errors, "length").and_then(|value| value.as_f64()) else {
+            break;
+        };
+        if length == 0.0 {
+            break;
+        }
+        let Some(first) = get(&errors, "0") else {
+            break;
+        };
+        error = first;
+    }
+    error
+}
+
+fn detailed_js_message(error: JsValue) -> String {
+    let error = primary_error(error);
+    let (name, diagnostic) = if error.is_instance_of::<Error>() {
+        (
+            get(&error, "name")
+                .filter(JsValue::is_string)
+                .unwrap_or(JsValue::NULL),
+            get(&error, "message")
+                .unwrap_or_else(|| JsValue::from_str("Unreadable JavaScript error message")),
+        )
+    } else {
+        (JsValue::NULL, error.clone())
+    };
+    let diagnostic = js_string(&diagnostic)
+        .map(JsValue::from)
+        .unwrap_or_else(|_| JsValue::from_str("JavaScript exception cannot be stringified"));
+
+    // Encode directly in JS so lone UTF-16 surrogates remain distinct in the fingerprint.
+    let fingerprint = Array::of3(&error.js_typeof(), &name, &diagnostic);
+    JSON::stringify(&fingerprint)
+        .map(|encoded| String::from(&encoded))
+        .unwrap_or_else(|_| r#"["unknown",null,"Unreadable JavaScript exception"]"#.into())
+}
+
 fn callback(value: JsValue, name: &str) -> Result<Function, String> {
     value
         .dyn_into()
@@ -100,31 +155,38 @@ fn callback_json<T: DeserializeOwned>(value: JsValue, name: &str) -> Result<T, S
     checked_json(&source)
 }
 
-async fn resolve(value: JsValue) -> Result<JsValue, String> {
-    JsFuture::from(Promise::resolve(&value))
-        .await
-        .map_err(js_message)
+async fn resolve(value: JsValue) -> Result<JsValue, JsValue> {
+    JsFuture::from(Promise::resolve(&value)).await
 }
 
-struct Driver(Function);
+type JsDiagnostic = fn(JsValue) -> String;
+
+struct Driver {
+    callback: Function,
+    diagnostic: JsDiagnostic,
+}
 
 impl Driver {
-    async fn setup(factory: &Function) -> Result<Self, String> {
-        let value = factory.call0(&JsValue::UNDEFINED).map_err(js_message)?;
-        callback(resolve(value).await?, "driver factory result").map(Self)
+    async fn setup(factory: &Function, diagnostic: JsDiagnostic) -> Result<Self, String> {
+        let value = factory.call0(&JsValue::UNDEFINED).map_err(diagnostic)?;
+        let value = resolve(value).await.map_err(diagnostic)?;
+        Ok(Self {
+            callback: callback(value, "driver factory result")?,
+            diagnostic,
+        })
     }
 }
 
 impl AsyncDriver for Driver {
     async fn drive(&mut self, command: &Value) -> Result<Observation, String> {
         let value = self
-            .0
+            .callback
             .call1(
                 &JsValue::UNDEFINED,
                 &JsValue::from_str(&command.to_string()),
             )
-            .map_err(js_message)?;
-        callback_json(resolve(value).await?, "driver")
+            .map_err(self.diagnostic)?;
+        callback_json(resolve(value).await.map_err(self.diagnostic)?, "driver")
     }
 }
 
@@ -152,9 +214,13 @@ pub async fn run_campaign_operation(
         let plan = model_callback
             .call1(&JsValue::UNDEFINED, &JsValue::from_str(&source))
             .map_err(js_message)?;
-        callback_json(resolve(plan).await?, "model")
+        callback_json(resolve(plan).await.map_err(js_message)?, "model")
     };
-    let driver = async || Driver::setup(&driver_factory).await;
+    let diagnostic: JsDiagnostic = match &request {
+        Request::ShrinkFailure { .. } | Request::ReplayFailure { .. } => detailed_js_message,
+        _ => js_message,
+    };
+    let driver = async || Driver::setup(&driver_factory, diagnostic).await;
 
     Ok(match request {
         Request::Evaluate { law, history } => {
@@ -177,7 +243,7 @@ pub async fn run_campaign_operation(
                 "mutant factory",
             )
             .map_err(|error| JsError::new(&error))?;
-            let mutant = async || Driver::setup(&mutant_factory).await;
+            let mutant = async || Driver::setup(&mutant_factory, js_message).await;
             encode_result(
                 calibrate_with_async_model(&law, &history, &witness, &model, &driver, &mutant)
                     .await,
