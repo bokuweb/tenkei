@@ -15,7 +15,8 @@ use tenkei::{
         ACTIVE_MUTATION_ENV, CALL_BUDGET_ENV, CALL_CUT_ENV, CALL_CUT_EXIT_CODE, CallBudget,
         CallCut, ProcessCallCut, RUNTIME_CAPTURE_ENV, RUNTIME_SITES_ENV,
         RUNTIME_VIOLATION_EXIT_CODE, RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence,
-        RuntimeRouteDiagnostic, call_budgets, classify_runtime, validates_call_cut,
+        RuntimeRouteDiagnostic, RuntimeRouteWork, call_budgets, classify_runtime,
+        runtime_route_work, validates_call_cut,
     },
     process::{self, Completion},
 };
@@ -146,11 +147,12 @@ struct Run {
     recorded: Recorded,
 }
 
-#[derive(Clone, Copy, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Verdict {
+pub(crate) enum Verdict {
     Passed,
     Caught,
+    Superseded,
     Survived,
     UnattributedFailure,
     InvalidCapture,
@@ -159,9 +161,9 @@ enum Verdict {
 }
 
 impl Verdict {
-    fn exit(self) -> u8 {
+    pub(crate) fn exit(self) -> u8 {
         match self {
-            Self::Passed | Self::Caught => 0,
+            Self::Passed | Self::Caught | Self::Superseded => 0,
             Self::Survived => 1,
             Self::UnattributedFailure | Self::InvalidCapture => 2,
             Self::Timeout => 3,
@@ -183,6 +185,15 @@ struct MutantReport {
     work_evidence: Vec<RuntimeRouteDiagnostic>,
     #[serde(skip_serializing_if = "Option::is_none")]
     call_cut: Option<CallCut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aggregate_cut: Option<AggregateCut>,
+}
+
+#[derive(Serialize)]
+struct AggregateCut {
+    limit: u128,
+    reached: u128,
+    routes: Vec<RuntimeRouteWork>,
 }
 
 #[derive(Serialize)]
@@ -194,6 +205,8 @@ struct Report {
     original: Option<RunReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     original_check_error: Option<OriginalCheckError>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skipped_sites: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -546,6 +559,7 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
         evidence: Vec::new(),
         work_evidence: Vec::new(),
         call_cut: None,
+        aggregate_cut: None,
     };
     report.verdict = match report.run.status {
         ProcessStatus::Timeout => Verdict::Timeout,
@@ -623,13 +637,28 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
         executable: Path::new(&options.command[0]),
         directory: None,
     };
-    campaign(
-        &output,
+    let baseline = Baselines::new(
         None,
-        options.sites,
-        None,
-        |directory, active, budgets| execute(&runner, test, directory, active, budgets),
-    )
+        [
+            execute(&runner, test, "clean".into(), None, &[])?,
+            execute(&runner, test, "clean-repeat".into(), None, &[])?,
+        ],
+    );
+    let mut mutants = Vec::new();
+    if baseline.verdict == Verdict::Passed {
+        for (index, site) in options.sites.into_iter().enumerate() {
+            let budgets = baseline.call_budgets(site);
+            let active = execute(
+                &runner,
+                test,
+                format!("mutant-{}", index + 1),
+                Some(site),
+                &budgets,
+            )?;
+            mutants.push(examine(site.into(), active, &baseline.clean));
+        }
+    }
+    baseline.publish(&output, mutants, Vec::new(), true)
 }
 
 pub(crate) struct CargoRun<'a> {
@@ -660,95 +689,321 @@ pub(crate) fn run_cargo(
     config: CargoRun<'_>,
     mut prepare: impl FnMut() -> Result<tempfile::TempDir, Box<dyn Error>>,
 ) -> Result<u8, Box<dyn Error>> {
-    if config.law.is_some() && !config.args.is_empty() {
-        return Err("named Cargo law tests do not accept adapter arguments".into());
+    let sites = config.sites;
+    let mut prepared = prepare_cargo(config, &mut prepare)?;
+    if prepared.baseline_exit() == 0 {
+        for site in sites {
+            let measured = prepared.execute_mutant(site, &mut prepare)?;
+            prepared.record(measured);
+        }
     }
-    let declared_sites = config.declared_sites.unwrap_or(config.sites).join("\n");
-    let runner = Runner {
-        args: config.args,
-        output: config.output,
-        timeout: config
-            .timeout
-            .unwrap_or(Duration::from_millis(DEFAULT_TIMEOUT_MS)),
-        declared_sites: Some(&declared_sites),
-        law: config.law,
-    };
-    let mut run_in_checkout = |executable, directory, active, budgets: &[CallBudget]| {
+    prepared.finish()
+}
+
+struct OwnedCargoRun {
+    output: PathBuf,
+    original: PathBuf,
+    instrumented: PathBuf,
+    relative_directory: PathBuf,
+    args: Vec<String>,
+    sites: Vec<String>,
+    declared_sites: String,
+    timeout: Duration,
+    law: Option<(String, String)>,
+}
+
+impl OwnedCargoRun {
+    fn invoke(
+        &self,
+        executable: &Path,
+        directory: String,
+        active: Option<&str>,
+        budgets: &[CallBudget],
+        mut prepare: impl FnMut() -> Result<tempfile::TempDir, Box<dyn Error>>,
+    ) -> Result<Run, Box<dyn Error>> {
+        let runner = Runner {
+            args: &self.args,
+            output: &self.output,
+            timeout: self.timeout,
+            declared_sites: Some(&self.declared_sites),
+            law: self.law.as_ref().map(|(id, test)| NamedLaw { id, test }),
+        };
         let checkout = prepare()?;
-        let working_directory = checkout.path().join(config.relative_directory);
+        let working_directory = checkout.path().join(&self.relative_directory);
         let test = TestCommand {
             executable,
             directory: Some(&working_directory),
         };
         execute(&runner, test, directory, active, budgets)
-    };
-    let original = run_in_checkout(config.original, "original".into(), None, &[])?;
-    campaign(
-        config.output,
-        Some(original),
-        config.sites.iter().map(String::as_str),
-        config.law,
-        |directory, active, budgets| {
-            run_in_checkout(config.instrumented, directory, active, budgets)
-        },
-    )
+    }
 }
 
-fn campaign<'a>(
-    output: &Path,
+struct Baselines {
     original: Option<Run>,
-    sites: impl IntoIterator<Item = &'a str>,
-    law: Option<NamedLaw<'_>>,
-    mut run: impl FnMut(String, Option<&'a str>, &[CallBudget]) -> Result<Run, Box<dyn Error>>,
-) -> Result<u8, Box<dyn Error>> {
-    let baseline = [
-        run("clean".into(), None, &[])?,
-        run("clean-repeat".into(), None, &[])?,
-    ];
-    let original_check_error = original.as_ref().and_then(|original| {
-        baseline
-            .iter()
-            .find_map(|clean| compare_original(original, clean))
-    });
-    let mut verdict = if original_check_error.is_some() {
-        Verdict::BaselineFailed
-    } else {
-        baseline_verdict(&baseline)
-    };
-    let mut mutants = Vec::new();
-    if verdict == Verdict::Passed {
-        for (index, site) in sites.into_iter().enumerate() {
-            let budgets = call_budgets(
-                site,
-                &baseline[0].recorded.traces,
-                &baseline[1].recorded.traces,
-            );
-            let run = run(format!("mutant-{}", index + 1), Some(site), &budgets)?;
-            mutants.push(examine(site.into(), run, &baseline));
+    clean: [Run; 2],
+    original_check_error: Option<OriginalCheckError>,
+    verdict: Verdict,
+}
+
+impl Baselines {
+    fn new(original: Option<Run>, clean: [Run; 2]) -> Self {
+        let original_check_error = original
+            .as_ref()
+            .and_then(|original| clean.iter().find_map(|run| compare_original(original, run)));
+        let verdict = if original_check_error.is_some() {
+            Verdict::BaselineFailed
+        } else {
+            baseline_verdict(&clean)
+        };
+        Self {
+            original,
+            clean,
+            original_check_error,
+            verdict,
         }
-        if let Some(worst) = mutants.iter().max_by_key(|mutant| mutant.verdict.exit())
-            && worst.verdict != Verdict::Caught
+    }
+
+    fn call_budgets(&self, site: &str) -> Vec<CallBudget> {
+        call_budgets(
+            site,
+            &self.clean[0].recorded.traces,
+            &self.clean[1].recorded.traces,
+        )
+    }
+
+    fn publish(
+        self,
+        output: &Path,
+        mutants: Vec<MutantReport>,
+        skipped_sites: Vec<String>,
+        print: bool,
+    ) -> Result<u8, Box<dyn Error>> {
+        let mut verdict = self.verdict;
+        if verdict == Verdict::Passed
+            && let Some(worst) = mutants.iter().max_by_key(|mutant| mutant.verdict.exit())
+            && worst.verdict.exit() > 0
         {
             verdict = worst.verdict;
         }
+        let report = Report {
+            verdict,
+            baseline: self.clean.map(|run| run.report),
+            mutants,
+            original: self.original.map(|run| run.report),
+            original_check_error: self.original_check_error,
+            skipped_sites,
+        };
+        let encoded = serde_json::to_string_pretty(&report)?;
+        let mut saved = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(output.join("report.json"))?;
+        writeln!(saved, "{encoded}")?;
+        if print {
+            println!("{encoded}");
+        }
+        Ok(verdict.exit())
     }
-    let report = Report {
-        verdict,
-        baseline: baseline.map(|run| run.report),
-        mutants,
-        original: original.map(|run| run.report),
-        original_check_error,
+}
+
+pub(crate) struct PreparedCargo {
+    config: OwnedCargoRun,
+    baseline: Baselines,
+    launched: BTreeSet<String>,
+    mutants: Vec<MutantReport>,
+}
+
+pub(crate) fn prepare_cargo(
+    config: CargoRun<'_>,
+    mut prepare: impl FnMut() -> Result<tempfile::TempDir, Box<dyn Error>>,
+) -> Result<PreparedCargo, Box<dyn Error>> {
+    if config.law.is_some() && !config.args.is_empty() {
+        return Err("named Cargo law tests do not accept adapter arguments".into());
+    }
+    let config = OwnedCargoRun {
+        output: config.output.to_owned(),
+        original: config.original.to_owned(),
+        instrumented: config.instrumented.to_owned(),
+        relative_directory: config.relative_directory.to_owned(),
+        args: config.args.to_vec(),
+        sites: config.sites.to_vec(),
+        declared_sites: config.declared_sites.unwrap_or(config.sites).join("\n"),
+        timeout: config
+            .timeout
+            .unwrap_or(Duration::from_millis(DEFAULT_TIMEOUT_MS)),
+        law: config
+            .law
+            .map(|law| (law.id.to_owned(), law.test.to_owned())),
     };
-    let encoded = serde_json::to_string_pretty(&report)?;
-    let mut saved = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(output.join("report.json"))?;
-    writeln!(saved, "{encoded}")?;
-    if law.is_none() {
-        println!("{encoded}");
+    let original = config.invoke(&config.original, "original".into(), None, &[], &mut prepare)?;
+    let baseline = Baselines::new(
+        Some(original),
+        [
+            config.invoke(
+                &config.instrumented,
+                "clean".into(),
+                None,
+                &[],
+                &mut prepare,
+            )?,
+            config.invoke(
+                &config.instrumented,
+                "clean-repeat".into(),
+                None,
+                &[],
+                &mut prepare,
+            )?,
+        ],
+    );
+    Ok(PreparedCargo {
+        config,
+        baseline,
+        launched: BTreeSet::new(),
+        mutants: Vec::new(),
+    })
+}
+
+impl PreparedCargo {
+    pub(crate) fn baseline_exit(&self) -> u8 {
+        self.baseline.verdict.exit()
     }
-    Ok(verdict.exit())
+
+    pub(crate) fn clean_call_max(&self) -> u128 {
+        self.baseline
+            .clean
+            .iter()
+            .filter(|run| terminal_capture(&run.report))
+            .map(|run| {
+                run.recorded
+                    .traces
+                    .values()
+                    .flat_map(|row| row.sites.values())
+                    .map(|count| u128::from(count.evaluations))
+                    .sum()
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn execute_mutant(
+        &mut self,
+        site: &str,
+        prepare: impl FnMut() -> Result<tempfile::TempDir, Box<dyn Error>>,
+    ) -> Result<MeasuredMutant, Box<dyn Error>> {
+        if self.baseline.verdict != Verdict::Passed {
+            return Err("cannot run a mutation against a failing baseline".into());
+        }
+        if !self.config.sites.iter().any(|assigned| assigned == site)
+            || self.launched.contains(site)
+        {
+            return Err(format!("cannot launch unassigned or repeated mutation {site:?}").into());
+        }
+        let budgets = self.baseline.call_budgets(site);
+        let active = self.config.invoke(
+            &self.config.instrumented,
+            format!("mutant-{}", self.launched.len() + 1),
+            Some(site),
+            &budgets,
+            prepare,
+        )?;
+        self.launched.insert(site.to_owned());
+        let counted_work = if terminal_capture(&active.report) || active.recorded.call_cut.is_some()
+        {
+            runtime_route_work(
+                site,
+                &self.baseline.clean[0].recorded.traces,
+                &self.baseline.clean[1].recorded.traces,
+                &active.recorded.traces,
+            )
+        } else {
+            Vec::new()
+        };
+        let infected_work = counted_work.iter().any(|row| {
+            active
+                .recorded
+                .traces
+                .get(&row.key)
+                .and_then(|trace| trace.sites.get(site))
+                .is_some_and(|count| count.infections > 0)
+        });
+        Ok(MeasuredMutant {
+            report: examine(site.to_owned(), active, &self.baseline.clean),
+            counted_work,
+            infected_work,
+        })
+    }
+
+    pub(crate) fn record(&mut self, measured: MeasuredMutant) {
+        self.mutants.push(measured.report);
+    }
+
+    pub(crate) fn finish(self) -> Result<u8, Box<dyn Error>> {
+        let skipped_sites = if self.baseline.verdict == Verdict::Passed {
+            self.config
+                .sites
+                .into_iter()
+                .filter(|site| !self.launched.contains(site))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        self.baseline.publish(
+            &self.config.output,
+            self.mutants,
+            skipped_sites,
+            self.config.law.is_none(),
+        )
+    }
+}
+
+fn terminal_capture(report: &RunReport) -> bool {
+    report.capture_error.is_none() && (report.passed() || report.behavior_failed())
+}
+
+pub(crate) struct MeasuredMutant {
+    report: MutantReport,
+    counted_work: Vec<RuntimeRouteWork>,
+    infected_work: bool,
+}
+
+impl MeasuredMutant {
+    pub(crate) fn outcome(&self) -> Verdict {
+        self.report.verdict
+    }
+
+    pub(crate) fn is_call_cut(&self) -> bool {
+        self.report.call_cut.is_some()
+    }
+
+    pub(crate) fn is_behavior_catch(&self) -> bool {
+        self.report.verdict == Verdict::Caught && !self.report.evidence.is_empty()
+    }
+
+    pub(crate) fn counted_work(&self) -> &[RuntimeRouteWork] {
+        &self.counted_work
+    }
+
+    pub(crate) fn infected_work(&self) -> bool {
+        self.infected_work
+    }
+
+    pub(crate) fn discard_ordinary_verdict(&mut self) {
+        self.report.verdict = Verdict::Superseded;
+        self.report.diagnostic = None;
+        self.report.evidence.clear();
+        self.report.work_evidence.clear();
+        self.report.call_cut = None;
+    }
+
+    pub(crate) fn mark_aggregate_cut(&mut self, limit: u128, reached: u128) {
+        self.discard_ordinary_verdict();
+        self.report.verdict = Verdict::Caught;
+        self.report.aggregate_cut = Some(AggregateCut {
+            limit,
+            reached,
+            routes: self.counted_work.clone(),
+        });
+    }
 }
 
 #[cfg(test)]
@@ -875,20 +1130,27 @@ mod tests {
             return;
         }
         let mut switch = MutationSwitch::from_environment().unwrap();
-        let value = switch.choose("comparison", true, false);
         let route = HistoryRoute::Constructed {
             name: "fixed".into(),
         };
-        let key = ObservationRoute {
-            law: if !value && mode == "wrong-trace" {
-                "other"
-            } else {
-                "named"
-            }
-            .into(),
+        let mut key = ObservationRoute {
+            law: "named".into(),
             test: NAMED_TEST.into(),
             route: route.clone(),
         };
+        if mode == "aggregate" {
+            let budget = env::var_os(CALL_BUDGET_ENV).map(|path| {
+                let mut budgets: Vec<CallBudget> =
+                    serde_json::from_reader(File::open(path).unwrap()).unwrap();
+                assert_eq!(budgets.len(), 1);
+                budgets.pop().unwrap()
+            });
+            switch.enable_call_budget(key.clone(), budget).unwrap();
+        }
+        let value = switch.choose("comparison", true, false);
+        if !value && mode == "wrong-trace" {
+            key.law = "other".into();
+        }
         switch
             .evidence(ObservationEvidence::new(key, &[json!(value)]).unwrap())
             .append_to_capture()
@@ -985,6 +1247,68 @@ mod tests {
                     assert_eq!(mutant["verdict"], verdict);
                     assert!(mutant.get("evidence").is_none());
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn phased_cargo_can_replace_an_ordinary_catch_and_report_unrun_sites() {
+        let scratch = tempfile::tempdir().unwrap();
+        let binary = env::current_exe().unwrap();
+        for mark_cut in [false, true] {
+            let output = scratch.path().join(mark_cut.to_string());
+            fs::create_dir(&output).unwrap();
+            let checkout = || {
+                let checkout = tempfile::tempdir_in(scratch.path())?;
+                fs::write(checkout.path().join("named-fixture.txt"), "aggregate")?;
+                Ok(checkout)
+            };
+            let mut prepared = prepare_cargo(
+                CargoRun {
+                    output: &output,
+                    original: &binary,
+                    instrumented: &binary,
+                    relative_directory: Path::new(""),
+                    args: &[],
+                    sites: &["comparison".into(), "unscheduled".into()],
+                    declared_sites: None,
+                    timeout: None,
+                    law: Some(NamedLaw {
+                        id: "named",
+                        test: NAMED_TEST,
+                    }),
+                },
+                checkout,
+            )
+            .unwrap();
+            assert_eq!(prepared.baseline_exit(), 0);
+            assert_eq!(prepared.clean_call_max(), 1);
+            let mut measured = prepared.execute_mutant("comparison", checkout).unwrap();
+            assert_eq!(measured.outcome(), Verdict::Caught);
+            assert!(!measured.is_call_cut());
+            assert!(measured.infected_work());
+            assert_eq!(measured.counted_work()[0].calls, 1);
+            if mark_cut {
+                measured.mark_aggregate_cut(100_000, 100_001);
+            } else {
+                measured.discard_ordinary_verdict();
+            }
+            prepared.record(measured);
+            assert_eq!(prepared.finish().unwrap(), 0);
+            let report: Value =
+                serde_json::from_reader(File::open(output.join("report.json")).unwrap()).unwrap();
+            assert_eq!(report["skipped_sites"], json!(["unscheduled"]));
+            assert_eq!(report["verdict"], "passed");
+            let mutant = &report["mutants"][0];
+            assert!(mutant.get("evidence").is_none());
+            if mark_cut {
+                assert_eq!(mutant["verdict"], "caught");
+                assert_eq!(mutant["aggregate_cut"]["limit"], 100_000);
+                assert_eq!(mutant["aggregate_cut"]["reached"], 100_001);
+                assert_eq!(mutant["aggregate_cut"]["routes"][0]["calls"], 1);
+            } else {
+                assert_eq!(mutant["verdict"], "superseded");
+                assert!(mutant.get("aggregate_cut").is_none());
             }
         }
     }

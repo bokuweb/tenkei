@@ -27,6 +27,7 @@ replay_both() {
 
 replay_both "$fixture"
 node examples/todo-call-budget.ts "$wasm_dir" > "$scratch/runtime-call-wasm-pure.json"
+node examples/todo-aggregate-work.ts "$wasm_dir"
 (
   unset TENKEI_TODO_PATH TENKEI_TODO_PROPERTY TENKEI_TODO_UNIT
   TENKEI_TODO_SEED=7 TENKEI_TODO_RUNS_MULTIPLIER=2 "$binary" --sample

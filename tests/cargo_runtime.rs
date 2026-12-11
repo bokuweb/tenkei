@@ -409,3 +409,271 @@ mod routes {
     );
     assert!(!output_dir.join("target-2").exists());
 }
+
+#[test]
+fn accounts_for_shared_mutant_work_in_owner_order_before_accepting_ordinary_verdicts() {
+    let fixture = tempfile::tempdir().unwrap();
+    let checkout = fixture.path();
+    let tenkei = json!(env!("CARGO_MANIFEST_DIR"));
+    write(
+        checkout,
+        "Cargo.toml",
+        &format!(
+            "[package]\nname = \"aggregate-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
+             [dependencies]\ntenkei = {{ path = {tenkei} }}\n"
+        ),
+    );
+    write(
+        checkout,
+        "src/lib.rs",
+        r#"pub fn above(value: u64, driver: impl FnOnce() -> bool) -> bool {
+    if value != 0 { driver() } else { true }
+}
+pub fn equal(value: u64, driver: impl FnOnce() -> bool) -> bool {
+    if value != 0 { driver() } else { true }
+}
+pub fn early(value: u64, driver: impl FnOnce() -> bool) -> bool {
+    if value != 0 { driver() } else { true }
+}
+pub fn guarded(value: u64, driver: impl FnOnce() -> bool) -> bool {
+    if value != 0 { driver() } else { true }
+}
+"#,
+    );
+    write(
+        checkout,
+        "tests/common/mod.rs",
+        r#"use tenkei::{
+    evidence::{EvidenceKind, LawEvidence, ObservationEvidence, ObservationRoute, RoutedLawEvidence},
+    mutation::{Comparison, MutationSwitch, compare_scoped, with_bounded_mutation_switch},
+    registry::HistoryRoute,
+};
+
+pub fn driver(ticks: u64, result: bool) -> bool {
+    for tick in 0..ticks {
+        std::hint::black_box(compare_scoped("fixture.tick", Comparison::Equal, tick, tick));
+    }
+    result
+}
+
+pub fn check(law: &str, test: &str, run: impl FnOnce() -> bool) {
+    let mut switch = MutationSwitch::from_environment().unwrap();
+    switch.declare("fixture.tick");
+    let route = HistoryRoute::FixedHistory { id: "aggregate".into() };
+    let key = ObservationRoute { law: law.into(), test: test.into(), route: route.clone() };
+    let (observed, switch) = with_bounded_mutation_switch(switch, &key, run).unwrap();
+    switch.evidence(ObservationEvidence::new(key, &[observed.into()]).unwrap())
+        .append_to_capture().unwrap();
+    if !observed {
+        eprintln!("{}", RoutedLawEvidence {
+            test: test.into(), route, kind: EvidenceKind::Behavior,
+            witness: LawEvidence { law: law.into(), checkpoint: "decision".into(), path: "/status".into() },
+        });
+        assert!(observed);
+    }
+}
+"#,
+    );
+    for (owner, cases) in [
+        (
+            "a",
+            [
+                ("above", 49_999, true),
+                ("equal", 49_999, true),
+                ("early", 1, false),
+                ("guarded", 50_000, true),
+            ],
+        ),
+        (
+            "b",
+            [
+                ("above", 50_000, false),
+                ("equal", 49_999, false),
+                ("early", 1, false),
+                ("guarded", 50_000, true),
+            ],
+        ),
+    ] {
+        let mut source = String::from("mod common;\n");
+        for (gate, ticks, result) in cases {
+            use std::fmt::Write;
+            writeln!(
+                &mut source,
+                r#"tenkei::oracle_test! {{
+    id: "aggregate.{owner}.{gate}",
+    statement: "A shared mutant obeys its owners' work bound",
+    authority: "The unmutated gate",
+    limits: "A fixed synchronous history",
+    owns: ["src/lib.rs#{gate}"],
+    fn checks_{gate}() {{
+        common::check("aggregate.{owner}.{gate}", "checks_{gate}", || {{
+            aggregate_fixture::{gate}(0, || common::driver({ticks}, {result}))
+        }});
+    }}
+}}"#,
+            )
+            .unwrap();
+        }
+        if owner == "a" {
+            source.push_str(
+                r#"tenkei::oracle_test! {
+    id: "aggregate.a.later",
+    statement: "A later case in the same owner can also exercise the gate",
+    authority: "The unmutated gate",
+    limits: "A fixed synchronous history",
+    owns: ["src/lib.rs#early"],
+    fn checks_later() {
+        common::check("aggregate.a.later", "checks_later", || {
+            aggregate_fixture::early(0, || common::driver(1, false))
+        });
+    }
+}
+"#,
+            );
+        }
+        write(checkout, &format!("tests/owner_{owner}.rs"), &source);
+    }
+    write(
+        checkout,
+        "tests/owner_c.rs",
+        r#"mod common;
+tenkei::oracle_test! {
+    id: "aggregate.c.failing",
+    statement: "The original fails after making known calls",
+    authority: "The unmutated gate",
+    limits: "A fixed synchronous history",
+    owns: ["src/lib.rs#guarded"],
+    fn checks_failing() {
+        common::check("aggregate.c.failing", "checks_failing", || {
+            let _ = common::driver(15_000, true);
+            let _ = aggregate_fixture::guarded(0, || true);
+            false
+        });
+    }
+}
+"#,
+    );
+    successful(
+        Command::new("cargo")
+            .current_dir(checkout)
+            .args(["generate-lockfile", "--offline"]),
+    );
+    successful(
+        Command::new("git")
+            .current_dir(checkout)
+            .args(["init", "--quiet"]),
+    );
+    successful(Command::new("git").current_dir(checkout).args(["add", "."]));
+    successful(
+        Command::new("git")
+            .current_dir(checkout)
+            .args([
+                "-c",
+                "user.name=Tenkei",
+                "-c",
+                "user.email=tenkei@example.test",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(["commit", "--quiet", "-m", "aggregate work fixture"]),
+    );
+    let output_dir = checkout.join("output");
+    let result = Command::new(env!("CARGO_BIN_EXE_tenkei"))
+        .current_dir(checkout)
+        .args([
+            "cargo-runtime-gap",
+            "--package",
+            "aggregate-fixture",
+            "--discover-laws",
+            "--timeout-ms",
+            "5000",
+            "--output",
+        ])
+        .arg(&output_dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        result.status.code(),
+        Some(4),
+        "{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr),
+    );
+    let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let laws = report["laws"].as_array().unwrap();
+    let law = |id: &str| laws.iter().find(|law| law["law"] == id).unwrap();
+    let report_of = |id: &str| {
+        let directory = law(id)["directory"].as_str().unwrap();
+        let bytes = fs::read(output_dir.join(directory).join("report.json")).unwrap();
+        serde_json::from_slice::<Value>(&bytes).unwrap()
+    };
+    let mutants = report["mutations"].as_array().unwrap();
+    let mutation_of = |id: &str| {
+        let site = &law(id)["sites"][0];
+        mutants
+            .iter()
+            .find(|mutation| &mutation["site"] == site)
+            .unwrap()
+    };
+
+    let above = mutation_of("aggregate.b.above");
+    assert_eq!(above["exit_code"], 0);
+    assert_eq!(above["work"]["limit"], 100_000);
+    assert_eq!(above["work"]["observed"], 100_001);
+    assert_eq!(above["work"]["cut_at"], "tests/owner_b.rs");
+    let above_report = report_of("aggregate.b.above");
+    let above_run = &above_report["mutants"][0];
+    assert_eq!(above_run["run"]["test_completion"], "failed");
+    assert_eq!(above_run["verdict"], "caught");
+    assert_eq!(
+        above_run["aggregate_cut"],
+        json!({
+            "limit": 100_000,
+            "reached": 100_001,
+            "routes": [{
+                "key": {
+                    "law": "aggregate.b.above",
+                    "test": "checks_above",
+                    "route": {"kind": "fixed_history", "id": "aggregate"},
+                },
+                "calls": 50_001,
+            }],
+        })
+    );
+    assert!(above_run.get("evidence").is_none());
+
+    let equal = mutation_of("aggregate.b.equal");
+    assert_eq!(equal["exit_code"], 0);
+    assert_eq!(equal["work"]["observed"], 100_000);
+    assert!(equal["work"].get("cut_at").is_none());
+    let equal_report = report_of("aggregate.b.equal");
+    let equal_run = &equal_report["mutants"][0];
+    assert!(equal_run.get("aggregate_cut").is_none());
+    assert_eq!(
+        equal_run["evidence"][0]["witness"]["checkpoint"],
+        "decision"
+    );
+
+    let early = mutation_of("aggregate.a.early");
+    assert_eq!(early["exit_code"], 0);
+    assert_eq!(early["work"]["observed"], 2);
+    let early_report = report_of("aggregate.b.early");
+    assert!(early_report["mutants"].as_array().unwrap().is_empty());
+    assert_eq!(
+        early_report["skipped_sites"],
+        law("aggregate.b.early")["sites"]
+    );
+    assert_eq!(
+        report_of("aggregate.a.later")["skipped_sites"],
+        law("aggregate.a.later")["sites"]
+    );
+
+    let guarded = mutation_of("aggregate.b.guarded");
+    assert_eq!(guarded["work"]["limit"], 150_030);
+    assert_eq!(guarded["work"]["observed"], 100_002);
+    assert!(guarded["work"].get("cut_at").is_none());
+    assert_eq!(guarded["exit_code"], 1);
+    let failing = report_of("aggregate.c.failing");
+    assert_eq!(failing["verdict"], "baseline_failed");
+    assert!(failing["mutants"].as_array().unwrap().is_empty());
+}

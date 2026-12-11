@@ -571,6 +571,23 @@ target/debug/tenkei runtime-gap --site todo.replay.advance --output target/todo-
   node examples/todo-call-budget.ts target/tenkei-wasm --runtime-gap
 ```
 
+### 複数の法則の比較回数を合算する
+
+`cargo-runtime-gap --discover-laws` では、同じ変異を担当する法則を登録ファイル順に実行します。上限は、担当ファイルごとに未変異実行で観測したテストの最大比較回数を合算し、その10倍と10万回の大きい方です。未変異実行2回の観測と回数が一致した同期経路について、変異実行で完了した比較を合算します。
+
+合計が上限と一致する場合は通常どおり判定します。上限を超え、計測した比較で変異の作用を確認できた場合は、超えたファイルの通常判定を処理量上限による検出に置き換えます。先に検出が成立したファイルがあれば、後続のファイルは実行しません。実時間のタイムアウトは合算の対象外です。
+
+`laws.json` の `mutations[].work` に上限、実測値、超えた登録ファイルが残ります。法則ごとの `report.json` には、該当する場合に `aggregate_cut` または `skipped_sites` が記録されます。
+
+TypeScript からも、Wasm の `runtimeRouteWork` で集計対象の経路を取り出し、`createAggregateWork` でファイル順の合計を検証できます。以下の例は Todo の同じ Quint ITF を二つの法則で再生します。それぞれの実行は10万回以内に終了し、合計が10万1回になった二つ目の法則で上限を超えます。
+
+```sh
+./scripts/build-wasm.sh
+node examples/todo-aggregate-work.ts target/tenkei-wasm
+```
+
+[TypeScript の集計例](examples/todo-aggregate-work.ts)
+
 ### Rust の法則とモデルを静的に検査する
 
 ```sh

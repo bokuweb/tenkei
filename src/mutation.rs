@@ -4,12 +4,14 @@ use std::{cmp::Ordering, collections::BTreeMap, io};
 
 use serde::{Deserialize, Serialize};
 
+mod aggregate_work;
 mod call_budget;
 mod classification;
 mod scoped;
 
 use crate::evidence::ObservationRoute;
 
+pub use aggregate_work::{AggregateWork, RuntimeRouteWork, runtime_route_work};
 pub use call_budget::{CallBudget, CallCut, ProcessCallCut, call_budgets, validates_call_cut};
 pub use classification::{
     RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence, RuntimeRouteDiagnostic,

@@ -13,9 +13,12 @@ import {
   RuntimeCallCut,
   calibrateRuntimeCallBudgets,
   classifyRuntimeEvidence,
+  createAggregateWork,
   createMutationSwitch,
+  runtimeRouteWork,
   validateRuntimeCallCut,
 } from "./mutation.ts";
+import type { RuntimeEvidence } from "./mutation.ts";
 
 const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
 const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
@@ -191,5 +194,68 @@ test("Wasm blocks the first over-budget comparison and preserves its exact route
       /safe integers/);
   } finally {
     active.free();
+  }
+});
+
+test("Wasm charges aggregate work from exact, stable opted-in routes", () => {
+  const site = "todo.scan.stop";
+  const key: ObservationRoute = {
+    law: "todo.scan_terminates",
+    test: "runtime-aggregate-work",
+    route: { kind: "fixed_history", id: "todo-lifecycle" },
+  };
+  const capture = (active: string | undefined, optedIn: boolean): RuntimeEvidence[] => {
+    const runtime = createMutationSwitch(wasm, active);
+    try {
+      if (optedIn) runtime.enableCallBudget(key);
+      runtime.choose(site, true, false);
+      runtime.choose("visit", false, false);
+      const observation = encodeObservationEvidence(wasm, key, [{ status: "duplicate" }]);
+      return [JSON.parse(runtime.evidence(observation))];
+    } finally {
+      runtime.free();
+    }
+  };
+  const first = capture(undefined, true);
+  const repeat = capture(undefined, true);
+  const active = capture(site, true);
+  assert.deepEqual(runtimeRouteWork(wasm, site, first, repeat, active), [{ key, calls: 2n }]);
+  assert.deepEqual(runtimeRouteWork(wasm, site, first, capture(undefined, false), active), []);
+  assert.deepEqual(runtimeRouteWork(wasm, "other", first, repeat, active), []);
+  assert.deepEqual(runtimeRouteWork(wasm, site, first, repeat, capture(site, false)), []);
+  const unstable = structuredClone(repeat);
+  unstable[0].sites.visit.evaluations++;
+  assert.deepEqual(runtimeRouteWork(wasm, site, first, unstable, active), []);
+
+  active[0].sites.visit.evaluations = Number.MAX_SAFE_INTEGER;
+  assert.deepEqual(runtimeRouteWork(wasm, site, first, repeat, active), [{ key, calls: 9_007_199_254_740_992n }]);
+  active[0].sites.visit.evaluations++;
+  assert.throws(() => runtimeRouteWork(wasm, site, first, repeat, active), /safe integers/);
+});
+
+test("Wasm aggregate work crosses strictly and retains the first crossing in bigint", () => {
+  const work = createAggregateWork(wasm, [4n, 1n]);
+  try {
+    assert.equal(work.limit, 100_000n);
+    assert.equal(work.counted, 0n);
+    assert.equal(work.charge(50_000n), false);
+    assert.equal(work.charge(50_000n), false);
+    assert.equal(work.counted, 100_000n);
+    assert.equal(work.charge(1n), true);
+    assert.equal(work.charge(10n), false);
+    assert.equal(work.counted, 100_001n);
+    assert.throws(() => work.charge(-1n), /unsigned 128-bit/);
+  } finally {
+    work.free();
+  }
+
+  const wide = createAggregateWork(wasm, [1n << 100n]);
+  try {
+    assert.equal(wide.limit, 10n << 100n);
+    assert.equal(wide.charge(wide.limit - 1n), false);
+    assert.equal(wide.charge(2n), true);
+    assert.equal(wide.counted, (10n << 100n) + 1n);
+  } finally {
+    wide.free();
   }
 });

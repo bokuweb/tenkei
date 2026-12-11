@@ -1,10 +1,11 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 use crate::evidence::{ObservationEvidence, ObservationRoute};
 use crate::mutation::{
-    CallBudget, CallCut, Comparison, MutationSwitch as CoreSwitch, RuntimeEvidence,
-    RuntimeWorkPolicy, call_budgets, classify_runtime, index_runtime_evidence, validates_call_cut,
+    AggregateWork as CoreAggregateWork, CallBudget, CallCut, Comparison,
+    MutationSwitch as CoreSwitch, RuntimeEvidence, RuntimeWorkPolicy, call_budgets,
+    classify_runtime, index_runtime_evidence, runtime_route_work, validates_call_cut,
 };
 
 #[wasm_bindgen]
@@ -137,18 +138,18 @@ pub fn validate_runtime_call_cut(source: &str) -> Result<bool, JsError> {
     Ok(validates_call_cut(&request.cut, &request.budgets))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeEvidenceRequest {
+    site: String,
+    first: Vec<RuntimeEvidence>,
+    repeat: Vec<RuntimeEvidence>,
+    mutant: Vec<RuntimeEvidence>,
+}
+
 #[wasm_bindgen(js_name = classifyRuntimeEvidence)]
 pub fn classify_runtime_evidence(source: &str) -> Result<String, JsError> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Request {
-        site: String,
-        first: Vec<RuntimeEvidence>,
-        repeat: Vec<RuntimeEvidence>,
-        mutant: Vec<RuntimeEvidence>,
-    }
-
-    let request: Request = serde_json::from_str(source)?;
+    let request: RuntimeEvidenceRequest = serde_json::from_str(source)?;
     if request.site.trim().is_empty() {
         return Err(JsError::new("The runtime mutation site must be nonempty"));
     }
@@ -161,4 +162,62 @@ pub fn classify_runtime_evidence(source: &str) -> Result<String, JsError> {
         &repeat,
         &mutant,
     ))?)
+}
+
+#[wasm_bindgen(js_name = runtimeRouteWork)]
+pub fn completed_runtime_route_work(source: &str) -> Result<String, JsError> {
+    #[derive(Serialize)]
+    struct Work {
+        key: ObservationRoute,
+        calls: String,
+    }
+
+    let request: RuntimeEvidenceRequest = serde_json::from_str(source)?;
+    let first = index_runtime_evidence(request.first)?;
+    let repeat = index_runtime_evidence(request.repeat)?;
+    let mutant = index_runtime_evidence(request.mutant)?;
+    let rows: Vec<_> = runtime_route_work(&request.site, &first, &repeat, &mutant)
+        .into_iter()
+        .map(|row| Work {
+            key: row.key,
+            calls: row.calls.to_string(),
+        })
+        .collect();
+    Ok(serde_json::to_string(&rows)?)
+}
+
+#[wasm_bindgen]
+pub struct AggregateWork(CoreAggregateWork);
+
+fn work_count(value: &str) -> Result<u128, JsError> {
+    value
+        .parse()
+        .map_err(|_| JsError::new("Work counts must be unsigned 128-bit integers"))
+}
+
+#[wasm_bindgen]
+impl AggregateWork {
+    #[wasm_bindgen(constructor)]
+    pub fn new(clean_owner_maxima: &str) -> Result<AggregateWork, JsError> {
+        let maxima: Vec<String> = serde_json::from_str(clean_owner_maxima)?;
+        let maxima = maxima
+            .iter()
+            .map(|value| work_count(value))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self(CoreAggregateWork::from_owner_maxima(maxima)))
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn limit(&self) -> String {
+        self.0.limit().to_string()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn counted(&self) -> String {
+        self.0.counted().to_string()
+    }
+
+    pub fn charge(&mut self, calls: &str) -> Result<bool, JsError> {
+        Ok(self.0.charge(work_count(calls)?))
+    }
 }

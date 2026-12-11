@@ -198,3 +198,49 @@ export function validateRuntimeCallCut(
   budgets.forEach(checkBudgetNumbers);
   return bindings.validateRuntimeCallCut(JSON.stringify({ cut, budgets }));
 }
+
+export type RuntimeRouteWork = { key: ObservationRoute; calls: bigint };
+
+/** Find completed work on reproducible routes with stable, opted-in clean captures. */
+export function runtimeRouteWork(
+  bindings: { runtimeRouteWork(source: string): string },
+  site: string,
+  first: readonly RuntimeEvidence[],
+  repeat: readonly RuntimeEvidence[],
+  mutant: readonly RuntimeEvidence[],
+): RuntimeRouteWork[] {
+  checkEvidenceNumbers(first, repeat, mutant);
+  const rows: Array<{ key: ObservationRoute; calls: string }> = JSON.parse(
+    bindings.runtimeRouteWork(JSON.stringify({ site, first, repeat, mutant })),
+  );
+  return rows.map(({ key, calls }) => ({ key, calls: BigInt(calls) }));
+}
+
+/** Charge completed work in owner order using an exact cumulative budget. */
+export function createAggregateWork(
+  bindings: {
+    AggregateWork: new (cleanOwnerMaxima: string) => {
+      readonly limit: string;
+      readonly counted: string;
+      charge(calls: string): boolean;
+      free(): void;
+    };
+  },
+  cleanOwnerMaxima: readonly bigint[],
+) {
+  const core = new bindings.AggregateWork(JSON.stringify(cleanOwnerMaxima.map((value) => value.toString())));
+  return {
+    get limit(): bigint {
+      return BigInt(core.limit);
+    },
+    get counted(): bigint {
+      return BigInt(core.counted);
+    },
+    charge(calls: bigint): boolean {
+      return core.charge(calls.toString());
+    },
+    free(): void {
+      core.free();
+    },
+  };
+}
