@@ -94,3 +94,11 @@ test("non-integer, unsafe, sparse, and negative choices are rejected", () => {
   }
   assert.doesNotThrow(() => createQueueSchedule(wasm, [Number.MAX_SAFE_INTEGER]));
 });
+
+test("consumers may await a released rejection after draining the gates", async () => {
+  const schedule = createQueueSchedule(wasm, []);
+  const error = new Error("failed response");
+  const held = schedule.schedule(Promise.reject(error), "request");
+  assert.deepEqual(await schedule.waitIdle(1), { released: 1, stop: "idle" });
+  await assert.rejects(held.promise, (actual) => actual === error);
+});

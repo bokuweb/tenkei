@@ -74,7 +74,10 @@ export function createQueueSchedule(bindings: QueueBindings, choices: readonly n
       queue = label.split(" ", 1)[0],
     ): Scheduled<Awaited<T>> {
       const scheduled = core.schedule(queue, label, value);
-      return { promise: scheduled.promise as Promise<Awaited<T>>, cancel: () => scheduled.cancel() };
+      const promise = scheduled.promise as Promise<Awaited<T>>;
+      // Callers may drain the gates before awaiting the released responses.
+      void promise.catch(() => {});
+      return { promise, cancel: () => scheduled.cancel() };
     },
     async waitOne(): Promise<boolean> {
       return (await drive(1)).released !== 0;
