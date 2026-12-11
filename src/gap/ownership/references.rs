@@ -11,12 +11,18 @@ type Name = Vec<String>;
 
 #[derive(Clone, Default)]
 pub(super) struct Aliases {
-    names: BTreeMap<String, BTreeSet<Name>>,
-    glob: bool,
+    names: BTreeMap<String, Vec<Import>>,
+    globs: Vec<Import>,
+}
+
+#[derive(Clone)]
+pub(super) struct Import {
+    pub path: Name,
+    pub visibility: syn::Visibility,
 }
 
 impl Aliases {
-    fn add_tree(&mut self, tree: &UseTree, prefix: &[String]) {
+    fn add_tree(&mut self, tree: &UseTree, prefix: &[String], visibility: &syn::Visibility) {
         let target = |ident: &syn::Ident| {
             if ident == "self" && !prefix.is_empty() {
                 prefix.to_vec()
@@ -25,39 +31,58 @@ impl Aliases {
             }
         };
         match tree {
-            UseTree::Path(path) => self.add_tree(&path.tree, &target(&path.ident)),
+            UseTree::Path(path) => self.add_tree(&path.tree, &target(&path.ident), visibility),
             UseTree::Group(group) => {
                 for item in &group.items {
-                    self.add_tree(item, prefix);
+                    self.add_tree(item, prefix, visibility);
                 }
             }
             UseTree::Name(name) => {
                 let path = target(&name.ident);
                 if let Some(alias) = path.last() {
-                    self.names.entry(alias.clone()).or_default().insert(path);
+                    self.add_name(alias.clone(), path, visibility);
                 }
             }
-            UseTree::Rename(rename) => {
-                self.names
-                    .entry(rename.rename.unraw().to_string())
-                    .or_default()
-                    .insert(target(&rename.ident));
-            }
-            UseTree::Glob(_) => self.glob = true,
+            UseTree::Rename(rename) => self.add_name(
+                rename.rename.unraw().to_string(),
+                target(&rename.ident),
+                visibility,
+            ),
+            UseTree::Glob(_) => self.globs.push(Import {
+                path: prefix.to_vec(),
+                visibility: visibility.clone(),
+            }),
         }
+    }
+
+    fn add_name(&mut self, alias: String, path: Name, visibility: &syn::Visibility) {
+        self.names.entry(alias).or_default().push(Import {
+            path,
+            visibility: visibility.clone(),
+        });
+    }
+
+    pub(super) fn named(&self, alias: &str) -> &[Import] {
+        self.names.get(alias).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn globs(&self) -> &[Import] {
+        &self.globs
     }
 
     fn add_use(&mut self, item: &syn::ItemUse) {
         if item.leading_colon.is_some() {
-            self.add_tree(&item.tree, &["::".into()]);
+            self.add_tree(&item.tree, &["::".into()], &item.vis);
         } else {
-            self.add_tree(&item.tree, &[]);
+            self.add_tree(&item.tree, &[], &item.vis);
         }
     }
 
     pub(super) fn unique(&self, alias: &str) -> Option<&[String]> {
-        let names = self.names.get(alias)?;
-        (names.len() == 1).then(|| names.first().expect("one alias").as_slice())
+        let (first, rest) = self.named(alias).split_first()?;
+        rest.iter()
+            .all(|alias| alias.path == first.path)
+            .then_some(first.path.as_slice())
     }
 
     fn contains(&self, alias: &str) -> bool {
@@ -163,9 +188,19 @@ pub(super) struct FunctionFacts {
     pub result: Option<TypeFact>,
 }
 
-enum Namespace {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Namespace {
     Value,
     Type,
+}
+
+impl Namespace {
+    pub(super) fn other(self) -> Self {
+        match self {
+            Self::Value => Self::Type,
+            Self::Type => Self::Value,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -426,7 +461,7 @@ impl References<'_> {
             }
             // A glob in a block can introduce a binding which shadows an
             // enclosing name. Without resolving it, do not guess that name.
-            if scope.imports.glob {
+            if !scope.imports.globs.is_empty() {
                 return None;
             }
         }

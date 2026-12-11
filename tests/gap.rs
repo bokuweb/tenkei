@@ -894,6 +894,86 @@ fn function_ownership_stops_at_ambiguous_transitive_definitions() {
 }
 
 #[test]
+fn ownership_follows_glob_reexports_in_the_value_and_type_namespaces() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    fs::write(
+        repo.join("src/lib.rs"),
+        "pub(crate) mod model; mod bridge { pub(crate) use crate::model as inner; } mod exported { pub use crate::bridge::inner::*; } use crate::{exported::*, model::*};\nfn entry(store: &Store) -> bool { helper() && store.read() }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/model.rs"),
+        "pub struct Store;\nimpl Store {\npub fn read(&self) -> bool { true } }\npub fn helper() -> bool { true }\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    let check = report(run_owned(&fixture.0, "glob-reexports", "whole", &[]), 0);
+    assert_eq!(fixture.runs(), ["2 3 4"]);
+    assert_eq!(check["planned_mutants"], 3);
+}
+
+#[test]
+fn ownership_avoids_ambiguous_globs_and_preserves_explicit_precedence() {
+    for (label, uses, expected) in [
+        (
+            "glob-ambiguous",
+            "use crate::model::*; #[cfg(any())] use crate::rival::*;",
+            "2",
+        ),
+        (
+            "glob-unknown",
+            "use crate::model::*; use ::std::cmp::*;",
+            "2",
+        ),
+        (
+            "glob-explicit",
+            "use crate::model::helper; use ::std::cmp::*;",
+            "2 3",
+        ),
+    ] {
+        let fixture = MutantCacheFixture::new();
+        let repo = &fixture.0.repo;
+        fs::write(
+            repo.join("src/lib.rs"),
+            format!(
+                "mod model; mod rival {{ pub fn helper() -> bool {{ false }} }} {uses}\nfn entry() -> bool {{ helper() }}\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            repo.join("src/model.rs"),
+            "\n\npub fn helper() -> bool { true }\npub fn unused() -> bool { false }\n",
+        )
+        .unwrap();
+        set_ownership(&fixture, &["src/lib.rs#entry"]);
+        report(run_owned(&fixture.0, label, "whole", &[]), 0);
+        assert_eq!(fixture.runs(), [expected], "{label}");
+    }
+}
+
+#[test]
+fn ownership_respects_import_visibility_after_a_glob_reexport() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    fs::write(
+        repo.join("src/model.rs"),
+        "\n\npub fn helper() -> bool { true }\npub fn unused() -> bool { false }\n",
+    )
+    .unwrap();
+    // A private explicit import shadows a public glob re-export of the same
+    // name. The other public module remains the only visible candidate.
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model; mod public { pub use crate::model::helper; } mod rival { pub use crate::model::unused as helper; } mod inner { pub use crate::rival::*; use crate::model::helper; } use crate::{public::*, inner::*};\nfn entry() -> bool { helper() }\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    report(run_owned(&fixture.0, "glob-visibility", "whole", &[]), 0);
+    assert_eq!(fixture.runs(), ["2 3"]);
+}
+
+#[test]
 fn typed_ownership_resolves_imported_nominal_receivers_and_module_type_aliases() {
     let fixture = MutantCacheFixture::new();
     let repo = &fixture.0.repo;

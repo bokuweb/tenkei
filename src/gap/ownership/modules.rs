@@ -15,8 +15,8 @@ use syn::{
 use super::{
     Failure, Ownership, PackageInputs, ResolvedOwnership, SourceSnapshot, Span, WorkspaceInputs,
     references::{
-        Aliases, ReceiverMode, Reference, TypeFact, explicit_receiver, imports, lifetime_arguments,
-        named_type, references,
+        Aliases, Import, Namespace, ReceiverMode, Reference, TypeFact, explicit_receiver, imports,
+        lifetime_arguments, named_type, references,
     },
 };
 use crate::gap::Position;
@@ -413,11 +413,48 @@ struct ResolvedType {
 struct Crate {
     files: BTreeSet<String>,
     modules: BTreeMap<Name, Vec<Aliases>>,
+    members: BTreeMap<(Name, Namespace), Vec<Option<Name>>>,
     definitions: BTreeMap<Name, Vec<usize>>,
     typed_methods: BTreeMap<Name, Vec<usize>>,
     types: BTreeMap<Name, Vec<TypeDeclaration>>,
     units: Vec<Unit>,
 }
+
+struct Binding {
+    path: Name,
+    scope: Name,
+}
+
+enum Member {
+    Absent,
+    Found(Binding),
+    Unknown,
+}
+
+impl Member {
+    fn visible_from(self, module: &[String]) -> Self {
+        match self {
+            Self::Found(binding) if !module.starts_with(&binding.scope) => Self::Absent,
+            member => member,
+        }
+    }
+
+    fn combine(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Absent, member) | (member, Self::Absent) => member,
+            (Self::Found(first), Self::Found(second)) if first.path == second.path => {
+                Self::Found(if first.scope.len() <= second.scope.len() {
+                    first
+                } else {
+                    second
+                })
+            }
+            _ => Self::Unknown,
+        }
+    }
+}
+
+type ImportsSeen = BTreeSet<(Name, Namespace, Name)>;
 
 struct Site<'a> {
     file: &'a str,
@@ -445,6 +482,7 @@ impl Crate {
             prefix,
         };
         for item in items {
+            self.record_member(module, item);
             match item {
                 Item::Mod(nested) => {
                     if let Some((_, items)) = &nested.content {
@@ -562,6 +600,37 @@ impl Crate {
         }
     }
 
+    fn record_member(&mut self, module: &[String], item: &Item) {
+        let (name, visibility, namespaces): (_, _, &[Namespace]) = match item {
+            Item::Fn(item) => (&item.sig.ident, &item.vis, &[Namespace::Value]),
+            Item::Const(item) => (&item.ident, &item.vis, &[Namespace::Value]),
+            Item::Static(item) => (&item.ident, &item.vis, &[Namespace::Value]),
+            Item::Mod(item) => (&item.ident, &item.vis, &[Namespace::Type]),
+            Item::ExternCrate(item) => (
+                item.rename.as_ref().map_or(&item.ident, |(_, ident)| ident),
+                &item.vis,
+                &[Namespace::Type],
+            ),
+            Item::Type(item) => (&item.ident, &item.vis, &[Namespace::Type]),
+            Item::Enum(item) => (&item.ident, &item.vis, &[Namespace::Type]),
+            Item::Union(item) => (&item.ident, &item.vis, &[Namespace::Type]),
+            Item::Trait(item) => (&item.ident, &item.vis, &[Namespace::Type]),
+            Item::TraitAlias(item) => (&item.ident, &item.vis, &[Namespace::Type]),
+            Item::Struct(item) if !matches!(item.fields, syn::Fields::Named(_)) => {
+                (&item.ident, &item.vis, &[Namespace::Type, Namespace::Value])
+            }
+            Item::Struct(item) => (&item.ident, &item.vis, &[Namespace::Type]),
+            _ => return,
+        };
+        let path = [module, &[name.unraw().to_string()]].concat();
+        for &namespace in namespaces {
+            self.members
+                .entry((path.clone(), namespace))
+                .or_default()
+                .push(visible_scope(module, visibility));
+        }
+    }
+
     fn add_type(&mut self, module: &[String], ident: &syn::Ident, declaration: TypeDeclaration) {
         self.types
             .entry([module, &[ident.unraw().to_string()]].concat())
@@ -663,7 +732,12 @@ impl Crate {
                 continue;
             };
             let Some(mut owner) = self
-                .lookup_type(owner.to_vec(), ReceiverMode::Value, &mut BTreeSet::new())
+                .lookup_type(
+                    owner.to_vec(),
+                    ReceiverMode::Value,
+                    &self.units[inherent[0]].module,
+                    &mut BTreeSet::new(),
+                )
                 .filter(|owner| owner.mode == ReceiverMode::Value)
             else {
                 continue;
@@ -698,7 +772,7 @@ impl Crate {
     ) -> Option<ResolvedType> {
         match fact {
             TypeFact::Nominal { path, mode } => {
-                self.lookup_type(qualify(module, path)?, *mode, seen)
+                self.lookup_type(qualify(module, path)?, *mode, module, seen)
             }
             TypeFact::Borrow { value, mode } => {
                 let mut base = self.resolve_type(module, value, seen)?;
@@ -739,6 +813,7 @@ impl Crate {
         &self,
         path: Name,
         mode: ReceiverMode,
+        from: &[String],
         seen: &mut BTreeSet<Name>,
     ) -> Option<ResolvedType> {
         // Only aliases recurse through declarations. Returning to the same
@@ -764,8 +839,8 @@ impl Crate {
                 }),
             Some(_) => None,
             None => self
-                .redirect(&path)
-                .and_then(|next| self.lookup_type(next, mode, seen)),
+                .redirect(&path, Namespace::Type, from)
+                .and_then(|next| self.lookup_type(next, mode, from, seen)),
         };
         seen.remove(&path);
         result
@@ -778,10 +853,10 @@ impl Crate {
         seen: &mut BTreeSet<Name>,
     ) -> Option<usize> {
         let name = qualify(module, path)?;
-        self.lookup(name, seen)
+        self.lookup(name, module, seen)
     }
 
-    fn lookup(&self, name: Name, seen: &mut BTreeSet<Name>) -> Option<usize> {
+    fn lookup(&self, name: Name, from: &[String], seen: &mut BTreeSet<Name>) -> Option<usize> {
         if !seen.insert(name.clone()) {
             return None;
         }
@@ -791,26 +866,245 @@ impl Crate {
                 _ => None,
             };
         }
-        self.lookup(self.redirect(&name)?, seen)
+        self.lookup(self.redirect(&name, Namespace::Value, from)?, from, seen)
     }
 
-    fn redirect(&self, name: &[String]) -> Option<Name> {
+    fn redirect(&self, name: &[String], namespace: Namespace, from: &[String]) -> Option<Name> {
         // A qualified path can cross a re-export before its final component.
         for split in (0..name.len()).rev() {
-            let Some(aliases) = self.modules.get(&name[..split]).and_then(|definitions| {
-                match definitions.as_slice() {
-                    [aliases] => Some(aliases),
-                    _ => None,
-                }
-            }) else {
+            let module = &name[..split];
+            let Some(aliases) = self.modules.get(module) else {
                 continue;
             };
-            let Some(target) = aliases.unique(&name[split]) else {
-                continue;
+            let [aliases] = aliases.as_slice() else {
+                return None;
             };
-            return qualify(&name[..split], &[target, &name[split + 1..]].concat());
+            let member = &name[split];
+            let rest = &name[split + 1..];
+            if aliases.globs().is_empty() {
+                let target = aliases.unique(member)?;
+                return qualify(module, &[target, rest].concat());
+            }
+            let member_namespace = if rest.is_empty() {
+                namespace
+            } else {
+                Namespace::Type
+            };
+            let Member::Found(binding) =
+                self.glob_member(module, member, member_namespace, from, &mut BTreeSet::new())
+            else {
+                return None;
+            };
+            if !rest.is_empty() && self.modules.contains_key(&binding.path) {
+                return self.resolve_glob_suffix(from, &binding.path, rest, namespace);
+            }
+            return Some([binding.path.as_slice(), rest].concat());
         }
         None
+    }
+
+    fn resolve_glob_suffix(
+        &self,
+        from: &[String],
+        module: &[String],
+        path: &[String],
+        namespace: Namespace,
+    ) -> Option<Name> {
+        let mut seen = BTreeSet::new();
+        if let Member::Found(target) = self.import_path(from, module, path, namespace, &mut seen) {
+            return Some(target.path);
+        }
+        if namespace != Namespace::Value {
+            return None;
+        }
+        let (method, owner) = path.split_last()?;
+        let Member::Found(mut binding) =
+            self.import_path(from, module, owner, Namespace::Type, &mut seen)
+        else {
+            return None;
+        };
+        binding.path.push(method.clone());
+        let [target] = self.definitions.get(&binding.path)?.as_slice() else {
+            return None;
+        };
+        self.units[*target]
+            .method
+            .as_ref()?
+            .visible_from(from)
+            .then_some(binding.path)
+    }
+
+    fn glob_member(
+        &self,
+        module: &[String],
+        member: &str,
+        namespace: Namespace,
+        from: &[String],
+        seen: &mut ImportsSeen,
+    ) -> Member {
+        let path = [module, &[member.to_owned()]].concat();
+        let key = (path.clone(), namespace, from.to_vec());
+        if !seen.insert(key.clone()) {
+            // A cycle of glob imports adds no binding of its own.
+            return Member::Absent;
+        }
+        let resolved = self.module_member(module, member, namespace, from, path, seen);
+        seen.remove(&key);
+        resolved
+    }
+
+    fn module_member(
+        &self,
+        module: &[String],
+        member: &str,
+        namespace: Namespace,
+        from: &[String],
+        path: Name,
+        seen: &mut ImportsSeen,
+    ) -> Member {
+        let Some([aliases]) = self.modules.get(module).map(Vec::as_slice) else {
+            return Member::Unknown;
+        };
+        if let Some(declarations) = self.members.get(&(path.clone(), namespace)) {
+            return match declarations.as_slice() {
+                [Some(scope)] if from.starts_with(scope) => Member::Found(Binding {
+                    path,
+                    scope: scope.clone(),
+                }),
+                [Some(_)] => Member::Absent,
+                _ => Member::Unknown,
+            };
+        }
+        let mut explicit = Member::Absent;
+        for import in aliases.named(member) {
+            explicit = explicit.combine(self.import_member(module, import, module, |path| {
+                let resolved = self.import_path(module, &[], path, namespace, seen);
+                // A bare use of an external crate can have the same syntax
+                // as a crate-relative binding. Prove a local declaration in
+                // either namespace before treating a missing name as absent.
+                if matches!(resolved, Member::Absent)
+                    && import.path.len() == 1
+                    && !matches!(
+                        self.import_path(module, &[], path, namespace.other(), seen),
+                        Member::Found(_)
+                    )
+                {
+                    return Member::Unknown;
+                }
+                resolved
+            }));
+        }
+        if !matches!(explicit, Member::Absent) {
+            // A private explicit binding can shadow a public glob.
+            return explicit.visible_from(from);
+        }
+
+        aliases
+            .globs()
+            .iter()
+            .fold(Member::Absent, |found, import| {
+                found.combine(self.import_member(module, import, from, |path| {
+                    let Member::Found(binding) =
+                        self.import_path(module, &[], path, Namespace::Type, seen)
+                    else {
+                        return Member::Unknown;
+                    };
+                    let target = binding.path;
+                    // External modules and enum-variant globs cannot be
+                    // inspected by this crate-level source graph.
+                    if !self.modules.contains_key(&target) {
+                        return Member::Unknown;
+                    }
+                    self.glob_member(&target, member, namespace, module, seen)
+                }))
+            })
+    }
+
+    fn import_path(
+        &self,
+        from: &[String],
+        start: &[String],
+        path: &[String],
+        namespace: Namespace,
+        seen: &mut ImportsSeen,
+    ) -> Member {
+        if path.is_empty() {
+            return match namespace {
+                Namespace::Type => Member::Found(Binding {
+                    path: start.to_vec(),
+                    scope: vec![],
+                }),
+                Namespace::Value => Member::Absent,
+            };
+        }
+        let mut module = start.to_vec();
+        for (index, part) in path.iter().enumerate() {
+            let last = index + 1 == path.len();
+            let member = self.glob_member(
+                &module,
+                part,
+                if last { namespace } else { Namespace::Type },
+                from,
+                seen,
+            );
+            if last {
+                return member;
+            }
+            match member {
+                Member::Found(binding) if self.modules.contains_key(&binding.path) => {
+                    module = binding.path;
+                }
+                _ => return Member::Unknown,
+            }
+        }
+        Member::Unknown
+    }
+
+    fn import_member(
+        &self,
+        module: &[String],
+        import: &Import,
+        from: &[String],
+        resolve: impl FnOnce(&[String]) -> Member,
+    ) -> Member {
+        let Some(scope) = visible_scope(module, &import.visibility) else {
+            return Member::Unknown;
+        };
+        if !from.starts_with(&scope) {
+            return Member::Absent;
+        }
+        let Some(path) = self.qualify_import(module, &import.path) else {
+            return Member::Unknown;
+        };
+        match resolve(&path) {
+            Member::Found(mut binding) if from.starts_with(&binding.scope) => {
+                if scope.len() > binding.scope.len() {
+                    binding.scope = scope;
+                }
+                Member::Found(binding)
+            }
+            Member::Found(_) => Member::Absent,
+            unresolved => unresolved,
+        }
+    }
+
+    fn qualify_import(&self, module: &[String], path: &[String]) -> Option<Name> {
+        let first = path.first()?;
+        if !matches!(first.as_str(), "crate" | "self" | "super") {
+            let head = [module, std::slice::from_ref(first)].concat();
+            let [aliases] = self.modules.get(module)?.as_slice() else {
+                return None;
+            };
+            if aliases.named(first).is_empty()
+                && !self.members.contains_key(&(head.clone(), Namespace::Type))
+                && !self.members.contains_key(&(head, Namespace::Value))
+            {
+                // A bare path could begin with an externally resolved name.
+                // Crate-qualified paths can traverse a glob-bound module.
+                return None;
+            }
+        }
+        qualify(module, path)
     }
 }
 
