@@ -167,6 +167,26 @@ cargo run --locked --example campaign -- --replay target/todo-replay.json
 
 `tenkei::schedule::Scheduler` は仮想時刻、同時刻の再現可能な順序変更、実行時刻の上限、ターン数の上限を提供します。実行する処理はコールバックで渡します。`tenkei::probe::WorkBound` は同じ入力に対するサイト評価回数を整数の比率で比較します。
 
+### 縮小中に起きた別の失敗を調べる
+
+Rust の `shrink_failure` と TypeScript の `campaign.shrinkFailure` は、元の失敗を残したうえで、縮小候補で起きた別の失敗を `non_reproducing` に記録します。仕様違反は法則 ID、チェックポイント、JSON Pointer が一致する場合に再現と判定します。ドライバーの失敗は初期化・操作の区別と診断メッセージで照合します。TypeScript の詳細検査では JavaScript の例外名と値の型も照合します。`AggregateError` が加わった場合は先頭のエラーで照合します。
+
+戻り値の `artifact` を保存し、Rust の `replay_failure` または TypeScript の `campaign.replayFailure` に渡すと、同じ種類の失敗が再現するかを確認できます。`original_failure` と `reduced_failure` には比較の詳細やドライバーの診断が残ります。
+
+### テストランナーで記録済みの操作列を再生する
+
+`tenkei replay` は保存した操作列を、指定したテストアダプターで再実行します。元の違反が修正されたか確認する場合に使います。
+
+```sh
+cargo build --locked --example campaign
+cargo run --locked -- replay --artifact target/todo-replay.json --test todo.lifecycle \
+  -- target/debug/examples/campaign --guarded
+```
+
+アダプターは [ReplayGuard::select](src/replay_guard.rs) に法則 ID とテスト名を渡し、選ばれた場合は `evaluate` または `evaluate_async` で記録済みの操作列を評価します。CLI は同じ操作列を評価し、元のチェックポイントに到達したことを確認します。レポートの `requested_path` は元の違反が起きた JSON Pointer です。今回の実行で違反が起きた場合、その実際の箇所は `verdict` に入ります。縮小後の履歴を既定で使います。`--history original` で元の履歴を選べます。
+
+テストコマンドが成功し、選んだ履歴を一度評価して法則を満たした場合は `0`、その評価で仕様違反が起きた場合は `1` です。対象テストが実行されなかった場合、複数の実行結果がある場合、アダプターやテストコマンドの異常終了は `2` です。アダプター内で判定を再度アサートせず、評価結果の終了コードは CLI に任せます。
+
 ### Rust のソース変異を調べる
 
 cargo-mutants 27.1.0 を追加で用意します。検査する Rust ファイルと、まだ存在しない出力ディレクトリを指定します。
@@ -178,13 +198,13 @@ cargo run --locked -- gap --file src/itf.rs --output target/itf-gap
 
 `--file` は複数回指定できます。Tenkei は作業ツリーをコピーして変異を実行し、集計 JSON を標準出力に書きます。`caught` は Cargo のテストが変異を検出したことを示します。`survived`、`timeout`、`unviable` は別件として扱います。終了コードは、全候補検出が `0`、生存が `1`、入力やツールの異常が `2`、時間切れが `3`、ベースライン失敗が `4`、検査できる変異がない場合が `5` です。
 
-所有ファイルを [法則のマニフェスト](examples/laws.json) から指定することもできます。
+所有範囲を [法則のマニフェスト](examples/laws.json) から指定することもできます。ファイル全体には `src/itf.rs`、関数だけを対象にする場合は `src/itf.rs#normalize_integer` のように `owns` に記述します。モジュール配下の関数やメソッドは `module::function`、`module::Type::method` と指定できます。関数名はファイル内で解決します。指定が曖昧、または関数が見つからない場合は実行前に失敗します。
 
 ```sh
 cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projection --output target/itf-law-gap
 ```
 
-テストが失敗するときに `tenkei::evidence::LawEvidence` を独立した行に出力すると、検出された変異の `evidence` に法則 ID とチェックポイントを含められます。目印のない失敗には、法則の検出証拠が付きません。`--law` は所有ファイルを選択します。検出済みの判定は Cargo の全テストから得られ、法則別の証拠は別フィールドに記録します。
+テストが失敗するときに `tenkei::evidence::LawEvidence` を独立した行に出力すると、検出された変異の `evidence` に法則 ID とチェックポイントを含められます。目印のない失敗には、法則の検出証拠が付きません。`--law` は変異対象の所有範囲を選択します。検出済みの判定は Cargo の全テストから得られ、法則別の証拠は別フィールドに記録します。
 
 法則を指定した検査に `--require-reproducible` を付けると、検出済みとする条件に再現可能な経路を加えます。テストの失敗時に [RoutedLawEvidence](src/evidence.rs) を一行で出力し、テスト名、経路、法則 ID、違反箇所を記録します。固定シード、固定履歴、列挙ケース、名前付きの構築履歴が対象です。ランダムなシードでの失敗、校正、到達記録だけの失敗は、法則の検出数に含めません。集計には元の変異ツールの判定も `runner_status` に残ります。記録はテストコードから明示的に出力します。 [ITF のテスト例](tests/oracle.rs)
 
@@ -239,6 +259,22 @@ Rust では同期版と同じモデルを、`evaluate_async`、`run_campaign_asy
 ### 仮想時計で Rust の Future を駆動する
 
 `tenkei::runtime::Runtime` にローカル Future を登録します。`Clock::sleep` で指定した時刻まで待機し、`Clock::deliver` でテスト用の応答を仮想時刻で届けます。`run_ready` は時刻を固定し、`run_until` は指定時刻まで進め、`run` は次の待機期限に自動で進みます。各実行にはターンの上限を渡します。同時刻の応答は `TieBreak::Seeded` で順序を変え、同じシードで再現できます。時計を注入した箇所が制御の対象です。 [Todo の非同期実行例](tests/runtime.rs)
+
+### I/O の完了順を履歴に含める
+
+Rust の `tenkei::runtime::QueueSchedule` と TypeScript の `createQueueSchedule` には、キューを選ぶ整数の配列を渡せます。選択値を待機中のキュー数で割った余りでキューを選び、各キューの先頭から応答を解放します。選択値を使い切った後は登録順に戻ります。配列を操作列と一緒に記録すれば、同じキュー選択を再生できます。
+
+Rust では `Runtime::run_queued` で登録済みの Future とキューをターンの上限まで進めます。TypeScript では [createQueueSchedule](ts/queue.ts) に初期化済みの Wasm を渡します。次の例では、アプリの応答を Promise として登録し、スケジュールから呼び出し元に渡す順序を制御します。
+
+```ts
+const schedule = createQueueSchedule(wasm, [1, 0]);
+const save = schedule.schedule(store.save(item), "save", "store");
+const notify = schedule.schedule(transport.notify(item), "notify", "transport");
+await schedule.waitIdle(20);
+const responses = await Promise.all([save.promise, notify.promise]);
+```
+
+キューは注入した応答を呼び出し元に公開する時点を制御します。ホスト側の通信の完了を待つ場合は、解放後も各応答の Promise を待ちます。 [Rust のキュー検証](tests/runtime.rs)
 
 ### 変異検査の証拠を再利用する
 
