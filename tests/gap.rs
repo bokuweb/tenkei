@@ -422,3 +422,245 @@ fn native_gap_cache_does_not_publish_timeouts_or_results_under_changing_inputs()
     );
     assert_eq!(fixture.runs(), 3);
 }
+
+struct MutantCacheFixture(CacheFixture);
+
+impl MutantCacheFixture {
+    fn new() -> Self {
+        let fixture = CacheFixture::new();
+        let setup = fixture.temp.0.join("setup");
+        fs::write(fixture.repo.join("src/model.rs"), "fn model() {}\n").unwrap();
+        for (line, file) in [
+            (1, "src/lib.rs"),
+            (2, "src/lib.rs"),
+            (3, "src/model.rs"),
+            (4, "src/model.rs"),
+        ] {
+            let item = mutant(file, line);
+            fs::write(setup.join(format!("mutant-{line}")), item.to_string()).unwrap();
+            for (suffix, status) in [("caught", "CaughtMutant"), ("missed", "MissedMutant")] {
+                let mut result = outcome(&item, status);
+                result["log_path"] = format!("log/{line}.log").into();
+                result["diff_path"] = format!("diff/{line}.diff").into();
+                fs::write(setup.join(format!("{suffix}-{line}")), result.to_string()).unwrap();
+            }
+        }
+        fs::write(setup.join("baseline-pass"), baseline("Success").to_string()).unwrap();
+        fs::write(setup.join("baseline-fail"), baseline("Failure").to_string()).unwrap();
+        fs::write(
+            setup.join("cargo"),
+            r#"#!/bin/sh
+set -eu
+case "$*" in
+  "--version --verbose"|"mutants --version") printf '%s\n' 'tool version 27.1.0'; exit 0;;
+esac
+test "$1" = mutants
+test "$2" = --no-config
+shift 2
+files= filters= dir= list= mode= locked=
+for arg; do
+  case "$arg" in
+    --list) list=yes;;
+    --json|--output|--workspace) ;;
+    --file=*) files="$files ${arg#--file=}";;
+    --re=*) filters="$filters
+${arg#--re=}";;
+    --test-workspace=false) ;;
+    --cargo-arg=--workspace) mode=yes;;
+    --cargo-arg=--locked) locked=yes;;
+    *) dir="$arg";;
+  esac
+done
+find_selected() {
+  for line in 1 2 3 4; do
+    case "$line" in 1|2) file=src/lib.rs;; *) file=src/model.rs;; esac
+    case " $files " in *" $file "*) ;; *) continue;; esac
+    if [ -n "$filters" ] && ! printf '%s\n' "change line $line" | grep -E -q -- "${filters#?}"; then
+      continue
+    fi
+    printf '%s\n' "$line"
+  done
+}
+print_selected() {
+  printf '['
+  sep=
+  for line in $1; do
+    printf '%s' "$sep"
+    cat "$SETUP/mutant-$line"
+    sep=,
+  done
+  printf ']\n'
+}
+selected="$(find_selected | xargs)"
+if [ "$list" = yes ]; then
+  print_selected "$selected"
+  exit 0
+fi
+test "$mode" = yes
+test "$locked" = yes
+printf '%s\n' "$selected" >> "$SETUP/runs"
+if [ -e "$SETUP/wrong-plan" ]; then selected='1'; fi
+root="$dir/mutants.out"
+mkdir -p "$root/log" "$root/diff"
+print_selected "$selected" > "$root/mutants.json"
+printf '%s\n' baseline > "$root/log/baseline.log"
+printf '%s' '{"cargo_mutants_version":"27.1.0","outcomes":[' > "$root/outcomes.json"
+if [ -e "$SETUP/fail" ]; then
+  cat "$SETUP/baseline-fail" >> "$root/outcomes.json"
+  printf ']}' >> "$root/outcomes.json"
+  exit 4
+fi
+cat "$SETUP/baseline-pass" >> "$root/outcomes.json"
+code=0
+for line in $selected; do
+  printf ',' >> "$root/outcomes.json"
+  if [ -e "$SETUP/miss-$line" ]; then
+    cat "$SETUP/missed-$line" >> "$root/outcomes.json"
+    code=2
+  else
+    cat "$SETUP/caught-$line" >> "$root/outcomes.json"
+  fi
+  printf 'log %s\n' "$line" > "$root/log/$line.log"
+  printf 'diff %s\n' "$line" > "$root/diff/$line.diff"
+done
+printf ']}' >> "$root/outcomes.json"
+exit "$code"
+"#,
+        )
+        .unwrap();
+        Self(fixture)
+    }
+
+    fn run(&self, output: &str, both_files: bool, args: &[&str]) -> Output {
+        let fixture = &self.0;
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tenkei"));
+        command
+            .current_dir(&fixture.repo)
+            .args([
+                "gap",
+                "--file",
+                "src/lib.rs",
+                "--cache-mode",
+                "mutant",
+                "--cache",
+            ])
+            .arg(&fixture.cache)
+            .arg("--cache-input")
+            .arg(&fixture.inputs)
+            .arg("--output")
+            .arg(fixture.temp.0.join(output))
+            .env("PATH", &fixture.path)
+            .env("SETUP", fixture.temp.0.join("setup"));
+        if both_files {
+            command.args(["--file", "src/model.rs"]);
+        }
+        command.args(args).output().unwrap()
+    }
+
+    fn runs(&self) -> Vec<String> {
+        fs::read_to_string(self.0.temp.0.join("setup/runs"))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn mode(&self, file: &str) -> PathBuf {
+        let path = self.0.temp.0.join("setup").join(file);
+        fs::write(&path, "").unwrap();
+        path
+    }
+}
+
+#[test]
+fn native_mutant_cache_reuses_ownership_overlap_and_repairs_only_bad_evidence() {
+    let fixture = MutantCacheFixture::new();
+    let first = report(fixture.run("first", false, &[]), 0);
+    assert_eq!(first["mutant_cache"]["executed"], 2);
+    let mixed = report(fixture.run("mixed", true, &[]), 0);
+    assert_eq!(mixed["mutant_cache"]["hits"], 2);
+    assert_eq!(mixed["mutant_cache"]["misses"], 2);
+    assert_eq!(mixed["mutant_cache"]["executed"], 2);
+    assert_eq!(mixed["mutant_cache"]["reused"], 2);
+    assert_eq!(fixture.runs(), ["1 2", "3 4"]);
+    assert_eq!(mixed["findings"][0]["report_dir"], first["report_dir"]);
+    assert_eq!(mixed["findings"][2]["report_dir"], mixed["report_dir"]);
+
+    let first_run = PathBuf::from(first["report_dir"].as_str().unwrap());
+    fs::write(first_run.join("log/1.log"), "corrupt log").unwrap();
+    fs::remove_file(PathBuf::from(mixed["report_dir"].as_str().unwrap()).join("diff/3.diff"))
+        .unwrap();
+    let repaired = report(fixture.run("repair", true, &[]), 0);
+    assert_eq!(repaired["mutant_cache"]["reused"], 2);
+    assert_eq!(repaired["mutant_cache"]["executed"], 2);
+    assert_eq!(fixture.runs(), ["1 2", "3 4", "1 3"]);
+    let hit = report(fixture.run("hit", true, &[]), 0);
+    assert_eq!(hit["mutant_cache"]["reused"], 4);
+    assert_eq!(fixture.runs(), ["1 2", "3 4", "1 3"]);
+    assert!(fixture.0.temp.0.join("hit/report.json").is_file());
+
+    fs::write(&fixture.0.inputs, "new explicit build input").unwrap();
+    let invalidated = report(fixture.run("invalidated", true, &[]), 0);
+    assert_eq!(invalidated["mutant_cache"]["hits"], 0);
+    assert_eq!(fixture.runs(), ["1 2", "3 4", "1 3", "1 2 3 4"]);
+}
+
+#[test]
+fn native_mutant_cache_samples_optional_audits_and_quarantines_only_disagreement() {
+    let fixture = MutantCacheFixture::new();
+    let first = report(fixture.run("first", true, &[]), 0);
+    let args = &["--audit-sample", "25", "--audit-seed", "19"];
+    let audit = report(fixture.run("audit", true, args), 0);
+    let again = report(fixture.run("audit-again", true, args), 0);
+    assert_eq!(audit["mutant_cache"]["executed"], 1);
+    assert_eq!(audit["mutant_cache"]["reused"], 3);
+    let audit = &audit["mutant_cache"]["audits"][0];
+    assert_eq!(audit["outcome"], "matched");
+    assert_eq!(
+        audit["mutant"],
+        again["mutant_cache"]["audits"][0]["mutant"]
+    );
+    assert_eq!(audit["cached_report_dir"], first["report_dir"]);
+    assert!(PathBuf::from(audit["audit_report_dir"].as_str().unwrap()).is_dir());
+
+    let line = audit["mutant"]["span"]["start"]["line"].as_u64().unwrap();
+    fixture.mode(&format!("miss-{line}"));
+    let drift = report(fixture.run("audit-drift", true, args), 2);
+    assert_eq!(drift["mutant_cache"]["audits"][0]["outcome"], "mismatch");
+    let after = report(fixture.run("after-drift", true, &[]), 1);
+    assert_eq!(after["mutant_cache"]["quarantined"], 1);
+    assert_eq!(after["mutant_cache"]["reused"], 3);
+    assert_eq!(after["mutant_cache"]["executed"], 1);
+    assert_eq!(
+        fixture.runs(),
+        [
+            "1 2 3 4".to_owned(),
+            line.to_string(),
+            line.to_string(),
+            line.to_string(),
+            line.to_string()
+        ]
+    );
+}
+
+#[test]
+fn native_mutant_cache_keeps_baseline_and_plan_failures_out_of_reused_evidence() {
+    let fixture = MutantCacheFixture::new();
+    report(fixture.run("first", false, &[]), 0);
+    let fail = fixture.mode("fail");
+    let failed = report(fixture.run("failed", true, &[]), 4);
+    assert_eq!(failed["status"], "baseline_failed");
+    assert_eq!(failed["planned_mutants"], 4);
+    assert_eq!(failed["findings"], json!([]));
+    assert_eq!(failed["mutant_cache"]["executed"], 0);
+    assert_eq!(failed["mutant_cache"]["reused"], 0);
+    fs::remove_file(fail).unwrap();
+
+    fixture.mode("wrong-plan");
+    let bad = fixture.run("wrong-plan", true, &[]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("planned a different set"));
+    assert!(bad.stdout.is_empty());
+    let cached = report(fixture.run("kept", false, &[]), 0);
+    assert_eq!(cached["mutant_cache"]["reused"], 2);
+}

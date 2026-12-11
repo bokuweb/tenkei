@@ -95,7 +95,7 @@ impl Cache {
     }
 }
 
-fn publish(path: &Path, value: &impl Serialize) -> Result<(), Failure> {
+pub(super) fn publish(path: &Path, value: &impl Serialize) -> Result<(), Failure> {
     let parent = path
         .parent()
         .ok_or("cache entry needs a parent directory")?;
@@ -113,15 +113,24 @@ fn artifact_digest(dir: &Path) -> Result<String, Failure> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn input_digest(options: &Options) -> Result<String, Failure> {
+pub(super) fn input_digest(options: &Options) -> Result<String, Failure> {
     let mut digest = Sha256::new();
-    frame(&mut digest, b"tenkei-gap-cache-v1");
-    let cwd = env::current_dir()?.canonicalize()?;
-    frame(&mut digest, cwd.as_os_str().as_encoded_bytes());
     frame(
         &mut digest,
-        &serde_json::to_vec(&(&options.files, &options.law))?,
+        if options.mutant_cache {
+            b"tenkei-gap-mutants-v1"
+        } else {
+            b"tenkei-gap-cache-v1"
+        },
     );
+    let cwd = env::current_dir()?.canonicalize()?;
+    frame(&mut digest, cwd.as_os_str().as_encoded_bytes());
+    if !options.mutant_cache {
+        frame(
+            &mut digest,
+            &serde_json::to_vec(&(&options.files, &options.law))?,
+        );
+    }
     hash_path(&mut digest, &env::current_exe()?.canonicalize()?)?;
 
     let root = git_root(&cwd)?;
@@ -248,7 +257,7 @@ fn git_root(cwd: &Path) -> Result<PathBuf, Failure> {
     )
 }
 
-fn frame(digest: &mut Sha256, bytes: &[u8]) {
+pub(super) fn frame(digest: &mut Sha256, bytes: &[u8]) {
     digest.update((bytes.len() as u64).to_le_bytes());
     digest.update(bytes);
 }
@@ -265,7 +274,7 @@ fn hash_optional(digest: &mut Sha256, path: &Path) -> Result<(), Failure> {
     }
 }
 
-fn hash_path(digest: &mut Sha256, path: &Path) -> Result<(), Failure> {
+pub(super) fn hash_path(digest: &mut Sha256, path: &Path) -> Result<(), Failure> {
     let metadata = fs::symlink_metadata(path)?;
     frame(digest, path.as_os_str().as_encoded_bytes());
     if metadata.is_file() {

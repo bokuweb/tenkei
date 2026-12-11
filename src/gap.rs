@@ -1,4 +1,5 @@
 mod cache;
+mod mutant_cache;
 
 use std::{
     collections::BTreeSet,
@@ -23,6 +24,9 @@ struct Options {
     cache: Option<PathBuf>,
     cache_inputs: Vec<PathBuf>,
     audit_reuse: bool,
+    mutant_cache: bool,
+    audit_sample: u8,
+    audit_seed: u64,
 }
 
 impl Options {
@@ -34,6 +38,9 @@ impl Options {
         let mut cache = None;
         let mut cache_inputs = Vec::new();
         let mut audit_reuse = false;
+        let mut cache_mode = None;
+        let mut audit_sample = None;
+        let mut audit_seed = None;
         let mut args = args.iter();
         while let Some(flag) = args.next() {
             if flag == "--audit-reuse" && !audit_reuse {
@@ -55,6 +62,27 @@ impl Options {
                 }
                 "--cache" if cache.is_none() && !value.is_empty() => {
                     cache = Some(PathBuf::from(value));
+                }
+                "--cache-mode" if cache_mode.is_none() => match value.as_str() {
+                    "whole" => cache_mode = Some(false),
+                    "mutant" => cache_mode = Some(true),
+                    _ => return Err("--cache-mode expects whole or mutant".into()),
+                },
+                "--audit-sample" if audit_sample.is_none() => {
+                    audit_sample = Some(
+                        value
+                            .parse::<u8>()
+                            .ok()
+                            .filter(|p| *p <= 100)
+                            .ok_or("--audit-sample expects an integer between 0 and 100")?,
+                    );
+                }
+                "--audit-seed" if audit_seed.is_none() => {
+                    audit_seed = Some(
+                        value
+                            .parse::<u64>()
+                            .map_err(|_| "--audit-seed expects an unsigned integer")?,
+                    );
                 }
                 "--cache-input" if !value.is_empty() => {
                     cache_inputs.push(PathBuf::from(value));
@@ -89,6 +117,19 @@ impl Options {
         if cache.is_none() && (audit_reuse || !cache_inputs.is_empty()) {
             return Err("--audit-reuse and --cache-input require --cache".into());
         }
+        let mutant_cache = cache_mode.unwrap_or(false);
+        if cache_mode.is_some() && cache.is_none() {
+            return Err("--cache-mode requires --cache".into());
+        }
+        if (audit_sample.is_some() || audit_seed.is_some()) && !mutant_cache {
+            return Err("--audit-sample and --audit-seed require --cache-mode mutant".into());
+        }
+        if audit_reuse && audit_sample.is_some() {
+            return Err("specify either --audit-reuse or --audit-sample".into());
+        }
+        if audit_seed.is_some() && audit_sample.is_none() {
+            return Err("--audit-seed requires --audit-sample".into());
+        }
         cache_inputs.sort_unstable();
         cache_inputs.dedup();
         Ok(Self {
@@ -98,6 +139,9 @@ impl Options {
             cache,
             cache_inputs,
             audit_reuse,
+            mutant_cache,
+            audit_sample: audit_sample.unwrap_or(if audit_reuse { 100 } else { 0 }),
+            audit_seed: audit_seed.unwrap_or(0),
         })
     }
 }
@@ -108,19 +152,19 @@ fn is_source_path(path: &str) -> bool {
         && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 struct Position {
     line: usize,
     column: usize,
 }
 
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 struct Span {
     start: Position,
     end: Position,
 }
 
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 struct Mutant {
     file: String,
     span: Span,
@@ -160,7 +204,7 @@ struct Lab {
     cargo_mutants_version: String,
 }
 
-#[derive(Serialize, PartialEq, Eq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum MutantStatus {
     Caught,
@@ -169,13 +213,15 @@ enum MutantStatus {
     Timeout,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Finding {
     mutant: Mutant,
     status: MutantStatus,
     evidence: Vec<LawEvidence>,
     log_path: PathBuf,
     diff_path: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    report_dir: Option<PathBuf>,
 }
 
 #[derive(Serialize, PartialEq, Eq)]
@@ -224,10 +270,16 @@ struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     cache: Option<CacheState>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    mutant_cache: Option<mutant_cache::Stats>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     cached_report_dir: Option<PathBuf>,
     law: Option<String>,
     status: Status,
     baseline: Option<Baseline>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    baseline_report_dir: Option<PathBuf>,
+    #[serde(skip)]
+    baseline_log_path: Option<PathBuf>,
     planned_mutants: usize,
     findings: Vec<Finding>,
     cargo_mutants_version: Option<String>,
@@ -235,6 +287,23 @@ struct Report {
 }
 
 impl Report {
+    fn empty(report_dir: PathBuf, law: Option<String>) -> Self {
+        Self {
+            cache: None,
+            mutant_cache: None,
+            cached_report_dir: None,
+            law,
+            status: Status::NoMutants,
+            baseline: None,
+            baseline_report_dir: None,
+            baseline_log_path: None,
+            planned_mutants: 0,
+            findings: Vec::new(),
+            cargo_mutants_version: None,
+            report_dir,
+        }
+    }
+
     fn cacheable(&self) -> bool {
         matches!(self.status, Status::Passed | Status::Gaps)
     }
@@ -264,17 +333,8 @@ impl Report {
         if planned.iter().any(|mutant| !files.contains(&mutant.file)) {
             return Err("cargo-mutants selected a file outside the declared ownership".into());
         }
-        let mut report = Self {
-            cache: None,
-            cached_report_dir: None,
-            law,
-            status: Status::NoMutants,
-            baseline: None,
-            planned_mutants: planned.len(),
-            findings: Vec::new(),
-            cargo_mutants_version: None,
-            report_dir,
-        };
+        let mut report = Self::empty(report_dir, law);
+        report.planned_mutants = planned.len();
         if planned.is_empty() {
             return Ok(report);
         }
@@ -286,6 +346,7 @@ impl Report {
                     if report.baseline.is_some() {
                         return Err("cargo-mutants returned multiple baseline outcomes".into());
                     }
+                    report.baseline_log_path = Some(outcome.log_path);
                     report.baseline = Some(match outcome.summary {
                         Summary::Success => Baseline::Passed,
                         Summary::Failure => Baseline::Failed,
@@ -318,6 +379,7 @@ impl Report {
                         evidence,
                         log_path: outcome.log_path,
                         diff_path: outcome.diff_path,
+                        report_dir: None,
                     });
                 }
             }
@@ -346,19 +408,28 @@ impl Report {
         {
             return Err("cargo-mutants outcomes do not cover the planned mutants".into());
         }
-        report.status = if report
+        report.classify();
+        Ok(report)
+    }
+
+    fn classify(&mut self) {
+        if self.planned_mutants == 0 {
+            self.status = Status::NoMutants;
+            return;
+        }
+        self.status = if self
             .findings
             .iter()
             .any(|finding| finding.status == MutantStatus::Timeout)
         {
             Status::Timeout
-        } else if report
+        } else if self
             .findings
             .iter()
             .any(|finding| finding.status == MutantStatus::Survived)
         {
             Status::Gaps
-        } else if report
+        } else if self
             .findings
             .iter()
             .any(|finding| finding.status == MutantStatus::Caught)
@@ -367,7 +438,6 @@ impl Report {
         } else {
             Status::NoViableMutants
         };
-        Ok(report)
     }
 }
 
@@ -411,6 +481,9 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn E
 
 pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let options = Options::parse(args)?;
+    if options.mutant_cache {
+        return mutant_cache::run(&options);
+    }
     let cache = Cache::open(&options)?;
     fs::create_dir(&options.output).map_err(|error| {
         format!(
@@ -428,7 +501,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         evidence => evidence,
     };
 
-    let mut report = run_fresh(&options, &output)?;
+    let mut report = run_fresh(&options, &output, &[])?;
     if let Some(cache) = cache {
         match cached {
             Some(previous) => {
@@ -473,14 +546,39 @@ fn print_report(report: Report) -> Result<i32, Box<dyn Error>> {
     Ok(report.status.codes().1)
 }
 
-fn run_fresh(options: &Options, output: &Path) -> Result<Report, Box<dyn Error>> {
-    let mut cargo = Command::new("cargo");
+fn mutants_command(options: &Options) -> Command {
+    let mut command = Command::new("cargo");
+    command
+        .args(["mutants", "--no-config"])
+        .stdin(Stdio::null());
+    if options.mutant_cache {
+        command.arg("--workspace");
+    }
+    command
+}
+
+fn run_fresh(
+    options: &Options,
+    output: &Path,
+    filters: &[String],
+) -> Result<Report, Box<dyn Error>> {
+    let mut cargo = mutants_command(options);
     cargo
-        .args(["mutants", "--no-config", "--output"])
+        .arg("--output")
         .arg(output)
         .args(options.files.iter().map(|file| format!("--file={file}")))
+        .args(filters.iter().map(|filter| format!("--re={filter}")))
         .stdin(Stdio::null())
         .stdout(Stdio::from(io::stderr()));
+    if options.mutant_cache {
+        // cargo-mutants normally scopes the baseline to packages selected for mutation.
+        // Cargo's --workspace makes both baseline and mutant test suites selection-independent.
+        cargo.args([
+            "--test-workspace=false",
+            "--cargo-arg=--workspace",
+            "--cargo-arg=--locked",
+        ]);
+    }
     let status = cargo
         .status()
         .map_err(|error| format!("start cargo mutants: {error}"))?;
