@@ -249,6 +249,10 @@ cargo test --locked --test quint_verify -- --ignored
 
 実行には Quint と Apalache が使う Java が必要です。チェッカーの異常終了や実行時間の上限超過は、仕様の違反と区別して返ります。
 
+### 順番に公開される状態を検査する
+
+Rust の `forward_cut` と TypeScript の `forwardCut` は、モデルが許可した状態の列から、前回観測した位置以降で最初に一致した状態の位置を返します。実装が途中の状態を飛ばしたり同じ状態を続けて返したりする場合に使えます。観測のたびに返された位置を次の `from` に渡します。以前の位置にしかない状態が返ると、Rust は `None`、TypeScript は `null` を返します。 [Todo の検査例](ts/campaign.test.ts)
+
 ### 縮小中に起きた別の失敗を調べる
 
 Rust の `shrink_failure` と TypeScript の `campaign.shrinkFailure` は、元の失敗を残したうえで、縮小候補で起きた別の失敗を `non_reproducing` に記録します。仕様違反は法則 ID、チェックポイント、JSON Pointer が一致する場合に再現と判定します。ドライバーの失敗は初期化・操作の区別と診断メッセージで照合します。TypeScript の詳細検査では JavaScript の例外名と値の型も照合します。`AggregateError` が加わった場合は先頭のエラーで照合します。
@@ -318,6 +322,17 @@ cargo run --locked -- gap --manifest examples/laws.json \
 ```
 
 ある法則のベースラインが失敗しても、同じテストターゲットにある別の法則は検査を続けます。失敗した法則だけが所有する候補には `blocked` が付きます。複数の法則が同じ候補を所有する場合は、ベースラインを通過した法則の結果で判定できます。各法則のベースライン、候補別の判定、検査結果が暫定かどうかを `report.json` で確認できます。このモードは各実行で新しいログを作ります。所有ファイル、指定したテストのソース、Cargo の設定が実行中に変わった場合は、異なるコードの結果を集計せずに停止します。保留があり、実行済みの候補に検出漏れがなければ、集計は `provisional` と終了コード `4` を返します。
+
+### 前回の検出漏れだけを再検査する
+
+```sh
+cargo run --locked -- gap --file src/itf.rs --output target/gap-first
+cargo run --locked -- gap --file src/itf.rs --gaps-of target/gap-first --output target/gap-rerun
+```
+
+`--gaps-of` は前回の `report.json` を読み込み、生存した変異、ベースライン通過後に時間切れになった変異、厳格モードで再現できる証拠がなかった変異を選びます。前回と同じ Cargo ワークスペース、法則、証拠ポリシーを使います。変異候補の位置や元のソースのバイト列が変わった場合は、全体を再検査して新しいレポートを作ります。
+
+再検査は 対象を絞った新規実行で、出力の `rerun_of` に元のディレクトリが入ります。対象は `--file` または `--manifest` と `--law` で実行したレポートです。法則別のベースラインや変異単位キャッシュのレポートは対象外です。
 
 ### 指定した変異を検証する
 
