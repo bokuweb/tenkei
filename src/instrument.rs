@@ -12,16 +12,14 @@ use proc_macro2::{Span, TokenStream, TokenTree};
 use serde::{Deserialize, Serialize};
 use syn::{BinOp, ExprBinary, spanned::Spanned, visit::Visit};
 
+const CALLEE: &str = "::tenkei::mutation::compare_scoped";
+
 pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
     if let [flag, file] = args
         && flag == "--list"
     {
         let source = fs::read_to_string(file)?;
-        let inventory: Vec<_> = discover(&source)?
-            .into_values()
-            .map(|comparison| comparison.candidate)
-            .collect();
-        println!("{}", serde_json::to_string_pretty(&inventory)?);
+        println!("{}", serde_json::to_string_pretty(&candidates(&source)?)?);
         return Ok(0);
     }
 
@@ -77,17 +75,24 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Selection {
-    line: usize,
-    column: usize,
-    site: String,
+pub(crate) struct Selection {
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+    pub(crate) site: String,
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
-struct Candidate {
-    line: usize,
-    column: usize,
-    operator: &'static str,
+pub(crate) struct Candidate {
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+    pub(crate) operator: &'static str,
+}
+
+pub(crate) fn candidates(source: &str) -> Result<Vec<Candidate>, Box<dyn Error>> {
+    Ok(discover(source)?
+        .into_values()
+        .map(|comparison| comparison.candidate)
+        .collect())
 }
 
 fn discover(source: &str) -> Result<BTreeMap<(usize, usize), LocatedComparison>, Box<dyn Error>> {
@@ -129,7 +134,19 @@ fn discover(source: &str) -> Result<BTreeMap<(usize, usize), LocatedComparison>,
     Ok(inventory)
 }
 
-fn rewrite(source: &str, selections: &[Selection]) -> Result<String, Box<dyn Error>> {
+pub(crate) fn rewrite(source: &str, selections: &[Selection]) -> Result<String, Box<dyn Error>> {
+    Ok(rewrite_with_spans(source, selections)?.source)
+}
+
+pub(crate) struct Rewritten {
+    pub(crate) source: String,
+    pub(crate) callee_ranges: BTreeMap<(usize, usize), String>,
+}
+
+pub(crate) fn rewrite_with_spans(
+    source: &str,
+    selections: &[Selection],
+) -> Result<Rewritten, Box<dyn Error>> {
     if selections.is_empty() {
         return Err("instrument requires at least one mutation site".into());
     }
@@ -160,18 +177,26 @@ fn rewrite(source: &str, selections: &[Selection]) -> Result<String, Box<dyn Err
     // Open outer calls first, and close calls before consuming the next source token.
     edits.sort_unstable_by_key(|edit| (edit.range.start, edit.order));
     let mut rewritten = String::new();
+    let mut callee_ranges = BTreeMap::new();
     let mut offset = 0;
     for edit in edits {
         let untouched = source
             .get(offset..edit.range.start)
             .ok_or("overlapping comparison edits")?;
         rewritten.push_str(untouched);
+        if let Some(site) = edit.site {
+            let start = rewritten.len();
+            callee_ranges.insert((start, start + CALLEE.len()), site.to_owned());
+        }
         rewritten.push_str(&edit.text);
         offset = edit.range.end;
     }
     rewritten.push_str(&source[offset..]);
     syn::parse_file(&rewritten)?;
-    Ok(rewritten)
+    Ok(Rewritten {
+        source: rewritten,
+        callee_ranges,
+    })
 }
 
 struct Comparisons {
@@ -218,25 +243,28 @@ impl ComparisonSpans {
         })
     }
 
-    fn edits(&self, site: &str) -> [Edit; 3] {
+    fn edits<'a>(&self, site: &'a str) -> [Edit<'a>; 3] {
         [
             Edit {
                 range: self.left.start..self.left.start,
                 order: EditOrder::Open(Reverse(self.right.end)),
                 text: format!(
-                    "::tenkei::mutation::compare_scoped({site:?}, ::tenkei::mutation::Comparison::{}, ",
+                    "{CALLEE}({site:?}, ::tenkei::mutation::Comparison::{}, ",
                     self.name,
                 ),
+                site: Some(site),
             },
             Edit {
                 range: self.operator.clone(),
                 order: EditOrder::Operator,
                 text: ",".into(),
+                site: None,
             },
             Edit {
                 range: self.right.end..self.right.end,
                 order: EditOrder::Close,
                 text: ")".into(),
+                site: None,
             },
         ]
     }
@@ -249,10 +277,11 @@ enum EditOrder {
     Operator,
 }
 
-struct Edit {
+struct Edit<'a> {
     range: Range<usize>,
     order: EditOrder,
     text: String,
+    site: Option<&'a str>,
 }
 
 impl<'ast> Visit<'ast> for Comparisons {
@@ -460,6 +489,34 @@ mod tests {
                 "::tenkei::mutation::Comparison::NotEqual, d() , e()); }"
             )
         );
+    }
+
+    #[test]
+    fn records_generated_callee_byte_ranges_in_nested_utf8_source() {
+        let source = concat!(
+            "\u{feff}#!/usr/bin/env rust\r\n",
+            "// ::tenkei::mutation::compare_scoped\r\n",
+            "fn sample(café: i32) -> bool { (café < 2) == true }\r\n",
+        );
+        let rewritten = rewrite_with_spans(
+            source,
+            &[
+                selection(source, "<", "内側"),
+                selection(source, "==", "外側"),
+            ],
+        )
+        .unwrap();
+        let expected = ["外側", "内側"].map(|site| {
+            let start = rewritten
+                .source
+                .find(&format!("{CALLEE}({site:?}"))
+                .unwrap();
+            ((start, start + CALLEE.len()), site.to_owned())
+        });
+        for &(start, end) in rewritten.callee_ranges.keys() {
+            assert_eq!(&rewritten.source[start..end], CALLEE);
+        }
+        assert_eq!(rewritten.callee_ranges, BTreeMap::from(expected));
     }
 
     #[test]

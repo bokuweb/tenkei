@@ -60,6 +60,7 @@ pub const ACTIVE_MUTATION_ENV: &str = "TENKEI_ORACLE_ACTIVE_MUTATION";
 /// Exit status reserved by runtime adapters for a single final routed violation.
 pub const RUNTIME_VIOLATION_EXIT_CODE: u8 = 86;
 pub const RUNTIME_CAPTURE_ENV: &str = "TENKEI_ORACLE_RUNTIME_FILE";
+pub const RUNTIME_SITES_ENV: &str = "TENKEI_ORACLE_RUNTIME_SITES";
 
 #[derive(Default)]
 pub struct MutationSwitch {
@@ -79,11 +80,21 @@ impl MutationSwitch {
     /// Create the switch selected by the native runtime mutation runner.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_environment() -> Result<Self, std::env::VarError> {
-        match std::env::var(ACTIVE_MUTATION_ENV) {
-            Ok(site) => Ok(Self::new(Some(site))),
-            Err(std::env::VarError::NotPresent) => Ok(Self::default()),
-            Err(error) => Err(error),
+        let mut switch = match std::env::var(ACTIVE_MUTATION_ENV) {
+            Ok(site) => Self::new(Some(site)),
+            Err(std::env::VarError::NotPresent) => Self::default(),
+            Err(error) => return Err(error),
+        };
+        match std::env::var(RUNTIME_SITES_ENV) {
+            Ok(sites) => {
+                for site in sites.lines().filter(|site| !site.is_empty()) {
+                    switch.declare(site);
+                }
+            }
+            Err(std::env::VarError::NotPresent) => {}
+            Err(error) => return Err(error),
         }
+        Ok(switch)
     }
 
     /// Declare a site even if this route never evaluates it.

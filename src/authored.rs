@@ -92,17 +92,35 @@ fn revision() -> Result<String, Box<dyn Error>> {
 }
 
 fn extract(revision: &str, archive: &Path, directory: &Path) -> Result<(), Box<dyn Error>> {
-    if !archive.exists()
-        && !Command::new("git")
+    extract_at(None, revision, archive, directory)
+}
+
+pub(crate) fn extract_at(
+    root: Option<&Path>,
+    revision: &str,
+    archive: &Path,
+    directory: &Path,
+) -> Result<(), Box<dyn Error>> {
+    if !archive.exists() {
+        let mut command = Command::new("git");
+        if let Some(root) = root {
+            command.current_dir(root);
+        }
+        if !command
             .args(["archive", "--format=tar", "--output"])
             .arg(archive)
             .arg(revision)
             .status()?
             .success()
-    {
-        return Err("could not archive the committed checkout".into());
+        {
+            return Err("could not archive the committed checkout".into());
+        }
     }
     fs::create_dir(directory)?;
+    unpack(archive, directory)
+}
+
+pub(crate) fn unpack(archive: &Path, directory: &Path) -> Result<(), Box<dyn Error>> {
     if !Command::new("tar")
         .arg("-xf")
         .arg(archive)
@@ -116,7 +134,7 @@ fn extract(revision: &str, archive: &Path, directory: &Path) -> Result<(), Box<d
     Ok(())
 }
 
-fn source_file(directory: &Path, file: &Path) -> Result<PathBuf, Box<dyn Error>> {
+pub(crate) fn source_file(directory: &Path, file: &Path) -> Result<PathBuf, Box<dyn Error>> {
     if file.as_os_str().is_empty()
         || file
             .components()

@@ -518,6 +518,22 @@ target/debug/tenkei instrument --file examples/todo/app.rs --line 58 --column 87
 
 `sh scripts/check-instrument.sh` は上の2箇所を計測した Todo を一時ディレクトリで一度ビルドします。計測を入れた未変異実行と元の実装の観測が一致し、変異を一件ずつ有効にすると、同じ ITF のステップ3で重複追加、ステップ2で完了切り替えの違反を検出します。`npm test` でもこの確認を実行します。自分の実装でも未変異実行を比較すると、`column!()` などが参照するソース位置の変化を検出できます。 [確認スクリプト](scripts/check-instrument.sh)
 
+### Cargo プロジェクトで計測の挿入から変異検査まで実行する
+
+`cargo-runtime-gap` は Git の `HEAD` から検査用のコピーを作り、指定した Cargo のバイナリまたは example をビルドします。Cargo が依存情報に出力した Rust ファイルから、指定したソースの比較式を列挙して計測を挿入します。元の実行ファイルと計測版の未変異実行2回で、同じ再現経路の観測が一致した場合に、計測版を使って変異を一つずつ検査します。各実行の作業ディレクトリには別々の Git スナップショットを使います。 [Cargo の dep-info 形式](https://doc.rust-lang.org/cargo/reference/build-cache.html#dep-info-files)
+
+```sh
+cargo build --locked --bin tenkei
+target/debug/tenkei cargo-runtime-gap --package tenkei --example todo \
+  --source examples/todo/app.rs --output target/todo-cargo-gap -- --runtime-comparison
+```
+
+`--list` を `--source` の代わりに渡すと、ビルドしたターゲットの候補を JSON で取得できます。この場合は末尾の `-- --runtime-comparison` を省きます。箇所を選ぶ場合は、前節の JSON 配列の各項目に Git ルートからの相対パス `"file":"examples/todo/app.rs"` を加え、`--plan <plan.json>` を渡します。`--source` は複数回指定できます。Cargo の `--features`、`--all-features`、`--no-default-features` も渡せます。`--manifest-path` を使う場合は対象の `Cargo.toml` を指定します。
+
+出力先には `cargo.json`（コミット・ターゲット・Cargo が報告したソース）、`sites.json` または `candidates.json`、各ビルドのログが残ります。`report.json` の `original_check_error` は元の実行と計測済みの通常実行に差や観測不足があった場合に記録されます。`--source` で選んだ比較に対応外の型が含まれる場合は、生成した呼び出しの型エラーと特定できた候補を `rejected-sites.json` に記録して除外します。`--plan` で指定した候補のビルドエラーはそのまま報告します。
+
+アダプターは `MutationSwitch::from_environment` で選ばれた箇所を取得し、前節と同じ形式で観測と違反を記録します。実行ファイルは現在のホストで直接実行できる Cargo ターゲットを指定します。各アダプターの作業ディレクトリは、その実行用のスナップショット内にある `Cargo.toml` のディレクトリです。スナップショット外の実行状態や外部データベースはアダプター側で初期化します。
+
 ### Rust の法則とモデルを静的に検査する
 
 ```sh
