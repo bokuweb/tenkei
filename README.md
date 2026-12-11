@@ -486,20 +486,35 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/runti
 
 終了コードは全件検出で `0`、生き残りで `1`、入力・計測記録のエラーまたは再現経路に帰属できない失敗で `2`、変異実行の時間切れで `3`、ベースラインの失敗で `4` です。
 
+### 操作結果が同じ場合も処理量を検査する
+
+履歴から毎回同じ処理量を再現できる場合は、記録に処理量の検査を追加できます。Rust では `evidence.work = Some(RuntimeWorkPolicy { ratio_hundredths: Some(116) })`、Node.js では `captureRuntimeEvidence` の最後の引数に `{ ratio_hundredths: 116 }` を渡します。計測を入れた全箇所の評価回数を合計し、未変異実行2回で一致する値を基準にします。
+
+たとえば比率上限 `116`（1.16倍）で25回が29回に増えた場合、観測値が同じなら `extra_work` と報告します。30回に増えた場合は、実行が成功していても `caught` となり、`work_evidence` に計測値が残ります。上限を設定せず増加だけを報告するには Rust で `RuntimeWorkPolicy::default()`、Node.js で `{}` を渡します。タイマーや外部 I/O の実行順に回数が左右される履歴は、この検査の対象から外してください。
+
 ### Rust の比較式に計測を挿入する
 
-`tenkei instrument` は指定した Rust ソースの比較式を計測用の呼び出しに置き換え、新しいファイルに出力します。操作の位置は演算子の先頭で、行と UTF-8 のバイト列をそれぞれ1から数えます。Todo の重複判定を対象にする例です。
+`tenkei instrument` は指定した Rust ソースの比較式を計測用の呼び出しに置き換え、新しいファイルに出力します。位置は演算子の先頭で、行番号と UTF-8 のバイト列番号をそれぞれ1から数えます。`--list` は候補を行・列・演算子の JSON として表示します。Todo の重複判定を一件指定する例です。
 
 ```sh
 cargo build --locked --bin tenkei --example todo
+target/debug/tenkei instrument --list examples/todo/app.rs
 target/debug/tenkei instrument --file examples/todo/app.rs --line 58 --column 87 \
   --site todo.duplicate.comparison --output target/todo-instrumented.rs
-sh scripts/check-instrument.sh
+```
+
+複数の比較を同じ実行ファイルで切り替えるには、以下のような JSON を `--plan todo-plan.json` で指定します。`--file` と `--output` も渡します。各項目の `site` は同じ計画内で一意にします。
+
+```json
+[
+  {"line":58,"column":87,"site":"todo.duplicate.comparison"},
+  {"line":69,"column":84,"site":"todo.toggle.comparison"}
+]
 ```
 
 自分のプロジェクトでは生成したファイルをビルド用のコピーに配置し、テストドライバーの同期処理を `tenkei::mutation::with_mutation_switch` で囲みます。戻り値のスイッチを使って、同じ履歴の観測と計測を `runtime-gap` に渡せます。対応する演算子は `==`、`!=`、`<`、`<=`、`>`、`>=` です。Rust コンパイラが同じ型のプリミティブ値同士の比較であることを検査します。計測はドライバーを呼び出したスレッド内で有効です。対象は同期コードの通常の比較式です。式に付いた属性、定数昇格を含む定数評価、マクロ展開が必要な比較は対象外です。
 
-確認スクリプトは Todo を一時ディレクトリでビルドし、計測を入れた未変異実行と元の実装が同じ観測を返すこと、変異を有効にすると同じ ITF の3ステップ目で仕様違反が見つかることを確認します。自分の実装でも未変異実行を比較すると、`column!()` などが参照するソース位置の変化を検出できます。`npm test` でも実行します。 [確認スクリプト](scripts/check-instrument.sh)
+`sh scripts/check-instrument.sh` は上の2箇所を計測した Todo を一時ディレクトリで一度ビルドします。計測を入れた未変異実行と元の実装の観測が一致し、変異を一件ずつ有効にすると、同じ ITF のステップ3で重複追加、ステップ2で完了切り替えの違反を検出します。`npm test` でもこの確認を実行します。自分の実装でも未変異実行を比較すると、`column!()` などが参照するソース位置の変化を検出できます。 [確認スクリプト](scripts/check-instrument.sh)
 
 ### Rust の法則とモデルを静的に検査する
 

@@ -3,7 +3,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::evidence::ObservationEvidence;
 use crate::mutation::{
-    Comparison, MutationSwitch as CoreSwitch, RuntimeEvidence, classify_runtime,
+    Comparison, MutationSwitch as CoreSwitch, RuntimeEvidence, RuntimeWorkPolicy, classify_runtime,
     index_runtime_evidence,
 };
 
@@ -21,9 +21,13 @@ impl MutationSwitch {
         self.0.declare(site);
     }
 
-    pub fn evidence(&self, observation: &str) -> Result<String, JsError> {
+    pub fn evidence(&self, observation: &str, work: Option<String>) -> Result<String, JsError> {
         let observation: ObservationEvidence = serde_json::from_str(observation)?;
-        let evidence = self.0.evidence(observation);
+        let mut evidence = self.0.evidence(observation);
+        evidence.work = work
+            .as_deref()
+            .map(serde_json::from_str::<RuntimeWorkPolicy>)
+            .transpose()?;
         if !evidence.is_valid() {
             return Err(JsError::new("Invalid runtime mutation evidence"));
         }

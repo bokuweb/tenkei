@@ -9,7 +9,7 @@ mod scoped;
 
 pub use classification::{
     RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence, RuntimeRouteDiagnostic,
-    classify_runtime, index_runtime_evidence,
+    RuntimeWorkDiagnostic, RuntimeWorkPolicy, classify_runtime, index_runtime_evidence,
 };
 pub use scoped::{PrimitiveComparison, compare_scoped, with_mutation_switch};
 
@@ -97,6 +97,7 @@ impl MutationSwitch {
             observation,
             active: self.active.clone(),
             sites: self.counts.clone(),
+            work: None,
         }
     }
 

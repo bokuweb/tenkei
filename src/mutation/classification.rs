@@ -9,7 +9,10 @@ use serde::{
 };
 
 use super::SiteCount;
-use crate::evidence::{ObservationEvidence, ObservationRoute};
+use crate::{
+    evidence::{ObservationEvidence, ObservationRoute},
+    probe::WorkBound,
+};
 
 /// One route's ordered observation digest and complete declared site counts.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -20,17 +23,36 @@ pub struct RuntimeEvidence {
     pub active: Option<String>,
     #[serde(deserialize_with = "deserialize_sites")]
     pub sites: BTreeMap<String, SiteCount>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<RuntimeWorkPolicy>,
 }
 
 impl RuntimeEvidence {
     pub fn is_valid(&self) -> bool {
         self.observation.is_valid()
             && self.active.as_deref().is_none_or(valid_site)
+            && self.work.is_none_or(RuntimeWorkPolicy::is_valid)
             && self.sites.iter().all(|(site, count)| {
                 valid_site(site)
                     && count.infections <= count.evaluations
                     && count.original_true <= count.evaluations
             })
+    }
+}
+
+/// Opt a reproducible route into comparing deterministic site evaluations.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimeWorkPolicy {
+    /// When set, allow at most this ratio of active to baseline evaluations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ratio_hundredths: Option<u32>,
+}
+
+impl RuntimeWorkPolicy {
+    fn is_valid(self) -> bool {
+        self.ratio_hundredths
+            .is_none_or(|ratio| WorkBound::from_hundredths(ratio).is_some())
     }
 }
 
@@ -81,7 +103,7 @@ fn deserialize_sites<'de, D: Deserializer<'de>>(
     deserializer.deserialize_map(Sites)
 }
 
-// A proven changed observation takes precedence over gaps in other routes.
+// A proven change takes precedence over gaps in other routes.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuntimeClassification {
@@ -89,13 +111,26 @@ pub enum RuntimeClassification {
     NotInfected,
     NotObserved,
     Indeterminate,
+    ExtraWork,
     NotJudged,
+}
+
+/// Measured increase in total site evaluations on an opted-in route.
+#[derive(Debug, Eq, PartialEq, Serialize)]
+pub struct RuntimeWorkDiagnostic {
+    pub baseline: u64,
+    pub observed: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ratio_hundredths: Option<u32>,
+    pub exceeded: bool,
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
 pub struct RuntimeRouteDiagnostic {
     pub key: ObservationRoute,
     pub classification: RuntimeClassification,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<RuntimeWorkDiagnostic>,
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
@@ -118,15 +153,14 @@ pub fn classify_runtime(
         .collect();
     let routes: Vec<_> = keys
         .into_iter()
-        .map(|key| RuntimeRouteDiagnostic {
-            key: key.clone(),
-            classification: classify_route(
-                site,
-                key,
-                first.get(key),
-                repeat.get(key),
-                mutant.get(key),
-            ),
+        .map(|key| {
+            let (classification, work) =
+                classify_route(site, key, first.get(key), repeat.get(key), mutant.get(key));
+            RuntimeRouteDiagnostic {
+                key: key.clone(),
+                classification,
+                work,
+            }
         })
         .collect();
     let classification = routes
@@ -146,29 +180,37 @@ fn classify_route(
     first: Option<&RuntimeEvidence>,
     repeat: Option<&RuntimeEvidence>,
     mutant: Option<&RuntimeEvidence>,
-) -> RuntimeClassification {
+) -> (RuntimeClassification, Option<RuntimeWorkDiagnostic>) {
     use RuntimeClassification::*;
 
     let (Some(first), Some(repeat), Some(mutant)) = (first, repeat, mutant) else {
-        return Indeterminate;
+        return (Indeterminate, None);
     };
-    if first != repeat
+    if first.observation != repeat.observation
+        || first.sites != repeat.sites
         || first.active.is_some()
+        || repeat.active.is_some()
         || mutant.active.as_deref() != Some(site)
         || first.observation.key() != key
         || mutant.observation.key() != key
         || !first.is_valid()
+        || !repeat.is_valid()
         || !mutant.is_valid()
         || !first.sites.keys().eq(mutant.sites.keys())
     {
-        return Indeterminate;
+        return (Indeterminate, None);
     }
 
     let (Some(clean), Some(active)) = (first.sites.get(site), mutant.sites.get(site)) else {
-        return Indeterminate;
+        return (Indeterminate, None);
     };
     let observed_change = first.observation.digest() != mutant.observation.digest();
-    match (clean.infections, active.infections) {
+    let work = if clean.infections > 0 && active.infections > 0 {
+        increased_work(first, repeat, mutant)
+    } else {
+        None
+    };
+    let classification = match (clean.infections, active.infections) {
         (0, 0) if !observed_change && first.sites == mutant.sites => {
             if clean.evaluations == 0 {
                 Unreached
@@ -178,8 +220,43 @@ fn classify_route(
         }
         (0, _) | (_, 0) => Indeterminate,
         _ if observed_change => NotJudged,
+        _ if work.is_some() => ExtraWork,
         _ => NotObserved,
+    };
+    (classification, work)
+}
+
+fn increased_work(
+    clean: &RuntimeEvidence,
+    repeat: &RuntimeEvidence,
+    active: &RuntimeEvidence,
+) -> Option<RuntimeWorkDiagnostic> {
+    fn evaluation_count(evidence: &RuntimeEvidence) -> Option<u64> {
+        evidence
+            .sites
+            .values()
+            .try_fold(0u64, |total, site| total.checked_add(site.evaluations))
     }
+
+    let policy = clean.work?;
+    if repeat.work != Some(policy) || active.work != Some(policy) {
+        return None;
+    }
+    let baseline = evaluation_count(clean)?;
+    let observed = evaluation_count(active)?;
+    if observed <= baseline {
+        return None;
+    }
+    let exceeded = policy
+        .ratio_hundredths
+        .and_then(WorkBound::from_hundredths)
+        .is_some_and(|bound| bound.check(baseline, observed).is_err());
+    Some(RuntimeWorkDiagnostic {
+        baseline,
+        observed,
+        ratio_hundredths: policy.ratio_hundredths,
+        exceeded,
+    })
 }
 
 #[cfg(test)]
@@ -205,6 +282,7 @@ mod tests {
             observation: ObservationEvidence::new(key, &[json!(observation)]).unwrap(),
             active: active.map(str::to_owned),
             sites: BTreeMap::from([(SITE.into(), count)]),
+            work: None,
         }
     }
 
@@ -230,13 +308,20 @@ mod tests {
         repeat: RuntimeEvidence,
         mutant: RuntimeEvidence,
     ) -> RuntimeClassification {
+        compare_routes(first, repeat, mutant).classification
+    }
+
+    fn compare_routes(
+        first: RuntimeEvidence,
+        repeat: RuntimeEvidence,
+        mutant: RuntimeEvidence,
+    ) -> RuntimeDiagnostic {
         classify_runtime(
             SITE,
             &manifest([first]),
             &manifest([repeat]),
             &manifest([mutant]),
         )
-        .classification
     }
 
     #[test]
@@ -360,6 +445,134 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    fn work_evidence(
+        active: Option<&str>,
+        other_evaluations: u64,
+        ratio_hundredths: Option<u32>,
+        observation: i32,
+    ) -> RuntimeEvidence {
+        let mut record = evidence("fixed work", active, count(9, 1), observation);
+        record.work = Some(RuntimeWorkPolicy { ratio_hundredths });
+        record
+            .sites
+            .insert("follow-on work".into(), count(other_evaluations, 0));
+        record
+    }
+
+    #[test]
+    fn compares_all_site_work_with_the_exact_hundredths_bound() {
+        let clean = work_evidence(None, 16, Some(116), 1);
+        for (other, observed, exceeded) in [(20, 29, false), (21, 30, true)] {
+            let active = work_evidence(Some(SITE), other, Some(116), 1);
+            let diagnostic = compare_routes(clean.clone(), clean.clone(), active);
+            assert_eq!(diagnostic.classification, RuntimeClassification::ExtraWork);
+            assert_eq!(
+                diagnostic.routes[0].work,
+                Some(RuntimeWorkDiagnostic {
+                    baseline: 25,
+                    observed,
+                    ratio_hundredths: Some(116),
+                    exceeded,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn work_without_a_bound_reports_growth_without_replacing_a_changed_observation() {
+        let clean = work_evidence(None, 16, None, 1);
+        for (observation, class) in [
+            (1, RuntimeClassification::ExtraWork),
+            (2, RuntimeClassification::NotJudged),
+        ] {
+            let active = work_evidence(Some(SITE), 21, None, observation);
+            let diagnostic = compare_routes(clean.clone(), clean.clone(), active);
+            assert_eq!(diagnostic.classification, class);
+            assert_eq!(
+                diagnostic.routes[0].work,
+                Some(RuntimeWorkDiagnostic {
+                    baseline: 25,
+                    observed: 30,
+                    ratio_hundredths: None,
+                    exceeded: false,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn never_credits_unstable_unconfigured_or_overflowing_work() {
+        let clean = work_evidence(None, 16, Some(116), 1);
+        let active = work_evidence(Some(SITE), 21, Some(116), 1);
+        let mut without_policy = active.clone();
+        without_policy.work = None;
+        let mut unstable_policy = clean.clone();
+        unstable_policy.work = None;
+        let mut uninfected_clean = clean.clone();
+        uninfected_clean.sites.insert(SITE.into(), count(0, 0));
+        let mut misrouted = active.clone();
+        misrouted.observation = evidence("other route", Some(SITE), count(9, 1), 1).observation;
+
+        for (first, repeat, mutant) in [
+            (
+                clean.clone(),
+                work_evidence(None, 17, Some(116), 1),
+                active.clone(),
+            ),
+            (clean.clone(), clean.clone(), without_policy),
+            (clean.clone(), unstable_policy, active.clone()),
+            (
+                clean.clone(),
+                clean.clone(),
+                work_evidence(Some(SITE), 21, Some(117), 1),
+            ),
+            (
+                clean.clone(),
+                clean.clone(),
+                work_evidence(Some(SITE), u64::MAX, Some(116), 1),
+            ),
+            (
+                clean.clone(),
+                clean.clone(),
+                work_evidence(Some(SITE), 16, Some(116), 1),
+            ),
+            (uninfected_clean.clone(), uninfected_clean, active.clone()),
+            (clean.clone(), clean.clone(), misrouted),
+        ] {
+            let diagnostic = compare_routes(first, repeat, mutant);
+            assert!(diagnostic.routes.iter().all(|route| route.work.is_none()));
+            assert_ne!(diagnostic.classification, RuntimeClassification::ExtraWork);
+        }
+    }
+
+    #[test]
+    fn changed_work_metadata_does_not_hide_a_proven_behavior_change() {
+        let clean = work_evidence(None, 16, Some(116), 1);
+        let repeat = work_evidence(None, 16, None, 1);
+        let active = work_evidence(Some(SITE), 21, Some(116), 2);
+        let diagnostic = compare_routes(clean, repeat, active);
+        assert_eq!(diagnostic.classification, RuntimeClassification::NotJudged);
+        assert!(diagnostic.routes[0].work.is_none());
+    }
+
+    #[test]
+    fn work_metadata_roundtrips_without_changing_legacy_captures() {
+        let mut record = evidence("case", None, count(1, 0), 1);
+        let legacy = serde_json::to_value(&record).unwrap();
+        assert!(legacy.get("work").is_none());
+        assert_eq!(
+            serde_json::from_value::<RuntimeEvidence>(legacy).unwrap(),
+            record
+        );
+
+        record.work = Some(RuntimeWorkPolicy::default());
+        assert_eq!(serde_json::to_value(&record).unwrap()["work"], json!({}));
+        record.work = Some(RuntimeWorkPolicy {
+            ratio_hundredths: Some(99),
+        });
+        assert!(!record.is_valid());
     }
 
     #[test]

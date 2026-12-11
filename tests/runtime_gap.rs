@@ -13,6 +13,7 @@ use tenkei::{
     },
     mutation::{
         ACTIVE_MUTATION_ENV, MutationSwitch, RUNTIME_CAPTURE_ENV, RUNTIME_VIOLATION_EXIT_CODE,
+        RuntimeWorkPolicy,
     },
     registry::HistoryRoute,
 };
@@ -34,9 +35,19 @@ fn instrumented_executable() {
     let active = env::var(ACTIVE_MUTATION_ENV).ok();
     let mut switch = MutationSwitch::from_environment().unwrap();
     let changed = switch.choose("changed", false, true);
-    let _ = switch.choose("ignored", false, true);
+    let ignored = switch.choose("ignored", false, true);
     assert!(switch.choose("equivalent", true, true));
     switch.declare("unreached");
+    if mode.starts_with("work_") {
+        let extra = match (ignored, mode.as_str()) {
+            (false, _) => 0,
+            (true, "work_at_bound") => 4,
+            (true, _) => 5,
+        };
+        for _ in 0..22 + extra {
+            switch.choose("downstream", false, false);
+        }
+    }
 
     if active.as_deref() == Some("missing") {
         return;
@@ -47,7 +58,12 @@ fn instrumented_executable() {
         route: route("deterministic"),
     };
     let observation = ObservationEvidence::new(key, &[json!(changed)]).unwrap();
-    let evidence = switch.evidence(observation);
+    let mut evidence = switch.evidence(observation);
+    if mode.starts_with("work_") {
+        evidence.work = Some(RuntimeWorkPolicy {
+            ratio_hundredths: (mode != "work_unbounded").then_some(116),
+        });
+    }
     evidence.append_to_capture().unwrap();
 
     if active.is_none() {
@@ -117,7 +133,7 @@ fn instrumented_executable() {
                 _ => std::process::exit(i32::from(RUNTIME_VIOLATION_EXIT_CODE)),
             }
         }
-        "unrelated" => panic!("unrelated failure"),
+        "unrelated" | "work_failure" => panic!("unrelated failure"),
         _ => {}
     }
 }
@@ -248,6 +264,42 @@ fn caught_requires_a_failed_matching_behavioral_witness_with_observed_change() {
         report(1, &result, &output)["mutants"][0]["verdict"],
         "survived"
     );
+}
+
+#[test]
+fn exact_work_bound_can_catch_an_otherwise_passing_mutation() {
+    let temp = tempfile::tempdir().unwrap();
+    for (mode, code) in [
+        ("work_at_bound", 1),
+        ("work_over_bound", 0),
+        ("work_unbounded", 1),
+        ("work_failure", 2),
+    ] {
+        let output = temp.path().join(mode);
+        let result = run(mode, &["ignored"], "2000", &output);
+        let record = report(code, &result, &output);
+        let mutant = &record["mutants"][0];
+        let route = if code == 0 {
+            assert_eq!(mutant["verdict"], "caught");
+            assert_eq!(mutant["run"]["status"], "passed");
+            assert!(mutant.get("evidence").is_none());
+            &mutant["work_evidence"][0]
+        } else {
+            assert!(mutant.get("work_evidence").is_none());
+            &mutant["diagnostic"]["routes"][0]
+        };
+        assert_eq!(route["classification"], "extra_work");
+        assert_eq!(route["key"]["test"], TEST);
+        assert_eq!(route["work"]["baseline"], 25);
+        assert_eq!(
+            route["work"]["observed"],
+            if mode == "work_at_bound" { 29 } else { 30 }
+        );
+        assert_eq!(
+            route["work"]["exceeded"],
+            code == 0 || mode == "work_failure"
+        );
+    }
 }
 
 #[test]

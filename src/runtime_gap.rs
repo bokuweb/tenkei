@@ -13,7 +13,8 @@ use tenkei::{
     evidence::{ObservationRoute, ROUTED_VIOLATION_PREFIX, RoutedLawEvidence},
     mutation::{
         ACTIVE_MUTATION_ENV, RUNTIME_CAPTURE_ENV, RUNTIME_VIOLATION_EXIT_CODE,
-        RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence, classify_runtime,
+        RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence, RuntimeRouteDiagnostic,
+        classify_runtime,
     },
     process::{self, Completion},
 };
@@ -147,6 +148,8 @@ struct MutantReport {
     diagnostic: Option<RuntimeDiagnostic>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     evidence: Vec<RoutedLawEvidence>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    work_evidence: Vec<RuntimeRouteDiagnostic>,
 }
 
 #[derive(Serialize)]
@@ -304,6 +307,7 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
         verdict: Verdict::Survived,
         diagnostic: None,
         evidence: Vec::new(),
+        work_evidence: Vec::new(),
     };
     report.verdict = match report.run.status {
         ProcessStatus::Timeout => Verdict::Timeout,
@@ -317,6 +321,19 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
                 &run.recorded.traces,
             );
             let verdict = if status == ProcessStatus::Passed {
+                if diagnostic
+                    .routes
+                    .iter()
+                    .any(|route| route.work.as_ref().is_some_and(|work| work.exceeded))
+                {
+                    report.work_evidence = diagnostic
+                        .routes
+                        .into_iter()
+                        .filter(|route| route.work.as_ref().is_some_and(|work| work.exceeded))
+                        .collect();
+                    report.verdict = Verdict::Caught;
+                    return report;
+                }
                 Verdict::Survived
             } else if report.run.exit_code == Some(i32::from(RUNTIME_VIOLATION_EXIT_CODE))
                 && run.recorded.evidence.len() == 1

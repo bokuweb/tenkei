@@ -2,7 +2,7 @@ import { appendFileSync } from "node:fs";
 
 import type { Json } from "./index.ts";
 import { createMutationSwitch } from "./mutation.ts";
-import type { MutationBindings } from "./mutation.ts";
+import type { MutationBindings, RuntimeWorkPolicy } from "./mutation.ts";
 import { encodeObservationEvidence } from "./observation.ts";
 import type { ObservationBindings, ObservationRoute } from "./observation.ts";
 
@@ -18,7 +18,6 @@ export function captureObservations(
   appendFileSync(destination, record + "\n", "utf8");
 }
 
-
 export function createRuntimeMutationSwitch(bindings: MutationBindings) {
   return createMutationSwitch(bindings, process.env.TENKEI_ORACLE_ACTIVE_MUTATION);
 }
@@ -29,9 +28,10 @@ export function captureRuntimeEvidence(
   runtime: ReturnType<typeof createRuntimeMutationSwitch>,
   key: ObservationRoute,
   observations: readonly Json[],
+  work?: RuntimeWorkPolicy,
 ): void {
   const destination = process.env.TENKEI_ORACLE_RUNTIME_FILE;
   if (destination === undefined) return;
   const observation = encodeObservationEvidence(bindings, key, observations);
-  appendFileSync(destination, runtime.evidence(observation) + "\n", "utf8");
+  appendFileSync(destination, runtime.evidence(observation, work) + "\n", "utf8");
 }

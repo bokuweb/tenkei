@@ -12,7 +12,7 @@ export type SiteCount = {
 export type MutationBindings = {
   MutationSwitch: new (active?: string) => {
     declare(site: string): void;
-    evidence(observation: string): string;
+    evidence(observation: string, work?: string): string;
     choose(site: string, original: boolean, replacement: boolean): boolean;
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean;
     count(site: string): string;
@@ -27,8 +27,8 @@ export function createMutationSwitch(bindings: MutationBindings, active?: string
     declare(site: string): void {
       core.declare(site);
     },
-    evidence(observation: string): string {
-      return core.evidence(observation);
+    evidence(observation: string, work?: RuntimeWorkPolicy): string {
+      return core.evidence(observation, work === undefined ? undefined : JSON.stringify(work));
     },
     choose(site: string, original: boolean, replacement: boolean): boolean {
       return core.choose(site, original, replacement);
@@ -46,18 +46,25 @@ export function createMutationSwitch(bindings: MutationBindings, active?: string
 }
 
 
+export type RuntimeWorkPolicy = { ratio_hundredths?: number };
+
 export type RuntimeEvidence = {
   observation: { key: ObservationRoute; digest: string };
   active: string | null;
   sites: Record<string, SiteCount>;
+  work?: RuntimeWorkPolicy;
 };
 
 export type RuntimeClassification =
-  | "unreached" | "not_infected" | "not_observed" | "not_judged" | "indeterminate";
+  | "unreached" | "not_infected" | "not_observed" | "extra_work" | "not_judged" | "indeterminate";
 
 export type RuntimeDiagnostic = {
   classification: RuntimeClassification;
-  routes: Array<{ key: ObservationRoute; classification: RuntimeClassification }>;
+  routes: Array<{
+    key: ObservationRoute;
+    classification: RuntimeClassification;
+    work?: { baseline: number; observed: number; ratio_hundredths?: number; exceeded: boolean };
+  }>;
 };
 
 /** Evaluate runtime captures in any host that can load the Tenkei Wasm module. */

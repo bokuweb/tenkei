@@ -84,3 +84,35 @@ test("Wasm classifies complete independent Todo captures and distinguishes missi
   assert.equal(classifyRuntimeEvidence(wasm, site, first, repeat, []).classification, "indeterminate");
   assert.throws(() => classifyRuntimeEvidence(wasm, site, [...first, ...first], repeat, []), /duplicate/i);
 });
+
+test("Wasm classifies extra work and detects exact ratio violations without changed observations", () => {
+  const site = "todo.shortcut";
+  const key: ObservationRoute = {
+    law: "todo.duplicate_work",
+    test: "runtime-work",
+    route: { kind: "fixed_history", id: "todo-lifecycle" },
+  };
+  const observation = encodeObservationEvidence(wasm, key, [{ status: "duplicate" }]);
+  const capture = (active: string | undefined, work: number) => {
+    const runtime = createMutationSwitch(wasm, active);
+    try {
+      runtime.choose(site, false, true);
+      for (let index = 1; index < work; index++) runtime.choose("visit", false, false);
+      return [JSON.parse(runtime.evidence(observation, { ratio_hundredths: 116 }))];
+    } finally {
+      runtime.free();
+    }
+  };
+  const first = capture(undefined, 25);
+  const repeat = capture(undefined, 25);
+  for (const [observed, exceeded] of [[29, false], [30, true]] as const) {
+    assert.deepEqual(classifyRuntimeEvidence(wasm, site, first, repeat, capture(site, observed)), {
+      classification: "extra_work",
+      routes: [{
+        key,
+        classification: "extra_work",
+        work: { baseline: 25, observed, ratio_hundredths: 116, exceeded },
+      }],
+    });
+  }
+});
