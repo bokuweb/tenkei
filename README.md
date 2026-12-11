@@ -616,6 +616,28 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-
 
 集計結果の `telemetry` は、正常に取り込めた場合に `captured`、証跡がない場合に `missing`、証跡が不正な場合に `invalid` になります。実行結果は `value` で受け取ります。起動ごとに個別の証跡を使います。子側で `checkpointRuntimeDescendantCounts(runtime)` を呼ぶと、途中までの累計を公開できます。親は Promise を待っている間にも新しい比較回数を取り込み、子は最後に `captureRuntimeDescendantCounts(runtime)` を呼びます。同期コールバックでは、コールバックが戻ってから集計します。`withRuntimeCallBudget` を使う経路では、取り込んだ回数が上限を超えると親の経路に時計依存の打ち切り証跡を残します。途中の計数を取り込んだ結果、上限に達すると、`launch(env, signal)` に渡したシグナルで中断を通知します。非同期の子プロセスにはこのシグナルを渡し、Worker はシグナルを受けて終了させます。子の実行中も、テスト全体にランナーの `--timeout-ms` が適用されます。
 
+### Node.js の ESM を読み込むときに比較を計測する
+
+Todo の TypeScript 実装にある `id === command.id` を、子プロセスと Worker のモジュール読み込み時に計測できます。どちらも同じ Quint ITF を再生し、親が Wasm で期待値を照合します。
+
+```sh
+npm ci
+cargo build --locked --bin tenkei
+./scripts/build-wasm.sh
+target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-esm-child -- \
+  node examples/todo-runtime.ts target/tenkei-wasm --esm-child
+target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-esm-worker -- \
+  node examples/todo-runtime.ts target/tenkei-wasm --esm-worker
+```
+
+両方の `report.json` で変異が `caught` になり、`todo.unique_ids` のチェックポイント `3`、パス `/status` に差分が出ます。`mutant-1/runtime.ndjson` の `sites["todo.duplicate.skip"]` では、`evaluations: 1` は比較が一回実行されたことを、`infections: 1` は元の結果と変異後の結果がその一回で異なることを示します。変異を選択した実行は同じ記録の `active` で確認できます。
+
+自分の実装では、Node.js 24 以降で `withInstrumentedEsm(runtime, targets, run)` を使います。各対象にファイルパスと `sites: [{ id, line, column }]` を指定し、`run` の中で対象を動的に import してテストします。行と列は元のソースの演算子の先頭を指し、どちらも 1 から数えます。列は UTF-16 コード単位です。子で使う場合は、親の `withRuntimeDescendant` が渡した `env` で起動し、子の処理を `withAutomaticDescendantCounts` で囲みます。
+
+計測対象は JavaScript と TypeScript の ESM です。`===` と `!==` は結果を反転し、`<`、`<=`、`>`、`>=` は等号の有無を切り替えます。順序比較にオブジェクトや関数が含まれる場合は、暗黙の型変換を一回に保ち、元の結果と比較回数を記録します。対象のソースファイルはディスク上でそのままです。
+
+対象モジュールの `import.meta.url` には、呼び出しごとのキャッシュを区別するクエリが付きます。既にキャッシュされた対象外モジュールの静的 import はそのまま使われるため、対象を直接 import するか、例のように新しい子プロセスや Worker で実行します。指定した対象がスコープ内で読み込まれなかった場合はエラーが返ります。 [Todo の実行例](examples/todo-runtime.ts) · [Node.js のモジュールフック](https://nodejs.org/api/module.html#moduleregisterhooksoptions)
+
 ### 同期起動する子にも比較回数の上限を適用する
 
 子側の処理を `withAutomaticDescendantCounts(runtime, run)` で囲むと、計測された比較1,024回ごとと処理の完了時に計数を公開します。起動ごとに新しい変異スイッチを一つ使ってください。子は自身の比較で上限を超えた場合も、さらに下の子から検証済みの打ち切りを受け取った場合も、終端証跡を親へ渡します。親の経路を `withRuntimeCallBudget` で実行すると、ランナーが許可した上限を子にも渡します。親が `execFileSync` で待っている場合も、子は最初の上限超過で終了し、親は子の終了状態と証跡を照合してから、親の打ち切りを記録します。

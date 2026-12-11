@@ -18,7 +18,7 @@ sh ./scripts/check-instrument.sh
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
-node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts
+node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts
 
 replay_both() {
   "$binary" "$1"
@@ -60,7 +60,7 @@ campaign_driver="$CARGO_TARGET_DIR/debug/examples/campaign"
   "$binary" --runtime > "$scratch/runtime-rust.json"
 "$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-wasm" -- \
   node examples/todo-runtime.ts "$wasm_dir" > "$scratch/runtime-wasm.json"
-for descendant in child-process worker worker-stream; do
+for descendant in child-process worker worker-stream esm-child esm-worker; do
   "$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-$descendant" -- \
     node examples/todo-runtime.ts "$wasm_dir" "--$descendant" > "$scratch/runtime-$descendant.json"
 done
@@ -81,7 +81,27 @@ for (const mode of ["child-process", "worker", "worker-stream"]) {
   assert.equal(remote.verdict, "passed");
   assert.deepEqual(remote.mutants, read("wasm", "report.json").mutants);
 }
-console.log("Todo child process and Worker mutations produce the same observations and route counts.");
+for (const mode of ["esm-child", "esm-worker"]) {
+  for (const run of ["clean", "clean-repeat", "mutant-1"]) {
+    const local = read("wasm", `${run}/runtime.ndjson`);
+    const remote = read(mode, `${run}/runtime.ndjson`);
+    assert.equal(remote.clocked, true);
+    assert.deepEqual(remote.observation, local.observation);
+    assert.equal(remote.active, run === "mutant-1" ? "todo.duplicate.skip" : null);
+    assert.deepEqual(remote.sites, {
+      "todo.duplicate.skip": {
+        evaluations: 1,
+        infections: 1,
+        original_true: 1,
+      },
+    });
+  }
+  const report = read(mode, "report.json");
+  assert.equal(report.verdict, "passed");
+  assert.equal(report.mutants[0].verdict, "caught");
+  assert.deepEqual(report.mutants[0].evidence[0].witness, read("wasm", "report.json").mutants[0].evidence[0].witness);
+}
+console.log("Todo child processes and Workers agree on the observations and report comparison counts.");
 JS
 for mode in child-loop child-chain; do
   child_status=0
