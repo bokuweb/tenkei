@@ -6,6 +6,7 @@ pub mod probe;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quint;
 pub mod registry;
+pub mod runtime;
 pub mod schedule;
 
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]

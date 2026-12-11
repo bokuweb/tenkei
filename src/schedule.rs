@@ -88,7 +88,7 @@ impl<T> Scheduler<T> {
     }
 }
 
-fn shuffled(seed: u64) -> u64 {
+pub(crate) fn shuffled(seed: u64) -> u64 {
     let offset = seed.wrapping_add(0x9e3779b97f4a7c15);
     let first = (offset ^ (offset >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     let second = (first ^ (first >> 27)).wrapping_mul(0x94d049bb133111eb);
