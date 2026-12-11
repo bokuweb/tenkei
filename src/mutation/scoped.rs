@@ -30,6 +30,35 @@ pub fn with_mutation_switch<R>(
     (value, switch)
 }
 
+/// Measure one synchronous, clock-independent observation route.
+///
+/// Use the returned switch to record the route's completed observations. A
+/// runtime-gap child can supply a live limit for this route. Above that limit the
+/// child records a cutoff receipt and exits without completing the observation.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn with_bounded_mutation_switch<R>(
+    mut switch: MutationSwitch,
+    key: &crate::evidence::ObservationRoute,
+    run: impl FnOnce() -> R,
+) -> std::io::Result<(R, MutationSwitch)> {
+    let budget = if let Some(path) = std::env::var_os(super::CALL_BUDGET_ENV) {
+        let plan: Vec<super::CallBudget> = serde_json::from_reader(std::fs::File::open(path)?)?;
+        let mut matches = plan.into_iter().filter(|budget| &budget.key == key);
+        let selected = matches.next();
+        if matches.next().is_some() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "duplicate call budget for the same observation route",
+            ));
+        }
+        selected
+    } else {
+        None
+    };
+    switch.enable_call_budget(key.clone(), budget)?;
+    Ok(with_mutation_switch(switch, run))
+}
+
 mod private {
     pub trait Sealed {}
 }

@@ -25,6 +25,8 @@ pub struct RuntimeEvidence {
     pub sites: BTreeMap<String, SiteCount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work: Option<RuntimeWorkPolicy>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bounded_calls: bool,
 }
 
 impl RuntimeEvidence {
@@ -37,6 +39,12 @@ impl RuntimeEvidence {
                     && count.infections <= count.evaluations
                     && count.original_true <= count.evaluations
             })
+    }
+
+    pub(super) fn evaluation_count(&self) -> Option<u64> {
+        self.sites
+            .values()
+            .try_fold(0u64, |total, site| total.checked_add(site.evaluations))
     }
 }
 
@@ -56,7 +64,7 @@ impl RuntimeWorkPolicy {
     }
 }
 
-fn valid_site(site: &str) -> bool {
+pub(super) fn valid_site(site: &str) -> bool {
     !site.is_empty() && site == site.trim() && !site.chars().any(char::is_control)
 }
 
@@ -231,19 +239,12 @@ fn increased_work(
     repeat: &RuntimeEvidence,
     active: &RuntimeEvidence,
 ) -> Option<RuntimeWorkDiagnostic> {
-    fn evaluation_count(evidence: &RuntimeEvidence) -> Option<u64> {
-        evidence
-            .sites
-            .values()
-            .try_fold(0u64, |total, site| total.checked_add(site.evaluations))
-    }
-
     let policy = clean.work?;
     if repeat.work != Some(policy) || active.work != Some(policy) {
         return None;
     }
-    let baseline = evaluation_count(clean)?;
-    let observed = evaluation_count(active)?;
+    let baseline = clean.evaluation_count()?;
+    let observed = active.evaluation_count()?;
     if observed <= baseline {
         return None;
     }
@@ -283,6 +284,7 @@ mod tests {
             active: active.map(str::to_owned),
             sites: BTreeMap::from([(SITE.into(), count)]),
             work: None,
+            bounded_calls: false,
         }
     }
 

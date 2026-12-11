@@ -226,6 +226,12 @@ fn discovers_laws_and_runs_only_their_owned_comparisons_and_exact_named_tests() 
         r#"pub fn duplicate(value: i64) -> bool { let café = value; café == 7 }
 pub fn toggle(value: i64) -> bool { value != 0 }
 pub fn unchanged() -> bool { true }
+pub fn finishes(first: i64, last: i64) -> bool {
+    loop {
+        if first != last { std::hint::spin_loop(); continue; }
+        return true;
+    }
+}
 "#,
     );
     write(
@@ -235,15 +241,19 @@ pub fn unchanged() -> bool { true }
 mod routes {
     use tenkei::{
         evidence::{EvidenceKind, LawEvidence, ObservationEvidence, ObservationRoute, RoutedLawEvidence},
-        mutation::{MutationSwitch, with_mutation_switch},
+        mutation::{MutationSwitch, with_bounded_mutation_switch, with_mutation_switch},
         registry::HistoryRoute,
     };
 
-    fn check(law: &str, test: &str, expected: bool, observe: impl FnOnce() -> bool) {
+    fn check(law: &str, test: &str, expected: bool, bounded: bool, observe: impl FnOnce() -> bool) {
         let switch = MutationSwitch::from_environment().unwrap();
-        let (observed, switch) = with_mutation_switch(switch, observe);
         let route = HistoryRoute::FixedHistory { id: "todo".into() };
         let key = ObservationRoute { law: law.into(), test: test.into(), route: route.clone() };
+        let (observed, switch) = if bounded {
+            with_bounded_mutation_switch(switch, &key, observe).unwrap()
+        } else {
+            with_mutation_switch(switch, observe)
+        };
         switch.evidence(ObservationEvidence::new(key, &[observed.into()]).unwrap())
             .append_to_capture().unwrap();
         if observed != expected {
@@ -262,7 +272,7 @@ mod routes {
         limits: "Fixed history",
         owns: ["src/lib.rs#duplicate"],
         fn checks_duplicate() {
-            check("todo.duplicate", "routes::checks_duplicate", true, || law_fixture::duplicate(7));
+            check("todo.duplicate", "routes::checks_duplicate", true, false, || law_fixture::duplicate(7));
         }
     }
     tenkei::oracle_test! {
@@ -272,7 +282,7 @@ mod routes {
         limits: "Fixed history",
         owns: ["src/lib.rs#toggle"],
         fn checks_toggle() {
-            check("todo.toggle", "routes::checks_toggle", true, || law_fixture::toggle(2));
+            check("todo.toggle", "routes::checks_toggle", true, false, || law_fixture::toggle(2));
         }
     }
     tenkei::oracle_test! {
@@ -282,7 +292,7 @@ mod routes {
         limits: "Fixed history",
         owns: ["src/lib.rs#toggle"],
         fn checks_failed_baseline() {
-            check("todo.failed_baseline", "routes::checks_failed_baseline", false, || law_fixture::toggle(2));
+            check("todo.failed_baseline", "routes::checks_failed_baseline", false, false, || law_fixture::toggle(2));
         }
     }
     tenkei::oracle_test! {
@@ -292,7 +302,17 @@ mod routes {
         limits: "Fixed history",
         owns: ["src/lib.rs#unchanged"],
         fn checks_unchanged() {
-            check("todo.unchanged", "routes::checks_unchanged", true, law_fixture::unchanged);
+            check("todo.unchanged", "routes::checks_unchanged", true, false, law_fixture::unchanged);
+        }
+    }
+    tenkei::oracle_test! {
+        id: "todo.progress",
+        statement: "The comparison loop finishes",
+        authority: "Bounded work on a fixed input",
+        limits: "Synchronous and clock-independent",
+        owns: ["src/lib.rs#finishes"],
+        fn checks_progress() {
+            check("todo.progress", "routes::checks_progress", true, true, || law_fixture::finishes(7, 7));
         }
     }
 }
@@ -334,6 +354,8 @@ mod routes {
             "--package",
             "law-fixture",
             "--discover-laws",
+            "--timeout-ms",
+            "3000",
             "--output",
         ])
         .arg(&output_dir)
@@ -352,7 +374,7 @@ mod routes {
         serde_json::from_slice::<Value>(&fs::read(output_dir.join("laws.json")).unwrap()).unwrap(),
     );
     let laws = report["laws"].as_array().unwrap();
-    assert_eq!(laws.len(), 4);
+    assert_eq!(laws.len(), 5);
     let law = |id: &str| laws.iter().find(|law| law["law"] == id).unwrap();
     let reports = |law: &Value| {
         let directory = output_dir.join(law["directory"].as_str().unwrap());
@@ -372,6 +394,14 @@ mod routes {
     assert_eq!(failed["verdict"], "baseline_failed");
     assert!(failed["mutants"].as_array().unwrap().is_empty());
     assert_eq!(law("todo.unchanged")["status"], "no_candidates");
+    let progress = reports(law("todo.progress"));
+    let mutant = &progress["mutants"][0];
+    assert_eq!(progress["verdict"], "passed");
+    assert_eq!(mutant["verdict"], "caught");
+    assert_eq!(mutant["run"]["exit_code"], 87);
+    assert_eq!(mutant["call_cut"]["limit"], 100000);
+    assert_eq!(mutant["call_cut"]["evaluations"], 100001);
+    assert_eq!(mutant["call_cut"]["selected_infections"], 100000);
     assert!(
         output_dir
             .join("target-1/instrumented-build/stdout.jsonl")

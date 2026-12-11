@@ -9,7 +9,13 @@ import { replay } from "./index.ts";
 import type { Step } from "./index.ts";
 import { encodeObservationEvidence } from "./observation.ts";
 import type { ObservationRoute } from "./observation.ts";
-import { classifyRuntimeEvidence, createMutationSwitch } from "./mutation.ts";
+import {
+  RuntimeCallCut,
+  calibrateRuntimeCallBudgets,
+  classifyRuntimeEvidence,
+  createMutationSwitch,
+  validateRuntimeCallCut,
+} from "./mutation.ts";
 
 const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
 const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
@@ -125,4 +131,65 @@ test("Wasm classifies extra work and detects exact ratio violations without chan
   highBaseline[0].sites.visit.evaluations = Number.MAX_SAFE_INTEGER - 1;
   highActive[0].sites.visit.evaluations = Number.MAX_SAFE_INTEGER;
   assert.throws(() => classifyRuntimeEvidence(wasm, site, highBaseline, highBaseline, highActive), /totals/);
+});
+
+test("Wasm blocks the first over-budget comparison and preserves its exact route receipt", () => {
+  const site = "todo.scan.stop";
+  const key: ObservationRoute = {
+    law: "todo.scan_terminates",
+    test: "runtime-call-budget",
+    route: { kind: "fixed_history", id: "todo-lifecycle" },
+  };
+  const observation = encodeObservationEvidence(wasm, key, [{ status: "duplicate" }]);
+  const cleanCapture = (optIn: boolean) => {
+    const runtime = createMutationSwitch(wasm);
+    try {
+      if (optIn) runtime.enableCallBudget(key);
+      assert.equal(runtime.choose(site, true, false), true);
+      return [JSON.parse(runtime.evidence(observation))];
+    } finally {
+      runtime.free();
+    }
+  };
+  const first = cleanCapture(true);
+  const repeat = cleanCapture(true);
+  assert.equal(first[0].bounded_calls, true);
+  const budgets = calibrateRuntimeCallBudgets(wasm, site, first, repeat);
+  const [budget] = budgets;
+  assert.deepEqual(budgets, [{ key, active_site: site, limit: 100_000 }]);
+  assert.deepEqual(calibrateRuntimeCallBudgets(wasm, site, first, cleanCapture(false)), []);
+
+  const stableLongRun = structuredClone(first);
+  stableLongRun[0].sites[site].evaluations = 1001;
+  assert.equal(calibrateRuntimeCallBudgets(wasm, site, stableLongRun, stableLongRun)[0].limit, 100_100);
+  stableLongRun[0].sites[site].evaluations = 100_000_000_000_000;
+  assert.throws(() => calibrateRuntimeCallBudgets(wasm, site, stableLongRun, stableLongRun), /safe integers/);
+
+  const active = createMutationSwitch(wasm, site);
+  try {
+    assert.throws(() => active.enableCallBudget(key, { ...budget, limit: Number.MAX_SAFE_INTEGER }), /safe integers/);
+    assert.throws(() => active.enableCallBudget(key, { ...budget, active_site: "different" }), /match/);
+    active.enableCallBudget(key, budget);
+    assert.equal(active.choose(site, true, false), false);
+    for (let index = 1; index < budget.limit; index++) active.choose("visit", false, false);
+
+    const expected = { ...budget, evaluations: budget.limit + 1, selected_infections: 1 };
+    const checkCut = (error: unknown) => {
+      assert.ok(error instanceof RuntimeCallCut);
+      assert.deepEqual(error.receipt, expected);
+      assert.equal(validateRuntimeCallCut(wasm, error.receipt, budgets), true);
+      return true;
+    };
+    assert.throws(() => active.compareNumbers(site, "==", 4, 4), checkCut);
+    assert.throws(() => active.choose("another", true, false), checkCut);
+    assert.throws(() => active.evidence(observation), checkCut);
+    assert.deepEqual(active.count(site), { evaluations: 1, infections: 1, original_true: 1 });
+    assert.equal(active.count("another"), null);
+    assert.equal(validateRuntimeCallCut(wasm, { ...expected, selected_infections: 0 }, budgets), false);
+    assert.equal(validateRuntimeCallCut(wasm, expected, [{ ...budget, key: { ...key, test: "other" } }]), false);
+    assert.throws(() => validateRuntimeCallCut(wasm, { ...expected, evaluations: Number.MAX_SAFE_INTEGER + 1 }, budgets),
+      /safe integers/);
+  } finally {
+    active.free();
+  }
 });

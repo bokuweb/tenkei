@@ -1,17 +1,25 @@
 //! Runtime mutation sites with explicitly supplied original and replacement behavior.
 
-use std::{cmp::Ordering, collections::BTreeMap};
+use std::{cmp::Ordering, collections::BTreeMap, io};
 
 use serde::{Deserialize, Serialize};
 
+mod call_budget;
 mod classification;
 mod scoped;
 
+use crate::evidence::ObservationRoute;
+
+pub use call_budget::{CallBudget, CallCut, ProcessCallCut, call_budgets, validates_call_cut};
 pub use classification::{
     RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence, RuntimeRouteDiagnostic,
     RuntimeWorkDiagnostic, RuntimeWorkPolicy, classify_runtime, index_runtime_evidence,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use scoped::with_bounded_mutation_switch;
 pub use scoped::{PrimitiveComparison, compare_scoped, with_mutation_switch};
+
+use call_budget::{CallMeter, valid_route};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -61,11 +69,15 @@ pub const ACTIVE_MUTATION_ENV: &str = "TENKEI_ORACLE_ACTIVE_MUTATION";
 pub const RUNTIME_VIOLATION_EXIT_CODE: u8 = 86;
 pub const RUNTIME_CAPTURE_ENV: &str = "TENKEI_ORACLE_RUNTIME_FILE";
 pub const RUNTIME_SITES_ENV: &str = "TENKEI_ORACLE_RUNTIME_SITES";
+pub const CALL_BUDGET_ENV: &str = "TENKEI_ORACLE_CALL_BUDGET_FILE";
+pub const CALL_CUT_ENV: &str = "TENKEI_ORACLE_CALL_CUT_FILE";
+pub const CALL_CUT_EXIT_CODE: u8 = 87;
 
 #[derive(Default)]
 pub struct MutationSwitch {
     active: Option<String>,
     counts: BTreeMap<String, SiteCount>,
+    meter: Option<CallMeter>,
 }
 
 impl MutationSwitch {
@@ -73,7 +85,7 @@ impl MutationSwitch {
     pub fn new(active: Option<String>) -> Self {
         Self {
             active,
-            counts: BTreeMap::new(),
+            ..Self::default()
         }
     }
 
@@ -102,27 +114,74 @@ impl MutationSwitch {
         self.counts.entry(site.to_owned()).or_default();
     }
 
+    /// Declare a synchronous route before evaluating any instrumented calls.
+    pub fn enable_call_budget(
+        &mut self,
+        key: ObservationRoute,
+        budget: Option<CallBudget>,
+    ) -> io::Result<()> {
+        if self.meter.is_some() || self.counts.values().any(|count| count.evaluations != 0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "call budget must be declared once before the first comparison",
+            ));
+        }
+        if !valid_route(&key)
+            || budget.as_ref().is_some_and(|budget| {
+                !budget.is_valid()
+                    || budget.key != key
+                    || Some(budget.active_site.as_str()) != self.active.as_deref()
+            })
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "call budget must match the declared route and active mutation",
+            ));
+        }
+        self.meter = Some(CallMeter::new(key, budget));
+        Ok(())
+    }
+
     /// Capture the switch and the complete ordered observations of its test route.
     pub fn evidence(&self, observation: crate::evidence::ObservationEvidence) -> RuntimeEvidence {
+        let bounded_calls = self
+            .meter
+            .as_ref()
+            .is_some_and(|meter| &meter.key == observation.key());
         RuntimeEvidence {
             observation,
             active: self.active.clone(),
             sites: self.counts.clone(),
             work: None,
+            bounded_calls,
         }
     }
 
     /// Measure a Boolean decision and return the selected branch value.
     pub fn choose(&mut self, site: &str, original: bool, replacement: bool) -> bool {
+        self.try_choose(site, original, replacement)
+            .unwrap_or_else(|cut| stop_on_call_cut(*cut))
+    }
+
+    /// Measure a decision, returning the same receipt after the first cut.
+    pub fn try_choose(
+        &mut self,
+        site: &str,
+        original: bool,
+        replacement: bool,
+    ) -> Result<bool, Box<CallCut>> {
+        if let Some(meter) = &mut self.meter {
+            meter.before_call(&self.counts)?;
+        }
         let count = self.counts.entry(site.into()).or_default();
         count.evaluations += 1;
         count.infections += u64::from(original != replacement);
         count.original_true += u64::from(original);
-        if self.active.as_deref() == Some(site) {
+        Ok(if self.active.as_deref() == Some(site) {
             replacement
         } else {
             original
-        }
+        })
     }
 
     /// Compare one ordering and try its boundary or equality counterpart.
@@ -133,7 +192,18 @@ impl MutationSwitch {
         operator: Comparison,
         ordering: Option<Ordering>,
     ) -> bool {
-        self.choose(
+        self.try_compare(site, operator, ordering)
+            .unwrap_or_else(|cut| stop_on_call_cut(*cut))
+    }
+
+    /// Compare an ordering, returning the receipt when the call is blocked.
+    pub fn try_compare(
+        &mut self,
+        site: &str,
+        operator: Comparison,
+        ordering: Option<Ordering>,
+    ) -> Result<bool, Box<CallCut>> {
+        self.try_choose(
             site,
             operator.matches(ordering),
             operator.alternate().matches(ordering),
@@ -143,6 +213,35 @@ impl MutationSwitch {
     pub fn count(&self, site: &str) -> Option<SiteCount> {
         self.counts.get(site).copied()
     }
+
+    /// The first blocked comparison, when this scope has exceeded its budget.
+    pub fn call_cut(&self) -> Option<&CallCut> {
+        self.meter.as_ref().and_then(CallMeter::cut)
+    }
+}
+
+fn stop_on_call_cut(cut: CallCut) -> ! {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(path) = std::env::var_os(CALL_CUT_ENV) {
+        use std::{fs::File, io::Write};
+
+        let write = || -> io::Result<()> {
+            let mut file = File::create_new(path)?;
+            serde_json::to_writer(
+                &mut file,
+                &ProcessCallCut {
+                    pid: std::process::id(),
+                    cut,
+                },
+            )?;
+            file.write_all(b"\n")
+        };
+        match write() {
+            Ok(()) => std::process::exit(i32::from(CALL_CUT_EXIT_CODE)),
+            Err(error) => panic!("could not record call budget cut: {error}"),
+        }
+    }
+    panic!("call budget exceeded at {} evaluations", cut.evaluations);
 }
 
 impl RuntimeEvidence {

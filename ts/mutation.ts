@@ -1,6 +1,7 @@
 import type { ObservationRoute } from "./observation.ts";
 
 export const RUNTIME_VIOLATION_EXIT_CODE = 86;
+export const RUNTIME_CALL_CUT_EXIT_CODE = 87;
 
 export type Comparison = "<" | "<=" | ">" | ">=" | "==" | "!=";
 export type SiteCount = {
@@ -12,6 +13,7 @@ export type SiteCount = {
 export type MutationBindings = {
   MutationSwitch: new (active?: string) => {
     declare(site: string): void;
+    enableCallBudget(key: string, budget?: string): void;
     evidence(observation: string, work?: string): string;
     choose(site: string, original: boolean, replacement: boolean): boolean;
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean;
@@ -20,6 +22,60 @@ export type MutationBindings = {
   };
 };
 
+export type RuntimeCallBudget = {
+  key: ObservationRoute;
+  active_site: string;
+  limit: number;
+};
+
+export type RuntimeCallCutReceipt = RuntimeCallBudget & {
+  evaluations: number;
+  selected_infections: number;
+};
+
+/** The comparison after the configured call limit was blocked. */
+export class RuntimeCallCut extends Error {
+  readonly receipt: RuntimeCallCutReceipt;
+
+  constructor(receipt: RuntimeCallCutReceipt) {
+    super("Runtime comparison budget exceeded");
+    this.name = "RuntimeCallCut";
+    this.receipt = receipt;
+  }
+}
+
+function checkRouteNumbers({ route }: ObservationRoute): void {
+  const value = route.kind === "fixed_seed" ? route.seed
+    : route.kind === "enumerated_case" ? route.index
+    : 0;
+  if (!Number.isSafeInteger(value)) throw new RangeError("Runtime history numbers must be safe integers");
+}
+
+function checkBudgetNumbers(budget: RuntimeCallBudget): void {
+  checkRouteNumbers(budget.key);
+  if (!Number.isSafeInteger(budget.limit) || !Number.isSafeInteger(budget.limit + 1)) {
+    throw new RangeError("Runtime call budget and its first blocked call must be safe integers");
+  }
+}
+
+function checkCutNumbers(cut: RuntimeCallCutReceipt): void {
+  checkBudgetNumbers(cut);
+  if (![cut.evaluations, cut.selected_infections].every(Number.isSafeInteger)) {
+    throw new RangeError("Runtime call cut counts must be safe integers");
+  }
+}
+
+function rethrowRuntimeCallCut(error: unknown): never {
+  if (typeof error === "object" && error !== null &&
+    "name" in error && error.name === "RuntimeCallCut" &&
+    "receiptJson" in error && typeof error.receiptJson === "string") {
+    const receipt: RuntimeCallCutReceipt = JSON.parse(error.receiptJson);
+    checkCutNumbers(receipt);
+    throw new RuntimeCallCut(receipt);
+  }
+  throw error;
+}
+
 /** Measure the clean decision and execute the named mutation, when selected. */
 export function createMutationSwitch(bindings: MutationBindings, active?: string) {
   const core = new bindings.MutationSwitch(active);
@@ -27,14 +83,31 @@ export function createMutationSwitch(bindings: MutationBindings, active?: string
     declare(site: string): void {
       core.declare(site);
     },
+    enableCallBudget(key: ObservationRoute, budget?: RuntimeCallBudget): void {
+      checkRouteNumbers(key);
+      if (budget !== undefined) checkBudgetNumbers(budget);
+      core.enableCallBudget(JSON.stringify(key), budget === undefined ? undefined : JSON.stringify(budget));
+    },
     evidence(observation: string, work?: RuntimeWorkPolicy): string {
-      return core.evidence(observation, work === undefined ? undefined : JSON.stringify(work));
+      try {
+        return core.evidence(observation, work === undefined ? undefined : JSON.stringify(work));
+      } catch (error) {
+        rethrowRuntimeCallCut(error);
+      }
     },
     choose(site: string, original: boolean, replacement: boolean): boolean {
-      return core.choose(site, original, replacement);
+      try {
+        return core.choose(site, original, replacement);
+      } catch (error) {
+        rethrowRuntimeCallCut(error);
+      }
     },
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean {
-      return core.compareNumbers(site, operator, left, right);
+      try {
+        return core.compareNumbers(site, operator, left, right);
+      } catch (error) {
+        rethrowRuntimeCallCut(error);
+      }
     },
     count(site: string): SiteCount | null {
       return JSON.parse(core.count(site));
@@ -45,7 +118,6 @@ export function createMutationSwitch(bindings: MutationBindings, active?: string
   };
 }
 
-
 export type RuntimeWorkPolicy = { ratio_hundredths?: number };
 
 export type RuntimeEvidence = {
@@ -53,6 +125,7 @@ export type RuntimeEvidence = {
   active: string | null;
   sites: Record<string, SiteCount>;
   work?: RuntimeWorkPolicy;
+  bounded_calls?: boolean;
 };
 
 export type RuntimeClassification =
@@ -67,6 +140,19 @@ export type RuntimeDiagnostic = {
   }>;
 };
 
+function checkEvidenceNumbers(...runs: readonly (readonly RuntimeEvidence[])[]): void {
+  for (const run of runs) {
+    for (const record of run) {
+      checkRouteNumbers(record.observation.key);
+      for (const count of Object.values(record.sites)) {
+        if (![count.evaluations, count.infections, count.original_true].every(Number.isSafeInteger)) {
+          throw new RangeError("Runtime evidence counts must be safe integers");
+        }
+      }
+    }
+  }
+}
+
 /** Evaluate runtime captures in any host that can load the Tenkei Wasm module. */
 export function classifyRuntimeEvidence(
   bindings: { classifyRuntimeEvidence(source: string): string },
@@ -75,15 +161,7 @@ export function classifyRuntimeEvidence(
   repeat: readonly RuntimeEvidence[],
   mutant: readonly RuntimeEvidence[],
 ): RuntimeDiagnostic {
-  for (const run of [first, repeat, mutant]) {
-    for (const record of run) {
-      for (const count of Object.values(record.sites)) {
-        if (![count.evaluations, count.infections, count.original_true].every(Number.isSafeInteger)) {
-          throw new RangeError("Runtime evidence counts must be safe integers");
-        }
-      }
-    }
-  }
+  checkEvidenceNumbers(first, repeat, mutant);
   const diagnostic: RuntimeDiagnostic = JSON.parse(
     bindings.classifyRuntimeEvidence(JSON.stringify({ site, first, repeat, mutant })),
   );
@@ -93,4 +171,30 @@ export function classifyRuntimeEvidence(
     }
   }
   return diagnostic;
+}
+
+/** Derive live comparison limits from matching clean captures that opted in. */
+export function calibrateRuntimeCallBudgets(
+  bindings: { calibrateRuntimeCallBudgets(source: string): string },
+  site: string,
+  first: readonly RuntimeEvidence[],
+  repeat: readonly RuntimeEvidence[],
+): RuntimeCallBudget[] {
+  checkEvidenceNumbers(first, repeat);
+  const budgets: RuntimeCallBudget[] = JSON.parse(
+    bindings.calibrateRuntimeCallBudgets(JSON.stringify({ site, first, repeat })),
+  );
+  budgets.forEach(checkBudgetNumbers);
+  return budgets;
+}
+
+/** Verify a live cut receipt against the budgets handed to the active run. */
+export function validateRuntimeCallCut(
+  bindings: { validateRuntimeCallCut(source: string): boolean },
+  cut: RuntimeCallCutReceipt,
+  budgets: readonly RuntimeCallBudget[],
+): boolean {
+  checkCutNumbers(cut);
+  budgets.forEach(checkBudgetNumbers);
+  return bindings.validateRuntimeCallCut(JSON.stringify({ cut, budgets }));
 }

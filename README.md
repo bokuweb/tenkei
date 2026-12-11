@@ -548,6 +548,29 @@ target/debug/tenkei cargo-runtime-gap --package tenkei --discover-laws \
 
 `laws.json` に法則ごとの候補、実行した箇所、結果レポートの場所が残ります。`no_candidates` は実行可能な比較変異が見つからなかった法則です。元のテストが失敗した場合、その法則は `baseline_failed` となり、対象ターゲットの他の法則は引き続き検査されます。ライブラリの単体テストでは、本番向けの条件で所有候補に含まれる比較式が `cfg(test)` のために実行されず、`unreached` になる場合があります。
 
+### 比較回数が上限を超えた実行を打ち切る
+
+時計や外部 I/O に依存せず、現在のプロセス内で完結する同期処理は、Rust の `with_bounded_mutation_switch` に再現経路を渡して実行できます。返されたスイッチから、同じ経路の観測を通常どおり記録します。`runtime-gap` と `cargo-runtime-gap` は未変異実行2回で観測と比較回数が一致した経路について、比較回数の100倍と10万回の大きい方を上限にします。 [Todo の法則テスト](tests/todo_laws.rs)
+
+例えば上限が10万回なら、10万1回目の比較を実行する前にテストプロセスが終了します。起動したプロセス自身の証跡で、同じ経路に選んだ変異で結果が変わった比較が既に記録されていれば `caught` と判定し、`call_cut` に上限と回数を残します。通常の `--timeout-ms` による時間切れは引き続き `timeout` です。
+
+TypeScript では、Wasm のスイッチに `enableCallBudget` で経路を登録します。`calibrateRuntimeCallBudgets` が未変異の記録から上限を決め、上限を超える呼び出しは `RuntimeCallCut` を送出します。`validateRuntimeCallCut` で上限と証跡を照合できます。
+
+```sh
+./scripts/build-wasm.sh
+node examples/todo-call-budget.ts target/tenkei-wasm
+```
+
+この例は同じ Quint ITF を二度再生して上限を決め、Todo 履歴のカーソルが進まなくなる変異を打ち切ります。 [TypeScript の Todo 例](examples/todo-call-budget.ts)
+
+Node.js のテストを Rust のランナーから実行する場合は、`withRuntimeCallBudget` に同じ再現経路を渡します。ランナーが上限を渡し、打ち切り証跡を検証します。
+
+```sh
+cargo build --locked --bin tenkei
+target/debug/tenkei runtime-gap --site todo.replay.advance --output target/todo-wasm-cut -- \
+  node examples/todo-call-budget.ts target/tenkei-wasm --runtime-gap
+```
+
 ### Rust の法則とモデルを静的に検査する
 
 ```sh

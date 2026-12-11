@@ -9,7 +9,7 @@ use tenkei::{
     evidence::{
         EvidenceKind, LawEvidence, ObservationEvidence, ObservationRoute, RoutedLawEvidence,
     },
-    mutation::{MutationSwitch, with_mutation_switch},
+    mutation::{MutationSwitch, with_bounded_mutation_switch},
     read_trace,
     registry::HistoryRoute,
 };
@@ -24,7 +24,12 @@ tenkei::oracle_test! {
         let steps = read_trace(include_str!("../fixtures/todo-lifecycle.itf.json"))?;
         let mut expected = Vec::with_capacity(steps.len());
         let mut app = TodoApp::default();
-        let (actual, switch) = with_mutation_switch(MutationSwitch::from_environment()?, || {
+        let key = ObservationRoute {
+            law: "todo.lifecycle".into(),
+            test: "verifies_todo_lifecycle".into(),
+            route: HistoryRoute::FixedHistory { id: "todo-lifecycle".into() },
+        };
+        let (actual, switch) = with_bounded_mutation_switch(MutationSwitch::from_environment()?, &key, || {
             steps
                 .into_iter()
                 .map(|step| {
@@ -32,13 +37,8 @@ tenkei::oracle_test! {
                     serde_json::to_value(app.apply(serde_json::from_value(step.command)?, false))
                 })
                 .collect::<serde_json::Result<Vec<_>>>()
-        });
+        })?;
         let actual = actual?;
-        let key = ObservationRoute {
-            law: "todo.lifecycle".into(),
-            test: "verifies_todo_lifecycle".into(),
-            route: HistoryRoute::FixedHistory { id: "todo-lifecycle".into() },
-        };
         switch.evidence(ObservationEvidence::new(key.clone(), &actual)?).append_to_capture()?;
         if let Err(mismatch) = compare(&key.law, &expected, &actual) {
             eprintln!("{}", RoutedLawEvidence {

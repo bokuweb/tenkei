@@ -26,6 +26,7 @@ replay_both() {
 }
 
 replay_both "$fixture"
+node examples/todo-call-budget.ts "$wasm_dir" > "$scratch/runtime-call-wasm-pure.json"
 (
   unset TENKEI_TODO_PATH TENKEI_TODO_PROPERTY TENKEI_TODO_UNIT
   TENKEI_TODO_SEED=7 TENKEI_TODO_RUNS_MULTIPLIER=2 "$binary" --sample
@@ -43,11 +44,14 @@ campaign_driver="$CARGO_TARGET_DIR/debug/examples/campaign"
   "$binary" --runtime > "$scratch/runtime-rust.json"
 "$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-wasm" -- \
   node examples/todo-runtime.ts "$wasm_dir" > "$scratch/runtime-wasm.json"
+"$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-call-wasm" -- \
+  node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap > "$scratch/runtime-call-wasm.json"
 cmp "$scratch/runtime-rust/report.json" "$scratch/runtime-wasm/report.json"
 for run in clean clean-repeat mutant-1; do
   cmp "$scratch/runtime-rust/$run/runtime.ndjson" "$scratch/runtime-wasm/$run/runtime.ndjson"
 done
-node --input-type=module - "$scratch/runtime-rust/report.json" <<'JS'
+node --input-type=module - "$scratch/runtime-rust/report.json" \
+  "$scratch/runtime-call-wasm/report.json" "$scratch/runtime-call-wasm-pure.json" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -63,6 +67,13 @@ assert.deepEqual(mutant.evidence[0].witness, {
   path: "/status",
 });
 console.log("Rust and TypeScript + Wasm agree on the Todo runtime mutation and its evidence.");
+const cutoffReport = JSON.parse(readFileSync(process.argv[3], "utf8"));
+const cutoff = JSON.parse(readFileSync(process.argv[4], "utf8"));
+assert.equal(cutoffReport.verdict, "passed");
+assert.equal(cutoffReport.mutants[0].verdict, "caught");
+assert.equal(cutoffReport.mutants[0].run.exit_code, 87);
+assert.deepEqual(cutoffReport.mutants[0].call_cut, cutoff);
+console.log("The native runner and Wasm agree on the Todo replay cutoff.");
 JS
 "$replay_cli" replay --artifact "$scratch/wasm-replay.json" --test todo.lifecycle -- \
   "$campaign_driver" --guarded > "$scratch/guarded-pass.json"

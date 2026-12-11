@@ -1,0 +1,79 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import type { Json, Step } from "../ts/index.ts";
+import {
+  RuntimeCallCut, calibrateRuntimeCallBudgets, createMutationSwitch, validateRuntimeCallCut,
+} from "../ts/mutation.ts";
+import type { RuntimeCallBudget, RuntimeEvidence } from "../ts/mutation.ts";
+import {
+  captureRuntimeEvidence, createRuntimeMutationSwitch, withRuntimeCallBudget,
+} from "../ts/observation-capture.ts";
+import { encodeObservationEvidence } from "../ts/observation.ts";
+import type { ObservationRoute } from "../ts/observation.ts";
+import { TodoApp } from "./todo.ts";
+
+const directory = resolve(process.argv[2] ?? "target/tenkei-wasm");
+const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
+await wasm.default({ module_or_path: readFileSync(resolve(directory, "tenkei_bg.wasm")) });
+
+const trace = new URL("../fixtures/todo-lifecycle.itf.json", import.meta.url);
+const steps: Step[] = JSON.parse(wasm.parseTrace(readFileSync(trace, "utf8")));
+const key: ObservationRoute = {
+  law: "todo.replay_progress",
+  test: "todo-call-budget",
+  route: { kind: "fixed_history", id: "todo-lifecycle" },
+};
+const site = "todo.replay.advance";
+
+function observeReplay(runtime: ReturnType<typeof createMutationSwitch>): Json[] {
+  const app = new TodoApp();
+  const actual: Json[] = [];
+  for (let index = 0; index < steps.length;) {
+    const observation = app.dispatch(steps[index].command);
+    if (runtime.choose(site, true, false)) {
+      actual.push(observation);
+      index++;
+    }
+  }
+  const expected = steps.map((step) => step.expected);
+  const mismatch = JSON.parse(wasm.compareObservations(JSON.stringify({ law: key.law, expected, actual })));
+  if (mismatch) throw new Error(JSON.stringify(mismatch));
+  return actual;
+}
+
+function replay(active?: string, budget?: RuntimeCallBudget): RuntimeEvidence {
+  const runtime = createMutationSwitch(wasm, active);
+  try {
+    runtime.enableCallBudget(key, budget);
+    return JSON.parse(runtime.evidence(encodeObservationEvidence(wasm, key, observeReplay(runtime))));
+  } finally {
+    runtime.free();
+  }
+}
+
+if (process.argv[3] === "--runtime-gap") {
+  const runtime = createRuntimeMutationSwitch(wasm);
+  try {
+    const actual = withRuntimeCallBudget(runtime, key, () => observeReplay(runtime));
+    captureRuntimeEvidence(wasm, runtime, key, actual);
+  } finally {
+    runtime.free();
+  }
+} else {
+  const budgets = calibrateRuntimeCallBudgets(wasm, site, [replay()], [replay()]);
+  const [budget] = budgets;
+  if (!budget) throw new Error("Todo history did not establish a stable comparison budget");
+  let cutoff: RuntimeCallCut | undefined;
+  try {
+    replay(site, budget);
+  } catch (error) {
+    if (!(error instanceof RuntimeCallCut)) throw error;
+    cutoff = error;
+  }
+  if (!cutoff || !validateRuntimeCallCut(wasm, cutoff.receipt, budgets)) {
+    throw new Error("Todo replay did not produce a valid live cutoff");
+  }
+  console.log(JSON.stringify(cutoff.receipt));
+}

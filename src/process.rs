@@ -11,8 +11,18 @@ pub enum Completion {
 }
 
 pub fn run(command: &mut Command, timeout: Option<Duration>) -> io::Result<Completion> {
+    run_with_id(command, timeout).map(|(completion, _)| completion)
+}
+
+/// Run an isolated command and retain its process ID alongside the outcome.
+pub fn run_with_id(
+    command: &mut Command,
+    timeout: Option<Duration>,
+) -> io::Result<(Completion, u32)> {
     let Some(timeout) = timeout else {
-        return command.status().map(Completion::Exited);
+        let mut child = command.spawn()?;
+        let id = child.id();
+        return child.wait().map(|status| (Completion::Exited(status), id));
     };
     #[cfg(unix)]
     {
@@ -22,14 +32,15 @@ pub fn run(command: &mut Command, timeout: Option<Duration>) -> io::Result<Compl
 
     let started = Instant::now();
     let mut child = command.spawn()?;
+    let id = child.id();
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok(Completion::Exited(status));
+            return Ok((Completion::Exited(status), id));
         }
         let remaining = timeout.saturating_sub(started.elapsed());
         if remaining.is_zero() {
             stop(&mut child)?;
-            return Ok(Completion::TimedOut);
+            return Ok((Completion::TimedOut, id));
         }
         thread::sleep(remaining.min(Duration::from_millis(10)));
     }
