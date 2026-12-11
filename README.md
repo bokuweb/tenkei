@@ -8,6 +8,7 @@ Rust と Cargo、Node.js 24 以上、Quint 0.33.1、wasm-bindgen-cli 0.2.128 を
 
 ```sh
 npm install -g @informalsystems/quint@0.33.1
+npm ci
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.128 --locked
 npm test
@@ -135,6 +136,12 @@ if (!result.ok) {
 
 操作、観測値、期待値の受け渡しには JSON を使います。整数とシードは JavaScript の安全な整数の範囲で指定します。法則違反とモデル・ドライバーの失敗は `Result` で返り、JSON に変換できないリクエストは Promise が拒否されます。
 
+### JavaScript 固有の観測値を比較する
+
+Node.js では、モデルの `expected` とドライバーの `value` を両方 [encodeOracleData](ts/data.ts) に通すと、`Map` や `Set` の順序、`bigint`、`undefined`、`-0`、非有限数、Error の原因を Wasm で比較できます。たとえば `encodeOracleData(new Map([["count", 2n]]))` を期待値に使えます。通常の Quint ITF は従来どおり JSON として比較できます。
+
+オブジェクトのキー順も比較します。Proxy、アクセサー、循環参照は値を取得する前に拒否されます。 [Wasm の比較例](ts/data.test.ts)
+
 ### 縮小候補を Quint で再評価する
 
 Node.js では [createQuintModel](ts/quint.ts) が操作列を Quint のアクションに変換し、候補ごとにテストを実行して ITF を読みます。`spec` には既存の `.qnt` ファイルを渡します。仕様の相対インポートも解決されます。`source` を使う場合は必要なモジュールを一つの文字列に含めます。
@@ -159,7 +166,13 @@ cargo run --locked --example campaign -- fixtures/todo-lifecycle.itf.json target
 cargo run --locked --example campaign -- --replay target/todo-replay.json
 ```
 
-`tenkei::quint::run_test` は渡された Quint ソースを一時ディレクトリで評価します。再実行するモジュールは一つのソースに含めます。
+Rust から既存の `.qnt` ファイルを使う場合は、`tenkei::quint::run_test_file` で名前付きテストを、`run_actions` で候補のアクション列を実行できます。どちらも相対インポートに対応します。Todo の例では Rust と TypeScript が [同じ表示モデル](specs/todo_view.qnt) をインポートする仕様から、同じ再生ファイルを生成します。文字列で仕様を渡す場合は `run_test` を使います。
+
+Rust で固定シードの操作列を生成するには `tenkei::quint::simulate` に `Simulation` を渡します。最大試行数、履歴あたりの最大手数、取得する履歴数を指定すると、正規化済みの操作と期待値が履歴ごとに返ります。実行例は [Quint の連携テスト](tests/quint_replay.rs) にあります。
+
+```sh
+cargo test --locked --test quint_replay -- --ignored
+```
 
 初回のコマンドは正常なドライバーが重複操作に到達したことを確認し、故障したドライバーの違反を検出します。縮小後の履歴には同じチェックポイントと JSON Pointer の違反が残ります。JSON には元の操作列と縮小後の操作列の両方が入ります。Todo の変換例は、Quint 0.33.1 の文字列で表現できない二重引用符を含むタイトルを拒否します。
 
@@ -198,7 +211,7 @@ cargo run --locked -- gap --file src/itf.rs --output target/itf-gap
 
 `--file` は複数回指定できます。Tenkei は作業ツリーをコピーして変異を実行し、集計 JSON を標準出力に書きます。`caught` は Cargo のテストが変異を検出したことを示します。`survived`、`timeout`、`unviable` は別件として扱います。終了コードは、全候補検出が `0`、生存が `1`、入力やツールの異常が `2`、時間切れが `3`、ベースライン失敗が `4`、検査できる変異がない場合が `5` です。
 
-所有範囲を [法則のマニフェスト](examples/laws.json) から指定することもできます。ファイル全体には `src/itf.rs`、関数だけを対象にする場合は `src/itf.rs#normalize_integer` のように `owns` に記述します。モジュール配下の関数やメソッドは `module::function`、`module::Type::method` と指定できます。関数名はファイル内で解決します。指定が曖昧、または関数が見つからない場合は実行前に失敗します。
+所有範囲を [法則のマニフェスト](examples/laws.json) から指定することもできます。ファイル全体には `src/itf.rs`、関数を入口にする場合は `src/itf.rs#normalize_integer` のように `owns` に記述します。モジュール配下の関数やメソッドは `module::function`、`module::Type::method` と指定できます。入口から同じクレート内の静的に解決できる関数参照を追うため、相対パス、名前付きインポートや再エクスポートで別ファイルの関数を使う場合も対象になります。動的ディスパッチや展開後のマクロを通る参照を含める場合は、その定義を `owns` に明示します。指定が曖昧、または入口の関数が見つからない場合は実行前に失敗します。
 
 ```sh
 cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projection --output target/itf-law-gap
@@ -259,6 +272,19 @@ Rust では同期版と同じモデルを、`evaluate_async`、`run_campaign_asy
 ### 仮想時計で Rust の Future を駆動する
 
 `tenkei::runtime::Runtime` にローカル Future を登録します。`Clock::sleep` で指定した時刻まで待機し、`Clock::deliver` でテスト用の応答を仮想時刻で届けます。`run_ready` は時刻を固定し、`run_until` は指定時刻まで進め、`run` は次の待機期限に自動で進みます。各実行にはターンの上限を渡します。同時刻の応答は `TieBreak::Seeded` で順序を変え、同じシードで再現できます。時計を注入した箇所が制御の対象です。 [Todo の非同期実行例](tests/runtime.rs)
+
+### TypeScript のタイマーを仮想時刻で進める
+
+[withOracleClock](ts/clock.ts) の実行中は、その実行環境の `Date`、`setTimeout`、`setInterval` が仮想時刻を使います。[Todo の TypeScript ドライバー](examples/campaign.ts) でも、操作ごとの通常のタイマーをこのスコープで進めています。
+
+```ts
+const result = await withOracleClock(
+  () => campaign.evaluate("todo.unique_ids", history),
+  { now: 0, maxTimers: 100 },
+);
+```
+
+タイマーの実行回数が上限に達すると `OracleClockLimitError` を投げ、終了時に元の API を復元します。同じ実行環境では時計のスコープを重ねず、別の履歴には必要に応じて新しいスコープを使います。ネットワークなどの実 I/O を待つ Promise は、ホスト側で動き続けます。仮想タイマーがない待機にも上限を設定する場合は `maxIdleTurns` を指定します。時計を変更せずに Promise の決着だけを確かめる場合は `withinTurns` を使えます。
 
 ### I/O の完了順を履歴に含める
 
