@@ -5,7 +5,9 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { createCampaign } from "./campaign.ts";
-import { createQuintModel } from "./quint.ts";
+import { replayCounterexample } from "./index.ts";
+import { TodoApp } from "../examples/todo.ts";
+import { createQuintModel, verifyQuint } from "./quint.ts";
 
 const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
 const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
@@ -57,6 +59,32 @@ module counter {
     assert.ok(!failure.ok && failure.error.kind === "model");
     assert.match(failure.error.detail.message, /QNT508/);
     assert.equal(driverStarted, false);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
+
+const verifier = process.env.TENKEI_VERIFY_CLI;
+test("the TypeScript verifier replays a real Apalache counterexample in Wasm", {
+  skip: verifier === undefined ? "Set TENKEI_VERIFY_CLI to the native Tenkei binary with Quint and Apalache installed" : false,
+}, async () => {
+  const fixture = await mkdtemp(join(tmpdir(), "tenkei-verify-ts-"));
+  try {
+    const spec = join(fixture, "todo.qnt");
+    const source = await readFile("specs/todo.qnt", "utf8");
+    await writeFile(spec, source.replace(/}\s*$/, "  val alwaysEmpty = observation.todos.length() == 0\n}\n"));
+    await writeFile(join(fixture, "todo_view.qnt"), await readFile("specs/todo_view.qnt"));
+    const verification = { spec, main: "todo", maxSteps: 2, timeoutMs: 120_000, tenkei: verifier };
+    assert.deepEqual(await verifyQuint({ ...verification, invariant: "uniqueIds" }), { status: "verified" });
+    const outcome = await verifyQuint({ ...verification, invariant: "alwaysEmpty" });
+    assert.equal(outcome.status, "violated");
+    assert.ok(outcome.counterexample);
+    const todo = new TodoApp();
+    assert.deepEqual(await replayCounterexample(
+      wasm, "todo.unique_ids", JSON.stringify(outcome.counterexample),
+      (command) => todo.dispatch(command), ["/command/value"],
+    ), { steps: 1, mismatch: null });
+    await assert.rejects(verifyQuint({ ...verification, invariant: "not-an-identifier" }), /identif/);
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }

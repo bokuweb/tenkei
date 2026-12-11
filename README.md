@@ -234,6 +234,29 @@ const run = readOracleConfig(wasm, {
 
 ### Quint の不変条件を検証する
 
+CLI から Todo の不変条件を2遷移まで検査できます。
+
+```sh
+cargo run --locked -- verify specs/todo.qnt --main todo --invariant uniqueIds --max-steps 2 --timeout-ms 120000
+```
+
+JSON の `status` が `verified` なら終了コードは `0`、`violated` なら `1` です。違反時の `counterexample` に出力された ITF が入ります。チェッカーや引数のエラーは標準エラーに出力され、終了コードは `2` です。
+
+Node.js からは [verifyQuint](ts/quint.ts) を使います。あらかじめ `cargo build --locked --bin tenkei` でバイナリをビルドします。
+
+```ts
+import { verifyQuint } from "./ts/quint.ts";
+
+const outcome = await verifyQuint({
+  tenkei: "target/debug/tenkei",
+  spec: "specs/todo.qnt",
+  main: "todo",
+  invariant: "uniqueIds",
+  maxSteps: 2,
+  timeoutMs: 120_000,
+});
+```
+
 Rust の `tenkei::quint::Runner::verify` は、Quint の Apalache バックエンドで不変条件を指定した手数まで検証します。`Verification` にメインモジュール、不変条件名、最大手数を渡します。チェッカーが問題を検出すると `VerificationOutcome::Violated` が返ります。Quint が出力した反例 ITF も取得できます。反例をテストに再利用するには `Counterexample::project` で操作と観測値を読み取ります。Apalache の単位値を空タプルに戻すには、モデルで位置を指定できる場合に限り `project_with_unit_paths` を使います。Todo の単位値は各状態の `/command/value` にあります。保存した反例の JSON は、TypeScript の `replayCounterexample(wasm, law, source, drive, ["/command/value"])` にそのまま渡せます。
 
 ```rust
@@ -258,6 +281,7 @@ if let VerificationOutcome::Violated { counterexample: Some(trace) } = outcome {
 
 ```sh
 cargo test --locked --test quint_verify -- --ignored
+TENKEI_VERIFY_CLI="$PWD/target/debug/tenkei" node --test ts/quint.test.ts
 ```
 
 Todo の反例 ITF を保存したら、同じファイルを両方の実装で照合できます。各ドライバーが反例中の期待どおりに動くかを検査します。

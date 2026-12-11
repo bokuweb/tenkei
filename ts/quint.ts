@@ -85,6 +85,59 @@ export async function generateQuintTraces(input: QuintHistorySource): Promise<st
   }
 }
 
+export type QuintVerificationSource = {
+  spec: string;
+  invariant: string;
+  maxSteps: number;
+  main?: string;
+  init?: string;
+  step?: string;
+  timeoutMs?: number;
+  /** Path or command name of the native Tenkei executable. */
+  tenkei?: string;
+};
+
+export type QuintVerification =
+  | { status: "verified" }
+  | { status: "violated"; counterexample: { [key: string]: Json } | null };
+
+/** Run the native Quint verifier. Its result is independent of the application replay. */
+export async function verifyQuint(input: QuintVerificationSource): Promise<QuintVerification> {
+  if (!Number.isSafeInteger(input.maxSteps) || input.maxSteps < 0) {
+    throw new RangeError("maxSteps must be a nonnegative safe integer");
+  }
+  const args = [
+    "verify", resolve(input.spec),
+    "--invariant", input.invariant, "--max-steps", String(input.maxSteps),
+  ];
+  for (const [flag, value] of [["--main", input.main], ["--init", input.init], ["--step", input.step]] as const) {
+    if (value !== undefined) args.push(flag, value);
+  }
+  if (input.timeoutMs !== undefined) args.push("--timeout-ms", positive(input.timeoutMs, "timeoutMs"));
+
+  let stdout: string;
+  let status: "verified" | "violated";
+  try {
+    ({ stdout } = await exec(input.tenkei ?? "tenkei", args, { maxBuffer: Infinity }));
+    status = "verified";
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === 1
+        && "stdout" in error && typeof error.stdout === "string")) throw error;
+    stdout = error.stdout;
+    status = "violated";
+  }
+  const result: unknown = JSON.parse(stdout);
+  if (result !== null && typeof result === "object" && "status" in result && result.status === status) {
+    if (status === "verified") return { status };
+    if ("counterexample" in result &&
+        (result.counterexample === null ||
+          (typeof result.counterexample === "object" && !Array.isArray(result.counterexample)))) {
+      return { status, counterexample: result.counterexample as { [key: string]: Json } | null };
+    }
+  }
+  throw new Error(`Unexpected Tenkei verification output for ${status}`);
+}
+
 type QuintReplay = {
   module: string;
   /** Trusted action expressions, including the initial action. Return null for unsupported histories. */
