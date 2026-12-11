@@ -12,8 +12,8 @@
     "oracle:browser:test": "./scripts/build-wasm.sh target/tenkei-wasm && node scripts/browser-smoke.mjs",
     "oracle:replay": "./scripts/build-wasm.sh && oracle-replay examples/todo.oracle.test.ts",
     "oracle:lint": "eslint examples/todo.ts examples/todo.oracle.test.ts",
-    "oracle:gaps": "./scripts/build-wasm.sh && oracle-gaps --package . --source examples/todo.ts --contexts 1 --no-store --out target/oracle-gaps",
-    "oracle:typecheck": "tsc --noEmit --target ES2022 --lib ES2022,DOM --module NodeNext --allowImportingTsExtensions --strict --skipLibCheck --types node examples/todo.oracle.test.ts examples/replay.ts examples/campaign.ts examples/browser/main.ts examples/quint-campaign.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/probe.test.ts"
+    "oracle:gaps": "./scripts/build-wasm.sh && oracle-gaps --package . --config examples/vitest.oracle.config.ts --source examples/todo.ts --contexts 1 --no-store --out target/oracle-gaps",
+    "oracle:typecheck": "./scripts/build-wasm.sh target/tenkei-wasm && tsc --noEmit --target ES2022 --lib ES2022,DOM --module NodeNext --allowImportingTsExtensions --strict --skipLibCheck --types node examples/todo.oracle.test.ts examples/replay.ts examples/campaign.ts examples/browser/main.ts examples/quint-campaign.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/probe.test.ts ts/config.test.ts"
   },
   "devDependencies": {
     "@tanstack/eslint-plugin-oracles": "0.0.1",

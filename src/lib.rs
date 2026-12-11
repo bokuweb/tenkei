@@ -1,4 +1,5 @@
 pub mod campaign;
+pub mod config;
 pub mod evidence;
 
 mod itf;

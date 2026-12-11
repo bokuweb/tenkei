@@ -17,7 +17,7 @@ cargo build --locked --bin tenkei --example todo --example campaign
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
-node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/probe.test.ts
+node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/probe.test.ts ts/config.test.ts
 
 replay_both() {
   "$binary" "$1"
@@ -25,6 +25,11 @@ replay_both() {
 }
 
 replay_both "$fixture"
+(
+  unset TENKEI_TODO_PATH TENKEI_TODO_PROPERTY TENKEI_TODO_UNIT
+  TENKEI_TODO_SEED=7 TENKEI_TODO_RUNS_MULTIPLIER=2 "$binary" --sample
+) > "$scratch/todo-sample.txt"
+grep -Fx 'Compared 8 Todo histories at Quint seed 7.' "$scratch/todo-sample.txt"
 node examples/campaign.ts "$fixture" "$wasm_dir"
 "$CARGO_TARGET_DIR/debug/examples/campaign" "$fixture" "$scratch/replay.json"
 "$CARGO_TARGET_DIR/debug/examples/campaign" --replay "$scratch/replay.json" > "$scratch/replayed.json"

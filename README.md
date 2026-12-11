@@ -105,7 +105,7 @@ npm run oracle:replay -- -t "Quint lifecycle"
 npm run oracle:gaps
 ```
 
-Gap レポートは `target/oracle-gaps` に出力されます。互換経路と Rust ネイティブ側の対応範囲は [TanStack Oracles の対応表](docs/tanstack-compatibility.md) を参照してください。
+Gap レポートは `target/oracle-gaps` に出力されます。[Vitest 設定](examples/vitest.oracle.config.ts) は Todo の Oracle だけを対象にします。互換経路と Rust ネイティブ側の対応範囲は [TanStack Oracles の対応表](docs/tanstack-compatibility.md) を参照してください。
 
 ## ブラウザーで Todo の照合を実行する
 
@@ -196,6 +196,30 @@ cargo test --locked --test quint_replay -- --ignored
 自分の実装で使う場合は `tenkei::campaign::History` に操作列を渡し、モデルから `Checkpoint` を返します。ドライバーはファクトリーで毎回初期化します。`run_campaign` は到達数、`calibrate` は意図した違反、`shrink` と `replay` は再現性を検査します。`shrink_with` にはコマンド引数の簡略化候補を渡せます。ドライバーの異常終了は仕様違反と区別します。
 
 `tenkei::schedule::Scheduler` は仮想時刻、同時刻の再現可能な順序変更、実行時刻の上限、ターン数の上限を提供します。実行する処理はコールバックで渡します。`tenkei::probe::WorkBound` は同じ入力に対するサイト評価回数を整数の比率で比較します。
+
+### シードと試行回数を設定する
+
+```sh
+TENKEI_TODO_SEED=7 TENKEI_TODO_RUNS_MULTIPLIER=2 cargo run --locked --example todo -- --sample
+```
+
+この例は Quint でシード `7` の履歴を生成し、各操作の後に Rust の Todo 実装を比較します。試行回数と照合する履歴数は既定の2倍になります。記録済みの履歴を再生する場合は ITF ファイルをコマンドに渡します。
+
+Rust の [tenkei::config](src/config.rs) は環境変数の接頭辞、許可する法則 ID、廃止済みの変数名を設定できます。`configure_process` を最初の読み込みより前に呼び、`read_process` でシード、試行回数の倍率、再生対象を取得します。生成器で記録した `PATH` は `SEED` と `PROPERTY` と組み合わせます。`UNIT` は同じ法則に複数の生成器がある場合の識別子です。記録されたパスの解釈は、そのパスを生成したテストアダプターが行います。
+
+TypeScript の [readOracleConfig](ts/config.ts) は初期化済みの Wasm に設定を渡します。Node.js では `process.env`、ブラウザーでは設定画面やテストから渡した値を使えます。
+
+```ts
+import { readOracleConfig } from "./ts/config.ts";
+
+const run = readOracleConfig(wasm, {
+  TODO_SEED: "7",
+  TODO_RUNS_MULTIPLIER: "2",
+}, {
+  prefix: "TODO",
+  registry: ["todo.unique_ids"],
+});
+```
 
 ### Quint の不変条件を検証する
 

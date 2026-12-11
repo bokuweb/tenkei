@@ -15,5 +15,6 @@ pub fn compare_observations(source: &str) -> Result<String, JsError> {
 }
 
 mod campaign;
+mod config;
 mod probe;
 mod queue;
