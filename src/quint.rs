@@ -1,4 +1,4 @@
-//! Run Quint tests and simulations and read normalized command and observation traces.
+//! Run Quint tests, simulations, and bounded model checks.
 
 use std::{
     error::Error,
@@ -6,11 +6,16 @@ use std::{
     fmt, fs, io,
     io::{Read, Seek},
     path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, ExitStatus, Stdio},
     time::Duration,
 };
 
+use serde::Deserialize;
+use serde_json::Value;
+
 use crate::{Step, process, read_trace};
+
+const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 #[derive(Debug)]
 pub enum QuintError {
@@ -18,9 +23,14 @@ pub enum QuintError {
     InvalidSpecPath,
     InvalidActions,
     InvalidSimulation,
+    InvalidVerification,
     InvalidTimeout,
     Io(io::Error),
     Evaluation {
+        code: Option<i32>,
+        diagnostic: String,
+    },
+    Verification {
         code: Option<i32>,
         diagnostic: String,
     },
@@ -35,7 +45,7 @@ pub enum QuintError {
 impl fmt::Display for QuintError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidIdentifier => formatter.write_str("expected a Quint module and test name"),
+            Self::InvalidIdentifier => formatter.write_str("expected Quint names as identifiers"),
             Self::InvalidSpecPath => {
                 formatter.write_str("expected a relative Quint import of a .qnt file")
             }
@@ -43,10 +53,19 @@ impl fmt::Display for QuintError {
                 .write_str("expected one initial Quint action and nonblank continuation actions"),
             Self::InvalidSimulation => formatter
                 .write_str("expected positive simulation bounds, with traces at most max_samples"),
+            Self::InvalidVerification => {
+                formatter.write_str("expected a positive, safe Quint verification step bound")
+            }
             Self::InvalidTimeout => formatter.write_str("Quint timeout must be positive"),
             Self::Io(error) => write!(formatter, "Quint I/O failed: {error}"),
             Self::Evaluation { code, diagnostic } => {
                 write!(formatter, "Quint test failed ({code:?}): {diagnostic}")
+            }
+            Self::Verification { code, diagnostic } => {
+                write!(
+                    formatter,
+                    "Quint verification failed ({code:?}): {diagnostic}"
+                )
             }
             Self::TimedOut { limit, diagnostic } if diagnostic.is_empty() => {
                 write!(formatter, "Quint exceeded its {limit:?} deadline")
@@ -247,12 +266,11 @@ impl Runner<'_> {
         spec: &Path,
         simulation: Simulation<'_>,
     ) -> Result<Vec<Vec<Step>>, QuintError> {
-        let max_safe_integer = usize::try_from(9_007_199_254_740_991_u64).unwrap_or(usize::MAX);
         if simulation.traces == 0
             || simulation.traces > simulation.max_samples
-            || simulation.max_samples > max_safe_integer
+            || simulation.max_samples as u64 > MAX_SAFE_INTEGER
             || simulation.max_steps == 0
-            || simulation.max_steps > max_safe_integer
+            || simulation.max_steps as u64 > MAX_SAFE_INTEGER
         {
             return Err(QuintError::InvalidSimulation);
         }
@@ -340,16 +358,21 @@ impl Runner<'_> {
     }
 
     fn execute(&self, command: &mut Command) -> Result<(), QuintError> {
+        let (status, diagnostic) = self.invoke(command)?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(QuintError::Evaluation {
+                code: status.code(),
+                diagnostic,
+            })
+        }
+    }
+
+    fn invoke(&self, command: &mut Command) -> Result<(ExitStatus, String), QuintError> {
         let Some(limit) = self.timeout else {
             let output = command.output()?;
-            return if output.status.success() {
-                Ok(())
-            } else {
-                Err(QuintError::Evaluation {
-                    code: output.status.code(),
-                    diagnostic: diagnostic(&output.stderr, &output.stdout),
-                })
-            };
+            return Ok((output.status, diagnostic(&output.stderr, &output.stdout)));
         };
         if limit.is_zero() {
             return Err(QuintError::InvalidTimeout);
@@ -362,15 +385,178 @@ impl Runner<'_> {
             .stderr(stderr.try_clone()?);
         let result = process::run(command, Some(limit))?;
         match result {
-            process::Completion::Exited(status) if status.success() => Ok(()),
-            process::Completion::Exited(status) => Err(QuintError::Evaluation {
-                code: status.code(),
-                diagnostic: diagnostic(&tail(stderr)?, &tail(stdout)?),
-            }),
+            process::Completion::Exited(status) => {
+                Ok((status, diagnostic(&tail(stderr)?, &tail(stdout)?)))
+            }
             process::Completion::TimedOut => Err(QuintError::TimedOut {
                 limit,
                 diagnostic: diagnostic(&tail(stderr)?, &tail(stdout)?),
             }),
+        }
+    }
+}
+
+/// Select the invariant and transition bound for an Apalache model check.
+pub struct Verification<'a> {
+    pub main: Option<&'a str>,
+    pub init: Option<&'a str>,
+    pub step: Option<&'a str>,
+    pub invariant: &'a str,
+    pub max_steps: usize,
+}
+
+#[derive(Debug)]
+pub enum VerificationOutcome {
+    /// No violation was found within the step bound.
+    Verified,
+    /// Apalache reported an issue such as an invariant violation or a deadlock.
+    Violated {
+        counterexample: Option<Counterexample>,
+    },
+}
+
+/// Raw model checker ITF, which can be projected when replay variables are present.
+#[derive(Debug)]
+pub struct Counterexample {
+    pub itf: Value,
+}
+
+impl Counterexample {
+    /// Project counterexamples from models that expose `command` and `observation`.
+    pub fn project(&self) -> Result<Vec<Step>, QuintError> {
+        self.project_with_unit_paths(&[])
+    }
+
+    /// Decode Apalache units at model-declared JSON Pointers relative to each state.
+    ///
+    /// Apalache encodes a unit and the record `{tag: "UNIT"}` identically.
+    /// Pass only positions the model reserves for units or other noncolliding values.
+    pub fn project_with_unit_paths(&self, unit_paths: &[&str]) -> Result<Vec<Step>, QuintError> {
+        let mut trace = self.itf.clone();
+        if let Some(meta) = trace.get_mut("#meta").and_then(Value::as_object_mut) {
+            // Apalache emits ITF with no execution status.
+            meta.entry("status").or_insert_with(|| Value::from("ok"));
+        }
+        if let Some(states) = trace.get_mut("states").and_then(Value::as_array_mut) {
+            let encoded_unit = serde_json::json!({"tag": "UNIT"});
+            let empty_tuple = serde_json::json!({"#tup": []});
+            for state in states {
+                for path in unit_paths {
+                    if let Some(value) = state
+                        .pointer_mut(path)
+                        .filter(|value| **value == encoded_unit)
+                    {
+                        *value = empty_tuple.clone();
+                    }
+                }
+            }
+        }
+        read_trace(&trace.to_string()).map_err(QuintError::InvalidTrace)
+    }
+}
+
+#[derive(Deserialize)]
+struct VerificationResult {
+    stage: String,
+    status: Option<String>,
+    #[serde(default)]
+    errors: Vec<VerificationDiagnostic>,
+}
+
+#[derive(Deserialize)]
+struct VerificationDiagnostic {
+    explanation: String,
+}
+
+impl Runner<'_> {
+    /// Check a Quint invariant with Apalache using the installed Quint CLI.
+    pub fn verify(
+        &self,
+        spec: &Path,
+        verification: Verification<'_>,
+    ) -> Result<VerificationOutcome, QuintError> {
+        if verification.max_steps == 0 || verification.max_steps as u64 > MAX_SAFE_INTEGER {
+            return Err(QuintError::InvalidVerification);
+        }
+        let selectors = [
+            ("main", verification.main),
+            ("init", verification.init),
+            ("step", verification.step),
+            ("invariant", Some(verification.invariant)),
+        ];
+        if selectors
+            .iter()
+            .any(|(_, selection)| selection.is_some_and(|name| !is_identifier(name)))
+        {
+            return Err(QuintError::InvalidIdentifier);
+        }
+
+        let spec = std::path::absolute(spec)?;
+        let directory = tempfile::tempdir()?;
+        let result_path = directory.path().join("result.json");
+        let trace_path = directory.path().join("counterexample.itf.json");
+        let executable = Path::new(self.executable);
+        let executable = if executable.file_name() == Some(self.executable) {
+            executable.to_owned()
+        } else {
+            std::path::absolute(executable)?
+        };
+        let mut command = Command::new(executable);
+        command
+            .current_dir(directory.path())
+            .arg("verify")
+            .arg(spec)
+            .args(["--backend=apalache", "--verbosity=0"])
+            .arg(format!("--max-steps={}", verification.max_steps))
+            .arg("--out")
+            .arg(&result_path)
+            .arg("--out-itf")
+            .arg(&trace_path);
+        for (option, selection) in selectors {
+            if let Some(name) = selection {
+                command.arg(format!("--{option}={name}"));
+            }
+        }
+
+        let (exit, output) = self.invoke(&mut command)?;
+        let verification_error = |details: &str| QuintError::Verification {
+            code: exit.code(),
+            diagnostic: [details, &output]
+                .into_iter()
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        };
+        let result: VerificationResult =
+            serde_json::from_reader(fs::File::open(result_path).map_err(|error| {
+                verification_error(&format!("cannot read Quint result: {error}"))
+            })?)
+            .map_err(|error| verification_error(&format!("invalid Quint result: {error}")))?;
+        match (result.stage.as_str(), result.status.as_deref(), exit.code()) {
+            ("verifying", Some("ok"), Some(0)) => Ok(VerificationOutcome::Verified),
+            ("verifying", Some("violation"), Some(1)) => {
+                let counterexample = match fs::File::open(trace_path) {
+                    Ok(file) => Some(Counterexample {
+                        itf: serde_json::from_reader(file).map_err(QuintError::InvalidTrace)?,
+                    }),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                    Err(error) => return Err(error.into()),
+                };
+                Ok(VerificationOutcome::Violated { counterexample })
+            }
+            _ => {
+                let errors = result
+                    .errors
+                    .into_iter()
+                    .map(|error| error.explanation)
+                    .collect::<Vec<_>>();
+                let mut message = format!("stage {:?}, status {:?}", result.stage, result.status);
+                for error in errors {
+                    message.push('\n');
+                    message.push_str(&error);
+                }
+                Err(verification_error(&message))
+            }
         }
     }
 }
