@@ -107,6 +107,17 @@ npm run oracle:gaps
 
 Gap レポートは `target/oracle-gaps` に出力されます。互換経路と Rust ネイティブ側の対応範囲は [TanStack Oracles の対応表](docs/tanstack-compatibility.md) を参照してください。
 
+## ブラウザーで Todo の照合を実行する
+
+```sh
+npm ci
+npm run oracle:browser
+```
+
+Vite が表示したローカル URL の `/examples/browser/` を開きます。正常な実装と重複を許す実装を切り替えると、同じ Quint ITF に対する期待値と観測値を確認できます。重複を許した場合は手順3の `/status` が不一致になります。
+
+[TypeScript のブラウザー例](examples/browser/main.ts) は Wasm と ITF を HTTP で読み込み、照合をブラウザー内で実行します。Chrome または Chromium がある環境では、`npm run oracle:browser:test` で両方の結果を確認できます。実行ファイルの場所が異なる場合は `CHROME_BIN` を指定します。
+
 ## TypeScript から Wasm のキャンペーンを実行する
 
 [Todo の TypeScript キャンペーン](examples/campaign.ts) は Quint の ITF を読み込み、正常な実装で重複操作への到達と決定性を確認します。続けて重複を許す実装を渡し、法則 `todo.unique_ids` が `/status` の不一致を検出することを確認します。
@@ -186,6 +197,34 @@ cargo test --locked --test quint_replay -- --ignored
 
 `tenkei::schedule::Scheduler` は仮想時刻、同時刻の再現可能な順序変更、実行時刻の上限、ターン数の上限を提供します。実行する処理はコールバックで渡します。`tenkei::probe::WorkBound` は同じ入力に対するサイト評価回数を整数の比率で比較します。
 
+### Quint の不変条件を検証する
+
+Rust の `tenkei::quint::Runner::verify` は、Quint の Apalache バックエンドで不変条件を指定した手数まで検証します。`Verification` にメインモジュール、不変条件名、最大手数を渡します。チェッカーが問題を検出すると `VerificationOutcome::Violated` が返ります。Quint が出力した反例 ITF も取得できます。反例をテストに再利用するには `Counterexample::project` で操作と観測値を読み取ります。Apalache の単位値を空タプルに戻すには、モデルで位置を指定できる場合に限り `project_with_unit_paths` を使います。Todo の単位値は各状態の `/command/value` にあります。
+
+```rust
+use std::{path::Path, time::Duration};
+use tenkei::quint::{Runner, Verification, VerificationOutcome};
+
+let runner = Runner {
+    timeout: Some(Duration::from_secs(120)),
+    ..Runner::default()
+};
+let outcome = runner.verify(Path::new("specs/todo.qnt"), Verification {
+    main: Some("todo"),
+    init: None,
+    step: None,
+    invariant: "uniqueIds",
+    max_steps: 2,
+})?;
+assert!(matches!(outcome, VerificationOutcome::Verified));
+```
+
+```sh
+cargo test --locked --test quint_verify -- --ignored
+```
+
+実行には Quint と Apalache が使う Java が必要です。チェッカーの異常終了や実行時間の上限超過は、仕様の違反と区別して返ります。
+
 ### 縮小中に起きた別の失敗を調べる
 
 Rust の `shrink_failure` と TypeScript の `campaign.shrinkFailure` は、元の失敗を残したうえで、縮小候補で起きた別の失敗を `non_reproducing` に記録します。仕様違反は法則 ID、チェックポイント、JSON Pointer が一致する場合に再現と判定します。ドライバーの失敗は初期化・操作の区別と診断メッセージで照合します。TypeScript の詳細検査では JavaScript の例外名と値の型も照合します。`AggregateError` が加わった場合は先頭のエラーで照合します。
@@ -217,7 +256,7 @@ cargo run --locked -- gap --file src/itf.rs --output target/itf-gap
 
 `--file` は複数回指定できます。Tenkei は作業ツリーをコピーして変異を実行し、集計 JSON を標準出力に書きます。`caught` は Cargo のテストが変異を検出したことを示します。`survived`、`timeout`、`unviable` は別件として扱います。終了コードは、全候補検出が `0`、生存が `1`、入力やツールの異常が `2`、時間切れが `3`、ベースライン失敗が `4`、検査できる変異がない場合が `5` です。
 
-所有範囲を [法則のマニフェスト](examples/laws.json) から指定することもできます。ファイル全体には `src/itf.rs`、関数を入口にする場合は `src/itf.rs#normalize_integer` のように `owns` に記述します。モジュール配下の関数やメソッドは `module::function`、`module::Type::method` と指定できます。入口から同じクレート内の静的に解決できる関数参照を追うため、相対パス、名前付きインポートや再エクスポートで別ファイルの関数を使う場合も対象になります。明示型の引数やローカル変数、参照できるフィールド、型別名、同期関数の明示した戻り値型から受信側を一意に特定できる場合は、inherent メソッドも追跡します。受信側とメソッドの参照形を照合します。動的ディスパッチや展開後のマクロを通る参照を含める場合は、その定義を `owns` に明示します。指定が曖昧、または入口の関数が見つからない場合は実行前に失敗します。
+所有範囲を [法則のマニフェスト](examples/laws.json) から指定することもできます。ファイル全体には `src/itf.rs`、関数を入口にする場合は `src/itf.rs#normalize_integer` のように `owns` に記述します。モジュール配下の関数やメソッドは `module::function`、`module::Type::method` と指定できます。入口から同じクレート内の静的に解決できる関数参照を追うため、相対パス、名前付きインポートと再エクスポート、モジュール直下のワイルドカード経由で一意に解決できる同一クレート内の参照も対象になります。明示型の引数やローカル変数、参照できるフィールド、型別名、同期関数の明示した戻り値型から受信側を一意に特定できる場合は、inherent メソッドも追跡します。受信側とメソッドの参照形を照合します。曖昧なワイルドカード、外部クレート、動的ディスパッチ、展開後のマクロを通る参照に依存する場合は、変異対象の定義を `owns` に明示します。指定が曖昧、または入口の関数が見つからない場合は実行前に失敗します。
 
 ```sh
 cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projection --output target/itf-law-gap
@@ -229,17 +268,24 @@ cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projecti
 
 ### Rust のテストコードから法則を登録する
 
-`tenkei::oracle_test!` でテスト本体と法則の情報を同じ場所に書けます。[ITF のテスト](tests/oracle.rs) は、法則 ID、根拠、対象範囲をテストコード内に登録しています。マクロは通常の Rust テストを生成します。法則 ID はワークスペース内で一意にします。
+`tenkei::oracle_test!` でテスト本体と法則の情報を同じ場所に書けます。[ITF のテスト](tests/oracle.rs) は、法則 ID、根拠、対象範囲をテストコード内に登録しています。マクロは通常の Rust テストを生成します。同じソースファイル内で法則 ID を一意にします。別ファイルでは同じ ID を使えます。検出対象の宣言ファイルは、一つの Cargo テストハーネスから読み込みます。
 
 ```sh
 cargo run --locked -- gap --discover-laws --require-reproducible --output target/discovered-gap
 ```
 
-`--discover-laws` は Cargo のライブラリ・統合テストのソースから登録を読み取り、法則別のベースラインを実行します。ソースに宣言されたモジュールのパスから、libtest の完全なテスト名を求めます。マクロ展開や条件コンパイルが必要な登録には、次の節の明示的な対応表を使います。
+`--discover-laws` は Cargo のライブラリ・統合テストのソースから登録を読み取り、法則別のベースラインを実行します。ソースに宣言されたモジュールのパスから、libtest の完全なテスト名を求めます。`report.json` では `laws[].binding.file` にソースファイルのワークスペース相対パスが入り、変異候補の `findings[].owners` に `{file, law, status}` が並びます。マクロ展開や条件コンパイルが必要な登録には、次の節の明示的な対応表を使います。
+
+絞り込みには `--law`、`--law-file`、`--test-name` を組み合わせられます。`--law-file` にはレポートに表示されるワークスペース相対パス、`--test-name` には libtest の完全名を渡します。
+
+```sh
+cargo run --locked -- gap --discover-laws --law itf.valid_projection \
+  --law-file tests/oracle.rs --require-reproducible --output target/selected-gap
+```
 
 ### 法則ごとにベースラインを確認する
 
-`gap --law-tests` では、[法則のマニフェスト](examples/laws.json) と [テスト名の対応表](examples/law-tests.json) を渡します。各法則に Cargo パッケージ名、統合テストのターゲット名、libtest の完全なテスト名を指定します。ライブラリ内の単体テストを使う場合は `target` を省きます。テストと変異対象は同じ Cargo パッケージに置きます。Cargo は `--locked` で実行します。
+`gap --law-tests` では、[法則のマニフェスト](examples/laws.json) と [テスト名の対応表](examples/law-tests.json) を渡します。明示した法則の ID はマニフェスト内で一意にします。各法則に Cargo パッケージ名、統合テストのターゲット名、libtest の完全なテスト名を指定します。ライブラリ内の単体テストを使う場合は `target` を省きます。テストと変異対象は同じ Cargo パッケージに置きます。Cargo は `--locked` で実行します。
 
 ```sh
 cargo run --locked -- gap --manifest examples/laws.json \

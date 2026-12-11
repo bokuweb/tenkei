@@ -2,7 +2,7 @@
 
 対応表は TanStack Oracles の公開版 `@tanstack/oracles@0.0.7` と `@tanstack/eslint-plugin-oracles@0.0.1` を基準にします。ソースの確認点は [8b8a3d1](https://github.com/TanStack/oracles/tree/8b8a3d1ee4dcfffcc331069c9d2026e39d054902) です。
 
-Tenkei の Rust API と Wasm は、Quint の ITF と実装の観測値を比較します。Node.js で TanStack Oracles のパッケージを使う経路では、実行環境に依存する Vitest、ESLint、プロセス単位の変異テストを上流の実装で動かします。
+Tenkei の Rust API と Wasm は、Quint の ITF と実装の観測値を比較します。[ブラウザーの Todo 例](../examples/browser/) は TypeScript の実装を Wasm で検査します。Rust からは Quint と Apalache による有界検査を実行し、反例 ITF を取得できます。Node.js で TanStack Oracles のパッケージを使う経路では、実行環境に依存する Vitest、ESLint、プロセス単位の変異テストを上流の実装で動かします。
 
 | 機能 | Rust ネイティブ | Node.js 互換経路 |
 | --- | --- | --- |
@@ -17,8 +17,8 @@ Tenkei の Rust API と Wasm は、Quint の ITF と実装の観測値を比較�
 
 ## 継続している移植
 
-- Rust の変異検査は Cargo のテスト実行単位でベースラインを判定します。明示した法則と libtest の対応から、法則別にベースラインを検査して失敗した法則の候補を保留できます。`--discover-laws` で Cargo のソースから `tenkei::oracle_test!` による登録を検出できます。Tenkei の法則 ID はワークスペース全体で一意です。マクロ別名、任意のマクロ展開、条件コンパイルの評価、上流のファイル単位の ID スコープは継続課題です。
-- Rust の所有範囲の解決は、同じクレート内で構文から一意に追える経路を扱います。明示した型やフィールドから一意に判別できる inherent メソッドも追跡します。動的ディスパッチ、一般の型推論、glob、マクロ展開、条件コンパイル後の参照先の扱いは引き続き照合しています。
+- Rust の変異検査は Cargo のテスト実行単位でベースラインを判定します。明示した法則と libtest の対応から、法則別にベースラインを検査して失敗した法則の候補を保留できます。`--discover-laws` で Cargo のソースから `tenkei::oracle_test!` による登録を検出できます。検出した法則はソースファイルと法則 ID で識別します。マクロ別名、任意のマクロ展開、条件コンパイルの評価は継続課題です。
+- Rust の所有範囲の解決は、同じクレート内で構文から一意に追える経路を扱います。明示した型やフィールドから一意に判別できる inherent メソッドも追跡します。モジュール直下のワイルドカードは、同一クレート内で一意に解決できる場合に追跡します。動的ディスパッチ、一般の型推論、マクロ展開、条件コンパイル後の参照先の扱いは引き続き照合しています。
 - TypeScript はスコープ内のグローバルタイマーと `fetch` を制御できます。任意のホスト I/O の捕捉やプロセス計測は対象機能として残っています。
 
 互換経路の公開 API と CLI オプションは、[上流の API リファレンス](https://tanstack.com/oracles/latest/docs/reference/writing-an-oracle) と [Gap check and replay](https://tanstack.com/oracles/latest/docs/reference/gap-check-and-replay) を参照してください。互換経路の例が検査する範囲は Todo の法則です。上流の機能全体に対する互換性テストの代用にはできません。
