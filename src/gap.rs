@@ -3,6 +3,7 @@ mod law_baseline;
 mod law_discovery;
 mod mutant_cache;
 mod ownership;
+mod rerun;
 
 use std::{
     collections::BTreeSet,
@@ -27,6 +28,7 @@ struct Options {
     law: Option<String>,
     law_baseline: Option<law_baseline::Inputs>,
     cache: Option<PathBuf>,
+    gaps_of: Option<PathBuf>,
     cache_inputs: Vec<PathBuf>,
     audit_reuse: bool,
     require_reproducible: bool,
@@ -46,6 +48,7 @@ impl Options {
         let mut test_name = None;
         let mut discover_laws = false;
         let mut cache = None;
+        let mut gaps_of = None;
         let mut cache_inputs = Vec::new();
         let mut audit_reuse = false;
         let mut require_reproducible = false;
@@ -87,6 +90,9 @@ impl Options {
                 }
                 "--law" if law.is_none() && !value.is_empty() => {
                     law = Some(value.clone());
+                }
+                "--gaps-of" if gaps_of.is_none() && !value.is_empty() => {
+                    gaps_of = Some(PathBuf::from(value));
                 }
                 "--cache" if cache.is_none() && !value.is_empty() => {
                     cache = Some(PathBuf::from(value));
@@ -148,6 +154,23 @@ impl Options {
                 );
             }
         };
+        if gaps_of.is_some() {
+            if law_baseline.is_some() {
+                return Err(
+                    "--gaps-of supports whole-run checks with --file or --manifest and --law"
+                        .into(),
+                );
+            }
+            if cache.is_some()
+                || !cache_inputs.is_empty()
+                || cache_mode.is_some()
+                || audit_reuse
+                || audit_sample.is_some()
+                || audit_seed.is_some()
+            {
+                return Err("--gaps-of runs fresh and does not accept cache options".into());
+            }
+        }
         if law_baseline.is_some()
             && (cache.is_some()
                 || !cache_inputs.is_empty()
@@ -187,6 +210,7 @@ impl Options {
             law,
             law_baseline,
             cache,
+            gaps_of,
             cache_inputs,
             audit_reuse,
             require_reproducible,
@@ -271,7 +295,7 @@ struct Finding {
     report_dir: Option<PathBuf>,
 }
 
-#[derive(Serialize, PartialEq, Eq)]
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Baseline {
     Passed,
@@ -279,7 +303,7 @@ enum Baseline {
     Timeout,
 }
 
-#[derive(Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Status {
     Passed,
@@ -315,6 +339,10 @@ enum CacheState {
 #[derive(Serialize)]
 struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
+    rerun_of: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rerun_selection: Option<rerun::Selection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     cache: Option<CacheState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     mutant_cache: Option<mutant_cache::Stats>,
@@ -340,6 +368,8 @@ struct Report {
 impl Report {
     fn empty(report_dir: PathBuf, law: Option<String>) -> Self {
         Self {
+            rerun_of: None,
+            rerun_selection: None,
             cache: None,
             mutant_cache: None,
             cached_report_dir: None,
@@ -597,14 +627,13 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     if options.mutant_cache {
         return mutant_cache::run(&options, &resolved);
     }
+    let sources = rerun::Sources::capture(&resolved);
+    if let Some(previous) = &options.gaps_of {
+        return rerun::run(&options, &resolved, &sources?, previous);
+    }
+    let sources = sources.ok();
     let cache = Cache::open(&options, &resolved)?;
-    fs::create_dir(&options.output).map_err(|error| {
-        format!(
-            "create fresh gap output directory {}: {error}",
-            options.output.display()
-        )
-    })?;
-    let output = options.output.canonicalize()?;
+    let output = create_output(&options.output)?;
     let cached = cache
         .as_ref()
         .and_then(|cache| cache.load(&options, &resolved));
@@ -612,8 +641,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         Some(mut report) if !options.audit_reuse => {
             resolved.ensure_current()?;
             report.cache = Some(CacheState::Hit);
-            report.apply_route_policy(&options);
-            return print_report(report);
+            return rerun::finish(&options, &output, report, sources.as_ref());
         }
         evidence => evidence,
     };
@@ -670,8 +698,17 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
             }
         }
     }
-    report.apply_route_policy(&options);
-    print_report(report)
+    rerun::finish(&options, &output, report, sources.as_ref())
+}
+
+fn create_output(path: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    fs::create_dir(path).map_err(|error| {
+        format!(
+            "create fresh gap output directory {}: {error}",
+            path.display()
+        )
+    })?;
+    Ok(path.canonicalize()?)
 }
 
 fn print_report(report: Report) -> Result<i32, Box<dyn Error>> {
