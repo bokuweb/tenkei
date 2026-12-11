@@ -21,7 +21,7 @@ fn git(root: &Path, args: &[&str]) {
     );
 }
 
-fn run(script: &str, mutation: Value, timeout: &str) -> (Output, String) {
+fn fixture(script: &str) -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     fs::write(
         root.path().join("rule.rs"),
@@ -30,8 +30,9 @@ fn run(script: &str, mutation: Value, timeout: &str) -> (Output, String) {
     )
     .unwrap();
     fs::write(root.path().join("check.sh"), script).unwrap();
+    fs::write(root.path().join("second.rs"), "on\n").unwrap();
     git(root.path(), &["init", "-q"]);
-    git(root.path(), &["add", "rule.rs", "check.sh"]);
+    git(root.path(), &["add", "rule.rs", "second.rs", "check.sh"]);
     git(
         root.path(),
         &[
@@ -52,13 +53,12 @@ fn run(script: &str, mutation: Value, timeout: &str) -> (Output, String) {
         json!({
             "laws": [{
                 "id":"todo.unique_ids", "statement":"Reject duplicate IDs", "authority":"test",
-                "limits":"fixture", "owns":["rule.rs"]
+                "limits":"fixture", "owns":["rule.rs", "second.rs"]
             }]
         })
         .to_string(),
     )
     .unwrap();
-    fs::write(root.path().join("mutation.json"), mutation.to_string()).unwrap();
     fs::write(
         root.path().join("rule.rs"),
         "locally edited
@@ -66,14 +66,15 @@ fn run(script: &str, mutation: Value, timeout: &str) -> (Output, String) {
     )
     .unwrap();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_tenkei"))
-        .current_dir(root.path())
+    root
+}
+
+fn invoke(root: &Path, edit: &[&str], timeout: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_tenkei"))
+        .current_dir(root)
+        .args(["authored-gap", "--manifest", "laws.json"])
+        .args(edit)
         .args([
-            "authored-gap",
-            "--manifest",
-            "laws.json",
-            "--mutation",
-            "mutation.json",
             "--output",
             "report",
             "--timeout-ms",
@@ -83,7 +84,13 @@ fn run(script: &str, mutation: Value, timeout: &str) -> (Output, String) {
             "check.sh",
         ])
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn run(script: &str, mutation: Value, timeout: &str) -> (Output, String) {
+    let root = fixture(script);
+    fs::write(root.path().join("mutation.json"), mutation.to_string()).unwrap();
+    let output = invoke(root.path(), &["--mutation", "mutation.json"], timeout);
     let original = fs::read_to_string(root.path().join("rule.rs")).unwrap();
     (output, original)
 }
@@ -162,5 +169,90 @@ kill -TERM $$
         2,
         "unattributed_failure",
     );
+    assert_eq!(report["evidence"], json!([]));
+}
+
+fn patch(root: &Path, content: &str) -> Output {
+    fs::write(root.join("mutation.patch"), content).unwrap();
+    invoke(
+        root,
+        &["--patch", "mutation.patch", "--law", "todo.unique_ids"],
+        "5000",
+    )
+}
+
+#[test]
+fn applies_owned_text_patch_to_archived_files_only() {
+    let root = fixture(
+        r#"if [ "$(cat rule.rs)" = reject ] && [ "$(cat second.rs)" = on ]; then exit 0; fi
+if [ "$(cat rule.rs)" = accept ] && [ "$(cat second.rs)" = off ]; then
+  printf '%s\n' 'TENKEI_ORACLE_VIOLATION {"law":"todo.unique_ids","checkpoint":"duplicate","path":"/status"}'
+fi
+exit 1
+"#,
+    );
+    let output = patch(
+        root.path(),
+        "\
+diff --git a/rule.rs b/rule.rs
+--- a/rule.rs
++++ b/rule.rs
+@@ -1 +1 @@
+-reject
++accept
+diff --git a/second.rs b/second.rs
+--- a/second.rs
++++ b/second.rs
+@@ -1 +1 @@
+-on
++off
+",
+    );
+    let report = assert_verdict(output, 0, "caught");
+    assert_eq!(report["file"], Value::Null);
+    assert_eq!(report["files"], json!(["rule.rs", "second.rs"]));
+    assert_eq!(
+        fs::read_to_string(root.path().join("rule.rs")).unwrap(),
+        "locally edited\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("second.rs")).unwrap(),
+        "on\n"
+    );
+}
+
+#[test]
+fn rejects_unowned_and_structural_patches_before_running_tests() {
+    let root = fixture("exit 0\n");
+    let unowned = patch(
+        root.path(),
+        "\
+diff --git a/check.sh b/check.sh
+--- a/check.sh
++++ b/check.sh
+@@ -1 +1 @@
+-exit 0
++exit 1
+",
+    );
+    assert!(String::from_utf8_lossy(&unowned.stderr).contains("not owned"));
+    let mode = patch(
+        root.path(),
+        "\
+diff --git a/rule.rs b/rule.rs
+old mode 100644
+new mode 100755
+",
+    );
+    assert!(String::from_utf8_lossy(&mode.stderr).contains("changing file modes"));
+    assert!(!root.path().join("report").exists());
+}
+
+#[test]
+fn a_baseline_law_violation_invalidates_a_successful_test_exit() {
+    let script = r#"printf '%s\n' 'TENKEI_ORACLE_VIOLATION {"law":"todo.unique_ids","checkpoint":"duplicate","path":"/status"}'
+test "$(cat rule.rs)" = reject
+"#;
+    let report = assert_verdict(run(script, replacement(), "5000").0, 4, "baseline_failed");
     assert_eq!(report["evidence"], json!([]));
 }

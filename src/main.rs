@@ -42,7 +42,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         [command, args @ ..] if command == "lint" => {
             Ok(ExitCode::from(lint::run(args)? as u8))
         }
-        _ => Err("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei gap --output <directory> --file <source.rs> | tenkei authored-gap --manifest <file> --mutation <file> --output <directory> -- <test command> | tenkei lint --oracle <file> [--model <file#function>] | tenkei daemon <serve|status|check|stop> --socket <path>".into()),
+        _ => Err("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei gap --output <directory> --file <source.rs> | tenkei authored-gap --manifest <file> (--mutation <file> | --patch <file> --law <id>) --output <directory> -- <test command> | tenkei lint --oracle <file> [--model <file#function>] | tenkei daemon <serve|status|check|stop> --socket <path>".into()),
     }
 }
 

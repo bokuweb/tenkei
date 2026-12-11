@@ -1,6 +1,6 @@
 use std::{
+    collections::BTreeSet,
     error::Error,
-    ffi::OsStr,
     fs::{self, File},
     io::{self, BufRead},
     path::{Component, Path, PathBuf},
@@ -49,7 +49,8 @@ impl Verdict {
 #[derive(Serialize)]
 struct Report {
     law: String,
-    file: PathBuf,
+    file: Option<PathBuf>,
+    files: Vec<PathBuf>,
     revision: String,
     verdict: Verdict,
     evidence: Vec<LawEvidence>,
@@ -95,22 +96,32 @@ fn extract(revision: &str, archive: &Path, directory: &Path) -> Result<(), Box<d
     Ok(())
 }
 
-fn mutate(directory: &Path, mutation: &Mutation) -> Result<(), Box<dyn Error>> {
-    if mutation.file.as_os_str().is_empty()
-        || mutation
-            .file
+fn source_file(directory: &Path, file: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    if file.as_os_str().is_empty()
+        || file
             .components()
             .any(|part| !matches!(part, Component::Normal(_)))
     {
         return Err("mutation file must be a workspace-relative path".into());
     }
+    let mut path = directory.to_owned();
+    for part in file.components() {
+        path.push(part.as_os_str());
+        if fs::symlink_metadata(&path)?.file_type().is_symlink() {
+            return Err("mutation file must not traverse a symbolic link".into());
+        }
+    }
+    if !path.is_file() {
+        return Err("mutation file must be a regular file in the archived checkout".into());
+    }
+    Ok(path)
+}
+
+fn mutate(directory: &Path, mutation: &Mutation) -> Result<(), Box<dyn Error>> {
     if mutation.before.is_empty() || mutation.before == mutation.after {
         return Err("mutation must replace a nonempty, different source fragment".into());
     }
-    let source_path = directory.join(&mutation.file).canonicalize()?;
-    if !source_path.starts_with(directory.canonicalize()?) || !source_path.is_file() {
-        return Err("mutation file escapes the archived checkout".into());
-    }
+    let source_path = source_file(directory, &mutation.file)?;
     let source = fs::read_to_string(&source_path)?;
     let mut locations = source.char_indices().filter_map(|(offset, _)| {
         source[offset..]
@@ -197,9 +208,23 @@ fn read_evidence(logs: &Path, law: &str) -> Result<Vec<LawEvidence>, Box<dyn Err
     Ok(evidence.into_iter().collect())
 }
 
-fn flags(args: &[String]) -> Result<(PathBuf, PathBuf, PathBuf, Duration), Box<dyn Error>> {
+enum Edit {
+    Replacement(PathBuf),
+    Patch { path: PathBuf, law: String },
+}
+
+struct Options {
+    manifest: PathBuf,
+    edit: Edit,
+    output: PathBuf,
+    timeout: Duration,
+}
+
+fn flags(args: &[String]) -> Result<Options, Box<dyn Error>> {
     let mut manifest = None;
     let mut mutation = None;
+    let mut patch = None;
+    let mut law = None;
     let mut output = None;
     let mut timeout = None;
     let mut args = args.iter();
@@ -211,6 +236,8 @@ fn flags(args: &[String]) -> Result<(PathBuf, PathBuf, PathBuf, Duration), Box<d
         match flag.as_str() {
             "--manifest" if manifest.is_none() => manifest = Some(value),
             "--mutation" if mutation.is_none() => mutation = Some(value),
+            "--patch" if patch.is_none() => patch = Some(value),
+            "--law" if law.is_none() => law = Some(value),
             "--output" if output.is_none() => output = Some(value),
             "--timeout-ms" if timeout.is_none() => {
                 let duration: u64 = value.parse()?;
@@ -222,20 +249,110 @@ fn flags(args: &[String]) -> Result<(PathBuf, PathBuf, PathBuf, Duration), Box<d
             _ => return Err(format!("invalid authored-gap option: {flag}").into()),
         }
     }
-    Ok((
-        manifest.ok_or("authored-gap requires --manifest")?.into(),
-        mutation.ok_or("authored-gap requires --mutation")?.into(),
-        output.ok_or("authored-gap requires --output")?.into(),
-        timeout.unwrap_or(Duration::from_secs(120)),
-    ))
+    let edit = match (mutation, patch, law) {
+        (Some(path), None, None) => Edit::Replacement(path.into()),
+        (None, Some(path), Some(law)) => Edit::Patch {
+            path: path.into(),
+            law: law.clone(),
+        },
+        _ => return Err("authored-gap requires --mutation or --patch with --law".into()),
+    };
+    Ok(Options {
+        manifest: manifest.ok_or("authored-gap requires --manifest")?.into(),
+        edit,
+        output: output.ok_or("authored-gap requires --output")?.into(),
+        timeout: timeout.unwrap_or(Duration::from_secs(120)),
+    })
 }
 
-fn has_path(registry: &Registry, mutation: &Mutation) -> Result<bool, Box<dyn Error>> {
-    let law = registry.get(&mutation.law)?;
-    Ok(law
-        .owns
-        .iter()
-        .any(|owned| OsStr::new(owned) == mutation.file.as_os_str()))
+fn check_ownership(
+    registry: &Registry,
+    law: &str,
+    files: &[PathBuf],
+) -> Result<(), Box<dyn Error>> {
+    let law = registry.get(law)?;
+    for file in files {
+        if !law
+            .owns
+            .iter()
+            .any(|owned| file.as_os_str() == Path::new(owned).as_os_str())
+        {
+            return Err(format!(
+                "mutation file is not owned by its declared law: {}",
+                file.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn git_apply(
+    directory: &Path,
+    scratch: &Path,
+    patch: &Path,
+    flags: &[&str],
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    let output = Command::new("git")
+        .args(["apply", "--whitespace=nowarn", "--no-ignore-whitespace"])
+        .args(flags)
+        .arg("--")
+        .arg(patch)
+        .current_dir(directory)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env("GIT_CEILING_DIRECTORIES", scratch)
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "git apply failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+        .into());
+    }
+    Ok(output.stdout)
+}
+
+fn apply_patch(
+    directory: &Path,
+    scratch: &Path,
+    path: &Path,
+    registry: &Registry,
+    law: &str,
+) -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    let patch = scratch.join("mutation.patch");
+    fs::copy(path, &patch)?;
+    if !git_apply(directory, scratch, &patch, &["--summary"])?.is_empty() {
+        return Err(
+            "authored patch may only edit existing files without changing file modes".into(),
+        );
+    }
+    let stats = git_apply(directory, scratch, &patch, &["--numstat", "-z"])?;
+    let stats = std::str::from_utf8(stats.strip_suffix(&[0]).ok_or("patch has no file edits")?)?;
+    let mut files = BTreeSet::new();
+    for record in stats.split('\0') {
+        let mut fields = record.splitn(3, '\t');
+        let (Some(added), Some(removed), Some(file)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            return Err("invalid git apply file statistics".into());
+        };
+        let added: u64 = added.parse()?;
+        let removed: u64 = removed.parse()?;
+        if added == 0 && removed == 0 {
+            return Err("patch entries must change file contents".into());
+        }
+        files.insert(PathBuf::from(file));
+    }
+    let files: Vec<_> = files.into_iter().collect();
+    check_ownership(registry, law, &files)?;
+    for file in &files {
+        source_file(directory, file)?;
+    }
+    git_apply(directory, scratch, &patch, &["--check"])?;
+    git_apply(directory, scratch, &patch, &[])?;
+    Ok(files)
 }
 
 pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
@@ -247,32 +364,51 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     if command.is_empty() {
         return Err("authored-gap requires a test command".into());
     }
-    let (manifest, mutation, output, timeout) = flags(&args[..split])?;
+    let Options {
+        manifest,
+        edit,
+        output,
+        timeout,
+    } = flags(&args[..split])?;
     let registry: Registry = serde_json::from_reader(File::open(manifest)?)?;
-    let mutation: Mutation = serde_json::from_reader(File::open(mutation)?)?;
-    if !has_path(&registry, &mutation)? {
-        return Err("mutation file is not owned by its declared law".into());
-    }
-
     let revision = revision()?;
     let temporary = tempfile::tempdir()?;
-    let archive = temporary.path().join("source.tar");
-    let baseline = temporary.path().join("baseline");
-    let mutant = temporary.path().join("mutant");
+    let scratch = temporary.path().canonicalize()?;
+    let archive = scratch.join("source.tar");
+    let baseline = scratch.join("baseline");
+    let mutant = scratch.join("mutant");
     extract(&revision, &archive, &baseline)?;
     extract(&revision, &archive, &mutant)?;
-    mutate(&mutant, &mutation)?;
+    let (law, files) = match edit {
+        Edit::Replacement(path) => {
+            let mutation: Mutation = serde_json::from_reader(File::open(path)?)?;
+            check_ownership(
+                &registry,
+                &mutation.law,
+                std::slice::from_ref(&mutation.file),
+            )?;
+            mutate(&mutant, &mutation)?;
+            (mutation.law, vec![mutation.file])
+        }
+        Edit::Patch { path, law } => {
+            let files = apply_patch(&mutant, &scratch, &path, &registry, &law)?;
+            (law, files)
+        }
+    };
     fs::create_dir(&output)?;
 
     let mut evidence = Vec::new();
-    let verdict = match execute(command, &baseline, &output.join("baseline"), timeout)? {
-        Run::Finished(status) if status.success() => {
+    let baseline_logs = output.join("baseline");
+    let verdict = match execute(command, &baseline, &baseline_logs, timeout)? {
+        Run::Finished(status)
+            if status.success() && read_evidence(&baseline_logs, &law)?.is_empty() =>
+        {
             let logs = output.join("mutant");
             match execute(command, &mutant, &logs, timeout)? {
                 Run::Finished(status) if status.success() => Verdict::Survived,
                 Run::Finished(status) if status.code().is_none() => Verdict::UnattributedFailure,
                 Run::Finished(_) => {
-                    evidence = read_evidence(&logs, &mutation.law)?;
+                    evidence = read_evidence(&logs, &law)?;
                     if evidence.is_empty() {
                         Verdict::UnattributedFailure
                     } else {
@@ -286,8 +422,9 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     };
     let exit = verdict.exit();
     let report = Report {
-        law: mutation.law,
-        file: mutation.file,
+        law,
+        file: (files.len() == 1).then(|| files[0].clone()),
+        files,
         revision,
         verdict,
         evidence,
