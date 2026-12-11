@@ -6,7 +6,7 @@ import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { TodoApp } from "../examples/todo.ts";
 import { createCampaign } from "./campaign.ts";
-import type { CampaignBindings, DriverFactory, History, Model } from "./campaign.ts";
+import type { CampaignBindings, DriverFactory, History, Model, TraceCorruptor } from "./campaign.ts";
 import type { Json, OracleBindings, Step } from "./index.ts";
 
 const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
@@ -326,5 +326,96 @@ test("detailed replay distinguishes error names and uses the first nested aggreg
   });
   assert.deepEqual(await throws(failure).evaluate(law, history), {
     ok: false, error: { kind: "driver_step", detail: { step: 0, message: "broken write" } },
+  });
+});
+
+test("trace calibration corrupts a clean Quint history without restarting the Wasm driver", async () => {
+  let setups = 0;
+  const oracle = createCampaign(bindings, model, () => {
+    setups += 1;
+    return todoDriver()();
+  });
+  const result = await oracle.calibrateTrace(law, history, witness, (trace, [checkpoint]) => {
+    assert.equal(trace.length, history.commands.length);
+    assert.equal(checkpoint.name, duplicate);
+    assert.deepEqual(trace[checkpoint.step], { status: "duplicate" });
+    return trace.map((value, step) => step === checkpoint.step ? { status: "added" } : value);
+  });
+  assert.equal(setups, 1);
+  assert.deepEqual(result, {
+    ok: true, value: {
+      reach: { [duplicate]: 1 },
+      violation: {
+        checkpoint: duplicate,
+        mismatch: { law, step: 3, path: "/status", expected: "duplicate", actual: "added" },
+      },
+    },
+  });
+});
+
+test("trace calibration refuses unchanged or malformed traces and the wrong witness", async () => {
+  const oracle = createCampaign(bindings, model, todoDriver());
+  assert.deepEqual(await oracle.calibrateTrace(law, history, witness, (trace) => trace), {
+    ok: false, error: { kind: "mutant_passed" },
+  });
+  assert.deepEqual(await oracle.calibrateTrace(law, history, witness, () => undefined), {
+    ok: false, error: { kind: "corruption_not_applied" },
+  });
+  assert.deepEqual(await oracle.calibrateTrace(law, history, witness, () => []), {
+    ok: false, error: { kind: "invalid_trace_length", detail: { expected: history.commands.length, actual: 0 } },
+  });
+  assert.deepEqual(await oracle.calibrateTrace(law, history, witness, () => {
+    throw new Error("fixture corruption failed");
+  }), {
+    ok: false, error: { kind: "corruption", detail: { message: "fixture corruption failed" } },
+  });
+  assert.deepEqual(await oracle.calibrateTrace(law, history, witness, (trace, [checkpoint]) =>
+    trace.map((value, step) => step === checkpoint.step ? { status: "duplicate", unexpected: true } : value)
+  ), {
+    ok: false, error: {
+      kind: "wrong_witness",
+      detail: {
+        checkpoint: duplicate,
+        mismatch: { law, step: 3, path: "/unexpected", actual: true },
+      },
+    },
+  });
+});
+
+test("an accidental async trace corruption returns a calibration diagnostic", async () => {
+  const oracle = createCampaign(bindings, model, todoDriver());
+  const accidental = (async () => { throw new Error("late rejection"); }) as unknown as TraceCorruptor;
+  assert.deepEqual(await oracle.calibrateTrace(law, history, witness, accidental), {
+    ok: false, error: {
+      kind: "corruption", detail: { message: "Trace corruption must return an array or undefined" },
+    },
+  });
+});
+
+test("trace calibration records synchronous observations before queued changes", async () => {
+  const oracle = createCampaign(
+    bindings,
+    () => [{ step: 0, name: "present", expected: { state: "saved" } }],
+    () => () => {
+      const value = { state: "saved" };
+      queueMicrotask(() => { value.state = "removed"; });
+      return { value, reached: ["found"] };
+    },
+  );
+  const result = await oracle.calibrateTrace(
+    "todo.read", { id: "read", commands: ["read"] }, { checkpoint: "present", path: "/state" },
+    (trace) => {
+      assert.deepEqual(trace, [{ state: "saved" }]);
+      return [{ state: "missing" }];
+    },
+  );
+  assert.deepEqual(result, {
+    ok: true, value: {
+      reach: { found: 1 },
+      violation: {
+        checkpoint: "present",
+        mismatch: { law: "todo.read", step: 0, path: "/state", expected: "saved", actual: "missing" },
+      },
+    },
   });
 });

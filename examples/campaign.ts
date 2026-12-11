@@ -59,6 +59,17 @@ try {
   const { mismatch } = requireSuccess(await withOracleClock(() =>
     campaign.calibrate(law, history, { checkpoint: duplicate, path: "/status" }, newDriver(true)),
   ));
+  requireSuccess(await withOracleClock(() =>
+    campaign.calibrateTrace(law, history, { checkpoint: duplicate, path: "/status" }, (trace, plan) => {
+      const step = plan.find(({ name }) => name === duplicate)?.step;
+      if (step === undefined) return undefined;
+      const observed = trace[step];
+      if (observed === null || typeof observed !== "object" || Array.isArray(observed)) {
+        return undefined;
+      }
+      return trace.map((value, index) => index === step ? { ...observed, status: "added" } : value);
+    }),
+  ));
   console.log(JSON.stringify({ run, mismatch }));
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

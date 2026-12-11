@@ -8,9 +8,10 @@ use wasm_bindgen_futures::JsFuture;
 
 use crate::campaign::{
     AsyncDriver, FailureReplayArtifact, History, ModelPlan, Observation, ReplayArtifact,
-    ReplayHistory, Witness, calibrate_with_async_model, evaluate_with_async_model,
-    replay_failure_with_async_model, replay_with_async_model, run_campaign_with_async_model,
-    shrink_failure_with_async_model, shrink_with_async_model, verify_determinism_with_async_model,
+    ReplayHistory, Witness, calibrate_trace_with_async_model, calibrate_with_async_model,
+    evaluate_with_async_model, replay_failure_with_async_model, replay_with_async_model,
+    run_campaign_with_async_model, shrink_failure_with_async_model, shrink_with_async_model,
+    verify_determinism_with_async_model,
 };
 
 #[derive(Deserialize)]
@@ -26,6 +27,11 @@ enum Request {
         required_reach: BTreeMap<String, usize>,
     },
     Calibrate {
+        law: String,
+        history: History,
+        witness: Witness,
+    },
+    CalibrateTrace {
         law: String,
         history: History,
         witness: Witness,
@@ -204,6 +210,7 @@ pub async fn run_campaign_operation(
     model_callback: JsValue,
     driver_factory: JsValue,
     mutant_factory: Option<JsValue>,
+    corruption_callback: Option<JsValue>,
 ) -> Result<String, JsError> {
     let request = checked_json(&source).map_err(|error| JsError::new(&error))?;
     let model_callback = callback(model_callback, "model").map_err(|error| JsError::new(&error))?;
@@ -247,6 +254,44 @@ pub async fn run_campaign_operation(
             encode_result(
                 calibrate_with_async_model(&law, &history, &witness, &model, &driver, &mutant)
                     .await,
+            )
+        }
+        Request::CalibrateTrace {
+            law,
+            history,
+            witness,
+        } => {
+            let corrupt = callback(
+                corruption_callback.unwrap_or(JsValue::UNDEFINED),
+                "trace corruption",
+            )
+            .map_err(|error| JsError::new(&error))?;
+            encode_result(
+                calibrate_trace_with_async_model(
+                    &law,
+                    &history,
+                    &witness,
+                    &model,
+                    &driver,
+                    |trace, plan| {
+                        let source = |value: serde_json::Result<String>| {
+                            value
+                                .map(|text| JsValue::from_str(&text))
+                                .map_err(|error| error.to_string())
+                        };
+                        let trace = source(serde_json::to_string(trace))?;
+                        let plan = source(serde_json::to_string(plan))?;
+                        let value = corrupt
+                            .call2(&JsValue::UNDEFINED, &trace, &plan)
+                            .map_err(js_message)?;
+                        if value.is_undefined() {
+                            Ok(None)
+                        } else {
+                            callback_json(value, "trace corruption").map(Some)
+                        }
+                    },
+                )
+                .await,
             )
         }
         Request::VerifyDeterminism { law, history } => encode_result(

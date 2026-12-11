@@ -40,6 +40,14 @@ export type CalibrationError =
   | { kind: "baseline_execution" | "mutant_execution"; detail: ExecutionError }
   | { kind: "baseline_violation" | "wrong_witness"; detail: Violation }
   | { kind: "mutant_passed" };
+export type TraceCorruptor = (trace: readonly Json[], plan: readonly Checkpoint[]) => readonly Json[] | undefined;
+export type TraceCalibration = { violation: Violation; reach: Reach };
+export type TraceCalibrationError =
+  | { kind: "baseline_execution"; detail: ExecutionError }
+  | { kind: "baseline_violation" | "wrong_witness"; detail: Violation }
+  | { kind: "corruption"; detail: { message: string } }
+  | { kind: "invalid_trace_length"; detail: { expected: number; actual: number } }
+  | { kind: "corruption_not_applied" | "mutant_passed" };
 export type DeterminismError =
   | { kind: "first_execution" | "second_execution"; detail: ExecutionError }
   | { kind: "plan_changed"; detail: { index: number } }
@@ -71,7 +79,8 @@ export type FailureReplayError =
 export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
 
 type ModelCallback = (source: string) => string | Promise<string>;
-type DriverCallback = (source: string) => Promise<string>;
+type DriverCallback = (source: string) => string | Promise<string>;
+type CorruptionCallback = (trace: string, plan: string) => string | undefined;
 type FactoryCallback = () => Promise<DriverCallback>;
 
 export type CampaignBindings = {
@@ -80,6 +89,7 @@ export type CampaignBindings = {
     model: ModelCallback,
     driver: FactoryCallback,
     mutant?: FactoryCallback,
+    corrupt?: CorruptionCallback,
   ): Promise<string>;
 };
 
@@ -100,7 +110,13 @@ function setup(factory: DriverFactory): FactoryCallback {
   return async () => {
     const driver = await factory();
     if (typeof driver !== "function") throw new Error("Driver factory must return a function");
-    return async (source) => encodeJson(await driver(JSON.parse(source)));
+    return (source) => {
+      const result = driver(JSON.parse(source));
+      if (typeof (result as Promise<Observation> | null)?.then === "function") {
+        return Promise.resolve(result).then(encodeJson);
+      }
+      return encodeJson(result);
+    };
   };
 }
 
@@ -118,9 +134,13 @@ export function createCampaign(bindings: CampaignBindings, model: Model, driver:
   };
   const driverCallback = setup(driver);
 
-  async function invoke<T, E>(request: object, mutant?: DriverFactory): Promise<Result<T, E>> {
+  async function invoke<T, E>(
+    request: object,
+    mutant?: DriverFactory,
+    corrupt?: CorruptionCallback,
+  ): Promise<Result<T, E>> {
     const result = await bindings.runCampaignOperation(
-      encodeJson(request), modelCallback, driverCallback, mutant === undefined ? undefined : setup(mutant),
+      encodeJson(request), modelCallback, driverCallback, mutant === undefined ? undefined : setup(mutant), corrupt,
     );
     return JSON.parse(result);
   }
@@ -134,6 +154,20 @@ export function createCampaign(bindings: CampaignBindings, model: Model, driver:
     },
     calibrate(law: string, history: History, witness: Witness, mutant: DriverFactory) {
       return invoke<Violation, CalibrationError>({ operation: "calibrate", law, history, witness }, mutant);
+    },
+    calibrateTrace(law: string, history: History, witness: Witness, corrupt: TraceCorruptor) {
+      return invoke<TraceCalibration, TraceCalibrationError>(
+        { operation: "calibrate_trace", law, history, witness }, undefined, (trace, plan) => {
+          const result = corrupt(JSON.parse(trace), JSON.parse(plan));
+          if (result === undefined) return undefined;
+          if (!Array.isArray(result)) {
+            // Keep a rejected accidental async result from escaping the calibration diagnostic.
+            void Promise.resolve(result).catch(() => {});
+            throw new Error("Trace corruption must return an array or undefined");
+          }
+          return encodeJson(result);
+        },
+      );
     },
     verifyDeterminism(law: string, history: History) {
       return invoke<Evaluation, DeterminismError>({ operation: "verify_determinism", law, history });

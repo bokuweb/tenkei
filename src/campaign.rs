@@ -17,6 +17,12 @@ pub use fidelity::{
     shrink_failure_with_async_model_and_simplifier,
 };
 
+mod trace;
+pub use trace::{
+    TraceCalibration, TraceCalibrationError, calibrate_trace, calibrate_trace_async,
+    calibrate_trace_with_async_model,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct History {
     pub id: String,

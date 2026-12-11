@@ -344,3 +344,36 @@ fn async_shrink_removes_actions_and_replays_the_same_checkpoint() {
     assert_eq!(reproduced.witness(), artifact.witness);
     assert_eq!(reproduced.mismatch.step, 1);
 }
+
+#[test]
+fn async_trace_calibration_drives_the_clean_history_once() {
+    use tenkei::campaign::calibrate_trace_async;
+
+    let setups = Cell::new(0);
+    let factory = async || {
+        setups.set(setups.get() + 1);
+        Todo::open(json!(null), false, false).await
+    };
+    let witness = Witness {
+        checkpoint: "read".into(),
+        path: String::new(),
+    };
+    let (result, pending) = poll_to_completion(calibrate_trace_async(
+        LAW,
+        &history(),
+        &witness,
+        &model,
+        &factory,
+        |trace, _| {
+            let mut corrupted = trace.to_vec();
+            corrupted[2] = json!("missing");
+            Ok(Some(corrupted))
+        },
+    ));
+    assert_eq!(setups.get(), 1);
+    assert_eq!(pending, 4);
+    let result = result.unwrap();
+    assert_eq!(result.violation.witness(), witness);
+    assert_eq!(result.violation.mismatch.step, 2);
+    assert_eq!(result.reach, BTreeMap::from([("saved".into(), 1)]));
+}

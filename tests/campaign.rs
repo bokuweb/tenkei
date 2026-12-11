@@ -469,3 +469,56 @@ fn detailed_shrink_records_a_setup_failure_even_without_reduction() {
     );
     assert!(result.non_reproducing.is_empty());
 }
+
+#[test]
+fn trace_calibration_keeps_real_reach_without_restarting_the_driver() {
+    use std::cell::Cell;
+    use tenkei::campaign::calibrate_trace;
+
+    let commands = history(
+        "corrupted trace",
+        &["start", "inspect", "insert", "duplicate"],
+    );
+    let setups = Cell::new(0);
+    let result = calibrate_trace(
+        LAW,
+        &commands,
+        &witness(),
+        &model,
+        &|| {
+            setups.set(setups.get() + 1);
+            Ok(make_driver(Fault::None))
+        },
+        |trace, plan| {
+            assert_eq!(plan[1].name, "duplicate status");
+            assert_eq!(trace[3]["status"], "duplicate");
+            let mut corrupted = trace.to_vec();
+            corrupted[3]["status"] = json!("added");
+            Ok(Some(corrupted))
+        },
+    )
+    .unwrap();
+    assert_eq!(setups.get(), 1);
+    assert_eq!(result.violation.witness(), witness());
+    assert_eq!(result.violation.mismatch.step, 3);
+    assert_eq!(result.reach, BTreeMap::from([("duplicate path".into(), 1)]));
+}
+
+#[test]
+fn failing_clean_run_never_calls_trace_corruption() {
+    use tenkei::campaign::{TraceCalibrationError, calibrate_trace};
+
+    let commands = history("bad baseline", &["start", "insert", "duplicate"]);
+    let result = calibrate_trace(
+        LAW,
+        &commands,
+        &witness(),
+        &model,
+        &|| Ok(make_driver(Fault::AcceptDuplicate)),
+        |_, _| panic!("clean run must pass before corrupting its trace"),
+    );
+    assert!(matches!(
+        result,
+        Err(TraceCalibrationError::BaselineViolation(violation)) if violation.witness() == witness()
+    ));
+}
