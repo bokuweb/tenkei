@@ -14,6 +14,7 @@ TMPDIR="$scratch" node examples/generate.ts "$scratch" 1
 cargo test --locked
 TMPDIR="$scratch" cargo test --locked --test quint_replay -- --ignored
 cargo build --locked --bin tenkei --example todo --example campaign
+sh ./scripts/check-instrument.sh
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"

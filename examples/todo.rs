@@ -11,7 +11,7 @@ use tenkei::{
     evidence::{
         EvidenceKind, LawEvidence, ObservationEvidence, ObservationRoute, RoutedLawEvidence,
     },
-    mutation::{MutationSwitch, RUNTIME_VIOLATION_EXIT_CODE},
+    mutation::{MutationSwitch, RUNTIME_VIOLATION_EXIT_CODE, with_mutation_switch},
     quint::{Runner, Simulation},
     read_counterexample_trace, read_trace,
     registry::HistoryRoute,
@@ -53,17 +53,28 @@ fn replay(steps: Vec<Step>, allow_duplicate: bool) -> Result<Result<(), Mismatch
     Ok(compare(LAW, &observations.expected, &observations.actual))
 }
 
-fn runtime_replay() -> Result<ExitCode, Box<dyn Error>> {
-    const SITE: &str = "todo.duplicate.skip";
+fn runtime_replay(comparison: bool) -> Result<ExitCode, Box<dyn Error>> {
     let mut runtime = MutationSwitch::from_environment()?;
-    runtime.declare(SITE);
     let steps = read_trace(include_str!("../fixtures/todo-lifecycle.itf.json"))?;
-    let observations = drive(steps, |app, command| {
-        let observation = app.apply_with_duplicate_check(command, false, |present| {
-            runtime.choose(SITE, present, false)
+    let (observations, runtime) = if comparison {
+        runtime.declare("todo.duplicate.comparison");
+        with_mutation_switch(runtime, || {
+            drive(steps, |app, command| {
+                serde_json::to_value(app.apply(command, false))
+            })
+        })
+    } else {
+        const SITE: &str = "todo.duplicate.skip";
+        runtime.declare(SITE);
+        let observations = drive(steps, |app, command| {
+            let observation = app.apply_with_duplicate_check(command, false, |present| {
+                runtime.choose(SITE, present, false)
+            });
+            serde_json::to_value(observation)
         });
-        serde_json::to_value(observation)
-    })?;
+        (observations, runtime)
+    };
+    let observations = observations?;
     let key = ObservationRoute {
         law: LAW.into(),
         test: "todo-runtime".into(),
@@ -142,13 +153,14 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     }
     let (path, mode) = match args.as_slice() {
         [flag] if flag == "--sample" => return sample(),
-        [flag] if flag == "--runtime" => return runtime_replay(),
+        [flag] if flag == "--runtime" => return runtime_replay(false),
+        [flag] if flag == "--runtime-comparison" => return runtime_replay(true),
         [path] => (path, Mode::Normal),
         [path, flag] if flag == "--allow-duplicate" => (path, Mode::Fault),
         [path, flag] if flag == "--counterexample" => (path, Mode::Counterexample),
         _ => {
             return Err(
-                "usage: cargo run --example todo -- <trace> [--allow-duplicate|--counterexample] | --sample | --runtime".into(),
+                "usage: cargo run --example todo -- <trace> [--allow-duplicate|--counterexample] | --sample | --runtime | --runtime-comparison".into(),
             );
         }
     };

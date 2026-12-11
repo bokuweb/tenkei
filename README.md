@@ -486,6 +486,21 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/runti
 
 終了コードは全件検出で `0`、生き残りで `1`、入力・計測記録のエラーまたは再現経路に帰属できない失敗で `2`、変異実行の時間切れで `3`、ベースラインの失敗で `4` です。
 
+### Rust の比較式に計測を挿入する
+
+`tenkei instrument` は指定した Rust ソースの比較式を計測用の呼び出しに置き換え、新しいファイルに出力します。操作の位置は演算子の先頭で、行と UTF-8 のバイト列をそれぞれ1から数えます。Todo の重複判定を対象にする例です。
+
+```sh
+cargo build --locked --bin tenkei --example todo
+target/debug/tenkei instrument --file examples/todo/app.rs --line 58 --column 87 \
+  --site todo.duplicate.comparison --output target/todo-instrumented.rs
+sh scripts/check-instrument.sh
+```
+
+自分のプロジェクトでは生成したファイルをビルド用のコピーに配置し、テストドライバーの同期処理を `tenkei::mutation::with_mutation_switch` で囲みます。戻り値のスイッチを使って、同じ履歴の観測と計測を `runtime-gap` に渡せます。対応する演算子は `==`、`!=`、`<`、`<=`、`>`、`>=` です。Rust コンパイラが同じ型のプリミティブ値同士の比較であることを検査します。計測はドライバーを呼び出したスレッド内で有効です。対象は同期コードの通常の比較式です。式に付いた属性、定数昇格を含む定数評価、マクロ展開が必要な比較は対象外です。
+
+確認スクリプトは Todo を一時ディレクトリでビルドし、計測を入れた未変異実行と元の実装が同じ観測を返すこと、変異を有効にすると同じ ITF の3ステップ目で仕様違反が見つかることを確認します。自分の実装でも未変異実行を比較すると、`column!()` などが参照するソース位置の変化を検出できます。`npm test` でも実行します。 [確認スクリプト](scripts/check-instrument.sh)
+
 ### Rust の法則とモデルを静的に検査する
 
 ```sh
