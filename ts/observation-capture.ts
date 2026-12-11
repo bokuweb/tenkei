@@ -2,7 +2,9 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual, types } from "node:util";
 import { isMainThread } from "node:worker_threads";
 
-import { launchRuntimeDescendant, writeDescendantCounts } from "./descendant-capture.ts";
+import {
+  DESCENDANT_CALL_CUT_EXIT_CODE, launchRuntimeDescendant, readDescendantContext, writeDescendantCounts,
+} from "./descendant-capture.ts";
 import type { RuntimeDescendantResult } from "./descendant-capture.ts";
 import type { Json } from "./index.ts";
 import { createMutationSwitch, createTestCallMeter, RUNTIME_CALL_CUT_EXIT_CODE, RuntimeCallCut } from "./mutation.ts";
@@ -36,11 +38,15 @@ type RunningTestCalls = RuntimeClock & {
 type RuntimeClockState = RuntimeClock & {
   bindings: MutationBindings;
   active: string | null;
+  routeLimit?: number;
+  automatic?: { context: NonNullable<ReturnType<typeof readDescendantContext>>; calls: number };
   route?: { key: ObservationRoute; descendant: boolean; ambiguous?: boolean };
   testCalls?: RunningTestCalls;
 };
 type RuntimeMutationSwitch = ReturnType<typeof createMutationSwitch> & { [runtimeClock]: RuntimeClockState };
 
+const automaticOwners = new Set<string>();
+const checkpointCallInterval = 1024;
 const testCallsByBinding = new WeakMap<MutationBindings["TestCallMeter"], Map<string, RunningTestCalls>>();
 
 export function createRuntimeMutationSwitch(bindings: MutationBindings): RuntimeMutationSwitch {
@@ -55,9 +61,21 @@ export function createRuntimeMutationSwitch(bindings: MutationBindings): Runtime
       if (value && state.testCalls) state.testCalls.clocked = true;
     },
   };
-  const runtime = createMutationSwitch(bindings, active, () => {
+  const runtime = createMutationSwitch(bindings, active, (error, comparison) => {
     const clock = state.testCalls ?? state;
     clock.clockedAtCut ??= clock.clocked;
+    const scope = state.automatic;
+    if (scope === undefined || scope.context.owner.limit === undefined) return;
+    state.automatic = undefined;
+    if (comparison && !error.clocked && writeDescendantCounts(runtime.completedDescendantCounts, true, scope.context, error.receipt)) {
+      process.exit(DESCENDANT_CALL_CUT_EXIT_CODE);
+    }
+  }, () => {
+    const scope = state.automatic;
+    if (scope !== undefined && ++scope.calls === checkpointCallInterval) {
+      scope.calls = 0;
+      writeDescendantCounts(runtime.descendantCounts, false, scope.context);
+    }
   });
   return { ...runtime, [runtimeClock]: state };
 }
@@ -90,7 +108,47 @@ export function withRuntimeDescendant<T>(
   bindRuntimeRoute(runtime, key, true);
   const state = runtime[runtimeClock];
   state.clocked = true;
-  return launchRuntimeDescendant(key, state.active, launch, runtime.mergeDescendantSnapshot);
+  const limit = state.testCalls?.plan.limit ?? state.routeLimit;
+  return launchRuntimeDescendant(
+    key, state.active, launch, runtime.mergeDescendantSnapshot,
+    limit === undefined ? undefined : {
+      limit, validateSnapshot: runtime.validateDescendantSnapshot, mergeCutoff: runtime.mergeDescendantCutoff,
+    },
+  );
+}
+
+/** Publish this child's comparisons periodically and stop it at its authorized limit. */
+export function withAutomaticDescendantCounts<T>(runtime: RuntimeMutationSwitch, run: () => T): T {
+  const context = readDescendantContext();
+  if (context === undefined) return run();
+  const { owner } = context;
+  const state = runtime[runtimeClock];
+  if (state.active !== owner.active) return run();
+  if (automaticOwners.has(owner.token)) {
+    throw new Error("Automatic descendant capture requires one switch for its launch");
+  }
+  bindRuntimeRoute(runtime, owner.key, true);
+  if (owner.limit !== undefined && owner.active !== null) {
+    runtime.enableCallBudget(owner.key, { key: owner.key, active_site: owner.active, limit: owner.limit });
+    state.routeLimit = owner.limit;
+  }
+  automaticOwners.add(owner.token);
+  state.automatic = { context, calls: 0 };
+  const complete = <Value>(value: Value): Value => {
+    state.automatic = undefined;
+    writeDescendantCounts(runtime.descendantCounts, true, context);
+    return value;
+  };
+  const fail = (error: unknown): never => {
+    state.automatic = undefined;
+    throw error;
+  };
+  try {
+    const result = run();
+    return types.isPromise(result) ? result.then(complete, fail) as T : complete(result);
+  } catch (error) {
+    return fail(error);
+  }
 }
 
 /** Publish this descendant's completed comparison counts to its launch owner once. */
@@ -158,6 +216,7 @@ export function withRuntimeCallBudget<T>(
       const matching = plan.filter((budget) => isDeepStrictEqual(budget.key, key));
       if (matching.length > 1) throw new Error("Duplicate call budget for the same observation route");
       runtime.enableCallBudget(key, matching[0]);
+      runtime[runtimeClock].routeLimit = matching[0]?.limit;
     } else {
       attachTestCallBudget(runtime, key, planFile, plan);
     }

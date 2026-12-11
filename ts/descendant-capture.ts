@@ -9,6 +9,7 @@ import { isDeepStrictEqual, types } from "node:util";
 import { threadId } from "node:worker_threads";
 
 import { RuntimeCallCut } from "./mutation.ts";
+import type { RuntimeCallCutReceipt } from "./mutation.ts";
 import { withoutNodeProgressTracking } from "./node-progress.ts";
 import type { ObservationRoute } from "./observation.ts";
 
@@ -16,6 +17,7 @@ const contextVariable = "TENKEI_ORACLE_DESCENDANT_CONTEXT";
 const activeVariable = "TENKEI_ORACLE_ACTIVE_MUTATION";
 const directoryPrefix = "tenkei-descendant-";
 const receiptName = "counts.json";
+export const DESCENDANT_CALL_CUT_EXIT_CODE = 89;
 const parentVariables = new Set([
   activeVariable,
   contextVariable,
@@ -27,14 +29,19 @@ const parentVariables = new Set([
   "TENKEI_ORACLE_PROGRESS_CUT_FILE",
 ]);
 
-type DescendantOwner = { token: string; key: ObservationRoute; active: string | null };
+type DescendantOwner = { token: string; key: ObservationRoute; active: string | null; limit?: number };
 type DescendantContext = { directory: string; owner: DescendantOwner };
-type DescendantReceipt = { owner: DescendantOwner; counts: string };
+type DescendantReceipt = { owner: DescendantOwner; counts: string; cut?: RuntimeCallCutReceipt };
 type Producer = { pid: number; threadId: number };
 type JournalRecord = DescendantReceipt & { producer: Producer; sequence: number };
 type Telemetry = "captured" | "missing" | "invalid";
 export type RuntimeDescendantResult<T> = { value: T; telemetry: Telemetry };
 type MergeSnapshot = (counts: string, previous?: string) => void;
+type DescendantBudget = {
+  limit: number;
+  validateSnapshot: MergeSnapshot;
+  mergeCutoff(counts: string, previous: string | undefined, cut: RuntimeCallCutReceipt): void;
+};
 
 const producerFile = "producer.json";
 const checkpointPrefix = "checkpoint-";
@@ -118,28 +125,37 @@ function collector(context: DescendantContext, merge: MergeSnapshot) {
         (terminal !== undefined && sequence >= terminal)) {
         throw new Error("Invalid descendant checkpoint sequence");
       }
+      if (checkpoint.cut !== undefined) throw new Error("Unexpected checkpoint cutoff");
       ingest(checkpoint);
     }
+  }
+
+  function loadProducer(): void {
+    if (producer !== undefined) return;
+    const claim = optionalRecord(join(context.directory, producerFile));
+    if (claim === undefined) return;
+    if (!validProducer(claim)) throw new Error("Invalid descendant producer");
+    producer = claim;
+  }
+
+  function readTerminal(): (DescendantReceipt & Partial<JournalRecord>) | undefined {
+    const receipt = optionalRecord(join(context.directory, receiptName));
+    if (receipt === undefined) return undefined;
+    const terminal = validate(receipt);
+    if (producer !== undefined &&
+      (terminal.sequence === undefined || !Number.isSafeInteger(terminal.sequence) || terminal.sequence < sequence)) {
+      throw new Error("Invalid descendant terminal sequence");
+    }
+    return terminal;
   }
 
   function drain(final = false): Telemetry {
     if (invalid) return "invalid";
     try {
-      if (producer === undefined) {
-        const claim = optionalRecord(join(context.directory, producerFile));
-        if (claim !== undefined) {
-          if (!validProducer(claim)) throw new Error("Invalid descendant producer");
-          producer = claim;
-        }
-      }
+      loadProducer();
       if (producer === undefined && !final) return "missing";
-      const receipt = final || producer !== undefined
-        ? optionalRecord(join(context.directory, receiptName)) : undefined;
-      const terminal = receipt === undefined ? undefined : validate(receipt);
-      if (terminal !== undefined && producer !== undefined &&
-        (terminal.sequence === undefined || !Number.isSafeInteger(terminal.sequence) || terminal.sequence < sequence)) {
-        throw new Error("Invalid descendant terminal sequence");
-      }
+      const terminal = readTerminal();
+      if (terminal?.cut !== undefined) return final ? "invalid" : "missing";
       drainCheckpoints(terminal?.sequence);
       if (!final) return "missing";
       if (readdirSync(context.directory).some((file) => checkpointFile.test(file) && file >= checkpointName(sequence))) {
@@ -156,7 +172,36 @@ function collector(context: DescendantContext, merge: MergeSnapshot) {
     }
   }
 
-  return drain;
+  function acceptCutoff(budget: DescendantBudget): void {
+    if (invalid || context.owner.limit === undefined) return;
+    try {
+      loadProducer();
+      const terminal = readTerminal();
+      const cut = terminal?.cut;
+      if (producer === undefined || terminal?.sequence === undefined || cut === undefined ||
+        cut.limit !== context.owner.limit || cut.active_site !== context.owner.active ||
+        !isDeepStrictEqual(cut.key, context.owner.key)) return;
+
+      const unread = readdirSync(context.directory).filter((file) =>
+        checkpointFile.test(file) && file >= checkpointName(sequence),
+      ).sort();
+      if (unread.length !== terminal.sequence - sequence) return;
+      let prior = previous;
+      for (let index = 0; index < unread.length; index++) {
+        if (unread[index] !== checkpointName(sequence + index)) return;
+        const checkpoint = validate(readRecord(join(context.directory, unread[index])));
+        if (checkpoint.sequence !== sequence + index || checkpoint.cut !== undefined) return;
+        budget.validateSnapshot(checkpoint.counts, prior);
+        prior = checkpoint.counts;
+      }
+      budget.validateSnapshot(terminal.counts, prior);
+      budget.mergeCutoff(terminal.counts, previous, cut);
+    } catch (error) {
+      if (error instanceof RuntimeCallCut) throw error;
+    }
+  }
+
+  return { drain, acceptCutoff };
 }
 
 function remove(directory: string): void {
@@ -172,11 +217,12 @@ export function launchRuntimeDescendant<T>(
   active: string | null,
   launch: (env: NodeJS.ProcessEnv, signal: AbortSignal) => T | Promise<T>,
   merge: MergeSnapshot,
+  budget?: DescendantBudget,
 ): RuntimeDescendantResult<T> | Promise<RuntimeDescendantResult<T>> {
   const environment = childEnvironment(active);
   let context: DescendantContext | undefined;
   try {
-    const owner = { token: randomUUID(), key: structuredClone(key), active };
+    const owner = { token: randomUUID(), key: structuredClone(key), active, ...(budget === undefined ? {} : { limit: budget.limit }) };
     context = { directory: mkdtempSync(join(tmpdir(), directoryPrefix)), owner };
     environment[contextVariable] = JSON.stringify(context);
   } catch {
@@ -184,21 +230,30 @@ export function launchRuntimeDescendant<T>(
     context = undefined;
   }
 
+  const journal = context === undefined ? undefined : collector(context, merge);
+  const failure = (error: unknown): never => {
+    if (journal !== undefined && budget !== undefined && isDescendantCutoff(error)) {
+      journal.acceptCutoff(budget);
+    }
+    throw error;
+  };
   const controller = new AbortController();
   let value: T | Promise<T>;
   try {
     value = launch(environment, controller.signal);
   } catch (error) {
-    if (context) remove(context.directory);
-    throw error;
+    try {
+      return failure(error);
+    } finally {
+      if (context) remove(context.directory);
+    }
   }
-  if (context === undefined) {
+  if (context === undefined || journal === undefined) {
     const missing = (value: T): RuntimeDescendantResult<T> => ({ value, telemetry: "missing" });
     return types.isPromise(value) ? value.then(missing) : missing(value);
   }
   const { directory } = context;
-  const drain = collector(context, merge);
-  const complete = (value: T): RuntimeDescendantResult<T> => ({ value, telemetry: drain(true) });
+  const complete = (value: T): RuntimeDescendantResult<T> => ({ value, telemetry: journal.drain(true) });
   if (!types.isPromise(value)) {
     try {
       return complete(value);
@@ -211,17 +266,23 @@ export function launchRuntimeDescendant<T>(
   const cutoff = new Promise<never>((_, reject) => {
     watcher = withoutNodeProgressTracking(() => setInterval(() => {
       try {
-        drain();
+        journal.drain();
       } catch (error) {
         reject(error);
         controller.abort(error);
       }
     }, 25).unref());
   });
-  return Promise.race([value, cutoff]).then(complete).finally(() => {
+  return Promise.race([value, cutoff]).then(complete, failure).finally(() => {
     clearInterval(watcher);
     remove(directory);
   });
+}
+
+function isDescendantCutoff(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  if ("status" in error) return error.status === DESCENDANT_CALL_CUT_EXIT_CODE;
+  return "code" in error && error.code === DESCENDANT_CALL_CUT_EXIT_CODE;
 }
 
 function publish(directory: string, name: string, record: unknown): void {
@@ -234,15 +295,53 @@ function publish(directory: string, name: string, record: unknown): void {
   }
 }
 
-export function writeDescendantCounts(snapshot: () => string, final: boolean): boolean {
+function validObservationRoute(key: unknown): key is ObservationRoute {
+  if (typeof key !== "object" || key === null || Object.keys(key).length !== 3 ||
+    !("law" in key) || typeof key.law !== "string" || key.law.trim() === "" ||
+    !("test" in key) || typeof key.test !== "string" || key.test.trim() === "" ||
+    !("route" in key) || typeof key.route !== "object" || key.route === null ||
+    Object.keys(key.route).length !== 2 || !("kind" in key.route)) return false;
+  const route = key.route;
+  switch (route.kind) {
+    case "constructed": return "name" in route && typeof route.name === "string" && route.name.trim() !== "";
+    case "fixed_history": return "id" in route && typeof route.id === "string" && route.id.trim() !== "";
+    case "fixed_seed": return "seed" in route && typeof route.seed === "number" && route.seed >= 0 &&
+      Number.isSafeInteger(route.seed);
+    case "enumerated_case": return "index" in route && typeof route.index === "number" && route.index >= 0 &&
+      Number.isSafeInteger(route.index);
+    default: return false;
+  }
+}
+
+export function readDescendantContext(): DescendantContext | undefined {
   const source = process.env[contextVariable];
-  if (source === undefined) return false;
+  if (source === undefined) return undefined;
   try {
     const context = JSON.parse(source) as Partial<DescendantContext> | null;
     if (typeof context?.directory !== "string" || typeof context.owner?.token !== "string" ||
       dirname(resolve(context.directory)) !== resolve(tmpdir()) ||
-      !basename(context.directory).startsWith(directoryPrefix)) return false;
+      !basename(context.directory).startsWith(directoryPrefix)) return undefined;
+    const { owner, directory } = context;
+    if ((owner.active !== null && (typeof owner.active !== "string" || owner.active === "" ||
+      owner.active.trim() !== owner.active || /\p{Cc}/u.test(owner.active))) ||
+      !validObservationRoute(owner.key)) return undefined;
+    if (owner.limit !== undefined &&
+      (!Number.isSafeInteger(owner.limit) || !Number.isSafeInteger(owner.limit + 1) ||
+        owner.limit < 0 || typeof owner.active !== "string")) return undefined;
+    return { directory, owner };
+  } catch {
+    return undefined;
+  }
+}
 
+export function writeDescendantCounts(
+  snapshot: () => string,
+  final: boolean,
+  context = readDescendantContext(),
+  cut?: RuntimeCallCutReceipt,
+): boolean {
+  if (context === undefined) return false;
+  try {
     const { directory, owner } = context;
     const counts = snapshot();
     let writer = writers.get(directory);
@@ -253,7 +352,7 @@ export function writeDescendantCounts(snapshot: () => string, final: boolean): b
       writers.set(directory, writer);
     }
     if (!isDeepStrictEqual(writer.owner, owner)) return false;
-    const record: JournalRecord = { owner, counts, producer, sequence: writer.sequence };
+    const record: JournalRecord = { owner, counts, producer, sequence: writer.sequence, cut };
     publish(directory, final ? receiptName : checkpointName(writer.sequence), record);
     if (final) writers.delete(directory);
     else writer.sequence++;

@@ -136,6 +136,44 @@ impl MutationSwitch {
         Ok(serde_json::to_string(&self.0.descendant_counts()).map_err(JsError::from)?)
     }
 
+    #[wasm_bindgen(js_name = completedDescendantCounts)]
+    pub fn completed_descendant_counts(&self) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&self.0.descendant_counts())?)
+    }
+
+    #[wasm_bindgen(js_name = validateDescendantSnapshot)]
+    pub fn validate_descendant_snapshot(
+        &self,
+        current: &str,
+        previous: Option<String>,
+    ) -> Result<(), JsError> {
+        let current = serde_json::from_str(current)?;
+        let previous = previous.as_deref().map(serde_json::from_str).transpose()?;
+        self.0
+            .validate_descendant_snapshot(current, previous.as_ref())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = mergeDescendantCutoff)]
+    pub fn merge_descendant_cutoff(
+        &mut self,
+        current: &str,
+        previous: Option<String>,
+        cut: &str,
+    ) -> Result<(), JsValue> {
+        let current = serde_json::from_str(current).map_err(JsError::from)?;
+        let previous = previous
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(JsError::from)?;
+        let cut = serde_json::from_str(cut).map_err(JsError::from)?;
+        let result = self
+            .0
+            .try_merge_descendant_cutoff(current, previous.as_ref(), &cut);
+        descendant_merge_result(result, &self.0)
+    }
+
     #[wasm_bindgen(js_name = mergeDescendantCounts)]
     pub fn merge_descendant_counts(&mut self, batch: &str) -> Result<(), JsValue> {
         self.merge_descendant_snapshot(batch, None)
@@ -153,18 +191,21 @@ impl MutationSwitch {
             .map(serde_json::from_str)
             .transpose()
             .map_err(JsError::from)?;
-        match self
+        let result = self
             .0
-            .try_merge_descendant_snapshot(current, previous.as_ref())
-        {
-            Ok(()) => Ok(()),
-            Err(DescendantMergeError::Invalid(error)) => {
-                Err(JsError::new(&error.to_string()).into())
-            }
-            Err(DescendantMergeError::CallCut(cut)) => {
-                throw_call_cut(&cut, self.0.call_cut_clocked())
-            }
-        }
+            .try_merge_descendant_snapshot(current, previous.as_ref());
+        descendant_merge_result(result, &self.0)
+    }
+}
+
+fn descendant_merge_result(
+    result: Result<(), DescendantMergeError>,
+    switch: &CoreSwitch,
+) -> Result<(), JsValue> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(DescendantMergeError::Invalid(error)) => Err(JsError::new(&error.to_string()).into()),
+        Err(DescendantMergeError::CallCut(cut)) => throw_call_cut(&cut, switch.call_cut_clocked()),
     }
 }
 

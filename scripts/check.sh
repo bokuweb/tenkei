@@ -83,6 +83,24 @@ for (const mode of ["child-process", "worker", "worker-stream"]) {
 }
 console.log("Todo child process and Worker mutations produce the same observations and route counts.");
 JS
+child_loop_status=0
+"$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-child-loop" -- \
+  node examples/todo-runtime.ts "$wasm_dir" --child-loop > "$scratch/runtime-child-loop.json" || child_loop_status=$?
+test "$child_loop_status" -eq 1
+node --input-type=module - "$scratch/runtime-child-loop/report.json" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const report = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const mutant = report.mutants[0];
+assert.equal(mutant.verdict, "survived");
+assert.equal(mutant.run.exit_code, 87);
+assert.equal(mutant.unjudged_call_cut.reason, "clocked_baseline");
+assert.equal(mutant.unjudged_call_cut.cut.limit, 100_000);
+assert.equal(mutant.unjudged_call_cut.cut.evaluations, 100_001);
+assert.equal(mutant.unjudged_call_cut.cut.selected_infections, 100_000);
+console.log("An independently stopped Todo child produced a clocked parent cutoff.");
+JS
 "$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-call-wasm" -- \
   node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap > "$scratch/runtime-call-wasm.json"
 "$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-clock-after" -- \

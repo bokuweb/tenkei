@@ -20,8 +20,11 @@ export type MutationBindings = {
     enableTestCallBudget(key: string, meter: TestCallMeterBinding): void;
     enableProgressTracking(key: string): void;
     descendantCounts(): string;
+    completedDescendantCounts(): string;
     mergeDescendantCounts(batch: string): void;
     mergeDescendantSnapshot(current: string, previous?: string): void;
+    validateDescendantSnapshot(current: string, previous?: string): void;
+    mergeDescendantCutoff(current: string, previous: string | undefined, cut: string): void;
     evidence(observation: string, work?: string, clocked?: boolean): string;
     choose(site: string, original: boolean, replacement: boolean): boolean;
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean;
@@ -91,14 +94,19 @@ function checkCutNumbers(cut: RuntimeCallCutReceipt): void {
   }
 }
 
-function rethrowRuntimeCallCut(error: unknown, onCallCut?: () => void): never {
+function rethrowRuntimeCallCut(
+  error: unknown,
+  onCallCut?: (cut: RuntimeCallCut, comparison: boolean) => void,
+  comparison = false,
+): never {
   if (typeof error === "object" && error !== null &&
     "name" in error && error.name === "RuntimeCallCut" &&
     "receiptJson" in error && typeof error.receiptJson === "string") {
-    onCallCut?.();
     const receipt: RuntimeCallCutReceipt = JSON.parse(error.receiptJson);
     checkCutNumbers(receipt);
-    throw new RuntimeCallCut(receipt, "clocked" in error && error.clocked === true);
+    const cut = new RuntimeCallCut(receipt, "clocked" in error && error.clocked === true);
+    onCallCut?.(cut, comparison);
+    throw cut;
   }
   throw error;
 }
@@ -117,7 +125,8 @@ export function createTestCallMeter(
 export function createMutationSwitch(
   bindings: MutationBindings,
   active?: string,
-  onCallCut?: () => void,
+  onCallCut?: (cut: RuntimeCallCut, comparison: boolean) => void,
+  onComparison?: () => void,
 ) {
   const core = new bindings.MutationSwitch(active);
   return {
@@ -144,6 +153,9 @@ export function createMutationSwitch(
         rethrowRuntimeCallCut(error, onCallCut);
       }
     },
+    completedDescendantCounts(): string {
+      return core.completedDescendantCounts();
+    },
     mergeDescendantCounts(batch: string): void {
       try {
         core.mergeDescendantCounts(batch);
@@ -158,6 +170,17 @@ export function createMutationSwitch(
         rethrowRuntimeCallCut(error, onCallCut);
       }
     },
+    validateDescendantSnapshot(current: string, previous?: string): void {
+      core.validateDescendantSnapshot(current, previous);
+    },
+    mergeDescendantCutoff(current: string, previous: string | undefined, cut: RuntimeCallCutReceipt): void {
+      checkCutNumbers(cut);
+      try {
+        core.mergeDescendantCutoff(current, previous, JSON.stringify(cut));
+      } catch (error) {
+        rethrowRuntimeCallCut(error, onCallCut);
+      }
+    },
     evidence(observation: string, work?: RuntimeWorkPolicy, clocked?: boolean): string {
       try {
         return core.evidence(observation, work === undefined ? undefined : JSON.stringify(work), clocked);
@@ -167,16 +190,20 @@ export function createMutationSwitch(
     },
     choose(site: string, original: boolean, replacement: boolean): boolean {
       try {
-        return core.choose(site, original, replacement);
+        const decision = core.choose(site, original, replacement);
+        onComparison?.();
+        return decision;
       } catch (error) {
-        rethrowRuntimeCallCut(error, onCallCut);
+        rethrowRuntimeCallCut(error, onCallCut, true);
       }
     },
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean {
       try {
-        return core.compareNumbers(site, operator, left, right);
+        const decision = core.compareNumbers(site, operator, left, right);
+        onComparison?.();
+        return decision;
       } catch (error) {
-        rethrowRuntimeCallCut(error, onCallCut);
+        rethrowRuntimeCallCut(error, onCallCut, true);
       }
     },
     count(site: string): SiteCount | null {

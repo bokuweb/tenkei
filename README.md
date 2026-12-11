@@ -616,6 +616,20 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-
 
 集計結果の `telemetry` は、正常に取り込めた場合に `captured`、証跡がない場合に `missing`、証跡が不正な場合に `invalid` になります。実行結果は `value` で受け取ります。起動ごとに個別の証跡を使います。子側で `checkpointRuntimeDescendantCounts(runtime)` を呼ぶと、途中までの累計を公開できます。親は Promise を待っている間にも新しい比較回数を取り込み、子は最後に `captureRuntimeDescendantCounts(runtime)` を呼びます。同期コールバックでは、コールバックが戻ってから集計します。`withRuntimeCallBudget` を使う経路では、取り込んだ回数が上限を超えると親の経路に時計依存の打ち切り証跡を残します。途中の計数を取り込んだ結果、上限に達すると、`launch(env, signal)` に渡したシグナルで中断を通知します。非同期の子プロセスにはこのシグナルを渡し、Worker はシグナルを受けて終了させます。子の実行中も、テスト全体にランナーの `--timeout-ms` が適用されます。
 
+### 同期起動する子にも比較回数の上限を適用する
+
+子側の処理を `withAutomaticDescendantCounts(runtime, run)` で囲むと、計測された比較1,024回ごとと処理の完了時に計数を公開します。起動ごとに新しい変異スイッチを一つ使ってください。子自身の比較が上限を超えた場合に、終端証跡を親へ渡します。親の経路を `withRuntimeCallBudget` で実行すると、ランナーが許可した上限を子にも渡します。親が `execFileSync` で待っている場合も、子は最初の上限超過で終了し、親は子の終了状態と証跡を照合してから、親の打ち切りを記録します。
+
+```sh
+cargo build --locked --bin tenkei
+./scripts/build-wasm.sh
+target/debug/tenkei runtime-gap --site todo.replay.advance --timeout-ms 5000 \
+  --output target/todo-child-loop -- \
+  node examples/todo-runtime.ts target/tenkei-wasm --child-loop
+```
+
+この例では、変異で Todo の再生カーソルが進まなくなります。子は10万1回目の比較を実行する前に停止し、親の `report.json` には `clocked_baseline` の理由と比較回数が残ります。判定は `survived` で、CLI の終了コードは `1` です。 [Todo の同期起動例](examples/todo-runtime.ts)
+
 ### 複数の法則の比較回数を合算する
 
 `cargo-runtime-gap --discover-laws` では、同じ変異を担当する法則を登録ファイル順に実行します。上限は、担当ファイルごとに未変異実行で観測したテストの最大比較回数を合算し、その10倍と10万回の大きい方です。未変異実行2回の観測と回数が一致した同期経路について、変異実行で完了した比較を合算します。

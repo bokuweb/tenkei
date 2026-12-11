@@ -330,6 +330,7 @@ struct ComparisonCharge {
     calls: u64,
     selected_infections: u64,
     clocked: bool,
+    blocked_after: bool,
 }
 
 struct MeterCut {
@@ -347,7 +348,7 @@ impl ComparisonCounts {
     ) -> Option<MeterCut> {
         self.clocked |= charge.clocked;
         let remaining = limit - self.completed;
-        if charge.calls <= remaining {
+        if charge.calls < remaining || (charge.calls == remaining && !charge.blocked_after) {
             self.completed += charge.calls;
             self.selected_infections += charge.selected_infections;
             return None;
@@ -365,6 +366,41 @@ impl ComparisonCounts {
             }),
             clocked: self.clocked,
         })
+    }
+
+    fn adopt_descendant_cutoff(
+        &mut self,
+        cut: &CallCut,
+        previous_calls: u64,
+        previous_infections: u64,
+    ) -> io::Result<MeterCut> {
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "descendant prefix was not charged",
+            )
+        };
+        if self.completed < previous_calls
+            || self.selected_infections < previous_infections
+            || self.completed - self.selected_infections < previous_calls - previous_infections
+        {
+            return Err(invalid());
+        }
+
+        // The descendant attempted one more comparison after its last completed count.
+        Ok(self
+            .advance(
+                &cut.key,
+                cut.limit,
+                &cut.active_site,
+                ComparisonCharge {
+                    calls: cut.limit - previous_calls,
+                    selected_infections: cut.selected_infections - previous_infections,
+                    clocked: true,
+                    blocked_after: true,
+                },
+            )
+            .expect("verified descendant cutoff reaches the shared limit"))
     }
 }
 
@@ -400,6 +436,20 @@ impl TestCallMeter {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn grant(&self) -> &TestCallBudget {
         &self.0.grant
+    }
+
+    fn adopt_descendant_cutoff(
+        &self,
+        cut: &CallCut,
+        previous_calls: u64,
+        previous_infections: u64,
+    ) -> io::Result<Box<CallCut>> {
+        let mut counts = self.0.counts.lock().expect("test call meter was poisoned");
+        if let Some(cut) = self.0.cut.get() {
+            return Ok(cut.receipt.clone());
+        }
+        let blocked = counts.adopt_descendant_cutoff(cut, previous_calls, previous_infections)?;
+        Ok(self.0.cut.get_or_init(|| blocked).receipt.clone())
     }
 
     fn charge(&self, key: &ObservationRoute, charge: ComparisonCharge) -> Result<(), Box<CallCut>> {
@@ -472,6 +522,7 @@ impl CallMeter {
             calls: 1,
             selected_infections: u64::from(selected_infected),
             clocked: false,
+            blocked_after: false,
         })
     }
 
@@ -484,7 +535,48 @@ impl CallMeter {
             calls,
             selected_infections,
             clocked: true,
+            blocked_after: false,
         })
+    }
+
+    pub(super) fn adopt_descendant_cutoff(
+        &mut self,
+        receipt: &CallCut,
+        previous_calls: u64,
+        previous_infections: u64,
+    ) -> io::Result<Box<CallCut>> {
+        let authorized = receipt.key == self.key
+            && match &self.scope {
+                MeterScope::Unbounded => false,
+                MeterScope::Route { budget, .. } => {
+                    judge_call_cut(receipt, std::slice::from_ref(budget), true).is_some()
+                }
+                MeterScope::Test(meter) => {
+                    judge_test_call_cut(receipt, &meter.0.grant, true).is_some()
+                }
+            };
+        if !authorized {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "descendant cutoff does not match the parent budget",
+            ));
+        }
+        match &mut self.scope {
+            MeterScope::Unbounded => unreachable!("authorized descendant cutoff has a meter"),
+            MeterScope::Route { counts, cut, .. } => {
+                if let Some(cut) = cut {
+                    return Ok(cut.receipt.clone());
+                }
+                let blocked =
+                    counts.adopt_descendant_cutoff(receipt, previous_calls, previous_infections)?;
+                let result = blocked.receipt.clone();
+                *cut = Some(blocked);
+                Ok(result)
+            }
+            MeterScope::Test(meter) => {
+                meter.adopt_descendant_cutoff(receipt, previous_calls, previous_infections)
+            }
+        }
     }
 
     fn charge(&mut self, charge: ComparisonCharge) -> Result<(), Box<CallCut>> {
