@@ -8,9 +8,24 @@ use std::{
 
 use serde_json::{Value, json};
 use tenkei::{
-    evidence::{EvidenceKind, LawEvidence, RoutedLawEvidence},
+    evidence::{
+        EvidenceKind, LawEvidence, ObservationEvidence, ObservationRoute, RoutedLawEvidence,
+    },
     registry::HistoryRoute,
 };
+
+fn observation_record(test: &str, observations: &[Value]) -> String {
+    let record = ObservationEvidence::new(
+        ObservationRoute {
+            law: "todo.unique_ids".into(),
+            test: test.into(),
+            route: HistoryRoute::FixedHistory { id: "saved".into() },
+        },
+        observations,
+    )
+    .unwrap();
+    serde_json::to_string(&record).unwrap()
+}
 
 fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")
@@ -215,6 +230,8 @@ diff --git a/second.rs b/second.rs
     let report = assert_verdict(output, 0, "caught");
     assert_eq!(report["file"], Value::Null);
     assert_eq!(report["files"], json!(["rule.rs", "second.rs"]));
+    assert!(report.get("observation_diagnostic").is_none());
+    assert!(!root.path().join("report/baseline-replay").exists());
     assert_eq!(
         fs::read_to_string(root.path().join("rule.rs")).unwrap(),
         "locally edited\n"
@@ -222,6 +239,161 @@ diff --git a/second.rs b/second.rs
     assert_eq!(
         fs::read_to_string(root.path().join("second.rs")).unwrap(),
         "on\n"
+    );
+}
+
+#[test]
+fn observes_a_real_rust_patch_without_claiming_detection_or_exposing_values() {
+    let fixture = fixture(&format!(
+        r#"set -eu
+test ! -e clean-marker
+touch clean-marker
+"${{RUSTC:-rustc}}" -o observer rule.rs
+case "$(./observer)" in
+  original-payload) record='{original}' ;;
+  mutated-payload) record='{mutated}' ;;
+  *) exit 2 ;;
+esac
+printf '%s\n' "$record" >>"$TENKEI_ORACLE_OBSERVATIONS_FILE"
+"#,
+        original = observation_record("observe_result", &[json!("original-payload")]),
+        mutated = observation_record("observe_result", &[json!("mutated-payload")]),
+    ));
+    let root = fixture.path();
+    fs::write(
+        root.join("rule.rs"),
+        "fn main() { println!(\"original-payload\"); }\n",
+    )
+    .unwrap();
+    git(root, &["add", "rule.rs"]);
+    git(
+        root,
+        &[
+            "-c",
+            "user.name=Tenkei Test",
+            "-c",
+            "user.email=tenkei-test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "actual Rust fixture",
+        ],
+    );
+    fs::write(root.join("mutation.patch"), "diff --git a/rule.rs b/rule.rs\n--- a/rule.rs\n+++ b/rule.rs\n@@ -1 +1 @@\n-fn main() { println!(\"original-payload\"); }\n+fn main() { println!(\"mutated-payload\"); }\n").unwrap();
+    let output = invoke(
+        root,
+        &[
+            "--patch",
+            "mutation.patch",
+            "--law",
+            "todo.unique_ids",
+            "--observe",
+        ],
+        "10000",
+    );
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("payload"));
+    let report = assert_verdict(output, 1, "survived");
+    let diagnostic = &report["observation_diagnostic"];
+    assert_eq!(diagnostic["classification"], "not_judged");
+    assert_eq!(diagnostic["routes"][0]["key"]["test"], "observe_result");
+    for dir in ["baseline", "baseline-replay", "mutant"] {
+        let capture =
+            fs::read_to_string(root.join("report").join(dir).join("observations.ndjson")).unwrap();
+        assert!(!capture.contains("payload"));
+        assert_eq!(capture.lines().count(), 1);
+    }
+}
+
+#[test]
+fn distinguishes_observed_equality_from_incomparable_routes_and_duplicate_captures() {
+    let observation = observation_record("observe_result", &[json!({"status": "ready"})]);
+    let other_test = observation_record("other_test", &[json!({"status": "ready"})]);
+    let root = fixture(&format!(
+        r#"set -eu
+test ! -e clean-marker
+touch clean-marker
+mutant="$(cat rule.rs)"
+if [ "$mutant" = fifo ]; then
+  mkfifo "$TENKEI_ORACLE_OBSERVATIONS_FILE"
+  exit 0
+fi
+case "$mutant" in
+    reject|equivalent) printf '%s\n' '{observation}' ;;
+    incomparable) printf '%s\n' '{other_test}' ;;
+    duplicate) printf '%s\n' '{observation}' '{observation}' ;;
+    truncated) printf '%s' '{observation}' ;;
+esac >>"$TENKEI_ORACLE_OBSERVATIONS_FILE"
+"#,
+    ));
+    let output = catalog(
+        root.path(),
+        &[(
+            "observations.json",
+            json!([
+                catalog_entry("equivalent", "rule.rs", "reject", "equivalent"),
+                catalog_entry("incomparable", "rule.rs", "reject", "incomparable"),
+                catalog_entry("duplicate", "rule.rs", "reject", "duplicate"),
+                catalog_entry("truncated", "rule.rs", "reject", "truncated"),
+                catalog_entry("fifo", "rule.rs", "reject", "fifo"),
+            ]),
+        )],
+        &["--observe"],
+    );
+    let report = assert_verdict(output, 1, "survived");
+    let mutants = report["mutants"].as_array().unwrap();
+    assert_eq!(mutants.len(), 5);
+    for (mutant, classification) in mutants.iter().zip([
+        "not_observed",
+        "missing",
+        "indeterminate",
+        "indeterminate",
+        "indeterminate",
+    ]) {
+        assert_eq!(mutant["verdict"], "survived");
+        assert_eq!(
+            mutant["observation_diagnostic"]["classification"],
+            classification
+        );
+    }
+}
+
+#[test]
+fn an_unstable_clean_observation_provides_no_comparison() {
+    let first = observation_record("observe_result", &[json!(1)]);
+    let second = observation_record("observe_result", &[json!(2)]);
+    let empty = ObservationEvidence::new(
+        ObservationRoute {
+            law: "todo.unique_ids".into(),
+            test: "observe_result".into(),
+            route: HistoryRoute::EnumeratedCase { index: 0 },
+        },
+        &[],
+    );
+    assert!(empty.is_err());
+
+    let root = fixture(&format!(
+        r#"if [ "$(basename "$PWD")" = baseline-replay ]; then
+    printf '%s\n' '{second}'
+else
+    printf '%s\n' '{first}'
+fi >>"$TENKEI_ORACLE_OBSERVATIONS_FILE"
+"#,
+    ));
+    fs::write(root.path().join("mutation.json"), replacement().to_string()).unwrap();
+    let output = invoke(
+        root.path(),
+        &["--mutation", "mutation.json", "--observe"],
+        "5000",
+    );
+    let report = assert_verdict(output, 1, "survived");
+    assert_eq!(
+        report["observation_diagnostic"]["classification"],
+        "indeterminate"
+    );
+    assert_eq!(
+        report["observation_diagnostic"]["routes"][0]["classification"],
+        "indeterminate"
     );
 }
 

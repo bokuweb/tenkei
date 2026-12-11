@@ -13,6 +13,7 @@ wasm = ["dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures"]
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = { version = "=0.3.105", optional = true }
@@ -20,7 +21,6 @@ wasm-bindgen = { version = "=0.2.128", optional = true }
 wasm-bindgen-futures = { version = "=0.4.78", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-sha2 = "0.10"
 tempfile = "3"
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }

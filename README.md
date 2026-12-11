@@ -439,6 +439,29 @@ cargo run --locked -- authored-gap --catalog examples/authored \
 
 コミット済みのソースで `find` が一か所に一致した変異を、一件ずつ別の作業ディレクトリで実行します。一致しない変異は `does_not_apply` として、作成者と意図を残します。重複した ID は実行前に拒否します。
 
+### 検出漏れの観測列を照合する
+
+`authored-gap --observe` は、未変異のチェックアウトを二度実行し、法則 ID、テスト名、再現可能な履歴が一致する観測列を変異実行と比較します。Rust の `ObservationEvidence::append_to_capture` または Node.js の [captureObservations](ts/observation-capture.ts) を、観測列が揃ったところで一度呼びます。観測値から計算した SHA-256 を記録します。TypeScript で負のゼロなどの特殊値を含む場合は、先に `encodeOracleData` で JSON に表現します。
+
+次の例は Todo の固定 ITF を実装に入力し、観測値を記録します。重複 ID に返すステータスを変えると、観測に差がありながらテストが成功したことを `not_judged` と報告します。
+
+```sh
+./scripts/build-wasm.sh
+cargo run --locked -- authored-gap --observe \
+  --manifest examples/todo-observation-laws.json \
+  --mutation examples/todo-observed-mutation.json \
+  --output target/todo-observed-mutation \
+  -- node examples/todo-observations.ts "$PWD/target/tenkei-wasm"
+```
+
+実行結果の `survived` と終了コード `1` は、変異を検出できなかったことを示します。`observation_diagnostic` で、観測の変化、全観測が一致したこと、測定不足、ベースラインの不安定さを調べられます。
+
+### 実行時に指定した箇所を変異させる
+
+Rust の `MutationSwitch` と TypeScript の [createMutationSwitch](ts/mutation.ts) は、計測を組み込んだ箇所で評価回数、元の条件が真だった回数、置換によって結果が変わる回数を記録します。`choose` の戻り値を分岐に渡すと、選んだ変異を実際に適用できます。大小比較の境界と等値比較の反転も扱います。
+
+[Todo の TypeScript テスト](ts/mutation.test.ts) は、Wasm の変異スイッチで重複チェックを切り替えます。同じ Quint 履歴を通常実行と変異実行に渡し、重複操作だけが分岐結果を変え、Oracle が `/status` の違反を検出することを確かめます。
+
 ### Rust の法則とモデルを静的に検査する
 
 ```sh

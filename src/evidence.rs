@@ -3,6 +3,10 @@ use std::fmt;
 
 use crate::registry::HistoryRoute;
 
+mod observation;
+
+pub use observation::{OBSERVATION_CAPTURE_ENV, ObservationEvidence, ObservationRoute};
+
 pub const VIOLATION_PREFIX: &str = "TENKEI_ORACLE_VIOLATION ";
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]

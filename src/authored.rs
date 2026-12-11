@@ -1,4 +1,5 @@
 mod catalog;
+mod observation;
 
 use std::{
     collections::BTreeSet,
@@ -12,7 +13,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tenkei::{
-    evidence::{LawEvidence, RoutedLawEvidence, VIOLATION_PREFIX},
+    evidence::{LawEvidence, OBSERVATION_CAPTURE_ENV, RoutedLawEvidence, VIOLATION_PREFIX},
     process::{self, Completion as Run},
     registry::Registry,
 };
@@ -58,6 +59,8 @@ struct Report {
     files: Vec<PathBuf>,
     revision: String,
     verdict: Verdict,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    observation_diagnostic: Option<observation::Diagnostic>,
     #[serde(flatten)]
     evidence: Evidence,
 }
@@ -222,6 +225,7 @@ fn execute(
     logs: &Path,
     timeout: Duration,
     require_reproducible: bool,
+    observe: bool,
 ) -> Result<Run, Box<dyn Error>> {
     fs::create_dir(logs)?;
     let mut command = Command::new(&args[0]);
@@ -234,6 +238,14 @@ fn execute(
         .stderr(File::create(logs.join("stderr.log"))?);
     if require_reproducible {
         command.env("RUST_TEST_NOCAPTURE", "1");
+    }
+    if observe {
+        command.env(
+            OBSERVATION_CAPTURE_ENV,
+            std::path::absolute(logs)?.join(observation::CAPTURE_FILE),
+        );
+    } else {
+        command.env_remove(OBSERVATION_CAPTURE_ENV);
     }
     Ok(process::run(&mut command, Some(timeout))?)
 }
@@ -271,6 +283,7 @@ struct Options {
     output: PathBuf,
     timeout: Duration,
     require_reproducible: bool,
+    observe: bool,
 }
 
 fn flags(args: &[String]) -> Result<Options, Box<dyn Error>> {
@@ -282,10 +295,15 @@ fn flags(args: &[String]) -> Result<Options, Box<dyn Error>> {
     let mut output = None;
     let mut timeout = None;
     let mut require_reproducible = false;
+    let mut observe = false;
     let mut args = args.iter();
     while let Some(flag) = args.next() {
         if flag == "--require-reproducible" && !require_reproducible {
             require_reproducible = true;
+            continue;
+        }
+        if flag == "--observe" && !observe {
+            observe = true;
             continue;
         }
         let value = args
@@ -332,6 +350,7 @@ fn flags(args: &[String]) -> Result<Options, Box<dyn Error>> {
         output: output.ok_or("authored-gap requires --output")?.into(),
         timeout: timeout.unwrap_or(Duration::from_secs(120)),
         require_reproducible,
+        observe,
     })
 }
 
@@ -430,6 +449,7 @@ struct TestRun<'a> {
     law: &'a str,
     timeout: Duration,
     require_reproducible: bool,
+    observe: bool,
 }
 
 impl TestRun<'_> {
@@ -440,6 +460,7 @@ impl TestRun<'_> {
             logs,
             self.timeout,
             self.require_reproducible,
+            self.observe,
         )
     }
 
@@ -496,6 +517,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         output,
         timeout,
         require_reproducible,
+        observe,
     } = flags(&args[..split])?;
     let registry: Registry = serde_json::from_reader(File::open(manifest)?)?;
     let revision = revision()?;
@@ -514,6 +536,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                     law: &law,
                     timeout,
                     require_reproducible,
+                    observe,
                 },
             );
         }
@@ -548,12 +571,22 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         law: &law,
         timeout,
         require_reproducible,
+        observe,
     };
-    let (verdict, evidence) = if runner.baseline_passes(&baseline, &output.join("baseline"))? {
-        runner.evaluate(&mutant, &output.join("mutant"))?
-    } else {
-        (Verdict::BaselineFailed, Evidence::default())
-    };
+    let (verdict, evidence, observation_diagnostic) =
+        if runner.baseline_passes(&baseline, &output.join("baseline"))? {
+            let clean = observation::CleanObservations::repeat_baseline(
+                &runner, &scratch, &archive, &revision, &output,
+            );
+            let logs = output.join("mutant");
+            let (verdict, evidence) = runner.evaluate(&mutant, &logs)?;
+            let diagnostic = clean
+                .filter(|_| matches!(verdict, Verdict::Survived))
+                .map(|clean| clean.compare(&logs, &law));
+            (verdict, evidence, diagnostic)
+        } else {
+            (Verdict::BaselineFailed, Evidence::default(), None)
+        };
     let exit = verdict.exit();
     let report = Report {
         law,
@@ -561,6 +594,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         files,
         revision,
         verdict,
+        observation_diagnostic,
         evidence,
     };
     println!("{}", serde_json::to_string_pretty(&report)?);

@@ -1,5 +1,7 @@
 use super::{
-    Evidence, NonApplication, Site, TestRun, Verdict, check_ownership, extract, prepare_replacement,
+    Evidence, NonApplication, Site, TestRun, Verdict, check_ownership, extract,
+    observation::{CleanObservations, Diagnostic},
+    prepare_replacement,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -87,6 +89,8 @@ struct MutantReport {
     logs: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     diagnostic: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    observation_diagnostic: Option<Diagnostic>,
     #[serde(flatten)]
     evidence: Evidence,
 }
@@ -197,6 +201,11 @@ pub(super) fn run(
     } else {
         Baseline::Failed
     };
+    let observations = if matches!(baseline, Baseline::Passed) {
+        CleanObservations::repeat_baseline(&runner, scratch, &archive, revision, output)
+    } else {
+        None
+    };
     let mut mutants = Vec::with_capacity(items.len());
     for (index, (item, site)) in items.into_iter().zip(sites).enumerate() {
         let Item {
@@ -214,6 +223,7 @@ pub(super) fn run(
             reason: None,
             logs: None,
             diagnostic: None,
+            observation_diagnostic: None,
             evidence: Evidence::default(),
         };
         match site {
@@ -241,6 +251,12 @@ pub(super) fn run(
                         Ok((verdict, evidence)) => {
                             report.verdict = verdict;
                             report.evidence = evidence;
+                            if let Some(observations) = &observations
+                                && matches!(verdict, Verdict::Survived)
+                            {
+                                report.observation_diagnostic =
+                                    Some(observations.compare(&output.join(&logs), runner.law));
+                            }
                         }
                         Err(error) => {
                             report.verdict = Verdict::UnattributedFailure;

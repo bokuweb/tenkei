@@ -40,5 +40,6 @@ pub fn forward_cut(source: &str) -> Result<Option<usize>, JsError> {
 mod campaign;
 mod config;
 mod mutation;
+mod observation;
 mod probe;
 mod queue;

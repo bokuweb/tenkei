@@ -1,0 +1,6 @@
+{
+  "law": "todo.unique_ids",
+  "file": "examples/todo.ts",
+  "before": "return this.#view(\"duplicate\");",
+  "after": "return this.#view(\"missing\");"
+}
