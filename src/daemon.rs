@@ -219,13 +219,9 @@ mod unix {
             // The worker is the leader of a process group we created. SIGINT
             // also gives cargo-mutants a chance to interrupt its own workers.
             unsafe { libc::kill(-pid, libc::SIGINT) };
-            let deadline = Instant::now() + WATCH_INTERVAL;
-            while Instant::now() < deadline {
-                if child.try_wait().is_ok_and(|status| status.is_some()) {
-                    return;
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
+            // Keep the group leader unreaped until escalation, so descendants
+            // that ignore SIGINT are stopped without risking a reused PID.
+            thread::sleep(WATCH_INTERVAL);
             unsafe { libc::kill(-pid, libc::SIGKILL) };
         } else {
             let _ = child.kill();

@@ -242,7 +242,7 @@ fn watched_checks_send_heartbeats_and_stop_when_the_client_disconnects() {
         &home.path().join("cargo"),
         r#"#!/bin/sh
 printf '%s\n' "$$" > worker
-trap 'exit 0' INT TERM
+trap '' INT TERM
 while :; do sleep 0.025; done
 "#,
     );
