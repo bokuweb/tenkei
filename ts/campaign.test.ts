@@ -213,3 +213,72 @@ test("synchronous plans are captured before the next microtask", async () => {
     ok: true, value: { reach: {}, violation: null },
   });
 });
+
+test("detailed shrinking preserves the first mismatch and reports the final rejected failure", async () => {
+  const history = { id: "faulty workflow", seed: 12, commands: ["start", "arm", "noise", "fail"] };
+  const model: Model = async (commands) => {
+    await setImmediate();
+    const step = commands.indexOf("fail");
+    return step < 0 ? null : [{ step, name: "completion", expected: "done" }];
+  };
+  const oracle = createCampaign(bindings, model, () => {
+    let started = false;
+    let armed = false;
+    return async (command) => {
+      if (command === "start") started = true;
+      if (command === "arm") armed = true;
+      if (command === "fail" && !started) throw new Error("missing start");
+      if (command === "fail" && !armed) throw new Error("missing arm");
+      return { value: "wrong", reached: [] };
+    };
+  });
+
+  const result = await oracle.shrinkFailure(law, history, 40);
+  assert.ok(result.ok, JSON.stringify(result));
+  const { artifact, original_failure, reduced_failure, non_reproducing } = result.value;
+  assert.deepEqual(artifact.original, history);
+  assert.deepEqual(artifact.reduced, { ...history, commands: ["start", "arm", "fail"] });
+  assert.deepEqual(artifact.fingerprint, {
+    kind: "comparison", detail: { law, witness: { checkpoint: "completion", path: "" } },
+  });
+  assert.deepEqual(non_reproducing.at(-1), {
+    history: { ...history, commands: ["arm", "fail"] },
+    failure: { kind: "driver_step", detail: { step: 1, message: "missing start" } },
+  });
+  const roundTrip = JSON.parse(JSON.stringify(artifact));
+  assert.deepEqual(await oracle.replayFailure(roundTrip, "original"), { ok: true, value: original_failure });
+  assert.deepEqual(await oracle.replayFailure(roundTrip), { ok: true, value: reduced_failure });
+});
+
+test("detailed shrinking preserves a driver error and treats model failure as infrastructure", async () => {
+  const history = { id: "write crashes", seed: null, commands: ["noise", "write"] };
+  const model: Model = (commands) => {
+    const step = commands.indexOf("write");
+    return step < 0 ? null : [{ step, name: "write", expected: "saved" }];
+  };
+  const factory: DriverFactory = () => (command) => {
+    if (command === "write") throw new Error("connection lost");
+    return { value: null, reached: [] };
+  };
+  const oracle = createCampaign(bindings, model, factory);
+  const result = await oracle.shrinkFailure(law, history, 10);
+  assert.ok(result.ok, JSON.stringify(result));
+  const { artifact, original_failure, reduced_failure } = result.value;
+  assert.deepEqual(artifact.reduced.commands, ["write"]);
+  assert.deepEqual(artifact.fingerprint, { kind: "driver_step", detail: { message: "connection lost" } });
+  assert.deepEqual(original_failure, { kind: "driver_step", detail: { message: "connection lost", step: 1 } });
+  assert.deepEqual(reduced_failure, { kind: "driver_step", detail: { message: "connection lost", step: 0 } });
+  const failingSetup = createCampaign(bindings, model, () => { throw new Error("connection lost"); });
+  assert.deepEqual(await failingSetup.replayFailure(artifact), {
+    ok: false, error: { kind: "wrong_failure", detail: {
+      kind: "driver_setup", detail: { message: "connection lost" },
+    } },
+  });
+  const faultyModel = createCampaign(bindings, (commands) => {
+    if (commands.length === 1) throw new Error("Quint unavailable");
+    return model(commands);
+  }, factory);
+  assert.deepEqual(await faultyModel.shrinkFailure(law, history, 10), {
+    ok: false, error: { kind: "execution", detail: { kind: "model", detail: { message: "Quint unavailable" } } },
+  });
+});

@@ -9,6 +9,14 @@ use serde_json::Value;
 
 use crate::{Mismatch, compare};
 
+mod fidelity;
+pub use fidelity::{
+    Failure, FailureEvidence, FailureFingerprint, FailureReduction, FailureReplayArtifact,
+    FailureReplayError, replay_failure, replay_failure_with_async_model, shrink_failure,
+    shrink_failure_with, shrink_failure_with_async_model,
+    shrink_failure_with_async_model_and_simplifier,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct History {
     pub id: String,
@@ -83,7 +91,7 @@ pub struct Witness {
     pub path: String,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Violation {
     pub checkpoint: String,
     pub mismatch: Mismatch,
@@ -667,6 +675,46 @@ impl ShrinkSearch {
             })
     }
 
+    fn run(
+        &mut self,
+        simplify: &impl Fn(&Value) -> Vec<Value>,
+        mut reproduces: impl FnMut(&History) -> Result<bool, ReplayError>,
+    ) -> Result<(), ReplayError> {
+        loop {
+            let mut accepted = None;
+            for candidate in self.candidates(simplify) {
+                if reproduces(&candidate)? {
+                    accepted = Some(candidate);
+                    break;
+                }
+            }
+            match accepted {
+                Some(candidate) => self.reduced = candidate,
+                None => return Ok(()),
+            }
+        }
+    }
+
+    async fn run_async(
+        &mut self,
+        simplify: &impl Fn(&Value) -> Vec<Value>,
+        mut reproduces: impl AsyncFnMut(&History) -> Result<bool, ReplayError>,
+    ) -> Result<(), ReplayError> {
+        loop {
+            let mut accepted = None;
+            for candidate in self.candidates(simplify) {
+                if reproduces(&candidate).await? {
+                    accepted = Some(candidate);
+                    break;
+                }
+            }
+            match accepted {
+                Some(candidate) => self.reduced = candidate,
+                None => return Ok(()),
+            }
+        }
+    }
+
     fn into_artifact(self, law: &str, witness: Witness, original: History) -> ReplayArtifact {
         ReplayArtifact {
             law: law.into(),
@@ -713,19 +761,10 @@ pub fn shrink_with<D: Driver>(
 ) -> Result<ReplayArtifact, ReplayError> {
     let witness = original_witness(evaluate(law, &history, model, driver))?;
     let mut search = ShrinkSearch::new(&history, budget);
-    loop {
-        let mut accepted = None;
-        for candidate in search.candidates(&simplify) {
-            if preserves_witness(evaluate(law, &candidate, model, driver), &witness)? {
-                accepted = Some(candidate);
-                break;
-            }
-        }
-        match accepted {
-            Some(candidate) => search.reduced = candidate,
-            None => return Ok(search.into_artifact(law, witness, history)),
-        }
-    }
+    search.run(&simplify, |candidate| {
+        preserves_witness(evaluate(law, candidate, model, driver), &witness)
+    })?;
+    Ok(search.into_artifact(law, witness, history))
 }
 
 pub async fn shrink_async<D: AsyncDriver>(
@@ -778,22 +817,15 @@ pub async fn shrink_with_async_model_and_simplifier<D: AsyncDriver>(
 ) -> Result<ReplayArtifact, ReplayError> {
     let witness = original_witness(evaluate_with_async_model(law, &history, model, driver).await)?;
     let mut search = ShrinkSearch::new(&history, budget);
-    loop {
-        let mut accepted = None;
-        for candidate in search.candidates(&simplify) {
-            if preserves_witness(
-                evaluate_with_async_model(law, &candidate, model, driver).await,
+    search
+        .run_async(&simplify, async |candidate: &History| {
+            preserves_witness(
+                evaluate_with_async_model(law, candidate, model, driver).await,
                 &witness,
-            )? {
-                accepted = Some(candidate);
-                break;
-            }
-        }
-        match accepted {
-            Some(candidate) => search.reduced = candidate,
-            None => return Ok(search.into_artifact(law, witness, history)),
-        }
-    }
+            )
+        })
+        .await?;
+    Ok(search.into_artifact(law, witness, history))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -803,14 +835,16 @@ pub enum ReplayHistory {
     Reduced,
 }
 
-impl ReplayArtifact {
-    fn history(&self, history: ReplayHistory) -> &History {
-        match history {
-            ReplayHistory::Original => &self.original,
-            ReplayHistory::Reduced => &self.reduced,
+impl ReplayHistory {
+    fn select<'a>(self, original: &'a History, reduced: &'a History) -> &'a History {
+        match self {
+            Self::Original => original,
+            Self::Reduced => reduced,
         }
     }
+}
 
+impl ReplayArtifact {
     fn verify_witness(
         &self,
         result: Result<Evaluation, ExecutionError>,
@@ -835,7 +869,7 @@ pub fn replay<D: Driver>(
 ) -> Result<Violation, ReplayError> {
     artifact.verify_witness(evaluate(
         &artifact.law,
-        artifact.history(history),
+        history.select(&artifact.original, &artifact.reduced),
         model,
         driver,
     ))
@@ -863,6 +897,12 @@ pub async fn replay_with_async_model<D: AsyncDriver>(
     driver: &impl AsyncFn() -> Result<D, String>,
 ) -> Result<Violation, ReplayError> {
     artifact.verify_witness(
-        evaluate_with_async_model(&artifact.law, artifact.history(history), model, driver).await,
+        evaluate_with_async_model(
+            &artifact.law,
+            history.select(&artifact.original, &artifact.reduced),
+            model,
+            driver,
+        )
+        .await,
     )
 }

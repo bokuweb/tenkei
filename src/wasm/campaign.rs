@@ -7,9 +7,10 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
 use crate::campaign::{
-    AsyncDriver, History, ModelPlan, Observation, ReplayArtifact, ReplayHistory, Witness,
-    calibrate_with_async_model, evaluate_with_async_model, replay_with_async_model,
-    run_campaign_with_async_model, shrink_with_async_model, verify_determinism_with_async_model,
+    AsyncDriver, FailureReplayArtifact, History, ModelPlan, Observation, ReplayArtifact,
+    ReplayHistory, Witness, calibrate_with_async_model, evaluate_with_async_model,
+    replay_failure_with_async_model, replay_with_async_model, run_campaign_with_async_model,
+    shrink_failure_with_async_model, shrink_with_async_model, verify_determinism_with_async_model,
 };
 
 #[derive(Deserialize)]
@@ -40,6 +41,15 @@ enum Request {
     },
     Replay {
         artifact: ReplayArtifact,
+        which: ReplayHistory,
+    },
+    ShrinkFailure {
+        law: String,
+        history: History,
+        budget: usize,
+    },
+    ReplayFailure {
+        artifact: FailureReplayArtifact,
         which: ReplayHistory,
     },
 }
@@ -183,6 +193,16 @@ pub async fn run_campaign_operation(
         } => encode_result(shrink_with_async_model(&law, history, &model, &driver, budget).await),
         Request::Replay { artifact, which } => {
             encode_result(replay_with_async_model(&artifact, which, &model, &driver).await)
+        }
+        Request::ShrinkFailure {
+            law,
+            history,
+            budget,
+        } => encode_result(
+            shrink_failure_with_async_model(&law, history, &model, &driver, budget).await,
+        ),
+        Request::ReplayFailure { artifact, which } => {
+            encode_result(replay_failure_with_async_model(&artifact, which, &model, &driver).await)
         }
     })
 }

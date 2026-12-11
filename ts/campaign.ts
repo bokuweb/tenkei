@@ -49,6 +49,25 @@ export type ReplayError =
   | { kind: "passed" }
   | { kind: "wrong_witness"; detail: Violation };
 
+export type FailureFingerprint =
+  | { kind: "comparison"; detail: { law: string; witness: Witness } }
+  | { kind: "driver_setup" | "driver_step"; detail: { message: string } };
+export type Failure =
+  | { kind: "comparison"; detail: Violation }
+  | { kind: "driver_setup"; detail: { message: string } }
+  | { kind: "driver_step"; detail: { step: number; message: string } };
+export type FailureReplayArtifact = Omit<ReplayArtifact, "witness"> & { fingerprint: FailureFingerprint };
+export type FailureReduction = {
+  artifact: FailureReplayArtifact;
+  original_failure: Failure;
+  reduced_failure: Failure;
+  non_reproducing: Array<{ history: History; failure: Failure }>;
+};
+export type FailureReplayError =
+  | { kind: "execution"; detail: ExecutionError }
+  | { kind: "passed" }
+  | { kind: "wrong_failure"; detail: Failure };
+
 export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
 
 type ModelCallback = (source: string) => string | Promise<string>;
@@ -124,6 +143,12 @@ export function createCampaign(bindings: CampaignBindings, model: Model, driver:
     },
     replay(artifact: ReplayArtifact, which: "original" | "reduced" = "reduced") {
       return invoke<Violation, ReplayError>({ operation: "replay", artifact, which });
+    },
+    shrinkFailure(law: string, history: History, budget: number) {
+      return invoke<FailureReduction, ReplayError>({ operation: "shrink_failure", law, history, budget });
+    },
+    replayFailure(artifact: FailureReplayArtifact, which: "original" | "reduced" = "reduced") {
+      return invoke<Failure, FailureReplayError>({ operation: "replay_failure", artifact, which });
     },
   };
 }

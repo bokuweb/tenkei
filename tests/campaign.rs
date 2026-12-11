@@ -341,3 +341,131 @@ fn shrink_can_simplify_operands_without_changing_the_violation() {
     assert_eq!(artifact.reduced.commands, vec![json!(-1)]);
     assert_eq!(artifact.witness.path, "/negative");
 }
+
+#[test]
+fn detailed_shrink_retains_candidate_crashes_without_promoting_them() {
+    use tenkei::campaign::{Failure, FailureFingerprint, shrink_failure};
+
+    let history = history(
+        "original",
+        &["start", "noise", "insert", "inspect", "duplicate"],
+    );
+    let driver = || Ok(make_driver(Fault::CrashWithoutInspection));
+    let legacy = shrink(LAW, history.clone(), &model, &driver, 100).unwrap();
+    let result = shrink_failure(LAW, history, &model, &driver, 100).unwrap();
+
+    assert_eq!(result.artifact.original, legacy.original);
+    assert_eq!(result.artifact.reduced, legacy.reduced);
+    assert_eq!(
+        result.artifact.fingerprint,
+        FailureFingerprint::Comparison {
+            law: LAW.into(),
+            witness: legacy.witness,
+        }
+    );
+    assert!(matches!(
+        result.original_failure,
+        Failure::Comparison(violation) if violation.mismatch.step == 4
+    ));
+    assert!(matches!(
+        result.reduced_failure,
+        Failure::Comparison(violation) if violation.mismatch.step == 3
+    ));
+    assert!(result.non_reproducing.iter().any(|candidate| matches!(
+        &candidate.failure, Failure::DriverStep { message, .. } if message == "requires inspection to run"
+    )));
+}
+
+#[test]
+fn detailed_replay_matches_error_message_and_stage_even_if_position_changes() {
+    use tenkei::campaign::{
+        Failure, FailureFingerprint, FailureReplayArtifact, FailureReplayError, replay_failure,
+        shrink_failure,
+    };
+
+    let initial = history("driver step error", &["noise", "write", "read"]);
+    let model = |commands: &[Value]| {
+        Ok(commands
+            .iter()
+            .position(|command| command == "write")
+            .map(|step| {
+                vec![Checkpoint {
+                    name: "write".into(),
+                    step,
+                    expected: json!("written"),
+                }]
+            }))
+    };
+    let failed_write = || {
+        Ok(|command: &Value| {
+            if command == "write" {
+                Err("disconnected".into())
+            } else {
+                Ok(json!(null).into())
+            }
+        })
+    };
+    let result = shrink_failure(LAW, initial, &model, &failed_write, 20).unwrap();
+
+    assert_eq!(result.artifact.reduced.commands, vec![json!("write")]);
+    assert_eq!(
+        result.original_failure,
+        Failure::DriverStep {
+            step: 1,
+            message: "disconnected".into(),
+        }
+    );
+    assert_eq!(
+        result.artifact.fingerprint,
+        FailureFingerprint::DriverStep {
+            message: "disconnected".into(),
+        }
+    );
+    let json = serde_json::to_string(&result.artifact).unwrap();
+    let artifact: FailureReplayArtifact = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        replay_failure(&artifact, ReplayHistory::Reduced, &model, &failed_write),
+        Ok(Failure::DriverStep {
+            step: 0,
+            message: "disconnected".into(),
+        })
+    );
+    let failed_setup =
+        || Err::<fn(&Value) -> Result<Observation, String>, _>("disconnected".into());
+    assert_eq!(
+        replay_failure(&artifact, ReplayHistory::Reduced, &model, &failed_setup),
+        Err(FailureReplayError::WrongFailure(Box::new(
+            Failure::DriverSetup {
+                message: "disconnected".into(),
+            }
+        )))
+    );
+}
+
+#[test]
+fn detailed_shrink_records_a_setup_failure_even_without_reduction() {
+    use tenkei::campaign::{Failure, FailureFingerprint, replay_failure, shrink_failure};
+
+    let initial = history("setup failure", &["start", "insert", "duplicate"]);
+    let setup =
+        || Err::<fn(&Value) -> Result<Observation, String>, _>("service unavailable".into());
+    let result = shrink_failure(LAW, initial.clone(), &model, &setup, 0).unwrap();
+
+    assert_eq!(result.artifact.original, initial);
+    assert_eq!(result.artifact.reduced, initial);
+    assert_eq!(result.artifact.shrink_attempts, 0);
+    assert_eq!(
+        result.artifact.fingerprint,
+        FailureFingerprint::DriverSetup {
+            message: "service unavailable".into()
+        }
+    );
+    assert_eq!(result.original_failure, result.reduced_failure);
+    assert_eq!(
+        replay_failure(&result.artifact, ReplayHistory::Reduced, &model, &setup),
+        Ok(Failure::DriverSetup {
+            message: "service unavailable".into()
+        })
+    );
+    assert!(result.non_reproducing.is_empty());
+}
