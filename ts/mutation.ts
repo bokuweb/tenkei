@@ -1,3 +1,7 @@
+import type { ObservationRoute } from "./observation.ts";
+
+export const RUNTIME_VIOLATION_EXIT_CODE = 86;
+
 export type Comparison = "<" | "<=" | ">" | ">=" | "==" | "!=";
 export type SiteCount = {
   evaluations: number;
@@ -7,6 +11,8 @@ export type SiteCount = {
 
 export type MutationBindings = {
   MutationSwitch: new (active?: string) => {
+    declare(site: string): void;
+    evidence(observation: string): string;
     choose(site: string, original: boolean, replacement: boolean): boolean;
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean;
     count(site: string): string;
@@ -18,6 +24,12 @@ export type MutationBindings = {
 export function createMutationSwitch(bindings: MutationBindings, active?: string) {
   const core = new bindings.MutationSwitch(active);
   return {
+    declare(site: string): void {
+      core.declare(site);
+    },
+    evidence(observation: string): string {
+      return core.evidence(observation);
+    },
     choose(site: string, original: boolean, replacement: boolean): boolean {
       return core.choose(site, original, replacement);
     },
@@ -31,4 +43,30 @@ export function createMutationSwitch(bindings: MutationBindings, active?: string
       core.free();
     },
   };
+}
+
+
+export type RuntimeEvidence = {
+  observation: { key: ObservationRoute; digest: string };
+  active: string | null;
+  sites: Record<string, SiteCount>;
+};
+
+export type RuntimeClassification =
+  | "unreached" | "not_infected" | "not_observed" | "not_judged" | "indeterminate";
+
+export type RuntimeDiagnostic = {
+  classification: RuntimeClassification;
+  routes: Array<{ key: ObservationRoute; classification: RuntimeClassification }>;
+};
+
+/** Evaluate runtime captures in any host that can load the Tenkei Wasm module. */
+export function classifyRuntimeEvidence(
+  bindings: { classifyRuntimeEvidence(source: string): string },
+  site: string,
+  first: readonly RuntimeEvidence[],
+  repeat: readonly RuntimeEvidence[],
+  mutant: readonly RuntimeEvidence[],
+): RuntimeDiagnostic {
+  return JSON.parse(bindings.classifyRuntimeEvidence(JSON.stringify({ site, first, repeat, mutant })));
 }

@@ -27,7 +27,7 @@ npm test
 
 `npm test` は [固定の ITF](fixtures/todo-lifecycle.itf.json) を再生成し、チェックイン済みの内容と照合します。さらに Quint でシード付きの操作列を生成し、Rust と TypeScript から同じファイルを再生します。Todo の追加、完了状態の切り替え、削除、重複 ID の拒否を比較します。
 
-最後に両方の Todo 実装で重複追加を許し、テストが同じ差分を返すことを検証します。
+両方の Todo 実装で重複追加を許し、同じ差分が返ることも検証します。[実行時の変異検査](#実行時に指定した箇所を変異させる) では、変異が検出された理由と再現経路を含むレポートが得られます。
 
 ```json
 {"law":"todo.unique_ids","step":3,"path":"/status","expected":"duplicate","actual":"added"}
@@ -463,6 +463,28 @@ cargo run --locked -- authored-gap --observe \
 Rust の `MutationSwitch` と TypeScript の [createMutationSwitch](ts/mutation.ts) は、計測を組み込んだ箇所で評価回数、元の条件が真だった回数、置換によって結果が変わる回数を記録します。`choose` の戻り値を分岐に渡すと、選んだ変異を実際に適用できます。大小比較の境界と等値比較の反転も扱います。
 
 [Todo の TypeScript テスト](ts/mutation.test.ts) は、Wasm の変異スイッチで重複チェックを切り替えます。同じ Quint 履歴を通常実行と変異実行に渡し、重複操作だけが分岐結果を変え、Oracle が `/status` の違反を検出することを確かめます。
+
+`runtime-gap` は同じコマンドを未変異で二度実行し、その後 `--site` で指定した変異を一件ずつ有効にします。次の二例は [同じ Todo の ITF](fixtures/todo-lifecycle.itf.json) を使います。Rust と Node.js + Wasm の両方で、重複 ID を受け入れる変異を `todo.unique_ids` が検出し、`report.json` の `mutants[0].verdict` が `caught` になります。
+
+```sh
+cargo build --locked --bin tenkei --example todo
+./scripts/build-wasm.sh
+
+target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/runtime-rust -- \
+  target/debug/examples/todo --runtime
+target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/runtime-wasm -- \
+  node examples/todo-runtime.ts "$PWD/target/tenkei-wasm"
+```
+
+`--output` には未作成のディレクトリを指定します。その配下の `clean/`、`clean-repeat/`、`mutant-1/` などに標準出力、標準エラー、取得できた場合は `runtime.ndjson` が残ります。記録する観測値は SHA-256 ダイジェストです。実行ごとの制限時間は既定で120秒で、`--timeout-ms` で変更できます。
+
+自分のテストでは、Rust の `MutationSwitch::from_environment` または Node.js の `createRuntimeMutationSwitch` でスイッチを作ります。計測対象を `declare` で登録し、`choose` の結果を実装の分岐に使います。観測列が揃ったら法則 ID、テスト名、履歴を指定して、Rust の `evidence` と `append_to_capture`、または Node.js の `captureRuntimeEvidence` で記録します。ブラウザーでも収集済みの記録を `classifyRuntimeEvidence` で照合できます。 [Rust の Todo 例](examples/todo.rs) · [Node.js の Todo 例](examples/todo-runtime.ts)
+
+実装が仕様に違反した場合は、テストコマンドの最終結果として、同じ再現経路を含む違反証跡を一件出力し、`RUNTIME_VIOLATION_EXIT_CODE`（`86`）で終了します。Tenkei はこの終了コードと証跡に加えて、二度の未変異実行で観測が一致し、変異実行でその経路の観測が変わったことを確かめて `caught` と判定します。テストフレームワークなどでコマンドを包む場合は、この最終結果を返すアダプターを用意します。
+
+生き残った変異は `diagnostic` を確認します。`unreached` は登録済みの箇所が未評価、`not_infected` は評価された置換が演算結果を変えず、`not_observed` は演算結果が変わっても観測列が一致したことを示します。`not_judged` は観測に差がありながらテストが成功した場合で、観測や計測が欠けているか、未変異実行が安定しない場合は `indeterminate` になります。
+
+終了コードは全件検出で `0`、生き残りで `1`、入力・計測記録のエラーまたは再現経路に帰属できない失敗で `2`、変異実行の時間切れで `3`、ベースラインの失敗で `4` です。
 
 ### Rust の法則とモデルを静的に検査する
 

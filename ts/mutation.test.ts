@@ -6,7 +6,10 @@ import { pathToFileURL } from "node:url";
 
 import { TodoApp } from "../examples/todo.ts";
 import { replay } from "./index.ts";
-import { createMutationSwitch } from "./mutation.ts";
+import type { Step } from "./index.ts";
+import { encodeObservationEvidence } from "./observation.ts";
+import type { ObservationRoute } from "./observation.ts";
+import { classifyRuntimeEvidence, createMutationSwitch } from "./mutation.ts";
 
 const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
 const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
@@ -48,4 +51,36 @@ test("Wasm comparison mutation counts equal operands and preserves unordered com
   } finally {
     active.free();
   }
+});
+
+test("Wasm classifies complete independent Todo captures and distinguishes missing evidence", () => {
+  const site = "todo.duplicate.skip";
+  const key: ObservationRoute = {
+    law: "todo.unique_ids",
+    test: "todo-runtime",
+    route: { kind: "fixed_history", id: "todo-lifecycle" },
+  };
+  const source = readFileSync("fixtures/todo-lifecycle.itf.json", "utf8");
+  const steps: Step[] = JSON.parse(wasm.parseTrace(source));
+  const capture = (active?: string) => {
+    const runtime = createMutationSwitch(wasm, active);
+    try {
+      runtime.declare(site);
+      const app = new TodoApp();
+      const observations = steps.map(({ command }) =>
+        app.dispatch(command, (present) => runtime.choose(site, present, false)));
+      return [JSON.parse(runtime.evidence(encodeObservationEvidence(wasm, key, observations)))];
+    } finally {
+      runtime.free();
+    }
+  };
+
+  const first = capture();
+  const repeat = capture();
+  assert.deepEqual(classifyRuntimeEvidence(wasm, site, first, repeat, capture(site)), {
+    classification: "not_judged",
+    routes: [{ key, classification: "not_judged" }],
+  });
+  assert.equal(classifyRuntimeEvidence(wasm, site, first, repeat, []).classification, "indeterminate");
+  assert.throws(() => classifyRuntimeEvidence(wasm, site, [...first, ...first], repeat, []), /duplicate/i);
 });

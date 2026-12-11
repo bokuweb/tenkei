@@ -38,6 +38,31 @@ node examples/quint-campaign.ts "$wasm_dir" --replay "$scratch/replay.json" > "$
 "$CARGO_TARGET_DIR/debug/examples/campaign" --replay "$scratch/wasm-replay.json" > "$scratch/native-replayed-wasm.json"
 replay_cli="$CARGO_TARGET_DIR/debug/tenkei"
 campaign_driver="$CARGO_TARGET_DIR/debug/examples/campaign"
+"$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-rust" -- \
+  "$binary" --runtime > "$scratch/runtime-rust.json"
+"$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-wasm" -- \
+  node examples/todo-runtime.ts "$wasm_dir" > "$scratch/runtime-wasm.json"
+cmp "$scratch/runtime-rust/report.json" "$scratch/runtime-wasm/report.json"
+for run in clean clean-repeat mutant-1; do
+  cmp "$scratch/runtime-rust/$run/runtime.ndjson" "$scratch/runtime-wasm/$run/runtime.ndjson"
+done
+node --input-type=module - "$scratch/runtime-rust/report.json" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const report = JSON.parse(readFileSync(process.argv[2], "utf8"));
+assert.equal(report.verdict, "passed");
+assert.deepEqual(report.baseline.map(({ status }) => status), ["passed", "passed"]);
+const [mutant] = report.mutants;
+assert.equal(mutant.site, "todo.duplicate.skip");
+assert.equal(mutant.verdict, "caught");
+assert.deepEqual(mutant.evidence[0].witness, {
+  law: "todo.unique_ids",
+  checkpoint: "3",
+  path: "/status",
+});
+console.log("Rust and TypeScript + Wasm agree on the Todo runtime mutation and its evidence.");
+JS
 "$replay_cli" replay --artifact "$scratch/wasm-replay.json" --test todo.lifecycle -- \
   "$campaign_driver" --guarded > "$scratch/guarded-pass.json"
 guard_status=0

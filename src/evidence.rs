@@ -5,6 +5,9 @@ use crate::registry::HistoryRoute;
 
 mod observation;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use observation::write_capture_record;
+
 pub use observation::{OBSERVATION_CAPTURE_ENV, ObservationEvidence, ObservationRoute};
 
 pub const VIOLATION_PREFIX: &str = "TENKEI_ORACLE_VIOLATION ";

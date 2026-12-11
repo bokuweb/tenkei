@@ -59,6 +59,14 @@ impl ObservationEvidence {
         })
     }
 
+    pub fn key(&self) -> &ObservationRoute {
+        &self.key
+    }
+
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+
     pub fn into_parts(self) -> (ObservationRoute, String) {
         (self.key, self.digest)
     }
@@ -77,7 +85,7 @@ impl ObservationEvidence {
     /// Does nothing when the test command runs outside an observation capture.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn append_to_capture(&self) -> std::io::Result<()> {
-        use std::{env, fs::OpenOptions, io, io::Write as _};
+        use std::{env, io};
 
         let Some(path) = env::var_os(OBSERVATION_CAPTURE_ENV) else {
             return Ok(());
@@ -88,12 +96,22 @@ impl ObservationEvidence {
                 "invalid observation evidence",
             ));
         }
-        let mut line = serde_json::to_vec(self)?;
-        line.push(b'\n');
-        OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)?
-            .write_all(&line)
+        write_capture_record(path, self)
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_capture_record(
+    path: std::ffi::OsString,
+    record: &impl Serialize,
+) -> std::io::Result<()> {
+    use std::{fs::OpenOptions, io::Write as _};
+
+    let mut line = serde_json::to_vec(record)?;
+    line.push(b'\n');
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?
+        .write_all(&line)
 }

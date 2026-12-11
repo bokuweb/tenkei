@@ -4,17 +4,31 @@ mod app;
 use std::{env, error::Error, fs, path::Path, process::ExitCode, time::Duration};
 
 use app::{Command, TodoApp};
+use serde_json::Value;
 use tenkei::{
     Mismatch, Step, compare,
     config::{Selection, Settings, assert_registered_process, configure_process, read_process},
+    evidence::{
+        EvidenceKind, LawEvidence, ObservationEvidence, ObservationRoute, RoutedLawEvidence,
+    },
+    mutation::{MutationSwitch, RUNTIME_VIOLATION_EXIT_CODE},
     quint::{Runner, Simulation},
     read_counterexample_trace, read_trace,
+    registry::HistoryRoute,
 };
 
 const LAW: &str = "todo.unique_ids";
 const SPEC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/specs/todo.qnt");
 
-fn replay(steps: Vec<Step>, allow_duplicate: bool) -> Result<Result<(), Mismatch>, Box<dyn Error>> {
+struct Observations {
+    expected: Vec<Value>,
+    actual: Vec<Value>,
+}
+
+fn drive(
+    steps: Vec<Step>,
+    mut apply: impl FnMut(&mut TodoApp, Command) -> serde_json::Result<Value>,
+) -> Result<Observations, Box<dyn Error>> {
     let mut app = TodoApp::default();
     let mut expected = Vec::with_capacity(steps.len());
     let mut actual = Vec::with_capacity(steps.len());
@@ -26,10 +40,55 @@ fn replay(steps: Vec<Step>, allow_duplicate: bool) -> Result<Result<(), Mismatch
             return Err(format!("expected Start only at step 0, found mismatch at {index}").into());
         }
         expected.push(step.expected);
-        actual.push(serde_json::to_value(app.apply(command, allow_duplicate))?);
+        actual.push(apply(&mut app, command)?);
     }
 
-    Ok(compare(LAW, &expected, &actual))
+    Ok(Observations { expected, actual })
+}
+
+fn replay(steps: Vec<Step>, allow_duplicate: bool) -> Result<Result<(), Mismatch>, Box<dyn Error>> {
+    let observations = drive(steps, |app, command| {
+        serde_json::to_value(app.apply(command, allow_duplicate))
+    })?;
+    Ok(compare(LAW, &observations.expected, &observations.actual))
+}
+
+fn runtime_replay() -> Result<ExitCode, Box<dyn Error>> {
+    const SITE: &str = "todo.duplicate.skip";
+    let mut runtime = MutationSwitch::from_environment()?;
+    runtime.declare(SITE);
+    let steps = read_trace(include_str!("../fixtures/todo-lifecycle.itf.json"))?;
+    let observations = drive(steps, |app, command| {
+        let observation = app.apply_with_duplicate_check(command, false, |present| {
+            runtime.choose(SITE, present, false)
+        });
+        serde_json::to_value(observation)
+    })?;
+    let key = ObservationRoute {
+        law: LAW.into(),
+        test: "todo-runtime".into(),
+        route: HistoryRoute::FixedHistory {
+            id: "todo-lifecycle".into(),
+        },
+    };
+    runtime
+        .evidence(ObservationEvidence::new(key.clone(), &observations.actual)?)
+        .append_to_capture()?;
+    if let Err(mismatch) = compare(LAW, &observations.expected, &observations.actual) {
+        let evidence = RoutedLawEvidence {
+            test: key.test,
+            route: key.route,
+            kind: EvidenceKind::Behavior,
+            witness: LawEvidence {
+                law: mismatch.law,
+                checkpoint: mismatch.step.to_string(),
+                path: mismatch.path,
+            },
+        };
+        eprintln!("{evidence}");
+        return Ok(ExitCode::from(RUNTIME_VIOLATION_EXIT_CODE));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn sample() -> Result<ExitCode, Box<dyn Error>> {
@@ -83,12 +142,13 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     }
     let (path, mode) = match args.as_slice() {
         [flag] if flag == "--sample" => return sample(),
+        [flag] if flag == "--runtime" => return runtime_replay(),
         [path] => (path, Mode::Normal),
         [path, flag] if flag == "--allow-duplicate" => (path, Mode::Fault),
         [path, flag] if flag == "--counterexample" => (path, Mode::Counterexample),
         _ => {
             return Err(
-                "usage: cargo run --example todo -- <trace> [--allow-duplicate|--counterexample] | --sample".into(),
+                "usage: cargo run --example todo -- <trace> [--allow-duplicate|--counterexample] | --sample | --runtime".into(),
             );
         }
     };

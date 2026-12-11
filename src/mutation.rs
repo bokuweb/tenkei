@@ -2,9 +2,17 @@
 
 use std::{cmp::Ordering, collections::BTreeMap};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+mod classification;
+
+pub use classification::{
+    RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence, RuntimeRouteDiagnostic,
+    classify_runtime, index_runtime_evidence,
+};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SiteCount {
     pub evaluations: u64,
     pub infections: u64,
@@ -45,6 +53,12 @@ impl Comparison {
     }
 }
 
+/// Runtime selector and capture destination assigned by `tenkei runtime-gap`.
+pub const ACTIVE_MUTATION_ENV: &str = "TENKEI_ORACLE_ACTIVE_MUTATION";
+/// Exit status reserved by runtime adapters for a single final routed violation.
+pub const RUNTIME_VIOLATION_EXIT_CODE: u8 = 86;
+pub const RUNTIME_CAPTURE_ENV: &str = "TENKEI_ORACLE_RUNTIME_FILE";
+
 #[derive(Default)]
 pub struct MutationSwitch {
     active: Option<String>,
@@ -57,6 +71,30 @@ impl MutationSwitch {
         Self {
             active,
             counts: BTreeMap::new(),
+        }
+    }
+
+    /// Create the switch selected by the native runtime mutation runner.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_environment() -> Result<Self, std::env::VarError> {
+        match std::env::var(ACTIVE_MUTATION_ENV) {
+            Ok(site) => Ok(Self::new(Some(site))),
+            Err(std::env::VarError::NotPresent) => Ok(Self::default()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Declare a site even if this route never evaluates it.
+    pub fn declare(&mut self, site: &str) {
+        self.counts.entry(site.to_owned()).or_default();
+    }
+
+    /// Capture the switch and the complete ordered observations of its test route.
+    pub fn evidence(&self, observation: crate::evidence::ObservationEvidence) -> RuntimeEvidence {
+        RuntimeEvidence {
+            observation,
+            active: self.active.clone(),
+            sites: self.counts.clone(),
         }
     }
 
@@ -90,5 +128,24 @@ impl MutationSwitch {
 
     pub fn count(&self, site: &str) -> Option<SiteCount> {
         self.counts.get(site).copied()
+    }
+}
+
+impl RuntimeEvidence {
+    /// Append the route's digest and site counters to the native runner's capture.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn append_to_capture(&self) -> std::io::Result<()> {
+        use std::{env, io};
+
+        let Some(path) = env::var_os(RUNTIME_CAPTURE_ENV) else {
+            return Ok(());
+        };
+        if !self.is_valid() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid runtime mutation evidence",
+            ));
+        }
+        crate::evidence::write_capture_record(path, self)
     }
 }
