@@ -96,6 +96,55 @@ test("uses the comparison operator's replacement while preserving coercion and e
   ]);
 });
 
+test("flips boolean literals and drops negation while preserving the raw operand and evaluation order", async (t) => {
+  const { write } = fixture(t);
+  const lines = [
+    "export const negate = operand => !operand();",
+    "export const choose = (guard, operand) => guard ? !operand() : false;",
+    "export const literals = () => [true, false];",
+  ];
+  const path = write("pointwise.mjs", lines.join("\n"));
+  const site = (id: string, line: number, token: string) => ({ id, line, column: lines[line - 1].indexOf(token) + 1 });
+  const sites = [
+    site("negate", 1, "!"), site("branched", 2, "!"), site("fallback", 2, "false"),
+    site("true", 3, "true"), site("false", 3, "false"),
+  ];
+  const mutant = startRuntime();
+  const clean = startRuntime(false);
+  const operand = { valueOf() { throw new Error("negation must not coerce this operand"); } };
+  let evaluations = 0;
+  const get = () => (++evaluations, operand);
+  const mutated = await withInstrumentedEsm(mutant, [{ path, sites }], async () => {
+    const subject = await importFixture(path);
+    assert.equal(subject.negate(get), operand);
+    assert.equal(subject.negate(() => 0), 0);
+    assert.equal(subject.choose(false, () => assert.fail("lazy branch was evaluated")), true);
+    assert.equal(subject.choose(true, get), operand);
+    assert.deepEqual(subject.literals(), [false, true]);
+    assert.equal(evaluations, 2);
+    return subject;
+  });
+  await withInstrumentedEsm(clean, [{ path, sites }], async () => {
+    const subject = await importFixture(path);
+    assert.equal(subject.negate(get), false);
+    assert.equal(subject.negate(() => 0), true);
+    assert.deepEqual(subject.literals(), [true, false]);
+  });
+  assert.equal(mutated.negate(get), false);
+  assert.deepEqual(mutated.literals(), [true, false]);
+  assert.equal(evaluations, 4);
+  assert.deepEqual(mutant.declared, sites.map(({ id }) => id));
+  assert.deepEqual(mutant.choices, [
+    { site: "negate", original: false, replacement: true },
+    { site: "negate", original: true, replacement: false },
+    { site: "fallback", original: false, replacement: true },
+    { site: "branched", original: false, replacement: true },
+    { site: "true", original: true, replacement: false },
+    { site: "false", original: false, replacement: true },
+  ]);
+  assert.deepEqual(clean.choices, mutant.choices.filter(({ site }) => site !== "fallback" && site !== "branched"));
+});
+
 test("isolates concurrent scopes and stops counting after a scope ends", async (t) => {
   const { comparison } = fixture(t);
   const selected = comparison("shared.mjs", "===");
@@ -135,7 +184,7 @@ test("fails closed for selected CommonJS or stale sites and restores ordinary lo
   await assert.rejects(withInstrumentedEsm(runtime, [{ path: commonjs, sites: [site] }], () => importFixture(commonjs)),
     /Instrumentation requires ESM/);
   await assert.rejects(withInstrumentedEsm(runtime, [{ path: esm.path, sites: [site] }], () => importFixture(esm.path)),
-    /No comparison operator/);
+    /No supported ESM mutation site/);
 
   assert.equal((await importFixture(commonjs)).check(1, 1), true);
   assert.equal((await importFixture(esm.path)).check(1, 1), true);

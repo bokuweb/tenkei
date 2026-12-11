@@ -31,8 +31,9 @@ function todoTrace(): string | URL {
 let trace = "";
 for await (const chunk of createReadStream(todoTrace(), { encoding: "utf8" })) trace += chunk;
 const steps: Step[] = JSON.parse(wasm.parseTrace(trace));
+const completionSites = process.argv[4] === "--completion-sites";
 const key: ObservationRoute = {
-  law: "todo.unique_ids",
+  law: completionSites ? "todo.completion" : "todo.unique_ids",
   test: "todo-runtime",
   route: { kind: "fixed_history", id: "todo-lifecycle" },
 };
@@ -43,7 +44,10 @@ const instrumented = childMode === "--descendant-esm" || workerData?.mode === "-
 const replayChild = new URL("./todo-replay-child.ts", import.meta.url);
 const todoTargets = [{
   path: fileURLToPath(new URL("./todo.ts", import.meta.url)),
-  sites: [{ id: site, line: 47, column: 59 }],
+  sites: completionSites ? [
+    { id: "todo.add.done", line: 52, column: 72 },
+    { id: "todo.toggle.done", line: 58, column: 21 },
+  ] : [{ id: site, line: 47, column: 59 }],
 }];
 
 async function replayInstrumented(runtime: ReturnType<typeof createRuntimeMutationSwitch>): Promise<Json[]> {

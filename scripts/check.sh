@@ -103,6 +103,24 @@ for (const mode of ["esm-child", "esm-worker", "preload-child", "preload-worker"
 }
 console.log("Todo child processes and Workers agree on the observations and report comparison counts.");
 JS
+for mode in preload-child preload-worker; do
+  "$replay_cli" runtime-gap --site todo.add.done --site todo.toggle.done --output "$scratch/completion-$mode" -- \
+    node examples/todo-runtime.ts "$wasm_dir" "--$mode" --completion-sites > "$scratch/completion-$mode.json"
+done
+node --input-type=module - "$scratch" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+for (const mode of ["preload-child", "preload-worker"]) {
+  const report = JSON.parse(readFileSync(`${process.argv[2]}/completion-${mode}/report.json`, "utf8"));
+  assert.equal(report.verdict, "passed");
+  assert.deepEqual(report.mutants.map(({ verdict, evidence }) => ({ verdict, witness: evidence[0].witness })), [
+    { verdict: "caught", witness: { law: "todo.completion", checkpoint: "1", path: "/todos/0/done" } },
+    { verdict: "caught", witness: { law: "todo.completion", checkpoint: "2", path: "/todos/0/done" } },
+  ]);
+}
+console.log("Todo detects flipped initial completion and a dropped negation in the child and Worker.");
+JS
 input_directory="$scratch/todo-inputs"
 node_executable=$(node -p 'process.execPath')
 mkdir "$input_directory"

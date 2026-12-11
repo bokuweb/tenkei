@@ -7,6 +7,10 @@ export type EsmComparisonSite = {
 };
 
 type Edit = { start: number; end: number; text: string };
+type Mutation =
+  | { kind: "comparison"; node: ts.BinaryExpression; start: number; op: string }
+  | { kind: "negation"; node: ts.PrefixUnaryExpression; start: number }
+  | { kind: "boolean"; node: ts.Node; start: number };
 
 const comparisonOperators = new Map([
   [ts.SyntaxKind.EqualsEqualsEqualsToken, "==="],
@@ -17,6 +21,22 @@ const comparisonOperators = new Map([
   [ts.SyntaxKind.GreaterThanEqualsToken, ">="],
 ]);
 
+function isConstructorHead(node: ts.Node): boolean {
+  let head = node;
+  for (;;) {
+    const { parent } = head;
+    if ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent) ||
+      ts.isNonNullExpression(parent) || ts.isExpressionWithTypeArguments(parent)) &&
+      parent.expression === head) {
+      head = parent;
+    } else if (ts.isTaggedTemplateExpression(parent) && parent.tag === head) {
+      head = parent;
+    } else {
+      return ts.isNewExpression(parent) && parent.expression === head;
+    }
+  }
+}
+
 export function instrumentEsmComparisons(
   source: string,
   fileName: string,
@@ -25,7 +45,7 @@ export function instrumentEsmComparisons(
 ): string {
   if (sites.length === 0) return source;
 
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest);
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
   const label = JSON.stringify(fileName);
   const { parseDiagnostics } = file as ts.SourceFile & {
     parseDiagnostics: readonly ts.DiagnosticWithLocation[];
@@ -52,29 +72,40 @@ export function instrumentEsmComparisons(
   }
 
   const identifiers = new Set<string>();
-  const comparisons: { node: ts.BinaryExpression; start: number; op: string; id: string }[] = [];
+  const mutations: (Mutation & { id: string })[] = [];
+
+  function select(start: number, mutation: Mutation | undefined): void {
+    const { line, character } = file.getLineAndCharacterOfPosition(start);
+    const location = `${line + 1}:${character + 1}`;
+    const site = pending.get(location);
+    if (site === undefined) return;
+    if (mutation === undefined) {
+      throw new Error(`${label}:${location}: Unsupported operator for ESM site ${JSON.stringify(site.id)}`);
+    }
+    mutations.push({ ...mutation, id: site.id });
+    pending.delete(location);
+  }
+
   function visit(node: ts.Node): void {
     if (ts.isIdentifier(node)) identifiers.add(node.text);
     if (ts.isBinaryExpression(node)) {
       const start = node.operatorToken.getStart(file);
-      const { line, character } = file.getLineAndCharacterOfPosition(start);
-      const location = `${line + 1}:${character + 1}`;
-      const site = pending.get(location);
-      if (site !== undefined) {
-        const op = comparisonOperators.get(node.operatorToken.kind);
-        if (op === undefined) {
-          throw new Error(`${label}:${location}: Unsupported operator for ESM comparison site ${JSON.stringify(site.id)}`);
-        }
-        comparisons.push({ node, start, op, id: site.id });
-        pending.delete(location);
-      }
+      const op = comparisonOperators.get(node.operatorToken.kind);
+      select(start, op === undefined ? undefined : { kind: "comparison", node, start, op });
+    } else if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+      const start = node.getStart(file);
+      select(start, { kind: "negation", node, start });
+    } else if ((node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword) &&
+      !ts.isLiteralTypeNode(node.parent)) {
+      const start = node.getStart(file);
+      select(start, { kind: "boolean", node, start });
     }
     ts.forEachChild(node, visit);
   }
   visit(file);
 
   for (const [location, { id }] of pending) {
-    throw new Error(`${label}:${location}: No comparison operator for ESM site ${JSON.stringify(id)}`);
+    throw new Error(`${label}:${location}: No supported ESM mutation site ${JSON.stringify(id)}`);
   }
 
   let alias = "__tenkeiCompare";
@@ -88,15 +119,37 @@ export function instrumentEsmComparisons(
   const edits: Edit[] = [{
     start: importAt,
     end: importAt,
-    text: `\nimport { compareEsmSite as ${alias} } from ${JSON.stringify(runtimeUrl)};\n`,
+    text: `\nimport * as ${alias} from ${JSON.stringify(runtimeUrl)};\n`,
   }];
-  for (const { node, start, op, id } of comparisons) {
-    const open = node.getStart(file);
-    edits.push(
-      { start: open, end: open, text: ` ${alias}(${JSON.stringify(id)}, ${JSON.stringify(op)}, (` },
-      { start, end: node.operatorToken.end, text: "), (" },
-      { start: node.end, end: node.end, text: "))" },
-    );
+  for (const mutation of mutations) {
+    const { node, start } = mutation;
+    const id = JSON.stringify(mutation.id);
+    switch (mutation.kind) {
+      case "comparison": {
+        const open = node.getStart(file);
+        edits.push(
+          {
+            start: open,
+            end: open,
+            text: ` ${alias}.compareEsmSite(${id}, ${JSON.stringify(mutation.op)}, (`,
+          },
+          { start, end: mutation.node.operatorToken.end, text: "), (" },
+          { start: node.end, end: node.end, text: "))" },
+        );
+        break;
+      }
+      case "negation":
+        edits.push(
+          { start, end: start + 1, text: ` ${alias}.negateEsmSite(${id}, (` },
+          { start: node.end, end: node.end, text: "))" },
+        );
+        break;
+      case "boolean": {
+        const call = `${alias}.booleanEsmSite(${id}, ${node.getText(file)})`;
+        edits.push({ start, end: node.end, text: isConstructorHead(node) ? ` (${call})` : ` ${call}` });
+        break;
+      }
+    }
   }
 
   // Outer calls open first. At a shared offset, close the left operand before replacing its parent's operator.

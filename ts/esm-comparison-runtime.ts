@@ -1,3 +1,3 @@
-import { bindEsmComparison } from "./esm-instrumentation.ts";
+import { bindEsmMutations } from "./esm-instrumentation.ts";
 
-export const compareEsmSite = bindEsmComparison(import.meta.url);
+export const { compareEsmSite, negateEsmSite, booleanEsmSite } = bindEsmMutations(import.meta.url);

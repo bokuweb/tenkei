@@ -22,6 +22,14 @@ const runtimeUrl = moduleUrl(`
       default: throw new Error(op);
     }
   }
+  export function negateEsmSite(id, value) {
+    calls.push([id, "!", value]);
+    return !value;
+  }
+  export function booleanEsmSite(id, value) {
+    calls.push([id, "boolean", value]);
+    return value;
+  }
 `);
 
 function site(source: string, id: string, line: number, operator: string): EsmComparisonSite {
@@ -96,16 +104,76 @@ test("preserves strip-types syntax, UTF-16 columns and statement boundaries", as
   assert.deepEqual(calls, [["with unicode", ">=", 2, 1], ["statement", "<", 1, 3]]);
 });
 
+test("preserves mixed nesting, unary operator trivia and boolean expression boundaries", async () => {
+  const source = [
+    "type Flag = true",
+    "const run = () => undefined",
+    "run()",
+    "true",
+    "export const result: Flag = !/* original operand */!true === true",
+    "export const property = { false: true }",
+    "export const construct = () => new false()",
+    "export const boxed = new false.constructor(1)",
+    'export const computed = new true["constructor"](0)',
+    "export const assertedReceiver = new false!.constructor(1)",
+    "export const assertedConstructor = new false.constructor!(1)",
+  ].join("\n");
+  const position = (line: number, token: string): number => source.split("\n")[line - 1].indexOf(token) + 1;
+  const transformed = instrumentEsmComparisons(source, "mixed.mts", [
+    site(source, "statement", 4, "true"),
+    site(source, "outer", 5, "!/*"),
+    { id: "inner", line: 5, column: position(5, "!true") },
+    { id: "operand", line: 5, column: position(5, "!true") + 1 },
+    site(source, "comparison", 5, "==="),
+    { id: "right", line: 5, column: position(5, "=== true") + 4 },
+    site(source, "value", 6, "true"),
+    site(source, "constructor", 7, "false"),
+    site(source, "property constructor", 8, "false"),
+    site(source, "computed constructor", 9, "true"),
+    site(source, "asserted receiver", 10, "false"),
+    site(source, "asserted constructor", 11, "false"),
+  ], runtimeUrl);
+  assert.match(transformed, /type Flag = true/);
+  assert.match(transformed, /\/\* original operand \*\//);
+  const { calls } = await import(runtimeUrl);
+  calls.length = 0;
+  const { result, property, construct, boxed, computed, assertedReceiver, assertedConstructor } =
+    await import(moduleUrl(stripTypeScriptTypes(transformed)));
+  assert.equal(result, true);
+  assert.deepEqual(property, { false: true });
+  assert.equal(boxed.valueOf(), true);
+  assert.equal(computed.valueOf(), false);
+  assert.equal(assertedReceiver.valueOf(), true);
+  assert.equal(assertedConstructor.valueOf(), true);
+  assert.throws(construct, TypeError);
+  assert.deepEqual(calls, [
+    ["statement", "boolean", true],
+    ["operand", "boolean", true],
+    ["inner", "!", true],
+    ["outer", "!", false],
+    ["right", "boolean", true],
+    ["comparison", "===", true, true],
+    ["value", "boolean", true],
+    ["property constructor", "boolean", false],
+    ["computed constructor", "boolean", true],
+    ["asserted receiver", "boolean", false],
+    ["asserted constructor", "boolean", false],
+    ["constructor", "boolean", false],
+  ]);
+});
+
 test("rejects stale, duplicate and unsupported site declarations", () => {
-  const source = "1 < 2; // 1 > 2\n1 == 1; 3 !== 4";
+  const source = "1 < 2; // 1 > 2\n1 == 1; 3 !== 4\ntype Flag = true";
   const first = site(source, "first", 1, "<");
   const second = site(source, "second", 2, "!==");
   const transform = (sites: EsmComparisonSite[]) => instrumentEsmComparisons(source, "bad.js", sites, runtimeUrl);
   assert.throws(() => transform([first, { ...first, id: "same-location" }]), /Duplicate ESM comparison site/);
   assert.throws(() => transform([first, { ...second, id: first.id }]), /Duplicate ESM comparison site/);
   assert.throws(() => transform([site(source, "loose", 2, "==")]), /Unsupported operator/);
-  assert.throws(() => transform([site(source, "comment", 1, ">")]), /No comparison operator/);
-  assert.throws(() => transform([{ ...second, column: second.column + 1 }]), /No comparison operator/);
+  assert.throws(() => transform([site(source, "comment", 1, ">")]), /No supported ESM mutation site/);
+  assert.throws(() => transform([{ ...second, column: second.column + 1 }]), /No supported ESM mutation site/);
+  assert.throws(() => instrumentEsmComparisons(source, "bad.mts", [site(source, "literal type", 3, "true")],
+    runtimeUrl), /No supported ESM mutation site/);
   assert.throws(() => transform([{ ...first, line: 0 }]), /Invalid ESM comparison site/);
   assert.throws(() => instrumentEsmComparisons("1 < (2", "bad.js", [first], runtimeUrl), SyntaxError);
   assert.equal(transform([]), source);

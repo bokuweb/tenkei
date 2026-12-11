@@ -138,17 +138,32 @@ function hasCoercion(value: unknown): boolean {
   return (value !== null && typeof value === "object") || typeof value === "function";
 }
 
-export function bindEsmComparison(url: string) {
+export function bindEsmMutations(url: string) {
   const scopeId = new URL(url).searchParams.get(scopeParameter);
-  return (site: string, operator: Comparison, left: unknown, right: unknown): boolean => {
-    const original = compare[operator](left, right);
+  function runtimeForScope(): Runtime | undefined {
     const scope = activeScope();
-    if (scope === undefined || scope.id !== scopeId) return original;
-    if (operator === "===" || operator === "!==") return scope.runtime.choose(site, original, !original);
-    // Object coercion can run application code. Preserve its original effects and result.
-    const replacement = hasCoercion(left) || hasCoercion(right)
-      ? original
-      : compare[boundary[operator]](left, right);
-    return scope.runtime.choose(site, original, replacement);
+    return scope !== undefined && scope.id === scopeId ? scope.runtime : undefined;
+  }
+  return {
+    compareEsmSite(site: string, operator: Comparison, left: unknown, right: unknown): boolean {
+      const original = compare[operator](left, right);
+      const runtime = runtimeForScope();
+      if (runtime === undefined) return original;
+      if (operator === "===" || operator === "!==") return runtime.choose(site, original, !original);
+      // Object coercion can run application code. Preserve its original effects and result.
+      const replacement = hasCoercion(left) || hasCoercion(right)
+        ? original
+        : compare[boundary[operator]](left, right);
+      return runtime.choose(site, original, replacement);
+    },
+    negateEsmSite<T>(site: string, value: T): boolean | T {
+      const original = !value;
+      // An operand always differs from its boolean negation. Use its truthiness to select it.
+      const decision = runtimeForScope()?.choose(site, original, !original) ?? original;
+      return decision === original ? original : value;
+    },
+    booleanEsmSite(site: string, original: boolean): boolean {
+      return runtimeForScope()?.choose(site, original, !original) ?? original;
+    },
   };
 }
