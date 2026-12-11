@@ -58,6 +58,7 @@ fn runtime_replay(comparison: bool) -> Result<ExitCode, Box<dyn Error>> {
     let steps = read_trace(include_str!("../fixtures/todo-lifecycle.itf.json"))?;
     let (observations, runtime) = if comparison {
         runtime.declare("todo.duplicate.comparison");
+        runtime.declare("todo.toggle.comparison");
         with_mutation_switch(runtime, || {
             drive(steps, |app, command| {
                 serde_json::to_value(app.apply(command, false))
