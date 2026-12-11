@@ -43,6 +43,11 @@ guard_status=0
 "$replay_cli" replay --artifact "$scratch/replay.json" --test todo.lifecycle -- \
   sh -c 'exit 0' 2> "$scratch/guarded-unused.log" || guard_status=$?
 test "$guard_status" -eq 2
+guard_status=0
+"$replay_cli" replay --artifact "$scratch/replay.json" --test todo.lifecycle --timeout-ms 80 -- \
+  sh -c 'sleep 10' 2> "$scratch/guarded-timeout.log" || guard_status=$?
+test "$guard_status" -eq 2
+grep -q 'exceeded its 80ms deadline' "$scratch/guarded-timeout.log"
 node --input-type=module - "$scratch/replay.json" "$scratch/unplanned.json" <<'JS'
 import { readFileSync, writeFileSync } from "node:fs";
 const [source, output] = process.argv.slice(2);

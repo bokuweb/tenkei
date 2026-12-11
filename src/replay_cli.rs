@@ -4,10 +4,12 @@ use std::{
     io,
     path::PathBuf,
     process::{Command, Stdio},
+    time::Duration,
 };
 
 use tenkei::{
     campaign::ReplayArtifact,
+    process::{self, Completion as ProcessCompletion},
     replay_guard::{Completion, HistorySelection, REQUEST_ENV, Request, Verdict, completions_path},
 };
 
@@ -22,6 +24,7 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
     let mut artifact = None;
     let mut test = None;
     let mut selection = None;
+    let mut timeout = None;
     let (flags, remainder) = options.as_chunks::<2>();
     for [flag, value] in flags {
         match (flag.as_str(), value.as_str()) {
@@ -36,6 +39,13 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
             }
             ("--history", "reduced") if selection.is_none() => {
                 selection = Some(HistorySelection::Reduced);
+            }
+            ("--timeout-ms", value) if timeout.is_none() => {
+                let milliseconds = value.parse::<u64>()?;
+                if milliseconds == 0 {
+                    return Err("replay timeout must be positive".into());
+                }
+                timeout = Some(Duration::from_millis(milliseconds));
             }
             _ => return Err(format!("invalid replay option: {flag} {value}").into()),
         }
@@ -61,12 +71,21 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
     let scratch = tempfile::tempdir()?;
     let request_path = scratch.path().canonicalize()?.join("request.json");
     serde_json::to_writer(File::create(&request_path)?, &request)?;
-    let status = Command::new(&command[0])
+    let mut child = Command::new(&command[0]);
+    child
         .args(&command[1..])
         .env(REQUEST_ENV, &request_path)
         .stdin(Stdio::null())
-        .stdout(Stdio::from(io::stderr()))
-        .status()?;
+        .stdout(Stdio::from(io::stderr()));
+    let ProcessCompletion::Exited(status) = process::run(&mut child, timeout)? else {
+        return Err(format!(
+            "replay test {:?} for {:?} exceeded its {:?} deadline",
+            request.test,
+            request.artifact.law,
+            timeout.expect("only a bounded replay can time out"),
+        )
+        .into());
+    };
     let lines = match fs::read_to_string(completions_path(&request_path)) {
         Ok(lines) => lines,
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),

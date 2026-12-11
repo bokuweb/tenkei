@@ -6,14 +6,14 @@ use std::{
     fs::{self, File},
     io::{self, BufRead},
     path::{Component, Path, PathBuf},
-    process::{Child, Command, ExitStatus, Stdio},
-    thread,
-    time::{Duration, Instant},
+    process::{Command, Stdio},
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
 use tenkei::{
     evidence::{LawEvidence, RoutedLawEvidence, VIOLATION_PREFIX},
+    process::{self, Completion as Run},
     registry::Registry,
 };
 
@@ -76,11 +76,6 @@ impl Evidence {
             .iter()
             .any(|verdict| verdict.supports_reproducible_detection(law))
     }
-}
-
-enum Run {
-    Finished(ExitStatus),
-    Timeout,
 }
 
 fn revision() -> Result<String, Box<dyn Error>> {
@@ -221,37 +216,6 @@ fn mutate(directory: &Path, mutation: &Mutation) -> Result<(), Box<dyn Error>> {
     }
 }
 
-fn wait(child: &mut Child, timeout: Duration) -> io::Result<Run> {
-    let started = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Run::Finished(status));
-        }
-        if started.elapsed() >= timeout {
-            stop_child(child);
-            child.wait()?;
-            return Ok(Run::Timeout);
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
-#[cfg(unix)]
-fn stop_child(child: &mut Child) {
-    // The child started a dedicated process group. Terminate only that group.
-    if let Ok(pid) = i32::try_from(child.id()) {
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
-        }
-    }
-    let _ = child.kill();
-}
-
-#[cfg(not(unix))]
-fn stop_child(child: &mut Child) {
-    let _ = child.kill();
-}
-
 fn execute(
     args: &[String],
     directory: &Path,
@@ -271,12 +235,7 @@ fn execute(
     if require_reproducible {
         command.env("RUST_TEST_NOCAPTURE", "1");
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    Ok(wait(&mut command.spawn()?, timeout)?)
+    Ok(process::run(&mut command, Some(timeout))?)
 }
 
 fn read_evidence(logs: &Path, law: &str, routed: bool) -> Result<Evidence, Box<dyn Error>> {
@@ -486,7 +445,7 @@ impl TestRun<'_> {
 
     fn baseline_passes(&self, directory: &Path, logs: &Path) -> Result<bool, Box<dyn Error>> {
         match self.run(directory, logs)? {
-            Run::Finished(status) if status.success() => {
+            Run::Exited(status) if status.success() => {
                 let evidence = read_evidence(logs, self.law, self.require_reproducible)?;
                 Ok(evidence.legacy.is_empty() && !evidence.reproducibly_detects(self.law))
             }
@@ -501,9 +460,9 @@ impl TestRun<'_> {
     ) -> Result<(Verdict, Evidence), Box<dyn Error>> {
         let mut evidence = Evidence::default();
         let verdict = match self.run(directory, logs)? {
-            Run::Finished(status) if status.success() => Verdict::Survived,
-            Run::Finished(status) if status.code().is_none() => Verdict::UnattributedFailure,
-            Run::Finished(_) => {
+            Run::Exited(status) if status.success() => Verdict::Survived,
+            Run::Exited(status) if status.code().is_none() => Verdict::UnattributedFailure,
+            Run::Exited(_) => {
                 evidence = read_evidence(logs, self.law, self.require_reproducible)?;
                 let detected = if self.require_reproducible {
                     evidence.reproducibly_detects(self.law)
@@ -516,7 +475,7 @@ impl TestRun<'_> {
                     Verdict::UnattributedFailure
                 }
             }
-            Run::Timeout => Verdict::Timeout,
+            Run::TimedOut => Verdict::Timeout,
         };
         Ok((verdict, evidence))
     }

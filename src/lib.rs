@@ -4,6 +4,9 @@ pub mod evidence;
 mod itf;
 pub mod probe;
 #[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub mod process;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod quint;
 pub mod registry;
 #[cfg(not(target_arch = "wasm32"))]

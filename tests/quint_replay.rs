@@ -99,3 +99,36 @@ fn imports_resolve_relative_to_a_linked_specification_path() {
     .unwrap();
     assert_eq!(generated.len(), 1);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_quint_deadline_stops_the_runner_and_preserves_diagnostics() {
+    use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+    use tenkei::quint::Runner;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let executable = scratch.path().join("quint");
+    fs::write(
+        &executable,
+        "#!/bin/sh\nprintf 'Quint model still running\\n' >&2\nsleep 20\n",
+    )
+    .unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    let limit = Duration::from_millis(500);
+    let error = Runner {
+        executable: executable.as_os_str(),
+        timeout: Some(limit),
+    }
+    .run_test("", "model", "replayTest")
+    .unwrap_err();
+    match error {
+        QuintError::TimedOut {
+            limit: elapsed_limit,
+            diagnostic,
+        } => {
+            assert_eq!(elapsed_limit, limit);
+            assert_eq!(diagnostic, "Quint model still running");
+        }
+        error => panic!("expected a Quint deadline, got {error}"),
+    }
+}

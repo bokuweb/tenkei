@@ -8,6 +8,7 @@ use std::{
     fs,
     path::Path,
     process::ExitCode,
+    time::Duration,
 };
 
 use app::{Command, TodoApp};
@@ -56,7 +57,12 @@ fn model(commands: &[Value]) -> ModelPlan {
     let Some(actions) = replay_actions(commands) else {
         return Ok(None);
     };
-    let steps = quint::run_actions(Path::new(TODO_SPEC), "todo", &actions)
+    let runner = quint::Runner {
+        timeout: Some(Duration::from_secs(15)),
+        ..Default::default()
+    };
+    let steps = runner
+        .run_actions(Path::new(TODO_SPEC), "todo", &actions)
         .map_err(|error| error.to_string())?;
     if steps.iter().map(|step| &step.command).ne(commands) {
         return Err("Quint replay returned different commands".into());
