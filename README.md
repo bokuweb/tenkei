@@ -349,7 +349,9 @@ cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projecti
 cargo run --locked -- gap --discover-laws --require-reproducible --output target/discovered-gap
 ```
 
-`--discover-laws` は Cargo のライブラリ・統合テストのソースから登録を読み取り、法則別のベースラインを実行します。ソースに宣言されたモジュールのパスから、libtest の完全なテスト名を求めます。`report.json` では `laws[].binding.file` にソースファイルのワークスペース相対パスが入り、変異候補の `findings[].owners` に `{file, law, status}` が並びます。マクロ展開や条件コンパイルが必要な登録には、次の節の明示的な対応表を使います。
+`--discover-laws` は Cargo のライブラリ・統合テストのソースから登録を読み取り、法則別のベースラインを実行します。ソースに宣言されたモジュールのパスから、libtest の完全なテスト名を求めます。`report.json` では `laws[].binding.file` にソースファイルのワークスペース相対パスが入り、変異候補の `findings[].owners` に `{file, law, status}` が並びます。検出時は Cargo が対象のテストに渡す `cfg` を調べます。`cfg` と `cfg_attr` で無効な登録は除外され、条件付きのモジュールパスも反映されます。マクロ展開で生成した登録は、次の節の対応表で指定できます。法則別の判定には libtest 形式の実行証拠が必要です。
+
+`gap` の `--features`、`--all-features`、`--no-default-features` は法則の検出、変異候補の列挙、テスト実行で共通です。ワークスペース内の一つのパッケージだけが持つ機能を指定する場合は、`--package` でパッケージも指定します。パッケージや機能フラグを変更するとキャッシュも切り替わります。
 
 絞り込みには `--law`、`--law-file`、`--test-name` を組み合わせられます。`--law-file` にはレポートに表示されるワークスペース相対パス、`--test-name` には libtest の完全名を渡します。
 
@@ -377,7 +379,7 @@ cargo run --locked -- gap --file src/itf.rs --output target/gap-first
 cargo run --locked -- gap --file src/itf.rs --gaps-of target/gap-first --output target/gap-rerun
 ```
 
-`--gaps-of` は前回の `report.json` を読み込み、生存した変異、ベースライン通過後に時間切れになった変異、厳格モードで再現できる証拠がなかった変異を選びます。前回と同じ Cargo ワークスペース、法則、証拠ポリシーを使います。変異候補の位置や元のソースのバイト列が変わった場合は、全体を再検査して新しいレポートを作ります。
+`--gaps-of` は前回の `report.json` を読み込み、生存した変異、ベースライン通過後に時間切れになった変異、厳格モードで再現できる証拠がなかった変異を選びます。前回と同じ Cargo ワークスペース、パッケージ、機能フラグ、法則、証拠ポリシーを使います。新版のレポートは、変更箇所の内容が同じ候補を行番号が移動した後も追跡できます。変更前後で候補を一意に特定できない場合は、全体を再検査して新しいレポートを作ります。旧版のレポートでは以前の候補位置も一致する必要があります。
 
 再検査は 対象を絞った新規実行で、出力の `rerun_of` に元のディレクトリが入ります。対象は `--file` または `--manifest` と `--law` で実行したレポートです。法則別のベースラインや変異単位キャッシュのレポートは対象外です。
 
