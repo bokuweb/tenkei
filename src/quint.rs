@@ -54,7 +54,7 @@ impl fmt::Display for QuintError {
             Self::InvalidSimulation => formatter
                 .write_str("expected positive simulation bounds, with traces at most max_samples"),
             Self::InvalidVerification => {
-                formatter.write_str("expected a positive, safe Quint verification step bound")
+                formatter.write_str("expected a nonnegative, safe Quint verification step bound")
             }
             Self::InvalidTimeout => formatter.write_str("Quint timeout must be positive"),
             Self::Io(error) => write!(formatter, "Quint I/O failed: {error}"),
@@ -475,7 +475,7 @@ impl Runner<'_> {
         spec: &Path,
         verification: Verification<'_>,
     ) -> Result<VerificationOutcome, QuintError> {
-        if verification.max_steps == 0 || verification.max_steps as u64 > MAX_SAFE_INTEGER {
+        if verification.max_steps as u64 > MAX_SAFE_INTEGER {
             return Err(QuintError::InvalidVerification);
         }
         let selectors = [

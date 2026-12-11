@@ -9,8 +9,12 @@ use tenkei::quint::{QuintError, Runner, Verification, VerificationOutcome};
 fn invalid_verification_requests_are_rejected_before_launch() {
     let runner = Runner::default();
     let spec = Path::new("unused.qnt");
+    #[cfg(target_pointer_width = "64")]
     assert!(matches!(
-        runner.verify(spec, verification("todo", "uniqueIds", 0)),
+        runner.verify(
+            spec,
+            verification("todo", "uniqueIds", 9_007_199_254_740_992)
+        ),
         Err(QuintError::InvalidVerification),
     ));
     assert!(matches!(
@@ -27,12 +31,14 @@ fn verifies_a_bound_and_projects_an_actual_apalache_counterexample() {
         ..Runner::default()
     };
     let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("specs/todo.qnt");
-    assert!(matches!(
-        runner
-            .verify(&spec, verification("todo", "uniqueIds", 2))
-            .unwrap(),
-        VerificationOutcome::Verified,
-    ));
+    for bound in [0, 2] {
+        assert!(matches!(
+            runner
+                .verify(&spec, verification("todo", "uniqueIds", bound))
+                .unwrap(),
+            VerificationOutcome::Verified,
+        ));
+    }
     assert!(matches!(
         runner.verify(&spec, verification("todo", "unknownInvariant", 2)),
         Err(QuintError::Verification { diagnostic, .. }) if diagnostic.contains("unknownInvariant"),
