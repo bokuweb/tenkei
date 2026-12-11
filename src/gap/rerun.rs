@@ -10,19 +10,21 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{
-    Baseline, Finding, Mutant, MutantStatus, Options, Position, Report, ResolvedOwnership,
-    RunSelection, Status, cache::publish, create_output, discover, print_report, read_json,
-    run_fresh,
+    Baseline, CargoFeatures, Finding, Mutant, MutantStatus, Options, Position, Report,
+    ResolvedOwnership, RunSelection, Status, cache::publish, create_output, discover, print_report,
+    read_json, run_fresh,
 };
 
 type Failure = Box<dyn Error>;
 
-const SELECTION_VERSION: u32 = 1;
+const LEGACY_SELECTION_VERSION: u32 = 1;
+const SELECTION_VERSION: u32 = 2;
 
 struct Source {
     canonical: PathBuf,
     text: String,
     lines: Vec<usize>,
+    file_digest: String,
 }
 
 impl Source {
@@ -39,10 +41,12 @@ impl Source {
         let lines = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(index, _)| index + 1))
             .collect();
+        let file_digest = format!("{:x}", Sha256::digest(text.as_bytes()));
         Ok(Self {
             canonical,
             text,
             lines,
+            file_digest,
         })
     }
 
@@ -117,6 +121,47 @@ impl Sources {
                 format!("cannot read original source for mutant {:?}", mutant.name).into()
             })
     }
+
+    fn file_digest(&self, mutant: &Mutant) -> Result<&str, Failure> {
+        self.files
+            .get(&mutant.file)
+            .map(|source| source.file_digest.as_str())
+            .ok_or_else(|| format!("cannot locate source for mutant {:?}", mutant.name).into())
+    }
+
+    fn anchors<'a>(
+        &self,
+        mutants: impl IntoIterator<Item = &'a Mutant>,
+    ) -> Result<BTreeMap<String, Vec<&'a Mutant>>, Failure> {
+        let mut anchors = BTreeMap::<_, Vec<_>>::new();
+        for mutant in mutants {
+            let key = anchor_key(mutant, &self.digest(mutant)?)?;
+            anchors.entry(key).or_default().push(mutant);
+        }
+        Ok(anchors)
+    }
+}
+
+fn anchor_key(mutant: &Mutant, source_digest: &str) -> Result<String, Failure> {
+    // cargo-mutants prefixes its description with the source location. The
+    // remaining description includes the qualified function name when present.
+    let location = format!(
+        "{}:{}:{}: ",
+        mutant.file, mutant.span.start.line, mutant.span.start.column,
+    );
+    let description = mutant
+        .name
+        .strip_prefix(&location)
+        .ok_or_else(|| format!("invalid location prefix on mutant {:?}", mutant.name))?;
+    let identity = serde_json::to_vec(&(
+        &mutant.package,
+        &mutant.file,
+        &mutant.genre,
+        &mutant.replacement,
+        description,
+        source_digest,
+    ))?;
+    Ok(format!("rust-v1:{:x}", Sha256::digest(identity)))
 }
 
 #[derive(Deserialize, Serialize)]
@@ -125,6 +170,10 @@ pub(super) struct Selection {
     workspace: PathBuf,
     law: Option<String>,
     require_reproducible: bool,
+    #[serde(default)]
+    features: CargoFeatures,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    package: Option<String>,
     gaps: Vec<SavedGap>,
 }
 
@@ -132,6 +181,15 @@ pub(super) struct Selection {
 struct SavedGap {
     mutant: Mutant,
     source_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    anchor: Option<SavedAnchor>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct SavedAnchor {
+    key: String,
+    unique: bool,
+    file_digest: String,
 }
 
 #[derive(Deserialize)]
@@ -186,7 +244,12 @@ fn gaps<'a>(findings: &'a [Finding], options: &'a Options) -> impl Iterator<Item
 }
 
 impl Selection {
-    fn from_report(report: &Report, options: &Options, sources: &Sources) -> Result<Self, Failure> {
+    fn from_report(
+        report: &Report,
+        options: &Options,
+        sources: &Sources,
+        inventory: Option<&BTreeSet<Mutant>>,
+    ) -> Result<Self, Failure> {
         validate_completion(
             report.status,
             report.baseline.as_ref(),
@@ -194,11 +257,25 @@ impl Selection {
             &report.findings,
         )?;
         sources.ensure_current()?;
+        let anchors = match inventory {
+            Some(candidates) => sources.anchors(candidates)?,
+            None => sources.anchors(report.findings.iter().map(|finding| &finding.mutant))?,
+        };
         let gaps = gaps(&report.findings, options)
             .map(|mutant| {
+                let source_digest = sources.digest(mutant)?;
+                let key = anchor_key(mutant, &source_digest)?;
+                let unique = anchors
+                    .get(&key)
+                    .is_some_and(|candidates| candidates.len() == 1);
                 Ok(SavedGap {
                     mutant: mutant.clone(),
-                    source_digest: sources.digest(mutant)?,
+                    source_digest,
+                    anchor: Some(SavedAnchor {
+                        key,
+                        unique,
+                        file_digest: sources.file_digest(mutant)?.to_owned(),
+                    }),
                 })
             })
             .collect::<Result<_, Failure>>()?;
@@ -207,6 +284,8 @@ impl Selection {
             workspace: sources.workspace.clone(),
             law: options.law.clone(),
             require_reproducible: options.require_reproducible,
+            features: options.features.clone(),
+            package: options.package.clone(),
             gaps,
         })
     }
@@ -224,7 +303,10 @@ impl Selection {
         let selection = previous
             .rerun_selection
             .ok_or("--gaps-of requires a completed whole-run gap report with rerun selection")?;
-        if selection.version != SELECTION_VERSION {
+        if !matches!(
+            selection.version,
+            LEGACY_SELECTION_VERSION | SELECTION_VERSION
+        ) {
             return Err("--gaps-of report has an unsupported selection version".into());
         }
         if selection.workspace != sources.workspace {
@@ -245,15 +327,77 @@ impl Selection {
                     .into(),
             );
         }
+        if selection.features != options.features {
+            return Err(
+                "--gaps-of requires the same Cargo feature flags as the prior report".into(),
+            );
+        }
+        if selection.package != options.package {
+            return Err("--gaps-of requires the same Cargo package as the prior report".into());
+        }
         let expected: BTreeSet<_> = gaps(&previous.findings, options).collect();
         let selected: BTreeSet<_> = selection.gaps.iter().map(|gap| &gap.mutant).collect();
         if selection.gaps.len() != selected.len() || selected != expected {
             return Err("--gaps-of selection does not match the prior report's gaps".into());
         }
+        if selection.version == SELECTION_VERSION {
+            let mut anchors = BTreeMap::new();
+            for gap in &selection.gaps {
+                let key = anchor_key(&gap.mutant, &gap.source_digest)?;
+                let anchor = gap
+                    .anchor
+                    .as_ref()
+                    .filter(|anchor| anchor.key == key)
+                    .ok_or("--gaps-of selection has an invalid stable candidate key")?;
+                if let Some(was_unique) = anchors.insert(&anchor.key, anchor.unique)
+                    && (was_unique || anchor.unique)
+                {
+                    return Err(
+                        "--gaps-of selection claims a repeated candidate key is unique".into(),
+                    );
+                }
+            }
+        }
         Ok(selection)
     }
 
     fn current(
+        self,
+        candidates: &BTreeSet<Mutant>,
+        sources: &Sources,
+    ) -> Result<BTreeSet<Mutant>, Failure> {
+        if self.version == LEGACY_SELECTION_VERSION {
+            return self.current_legacy(candidates, sources);
+        }
+        let index = sources.anchors(candidates)?;
+        let mut selected = BTreeSet::new();
+        for gap in self.gaps {
+            let anchor = gap
+                .anchor
+                .expect("v2 keys were validated when reading the report");
+            let matching = index.get(&anchor.key).ok_or_else(|| {
+                format!(
+                    "--gaps-of candidate {:?} changed its original source, is missing, or is outside current ownership",
+                    gap.mutant.name,
+                )
+            })?;
+            let candidate = match matching.as_slice() {
+                [only] if anchor.unique => *only,
+                _ if anchor.file_digest == sources.file_digest(&gap.mutant)? => matching
+                    .iter()
+                    .copied()
+                    .find(|candidate| *candidate == &gap.mutant)
+                    .ok_or_else(|| ambiguous(&gap.mutant))?,
+                _ => return Err(ambiguous(&gap.mutant)),
+            };
+            if !selected.insert(candidate.clone()) {
+                return Err(ambiguous(&gap.mutant));
+            }
+        }
+        Ok(selected)
+    }
+
+    fn current_legacy(
         self,
         candidates: &BTreeSet<Mutant>,
         sources: &Sources,
@@ -280,6 +424,14 @@ impl Selection {
     }
 }
 
+fn ambiguous(mutant: &Mutant) -> Failure {
+    format!(
+        "--gaps-of candidate {:?} has an ambiguous stable key in changed source",
+        mutant.name
+    )
+    .into()
+}
+
 pub(super) fn run(
     options: &Options,
     ownership: &ResolvedOwnership,
@@ -290,11 +442,12 @@ pub(super) fn run(
         .canonicalize()
         .map_err(|error| format!("locate --gaps-of directory {}: {error}", previous.display()))?;
     let selection = Selection::read(&previous, options, sources)?;
-    let selected = if selection.gaps.is_empty() {
+    let candidates = if selection.gaps.is_empty() {
         BTreeSet::new()
     } else {
-        selection.current(&discover(options, ownership)?.owned, sources)?
+        discover(options, ownership)?.owned
     };
+    let selected = selection.current(&candidates, sources)?;
     sources.ensure_current()?;
     let output = create_output(&options.output)?;
     let mut report = run_fresh(
@@ -309,18 +462,28 @@ pub(super) fn run(
     ownership.ensure_current()?;
     sources.ensure_current()?;
     report.rerun_of = Some(previous);
-    finish(options, &output, report, Some(sources))
+    finish_with_inventory(options, &output, report, Some(sources), Some(&candidates))
 }
 
 pub(super) fn finish(
     options: &Options,
     output: &Path,
-    mut report: Report,
+    report: Report,
     sources: Option<&Sources>,
 ) -> Result<i32, Failure> {
+    finish_with_inventory(options, output, report, sources, None)
+}
+
+fn finish_with_inventory(
+    options: &Options,
+    output: &Path,
+    mut report: Report,
+    sources: Option<&Sources>,
+    inventory: Option<&BTreeSet<Mutant>>,
+) -> Result<i32, Failure> {
     report.apply_route_policy(options);
-    report.rerun_selection =
-        sources.and_then(|sources| Selection::from_report(&report, options, sources).ok());
+    report.rerun_selection = sources
+        .and_then(|sources| Selection::from_report(&report, options, sources, inventory).ok());
     publish(&output.join("report.json"), &report)?;
     print_report(report)
 }
