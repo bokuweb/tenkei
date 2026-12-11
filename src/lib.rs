@@ -1,61 +1,100 @@
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+mod itf;
 
-const LAW: &str = "playbook.replay_requires_current_access";
+#[cfg(all(feature = "wasm", target_arch = "wasm32"))]
+mod wasm;
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Observation {
-    pub status: u16,
-    pub code: String,
-    pub response_revision: Option<u64>,
-    pub revision: u64,
-    pub version: u64,
-    pub name: String,
-    pub audit_count: u64,
-}
+use std::collections::BTreeSet;
 
-#[derive(Debug, Serialize)]
+pub use itf::{Step, read_trace};
+use serde::{Deserialize, Serialize, de::Error as _};
+use serde_json::Value;
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Mismatch {
-    pub law: &'static str,
+    pub law: String,
     pub step: usize,
-    pub field: &'static str,
-    pub expected: Value,
-    pub actual: Value,
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actual: Option<Value>,
 }
 
-pub fn compare(expected: &[Observation], actual: &[Observation]) -> Result<(), Mismatch> {
-    for (index, (expected, actual)) in expected.iter().zip(actual).enumerate() {
-        macro_rules! check {
-            ($field:ident, $name:literal) => {
-                if expected.$field != actual.$field {
-                    return Err(Mismatch {
-                        law: LAW,
-                        step: index,
-                        field: $name,
-                        expected: json!(expected.$field),
-                        actual: json!(actual.$field),
-                    });
-                }
-            };
+pub fn compare(law: &str, expected: &[Value], actual: &[Value]) -> Result<(), Mismatch> {
+    for step in 0..expected.len().max(actual.len()) {
+        if let Some(difference) = difference(expected.get(step), actual.get(step)) {
+            return Err(Mismatch {
+                law: law.into(),
+                step,
+                path: difference.path,
+                expected: difference.expected.cloned(),
+                actual: difference.actual.cloned(),
+            });
         }
-        check!(status, "status");
-        check!(code, "code");
-        check!(response_revision, "responseRevision");
-        check!(revision, "revision");
-        check!(version, "version");
-        check!(name, "name");
-        check!(audit_count, "auditCount");
-    }
-
-    if expected.len() != actual.len() {
-        return Err(Mismatch {
-            law: LAW,
-            step: expected.len().min(actual.len()),
-            field: "length",
-            expected: json!(expected.len()),
-            actual: json!(actual.len()),
-        });
     }
     Ok(())
+}
+
+pub fn compare_json(source: &str) -> serde_json::Result<Option<Mismatch>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Comparison {
+        law: String,
+        expected: Vec<Value>,
+        actual: Vec<Value>,
+    }
+
+    let input: Comparison = serde_json::from_str(source)?;
+    if input.law.trim().is_empty() {
+        return Err(serde_json::Error::custom("law must be nonblank"));
+    }
+    if input.expected.is_empty() {
+        return Err(serde_json::Error::custom(
+            "expected observations must include the initial state",
+        ));
+    }
+
+    Ok(compare(&input.law, &input.expected, &input.actual).err())
+}
+
+struct Difference<'a> {
+    path: String,
+    expected: Option<&'a Value>,
+    actual: Option<&'a Value>,
+}
+
+impl Difference<'_> {
+    fn under(mut self, segment: &str) -> Self {
+        let escaped = segment.replace('~', "~0").replace('/', "~1");
+        self.path.insert_str(0, &format!("/{escaped}"));
+        self
+    }
+}
+
+fn difference<'a>(
+    expected: Option<&'a Value>,
+    actual: Option<&'a Value>,
+) -> Option<Difference<'a>> {
+    match (expected, actual) {
+        (Some(Value::Object(expected)), Some(Value::Object(actual))) => expected
+            .keys()
+            .chain(actual.keys())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .find_map(|key| {
+                difference(expected.get(key), actual.get(key)).map(|diff| diff.under(key))
+            }),
+        (Some(Value::Array(expected)), Some(Value::Array(actual))) => {
+            (0..expected.len().max(actual.len())).find_map(|index| {
+                difference(expected.get(index), actual.get(index))
+                    .map(|diff| diff.under(&index.to_string()))
+            })
+        }
+        _ if expected == actual => None,
+        _ => Some(Difference {
+            path: String::new(),
+            expected,
+            actual,
+        }),
+    }
 }

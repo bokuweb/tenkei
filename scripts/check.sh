@@ -2,26 +2,37 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-fixture=fixtures/playbook-revoked-replay.itf.json
-scratch=$(mktemp -d)
+fixture=fixtures/todo-lifecycle.itf.json
+scratch=$(mktemp -d /tmp/tenkei-check-XXXXXXXX)
 trap 'rm -rf "$scratch"' EXIT
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$PWD/target"}
 
-quint test specs/playbook.qnt --match='^authorizedReplayTest$' --seed=1 --out-itf="$scratch/authorized.itf.json"
-./scripts/generate-fixture.sh "$scratch/regenerated.json"
-cmp "$fixture" "$scratch/regenerated.json"
+./scripts/generate-fixture.sh "$scratch/regenerated.itf.json"
+cmp "$fixture" "$scratch/regenerated.itf.json"
+quint run specs/todo.qnt --invariant=uniqueIds --mbt --seed=1 --max-samples=24 --max-steps=12 \
+  --n-traces=4 --out-itf="$scratch/run.itf.json" --verbosity=1
 
-CARGO_TARGET_DIR="$scratch/target" cargo build --locked
-binary="$scratch/target/debug/tenkei"
-"$binary" replay "$fixture"
-node ts/replay.ts "$fixture" "$binary"
-"$binary" replay "$scratch/authorized.itf.json"
-node ts/replay.ts "$scratch/authorized.itf.json" "$binary"
+cargo test --locked
+cargo build --locked --example todo
+./scripts/build-wasm.sh
+binary="$CARGO_TARGET_DIR/debug/examples/todo"
+wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
+
+replay_both() {
+  "$binary" "$1"
+  node examples/replay.ts "$1" "$wasm_dir"
+}
+
+replay_both "$fixture"
+for trace in "$scratch"/run*.itf.json; do
+  replay_both "$trace"
+done
 
 check_fault() {
   label=$1
   shift
   status=0
-  "$@" 2>"$scratch/$label.json" || status=$?
+  "$@" >"$scratch/$label.stdout" 2>"$scratch/$label.json" || status=$?
   if [ "$status" -ne 1 ]; then
     cat "$scratch/$label.json" >&2
     printf '%s\n' "Expected a comparison failure from $label, got exit $status." >&2
@@ -29,8 +40,8 @@ check_fault() {
   fi
 }
 
-check_fault rust "$binary" replay "$fixture" --allow-revoked-replay
-check_fault typescript node ts/replay.ts "$fixture" "$binary" --allow-revoked-replay
+check_fault rust "$binary" "$fixture" --allow-duplicate
+check_fault typescript node examples/replay.ts "$fixture" "$wasm_dir" --allow-duplicate
 node --input-type=module - "$scratch/rust.json" "$scratch/typescript.json" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -39,12 +50,12 @@ const [rust, typescript] = process.argv.slice(2).map((file) =>
   JSON.parse(readFileSync(file, "utf8")),
 );
 assert.deepEqual(rust, {
-  law: "playbook.replay_requires_current_access",
+  law: "todo.unique_ids",
   step: 3,
-  field: "status",
-  expected: 403,
-  actual: 200,
+  path: "/status",
+  expected: "duplicate",
+  actual: "added",
 });
 assert.deepEqual(typescript, rust);
-console.log("Rust and TypeScript reject the same authorization fault at step 3.");
+console.log("Rust and TypeScript + Wasm reject the duplicate Todo at step 3.");
 JS

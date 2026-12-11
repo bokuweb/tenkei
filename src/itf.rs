@@ -1,120 +1,112 @@
-use serde::{Deserialize, Deserializer, de};
+use serde::{Deserialize, Serialize, de::Error as _};
+use serde_json::Value;
 
-use tenkei::Observation;
+const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Step {
+    pub command: Value,
+    pub expected: Value,
+}
 
 #[derive(Deserialize)]
-pub(crate) struct Trace {
+struct Trace {
     #[serde(rename = "#meta")]
-    pub(crate) meta: Metadata,
-    pub(crate) states: Vec<State>,
+    meta: Metadata,
+    states: Vec<State>,
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Metadata {
-    pub(crate) format: String,
-    pub(crate) status: String,
+struct Metadata {
+    format: String,
+    status: String,
 }
 
 #[derive(Deserialize)]
-pub(crate) struct State {
-    pub(crate) command: Command,
-    pub(crate) observation: ItfObservation,
+struct State {
+    command: Value,
+    observation: Value,
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "tag")]
-pub(crate) enum Command {
-    Start {
-        #[serde(rename = "value")]
-        _value: Unit,
-    },
-    Save {
-        value: SaveRequest,
-    },
-    Revoke {
-        #[serde(rename = "value")]
-        _value: Unit,
-    },
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Unit {
-    #[serde(rename = "#tup")]
-    _tuple: [(); 0],
-}
-
-#[derive(Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SaveRequest {
-    pub(crate) operation_id: String,
-    #[serde(deserialize_with = "itf_integer")]
-    pub(crate) expected_revision: u64,
-    pub(crate) name: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ItfObservation {
-    #[serde(deserialize_with = "itf_integer")]
-    status: u16,
-    code: String,
-    response: Response,
-    #[serde(deserialize_with = "itf_integer")]
-    revision: u64,
-    #[serde(deserialize_with = "itf_integer")]
-    version: u64,
-    name: String,
-    #[serde(deserialize_with = "itf_integer")]
-    audit_count: u64,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "tag")]
-enum Response {
-    NoReceipt {
-        #[serde(rename = "value")]
-        _value: Unit,
-    },
-    ReceiptRevision {
-        #[serde(deserialize_with = "itf_integer")]
-        value: u64,
-    },
-}
-
-impl From<ItfObservation> for Observation {
-    fn from(value: ItfObservation) -> Self {
-        Self {
-            status: value.status,
-            code: value.code,
-            response_revision: match value.response {
-                Response::NoReceipt { .. } => None,
-                Response::ReceiptRevision { value } => Some(value),
-            },
-            revision: value.revision,
-            version: value.version,
-            name: value.name,
-            audit_count: value.audit_count,
-        }
-    }
-}
-
-fn itf_integer<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: Deserializer<'de>,
-    T: TryFrom<u64>,
-{
-    #[derive(Deserialize)]
-    struct Integer {
-        #[serde(rename = "#bigint")]
-        digits: String,
-    }
-
-    let encoded = Integer::deserialize(deserializer)?;
-    let value: u64 = encoded.digits.parse().map_err(de::Error::custom)?;
-    if encoded.digits != value.to_string() || value > 9_007_199_254_740_991 {
-        return Err(de::Error::custom(
-            "expected a safe, nonnegative ITF integer",
+pub fn read_trace(source: &str) -> serde_json::Result<Vec<Step>> {
+    let trace: Trace = serde_json::from_str(source)?;
+    if trace.meta.format != "ITF" || trace.meta.status != "ok" {
+        return Err(serde_json::Error::custom(
+            "expected a successful Quint ITF trace",
         ));
     }
-    T::try_from(value).map_err(|_| de::Error::custom("integer is outside the field range"))
+    if trace.states.is_empty() {
+        return Err(serde_json::Error::custom("trace has no initial state"));
+    }
+
+    trace
+        .states
+        .into_iter()
+        .enumerate()
+        .map(|(index, state)| {
+            let project = |field, value| {
+                normalize(value).map_err(|error| {
+                    serde_json::Error::custom(format_args!("step {index} {field}: {error}"))
+                })
+            };
+            Ok(Step {
+                command: project("command", state.command)?,
+                expected: project("observation", state.observation)?,
+            })
+        })
+        .collect()
+}
+
+fn normalize(value: Value) -> Result<Value, String> {
+    match value {
+        Value::Object(mut fields) => {
+            if fields.len() == 1 {
+                if let Some(integer) = fields.remove("#bigint") {
+                    return normalize_integer(integer);
+                }
+                if let Some(tuple) = fields.remove("#tup") {
+                    if !tuple.is_array() {
+                        return Err("expected an ITF tuple array".into());
+                    }
+                    return normalize(tuple);
+                }
+            }
+            if let Some(tag) = fields.keys().find(|key| key.starts_with('#')) {
+                return Err(format!("unsupported ITF representation {tag}"));
+            }
+            fields
+                .into_iter()
+                .map(|(key, value)| Ok((key, normalize(value)?)))
+                .collect::<Result<_, _>>()
+                .map(Value::Object)
+        }
+        Value::Array(items) => items
+            .into_iter()
+            .map(normalize)
+            .collect::<Result<_, _>>()
+            .map(Value::Array),
+        Value::Number(ref number) => {
+            if number.as_i64().is_some_and(is_safe_integer) {
+                Ok(value)
+            } else {
+                Err("expected a safe JSON integer".into())
+            }
+        }
+        _ => Ok(value),
+    }
+}
+
+fn normalize_integer(value: Value) -> Result<Value, String> {
+    if let Value::String(digits) = value
+        && let Ok(number) = digits.parse::<i64>()
+        && is_safe_integer(number)
+        && digits == number.to_string()
+    {
+        return Ok(number.into());
+    }
+    Err("expected a canonical, safe ITF integer".into())
+}
+
+fn is_safe_integer(number: i64) -> bool {
+    (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&number)
 }
