@@ -38,11 +38,7 @@ impl RuntimeEvidence {
         self.observation.is_valid()
             && self.active.as_deref().is_none_or(valid_site)
             && self.work.is_none_or(RuntimeWorkPolicy::is_valid)
-            && self.sites.iter().all(|(site, count)| {
-                valid_site(site)
-                    && count.infections <= count.evaluations
-                    && count.original_true <= count.evaluations
-            })
+            && valid_sites(&self.sites)
     }
 
     pub(super) fn evaluation_count(&self) -> Option<u64> {
@@ -72,6 +68,14 @@ pub(super) fn valid_site(site: &str) -> bool {
     !site.is_empty() && site == site.trim() && !site.chars().any(char::is_control)
 }
 
+pub(super) fn valid_sites(sites: &BTreeMap<String, SiteCount>) -> bool {
+    sites.iter().all(|(site, count)| {
+        valid_site(site)
+            && count.infections <= count.evaluations
+            && count.original_true <= count.evaluations
+    })
+}
+
 /// Index validated route captures and reject duplicate routes within one run.
 pub fn index_runtime_evidence(
     records: Vec<RuntimeEvidence>,
@@ -89,7 +93,7 @@ pub fn index_runtime_evidence(
     Ok(routes)
 }
 
-fn deserialize_sites<'de, D: Deserializer<'de>>(
+pub(super) fn deserialize_sites<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, SiteCount>, D::Error> {
     struct Sites;

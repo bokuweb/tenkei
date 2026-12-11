@@ -19,6 +19,8 @@ export type MutationBindings = {
     enableCallBudget(key: string, budget?: string): void;
     enableTestCallBudget(key: string, meter: TestCallMeterBinding): void;
     enableProgressTracking(key: string): void;
+    descendantCounts(): string;
+    mergeDescendantCounts(batch: string): void;
     evidence(observation: string, work?: string, clocked?: boolean): string;
     choose(site: string, original: boolean, replacement: boolean): boolean;
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean;
@@ -53,11 +55,13 @@ export type RuntimeCallCutReceipt = RuntimeCallLimit & {
 /** The comparison after the configured call limit was blocked. */
 export class RuntimeCallCut extends Error {
   readonly receipt: RuntimeCallCutReceipt;
+  readonly clocked: boolean;
 
-  constructor(receipt: RuntimeCallCutReceipt) {
+  constructor(receipt: RuntimeCallCutReceipt, clocked = false) {
     super("Runtime comparison budget exceeded");
     this.name = "RuntimeCallCut";
     this.receipt = receipt;
+    this.clocked = clocked;
   }
 }
 
@@ -93,7 +97,7 @@ function rethrowRuntimeCallCut(error: unknown, onCallCut?: () => void): never {
     onCallCut?.();
     const receipt: RuntimeCallCutReceipt = JSON.parse(error.receiptJson);
     checkCutNumbers(receipt);
-    throw new RuntimeCallCut(receipt);
+    throw new RuntimeCallCut(receipt, "clocked" in error && error.clocked === true);
   }
   throw error;
 }
@@ -131,6 +135,20 @@ export function createMutationSwitch(
     enableProgressTracking(key: ObservationRoute): void {
       checkRouteNumbers(key);
       core.enableProgressTracking(JSON.stringify(key));
+    },
+    descendantCounts(): string {
+      try {
+        return core.descendantCounts();
+      } catch (error) {
+        rethrowRuntimeCallCut(error, onCallCut);
+      }
+    },
+    mergeDescendantCounts(batch: string): void {
+      try {
+        core.mergeDescendantCounts(batch);
+      } catch (error) {
+        rethrowRuntimeCallCut(error, onCallCut);
+      }
     },
     evidence(observation: string, work?: RuntimeWorkPolicy, clocked?: boolean): string {
       try {

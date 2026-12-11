@@ -323,6 +323,18 @@ pub fn validates_call_cut(cut: &CallCut, budgets: &[CallBudget]) -> bool {
 struct ComparisonCounts {
     completed: u64,
     selected_infections: u64,
+    clocked: bool,
+}
+
+struct ComparisonCharge {
+    calls: u64,
+    selected_infections: u64,
+    clocked: bool,
+}
+
+struct MeterCut {
+    receipt: Box<CallCut>,
+    clocked: bool,
 }
 
 impl ComparisonCounts {
@@ -331,20 +343,27 @@ impl ComparisonCounts {
         key: &ObservationRoute,
         limit: u64,
         active_site: &str,
-        site: &str,
-        infected: bool,
-    ) -> Option<CallCut> {
-        if self.completed < limit {
-            self.completed += 1;
-            self.selected_infections += u64::from(site == active_site && infected);
+        charge: ComparisonCharge,
+    ) -> Option<MeterCut> {
+        self.clocked |= charge.clocked;
+        let remaining = limit - self.completed;
+        if charge.calls <= remaining {
+            self.completed += charge.calls;
+            self.selected_infections += charge.selected_infections;
             return None;
         }
-        Some(CallCut {
-            key: key.clone(),
-            active_site: active_site.to_owned(),
-            limit,
-            evaluations: self.completed + 1,
-            selected_infections: self.selected_infections,
+        let discarded = charge.calls - remaining;
+        // Completed batches have no event order, so excess work may contain every infection.
+        let accepted_infections = charge.selected_infections.saturating_sub(discarded);
+        Some(MeterCut {
+            receipt: Box::new(CallCut {
+                key: key.clone(),
+                active_site: active_site.to_owned(),
+                limit,
+                evaluations: limit + 1,
+                selected_infections: self.selected_infections + accepted_infections,
+            }),
+            clocked: self.clocked,
         })
     }
 }
@@ -352,7 +371,7 @@ impl ComparisonCounts {
 struct SharedTestCalls {
     grant: TestCallBudget,
     counts: Mutex<ComparisonCounts>,
-    cut: OnceLock<CallCut>,
+    cut: OnceLock<MeterCut>,
 }
 
 /// Shares the limit and first-cut receipt across all switches of one test run.
@@ -383,20 +402,15 @@ impl TestCallMeter {
         &self.0.grant
     }
 
-    fn before_call(
-        &self,
-        key: &ObservationRoute,
-        site: &str,
-        infected: bool,
-    ) -> Result<(), Box<CallCut>> {
+    fn charge(&self, key: &ObservationRoute, charge: ComparisonCharge) -> Result<(), Box<CallCut>> {
         let mut counts = self.0.counts.lock().expect("test call meter was poisoned");
         if let Some(cut) = self.0.cut.get() {
-            return Err(Box::new(cut.clone()));
+            return Err(cut.receipt.clone());
         }
         let grant = &self.0.grant;
-        if let Some(cut) = counts.advance(key, grant.limit, &grant.active_site, site, infected) {
+        if let Some(cut) = counts.advance(key, grant.limit, &grant.active_site, charge) {
             let cut = self.0.cut.get_or_init(|| cut);
-            return Err(Box::new(cut.clone()));
+            return Err(cut.receipt.clone());
         }
         Ok(())
     }
@@ -407,7 +421,7 @@ enum MeterScope {
     Route {
         budget: CallBudget,
         counts: ComparisonCounts,
-        cut: Option<Box<CallCut>>,
+        cut: Option<MeterCut>,
     },
     Test(TestCallMeter),
 }
@@ -438,14 +452,42 @@ impl CallMeter {
     }
 
     pub(super) fn cut(&self) -> Option<&CallCut> {
+        self.meter_cut().map(|cut| cut.receipt.as_ref())
+    }
+
+    pub(super) fn cut_clocked(&self) -> bool {
+        self.meter_cut().is_some_and(|cut| cut.clocked)
+    }
+
+    fn meter_cut(&self) -> Option<&MeterCut> {
         match &self.scope {
             MeterScope::Unbounded => None,
-            MeterScope::Route { cut, .. } => cut.as_deref(),
+            MeterScope::Route { cut, .. } => cut.as_ref(),
             MeterScope::Test(meter) => meter.0.cut.get(),
         }
     }
 
-    pub(super) fn before_call(&mut self, site: &str, infected: bool) -> Result<(), Box<CallCut>> {
+    pub(super) fn before_call(&mut self, selected_infected: bool) -> Result<(), Box<CallCut>> {
+        self.charge(ComparisonCharge {
+            calls: 1,
+            selected_infections: u64::from(selected_infected),
+            clocked: false,
+        })
+    }
+
+    pub(super) fn merge_descendant_counts(
+        &mut self,
+        calls: u64,
+        selected_infections: u64,
+    ) -> Result<(), Box<CallCut>> {
+        self.charge(ComparisonCharge {
+            calls,
+            selected_infections,
+            clocked: true,
+        })
+    }
+
+    fn charge(&mut self, charge: ComparisonCharge) -> Result<(), Box<CallCut>> {
         match &mut self.scope {
             MeterScope::Unbounded => Ok(()),
             MeterScope::Route {
@@ -454,18 +496,18 @@ impl CallMeter {
                 cut,
             } => {
                 if let Some(cut) = cut {
-                    return Err(cut.clone());
+                    return Err(cut.receipt.clone());
                 }
-                if let Some(receipt) =
-                    counts.advance(&self.key, budget.limit, &budget.active_site, site, infected)
+                if let Some(blocked) =
+                    counts.advance(&self.key, budget.limit, &budget.active_site, charge)
                 {
-                    let stored = Box::new(receipt);
-                    *cut = Some(stored.clone());
-                    return Err(stored);
+                    let receipt = blocked.receipt.clone();
+                    *cut = Some(blocked);
+                    return Err(receipt);
                 }
                 Ok(())
             }
-            MeterScope::Test(meter) => meter.before_call(&self.key, site, infected),
+            MeterScope::Test(meter) => meter.charge(&self.key, charge),
         }
     }
 }

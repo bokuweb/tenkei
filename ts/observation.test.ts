@@ -14,6 +14,7 @@ import { calibrateRuntimeCallBudgets } from "./mutation.ts";
 import type { RuntimeEvidence } from "./mutation.ts";
 import {
   captureRuntimeEvidence, captureRuntimeProgress, createRuntimeMutationSwitch, withRuntimeCallBudget,
+  withRuntimeDescendant,
 } from "./observation-capture.ts";
 import { encodeObservationEvidence } from "./observation.ts";
 import type { ObservationRoute } from "./observation.ts";
@@ -192,6 +193,159 @@ test("Node keeps earlier clock use in a shared cutoff receipt and ignores cleanu
         ...(clocked ? { clocked } : {}),
       });
     }
+  } finally {
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
+test("Node preserves the application result when a descendant snapshot is missing or misattributed", async () => {
+  const runtime = createRuntimeMutationSwitch(wasm);
+  const contextVariable = "TENKEI_ORACLE_DESCENDANT_CONTEXT";
+
+  try {
+    let directory = "";
+    const value = { status: "done" };
+    const missing = await withRuntimeDescendant(runtime, route, async (env) => {
+      directory = JSON.parse(env[contextVariable]!).directory;
+      return value;
+    });
+    assert.strictEqual(missing.value, value);
+    assert.equal(missing.telemetry, "missing");
+    assert.throws(() => readFileSync(join(directory, "counts.json")), { code: "ENOENT" });
+
+    const invalid = withRuntimeDescendant(runtime, route, (env) => {
+      const { directory, owner } = JSON.parse(env[contextVariable]!);
+      writeFileSync(join(directory, "counts.json"), JSON.stringify({
+        owner: { ...owner, token: owner.token + "-from-another-launch" },
+        counts: runtime.descendantCounts(),
+      }));
+      return value;
+    });
+    assert.strictEqual(invalid.value, value);
+    assert.equal(invalid.telemetry, "invalid");
+
+    const observations = encodeObservationEvidence(wasm, route, [{ status: "done" }]);
+    assert.deepEqual(JSON.parse(runtime.evidence(observations)).sites, {});
+    assert.throws(() => withRuntimeDescendant(runtime, { ...route, test: "other" }, () => value), /different observation route/);
+
+    const error = new Error("application failure");
+    assert.throws(() => withRuntimeDescendant(runtime, route, () => { throw error; }), (caught) => caught === error);
+    await assert.rejects(withRuntimeDescendant(runtime, route, async () => { throw error; }), (caught) => caught === error);
+  } finally {
+    runtime.free();
+  }
+});
+
+test("An unbounded switch keeps its legacy multi-route observation capture", () => {
+  const output = mkdtempSync(join(tmpdir(), "tenkei-unbounded-capture-"));
+  const destination = join(output, "capture.ndjson");
+  const captureEnv = "TENKEI_ORACLE_RUNTIME_FILE";
+  const previous = process.env[captureEnv];
+  process.env[captureEnv] = destination;
+  const runtime = createRuntimeMutationSwitch(wasm);
+  const other = { ...route, test: "second" };
+  try {
+    captureRuntimeEvidence(wasm, runtime, route, [{ status: "one" }]);
+    captureRuntimeEvidence(wasm, runtime, other, [{ status: "two" }]);
+    const rows = readFileSync(destination, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    assert.deepEqual(rows.map((entry) => entry.observation.key), [route, other]);
+    assert.throws(() => withRuntimeDescendant(runtime, route, () => undefined), /different observation route/);
+  } finally {
+    runtime.free();
+    if (previous === undefined) delete process.env[captureEnv];
+    else process.env[captureEnv] = previous;
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
+test("Node issues a clocked parent cutoff from a completed process or Worker batch", () => {
+  const output = mkdtempSync(join(tmpdir(), "tenkei-descendant-cut-"));
+  const plan = join(output, "plan.json");
+  const observations = join(output, "observations.ndjson");
+  const active = "todo.scan.stop";
+  const setup = `
+    import assert from "node:assert/strict";
+    import { readFileSync } from "node:fs";
+    import {
+      captureRuntimeDescendantCounts, createRuntimeMutationSwitch, withRuntimeCallBudget, withRuntimeDescendant,
+    } from ${JSON.stringify(new URL("./observation-capture.ts", import.meta.url).href)};
+    import * as wasm from ${JSON.stringify(pathToFileURL(resolve(directory, "tenkei.js")).href)};
+    await wasm.default({ module_or_path: readFileSync(${JSON.stringify(resolve(directory, "tenkei_bg.wasm"))}) });
+  `;
+  const descendant = `${setup}
+    const active = ${JSON.stringify(active)};
+    assert.equal(process.env.TENKEI_ORACLE_ACTIVE_MUTATION, active);
+    for (const name of [
+      "TENKEI_ORACLE_CALL_BUDGET_FILE", "TENKEI_ORACLE_CALL_CUT_FILE", "TENKEI_ORACLE_RUNTIME_FILE",
+      "TENKEI_ORACLE_OBSERVATIONS_FILE", "TENKEI_ORACLE_PROGRESS_PLAN_FILE", "TENKEI_ORACLE_PROGRESS_CUT_FILE",
+    ]) assert.equal(process.env[name], undefined);
+    assert.equal(process.env.TENKEI_ORACLE_RUNTIME_SITES, active);
+
+    const runtime = createRuntimeMutationSwitch(wasm);
+    assert.equal(runtime.choose(active, true, false), false);
+    assert.equal(runtime.choose(active, true, false), false);
+    assert.equal(captureRuntimeDescendantCounts(runtime), true);
+    assert.equal(captureRuntimeDescendantCounts(runtime), false);
+    runtime.free();
+  `;
+
+  try {
+    writeFileSync(plan, JSON.stringify([{ key: route, active_site: active, limit: 2 }]));
+    for (const mode of ["process", "worker"] as const) {
+      const receipt = join(output, `${mode}.json`);
+      const parent = spawnSync(process.execPath, ["--input-type=module", "--eval", `${setup}
+        import { spawnSync } from "node:child_process";
+        import { once } from "node:events";
+        import { Worker } from "node:worker_threads";
+
+        const route = ${JSON.stringify(route)};
+        const descendant = ${JSON.stringify(descendant)};
+        const runtime = createRuntimeMutationSwitch(wasm);
+        process.env.TENKEI_ORACLE_ACTIVE_MUTATION = "different-selector";
+        const launchProcess = (env) => {
+          const child = spawnSync(process.execPath, ["--input-type=module", "--eval", descendant], {
+            env, encoding: "utf8", timeout: 5000,
+          });
+          assert.ifError(child.error);
+          assert.equal(child.status, 0, child.stderr);
+        };
+        const launchWorker = async (env) => {
+          const worker = new Worker(new URL("data:text/javascript," + encodeURIComponent(descendant)), { env });
+          const [status] = await once(worker, "exit");
+          assert.equal(status, 0);
+        };
+        const launch = ${JSON.stringify(mode)} === "process" ? launchProcess : launchWorker;
+        await withRuntimeCallBudget(runtime, route, () => {
+          process.env.TENKEI_ORACLE_CALL_CUT_FILE += ".different";
+          runtime.choose("visit", true, true);
+          return withRuntimeDescendant(runtime, route, launch);
+        });
+        throw new Error("Expected parent cutoff");
+      `], {
+        env: {
+          ...process.env,
+          TENKEI_ORACLE_ACTIVE_MUTATION: active,
+          TENKEI_ORACLE_RUNTIME_SITES: active,
+          TENKEI_ORACLE_CALL_BUDGET_FILE: plan,
+          TENKEI_ORACLE_CALL_CUT_FILE: receipt,
+          TENKEI_ORACLE_RUNTIME_FILE: observations,
+          TENKEI_ORACLE_OBSERVATIONS_FILE: observations,
+          TENKEI_ORACLE_PROGRESS_PLAN_FILE: observations,
+          TENKEI_ORACLE_PROGRESS_CUT_FILE: observations,
+        },
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+      assert.ifError(parent.error);
+      assert.equal(parent.status, 87, parent.stderr);
+      assert.deepEqual(JSON.parse(readFileSync(receipt, "utf8")), {
+        pid: parent.pid,
+        cut: { key: route, active_site: active, limit: 2, evaluations: 3, selected_infections: 1 },
+        clocked: true,
+      });
+      assert.throws(() => readFileSync(receipt + ".different"), { code: "ENOENT" });
+    }
+    assert.throws(() => readFileSync(observations), { code: "ENOENT" });
   } finally {
     rmSync(output, { recursive: true, force: true });
   }

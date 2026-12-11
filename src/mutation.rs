@@ -1,12 +1,17 @@
 //! Runtime mutation sites with explicitly supplied original and replacement behavior.
 
-use std::{cmp::Ordering, collections::BTreeMap, io};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, btree_map::Entry},
+    io,
+};
 
 use serde::{Deserialize, Serialize};
 
 mod aggregate_work;
 mod call_budget;
 mod classification;
+mod descendant;
 mod progress;
 mod scoped;
 
@@ -22,6 +27,7 @@ pub use classification::{
     RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence, RuntimeRouteDiagnostic,
     RuntimeWorkDiagnostic, RuntimeWorkPolicy, classify_runtime, index_runtime_evidence,
 };
+pub use descendant::{DescendantCounts, DescendantMergeError};
 pub use progress::{
     NO_PROGRESS_IDLE_MS, PROGRESS_CUT_ENV, PROGRESS_CUT_EXIT_CODE, PROGRESS_PLAN_ENV,
     ProcessProgressCut, ProgressCut, ProgressPlan, progress_routes, validates_progress_cut,
@@ -38,6 +44,16 @@ pub struct SiteCount {
     pub evaluations: u64,
     pub infections: u64,
     pub original_true: u64,
+}
+
+impl SiteCount {
+    fn checked_add(self, other: Self) -> Option<Self> {
+        Some(Self {
+            evaluations: self.evaluations.checked_add(other.evaluations)?,
+            infections: self.infections.checked_add(other.infections)?,
+            original_true: self.original_true.checked_add(other.original_true)?,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -90,6 +106,7 @@ pub struct MutationSwitch {
     counts: BTreeMap<String, SiteCount>,
     meter: Option<CallMeter>,
     progress_route: Option<ObservationRoute>,
+    descendant_clocked: bool,
 }
 
 impl MutationSwitch {
@@ -205,14 +222,14 @@ impl MutationSwitch {
             work: None,
             bounded_calls,
             progress_tracking,
-            clocked: false,
+            clocked: self.descendant_clocked,
         }
     }
 
     /// Measure a Boolean decision and return the selected branch value.
     pub fn choose(&mut self, site: &str, original: bool, replacement: bool) -> bool {
         self.try_choose(site, original, replacement)
-            .unwrap_or_else(|cut| stop_on_call_cut(*cut))
+            .unwrap_or_else(|cut| stop_on_call_cut(*cut, self.call_cut_clocked()))
     }
 
     /// Measure a decision, returning the same receipt after the first cut.
@@ -223,18 +240,23 @@ impl MutationSwitch {
         replacement: bool,
     ) -> Result<bool, Box<CallCut>> {
         let infected = original != replacement;
-        if let Some(meter) = &mut self.meter {
-            meter.before_call(site, infected)?;
+        let selected = self.active.as_deref() == Some(site);
+        let entry = self.counts.entry(site.into());
+        let count = match &entry {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(_) => SiteCount::default(),
         }
-        let count = self.counts.entry(site.into()).or_default();
-        count.evaluations += 1;
-        count.infections += u64::from(infected);
-        count.original_true += u64::from(original);
-        Ok(if self.active.as_deref() == Some(site) {
-            replacement
-        } else {
-            original
+        .checked_add(SiteCount {
+            evaluations: 1,
+            infections: u64::from(infected),
+            original_true: u64::from(original),
         })
+        .expect("mutation site counts overflow");
+        if let Some(meter) = &mut self.meter {
+            meter.before_call(selected && infected)?;
+        }
+        entry.and_modify(|entry| *entry = count).or_insert(count);
+        Ok(if selected { replacement } else { original })
     }
 
     /// Compare one ordering and try its boundary or equality counterpart.
@@ -246,7 +268,7 @@ impl MutationSwitch {
         ordering: Option<Ordering>,
     ) -> bool {
         self.try_compare(site, operator, ordering)
-            .unwrap_or_else(|cut| stop_on_call_cut(*cut))
+            .unwrap_or_else(|cut| stop_on_call_cut(*cut, self.call_cut_clocked()))
     }
 
     /// Compare an ordering, returning the receipt when the call is blocked.
@@ -271,9 +293,14 @@ impl MutationSwitch {
     pub fn call_cut(&self) -> Option<&CallCut> {
         self.meter.as_ref().and_then(CallMeter::cut)
     }
+
+    /// Whether descendant work had influenced the meter when its first cutoff occurred.
+    pub fn call_cut_clocked(&self) -> bool {
+        self.meter.as_ref().is_some_and(CallMeter::cut_clocked)
+    }
 }
 
-fn stop_on_call_cut(cut: CallCut) -> ! {
+fn stop_on_call_cut(cut: CallCut, clocked: bool) -> ! {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(path) = std::env::var_os(CALL_CUT_ENV) {
         use std::{fs::File, io::Write};
@@ -285,7 +312,7 @@ fn stop_on_call_cut(cut: CallCut) -> ! {
                 &ProcessCallCut {
                     pid: std::process::id(),
                     cut,
-                    clocked: false,
+                    clocked,
                 },
             )?;
             file.write_all(b"\n")
@@ -295,6 +322,8 @@ fn stop_on_call_cut(cut: CallCut) -> ! {
             Err(error) => panic!("could not record call budget cut: {error}"),
         }
     }
+    #[cfg(target_arch = "wasm32")]
+    let _ = clocked;
     panic!("call budget exceeded at {} evaluations", cut.evaluations);
 }
 

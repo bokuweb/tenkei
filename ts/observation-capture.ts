@@ -1,7 +1,9 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual, types } from "node:util";
 import { isMainThread } from "node:worker_threads";
 
+import { launchRuntimeDescendant, writeDescendantCounts } from "./descendant-capture.ts";
+import type { RuntimeDescendantResult } from "./descendant-capture.ts";
 import type { Json } from "./index.ts";
 import { createMutationSwitch, createTestCallMeter, RUNTIME_CALL_CUT_EXIT_CODE, RuntimeCallCut } from "./mutation.ts";
 import type {
@@ -33,6 +35,8 @@ type RunningTestCalls = RuntimeClock & {
 };
 type RuntimeClockState = RuntimeClock & {
   bindings: MutationBindings;
+  active: string | null;
+  route?: { key: ObservationRoute; descendant: boolean; ambiguous?: boolean };
   testCalls?: RunningTestCalls;
 };
 type RuntimeMutationSwitch = ReturnType<typeof createMutationSwitch> & { [runtimeClock]: RuntimeClockState };
@@ -40,20 +44,58 @@ type RuntimeMutationSwitch = ReturnType<typeof createMutationSwitch> & { [runtim
 const testCallsByBinding = new WeakMap<MutationBindings["TestCallMeter"], Map<string, RunningTestCalls>>();
 
 export function createRuntimeMutationSwitch(bindings: MutationBindings): RuntimeMutationSwitch {
+  const active = process.env.TENKEI_ORACLE_ACTIVE_MUTATION;
   let clocked = false;
   const state: RuntimeClockState = {
     bindings,
+    active: active ?? null,
     get clocked() { return clocked; },
     set clocked(value) {
       clocked = value;
       if (value && state.testCalls) state.testCalls.clocked = true;
     },
   };
-  const runtime = createMutationSwitch(bindings, process.env.TENKEI_ORACLE_ACTIVE_MUTATION, () => {
+  const runtime = createMutationSwitch(bindings, active, () => {
     const clock = state.testCalls ?? state;
     clock.clockedAtCut ??= clock.clocked;
   });
   return { ...runtime, [runtimeClock]: state };
+}
+
+function bindRuntimeRoute(runtime: RuntimeMutationSwitch, key: ObservationRoute, descendant = false): void {
+  const state = runtime[runtimeClock];
+  if (state.route === undefined) {
+    state.route = { key: structuredClone(key), descendant };
+    return;
+  }
+  const different = !isDeepStrictEqual(state.route.key, key);
+  if (((descendant || state.route.descendant) && different) || (descendant && state.route.ambiguous)) {
+    throw new Error("Runtime switch belongs to a different observation route");
+  }
+  state.route.descendant ||= descendant;
+  state.route.ambiguous ||= different;
+}
+
+/** Collect one completed run from a process or Worker created with the supplied environment. */
+export function withRuntimeDescendant<T>(
+  runtime: RuntimeMutationSwitch,
+  key: ObservationRoute,
+  launch: (env: NodeJS.ProcessEnv) => T,
+): T extends Promise<infer Value> ? Promise<RuntimeDescendantResult<Value>> : RuntimeDescendantResult<T>;
+export function withRuntimeDescendant<T>(
+  runtime: RuntimeMutationSwitch,
+  key: ObservationRoute,
+  launch: (env: NodeJS.ProcessEnv) => T | Promise<T>,
+): RuntimeDescendantResult<T> | Promise<RuntimeDescendantResult<T>> {
+  bindRuntimeRoute(runtime, key, true);
+  const state = runtime[runtimeClock];
+  state.clocked = true;
+  return launchRuntimeDescendant(key, state.active, launch, runtime.mergeDescendantCounts);
+}
+
+/** Publish this descendant's completed comparison counts to its launch owner once. */
+export function captureRuntimeDescendantCounts(runtime: RuntimeMutationSwitch): boolean {
+  return writeDescendantCounts(runtime.descendantCounts);
 }
 
 /**
@@ -94,13 +136,15 @@ function attachTestCallBudget(
   current.clocked ||= state.clocked;
 }
 
-/** Run one synchronous route with the budget supplied by the native runner. */
+/** Run one route with the native runner's budget, up to return or native Promise settlement. */
 export function withRuntimeCallBudget<T>(
   runtime: RuntimeMutationSwitch,
   key: ObservationRoute,
   run: () => T,
 ): T {
+  bindRuntimeRoute(runtime, key);
   const planFile = process.env.TENKEI_ORACLE_CALL_BUDGET_FILE;
+  const receiptFile = process.env.TENKEI_ORACLE_CALL_CUT_FILE;
   if (planFile === undefined) {
     runtime.enableCallBudget(key);
   } else {
@@ -113,19 +157,22 @@ export function withRuntimeCallBudget<T>(
       attachTestCallBudget(runtime, key, planFile, plan);
     }
   }
-  try {
-    return withRuntimeClockTracking(runtime, run);
-  } catch (error) {
-    const path = process.env.TENKEI_ORACLE_CALL_CUT_FILE;
-    if (!(error instanceof RuntimeCallCut) || path === undefined) throw error;
+  const recordFailure = (error: unknown): never => {
+    if (!(error instanceof RuntimeCallCut) || receiptFile === undefined) throw error;
     const state = runtime[runtimeClock];
     const receipt = {
       pid: process.pid,
       cut: error.receipt,
-      ...((state.testCalls ?? state).clockedAtCut ? { clocked: true } : {}),
+      ...(error.clocked || (state.testCalls ?? state).clockedAtCut ? { clocked: true } : {}),
     };
-    writeFileSync(path, JSON.stringify(receipt) + "\n", { flag: "wx", encoding: "utf8" });
+    writeFileSync(receiptFile, JSON.stringify(receipt) + "\n", { flag: "wx", encoding: "utf8" });
     process.exit(RUNTIME_CALL_CUT_EXIT_CODE);
+  };
+  try {
+    const result = withRuntimeClockTracking(runtime, run);
+    return types.isPromise(result) ? result.catch(recordFailure) as T : result;
+  } catch (error) {
+    return recordFailure(error);
   }
 }
 
@@ -139,6 +186,7 @@ export function captureRuntimeEvidence(
 ): void {
   const destination = process.env.TENKEI_ORACLE_RUNTIME_FILE;
   if (destination === undefined) return;
+  bindRuntimeRoute(runtime, key);
   const observation = encodeObservationEvidence(bindings, key, observations);
   const evidence = runtime.evidence(observation, work, runtime[runtimeClock].clocked);
   appendFileSync(destination, evidence + "\n", "utf8");
@@ -157,6 +205,7 @@ export async function captureRuntimeProgress<T extends readonly Json[]>(
   key: ObservationRoute,
   observe: () => T | PromiseLike<T>,
 ): Promise<T> {
+  bindRuntimeRoute(runtime, key);
   if (isMainThread) runtime.enableProgressTracking(key);
   const planFile = isMainThread ? process.env.TENKEI_ORACLE_PROGRESS_PLAN_FILE : undefined;
   const receiptFile = process.env.TENKEI_ORACLE_PROGRESS_CUT_FILE;

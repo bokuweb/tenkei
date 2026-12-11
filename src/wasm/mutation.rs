@@ -4,7 +4,7 @@ use wasm_bindgen::prelude::*;
 use crate::evidence::{ObservationEvidence, ObservationRoute};
 use crate::mutation::{
     AggregateWork as CoreAggregateWork, CallBudget, CallCut, CallCutJudgment, CallPlan, Comparison,
-    MutationSwitch as CoreSwitch, RuntimeEvidence, RuntimeWorkPolicy,
+    DescendantMergeError, MutationSwitch as CoreSwitch, RuntimeEvidence, RuntimeWorkPolicy,
     TestCallMeter as CoreTestCallMeter, call_budgets, classify_runtime, index_runtime_evidence,
     runtime_route_work,
 };
@@ -76,12 +76,12 @@ impl MutationSwitch {
         clocked: Option<bool>,
     ) -> Result<String, JsValue> {
         if let Some(cut) = self.0.call_cut() {
-            return throw_call_cut(cut);
+            return throw_call_cut(cut, self.0.call_cut_clocked());
         }
         let observation: ObservationEvidence =
             serde_json::from_str(observation).map_err(JsError::from)?;
         let mut evidence = self.0.evidence(observation);
-        evidence.clocked = clocked.unwrap_or_default();
+        evidence.clocked |= clocked.unwrap_or_default();
         evidence.work = work
             .as_deref()
             .map(serde_json::from_str::<RuntimeWorkPolicy>)
@@ -99,7 +99,8 @@ impl MutationSwitch {
         original: bool,
         replacement: bool,
     ) -> Result<bool, JsValue> {
-        comparison_result(self.0.try_choose(site, original, replacement))
+        let result = self.0.try_choose(site, original, replacement);
+        comparison_result(result, &self.0)
     }
 
     #[wasm_bindgen(js_name = compareNumbers)]
@@ -119,22 +120,48 @@ impl MutationSwitch {
             "!=" => Comparison::NotEqual,
             _ => return Err(JsError::new("Unknown mutation comparison operator").into()),
         };
-        comparison_result(self.0.try_compare(site, operator, left.partial_cmp(&right)))
+        let result = self.0.try_compare(site, operator, left.partial_cmp(&right));
+        comparison_result(result, &self.0)
     }
 
     pub fn count(&self, site: &str) -> Result<String, JsError> {
         Ok(serde_json::to_string(&self.0.count(site))?)
     }
-}
 
-fn comparison_result(result: Result<bool, Box<CallCut>>) -> Result<bool, JsValue> {
-    match result {
-        Ok(value) => Ok(value),
-        Err(cut) => throw_call_cut(&cut),
+    #[wasm_bindgen(js_name = descendantCounts)]
+    pub fn descendant_counts(&self) -> Result<String, JsValue> {
+        if let Some(cut) = self.0.call_cut() {
+            return throw_call_cut(cut, self.0.call_cut_clocked());
+        }
+        Ok(serde_json::to_string(&self.0.descendant_counts()).map_err(JsError::from)?)
+    }
+
+    #[wasm_bindgen(js_name = mergeDescendantCounts)]
+    pub fn merge_descendant_counts(&mut self, batch: &str) -> Result<(), JsValue> {
+        let batch = serde_json::from_str(batch).map_err(JsError::from)?;
+        match self.0.try_merge_descendant_counts(batch) {
+            Ok(()) => Ok(()),
+            Err(DescendantMergeError::Invalid(error)) => {
+                Err(JsError::new(&error.to_string()).into())
+            }
+            Err(DescendantMergeError::CallCut(cut)) => {
+                throw_call_cut(&cut, self.0.call_cut_clocked())
+            }
+        }
     }
 }
 
-fn throw_call_cut<T>(cut: &CallCut) -> Result<T, JsValue> {
+fn comparison_result(
+    result: Result<bool, Box<CallCut>>,
+    switch: &CoreSwitch,
+) -> Result<bool, JsValue> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(cut) => throw_call_cut(&cut, switch.call_cut_clocked()),
+    }
+}
+
+fn throw_call_cut<T>(cut: &CallCut, clocked: bool) -> Result<T, JsValue> {
     let encoded = serde_json::to_string(cut).map_err(JsError::from)?;
     let error = js_sys::Error::new("Runtime comparison budget exceeded");
     error.set_name("RuntimeCallCut");
@@ -143,6 +170,9 @@ fn throw_call_cut<T>(cut: &CallCut) -> Result<T, JsValue> {
         &JsValue::from_str("receiptJson"),
         &JsValue::from_str(&encoded),
     )?;
+    if clocked {
+        js_sys::Reflect::set(&error, &JsValue::from_str("clocked"), &JsValue::TRUE)?;
+    }
     Err(error.into())
 }
 

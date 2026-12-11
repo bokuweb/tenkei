@@ -60,6 +60,29 @@ campaign_driver="$CARGO_TARGET_DIR/debug/examples/campaign"
   "$binary" --runtime > "$scratch/runtime-rust.json"
 "$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-wasm" -- \
   node examples/todo-runtime.ts "$wasm_dir" > "$scratch/runtime-wasm.json"
+for descendant in child-process worker; do
+  "$replay_cli" runtime-gap --site todo.duplicate.skip --output "$scratch/runtime-$descendant" -- \
+    node examples/todo-runtime.ts "$wasm_dir" "--$descendant" > "$scratch/runtime-$descendant.json"
+done
+node --input-type=module - "$scratch" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const scratch = process.argv[2];
+const read = (directory, file) => JSON.parse(readFileSync(`${scratch}/runtime-${directory}/${file}`, "utf8"));
+for (const mode of ["child-process", "worker"]) {
+  for (const run of ["clean", "clean-repeat", "mutant-1"]) {
+    const local = read("wasm", `${run}/runtime.ndjson`);
+    const { clocked, ...merged } = read(mode, `${run}/runtime.ndjson`);
+    assert.equal(clocked, true);
+    assert.deepEqual(merged, local);
+  }
+  const remote = read(mode, "report.json");
+  assert.equal(remote.verdict, "passed");
+  assert.deepEqual(remote.mutants, read("wasm", "report.json").mutants);
+}
+console.log("Todo child process and Worker mutations produce the same observations and route counts.");
+JS
 "$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-call-wasm" -- \
   node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap > "$scratch/runtime-call-wasm.json"
 "$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-clock-after" -- \

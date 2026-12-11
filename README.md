@@ -571,7 +571,7 @@ node examples/todo-call-budget.ts target/tenkei-wasm --test-scope
 
 このモードは、最初の再生で観測値を照合し、経路の証跡を出力します。選んだ変異は最初の経路で作用し、再試行のカーソルを止めます。再試行で合計回数が上限を超えると、その経路の ID とテスト全体の回数を `cut` に出力します。
 
-Node.js のテストを Rust のランナーから実行する場合は、`withRuntimeCallBudget` に同じ再現経路を渡します。ランナーが上限を渡し、打ち切り証跡を検証します。
+Node.js のテストを Rust のランナーから実行する場合は、`withRuntimeCallBudget` に同じ再現経路を渡します。同期コールバックと、`async` コールバックが返す Promise を扱えます。ランナーが上限を渡し、打ち切り証跡を検証します。
 
 ```sh
 cargo build --locked --bin tenkei
@@ -596,6 +596,23 @@ Todo の例は、同じ履歴で時計を読む位置だけを変えられます
 アプリのコードが子プロセスや `Worker` を起動すると、起動した経路と、その Node.js の実行環境で後から始まる経路に `clocked: true` を記録します。モジュールを読み込む間の起動も含みます。Todo の例に `--runtime-gap native-setup` を渡すと、子プロセスから ITF を読み込みます。変異は比較回数の上限で止まり、`clocked_baseline` が残ります。
 
 時計 API の参照をアプリが保存する前に Node.js のアダプターを読み込みます。低レベルの Wasm API やネイティブ Rust で比較回数上限を使う場合は、呼び出し側が時計や外部 I/O に依存しない経路を選びます。 [Todo の打ち切り例](examples/todo-call-budget.ts) · [Node.js の async hooks](https://nodejs.org/api/async_hooks.html)
+
+### 子プロセスや Worker の比較を親の経路に記録する
+
+Node.js の親側で `withRuntimeDescendant(runtime, key, launch)` を使い、コールバックに渡された `env` を子プロセスや `Worker` の起動オプションに設定します。子側で通常どおり変異スイッチを使い、処理の最後に `captureRuntimeDescendantCounts(runtime)` を呼びます。親は子から戻った処理結果を期待値と照合し、比較回数と変異の作用を親の観測証跡に記録できます。
+
+```sh
+cargo build --locked --bin tenkei
+./scripts/build-wasm.sh
+target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-child-gap -- \
+  node examples/todo-runtime.ts target/tenkei-wasm --child-process
+target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-worker-gap -- \
+  node examples/todo-runtime.ts target/tenkei-wasm --worker
+```
+
+どちらも同じ Quint ITF を子側で再生します。親側の `mutant-1/runtime.ndjson` に集計した比較回数と `clocked: true` が残り、`report.json` の `evidence` で重複した Todo を追加したチェックポイントを確認できます。 [Todo の子プロセスと Worker の例](examples/todo-runtime.ts)
+
+集計結果の `telemetry` は、正常に取り込めた場合に `captured`、証跡がない場合に `missing`、証跡が不正な場合に `invalid` になります。実行結果は `value` で受け取ります。起動ごとに個別の証跡を使います。同期コールバックが戻るか、コールバックの Promise が成功した時点で集計します。`withRuntimeCallBudget` を使う経路では、取り込んだ回数が上限を超えると親の経路に時計依存の打ち切り証跡を残します。子の実行中も、テスト全体にランナーの `--timeout-ms` が適用されます。
 
 ### 複数の法則の比較回数を合算する
 
