@@ -116,7 +116,7 @@ npm run oracle:replay -- -t "Quint lifecycle"
 npm run oracle:gaps
 ```
 
-Gap レポートは `target/oracle-gaps` に出力されます。[Vitest 設定](examples/vitest.oracle.config.ts) は Todo の Oracle だけを対象にします。互換経路と Rust ネイティブ側の対応範囲は [TanStack Oracles の対応表](docs/tanstack-compatibility.md) を参照してください。
+Gap レポートは `target/oracle-gaps` に出力されます。[Vitest 設定](vitest.oracle.config.ts) は Todo の Oracle だけを対象にします。互換経路と Rust ネイティブ側の対応範囲は [TanStack Oracles の対応表](docs/tanstack-compatibility.md) を参照してください。
 
 ## ブラウザーで Todo の照合を実行する
 
