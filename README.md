@@ -392,7 +392,7 @@ cargo run --locked -- gap --file src/itf.rs --only src/itf.rs:M1 --output target
 cargo run --locked -- gap --file src/itf.rs --sample 5 --sample-seed 7 --output target/gap-sample
 ```
 
-`--sample` は候補を絞った後で、ソースファイルごとに指定件数まで選びます。同じ候補一覧と `--sample-seed` からは同じサンプルを選びます。`--seed` はテストキャンペーンに渡すシードで、既定の環境変数は `ORACLE_SEED` です。`--env-prefix` で接頭辞を変更できます。`candidate_inventory` の `total`、`selected`、`partial` で検査範囲を確認できます。候補を絞る実行は通常の `--file` または `--manifest --law` で使えます。
+`--sample` は候補を絞った後で、ソースファイルごとに指定件数まで選びます。同じ候補一覧と `--sample-seed` からは同じサンプルを選びます。`--seed` はテストキャンペーンに渡すシードで、既定の環境変数は `ORACLE_SEED` です。`--env-prefix` で接頭辞を変更できます。`candidate_inventory` の `total`、`selected`、`partial` で検査範囲を確認できます。候補を絞る実行は通常の `--file` または `--manifest --law` で使い、選んだ候補を毎回実行します。
 
 ```sh
 cargo run --locked -- gap --file src/itf.rs --diff-base HEAD --output target/gap-changes
