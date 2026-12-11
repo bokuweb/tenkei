@@ -10,6 +10,7 @@ use std::{
     error::Error,
     fs,
     io::{self, BufRead},
+    num::NonZeroU64,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -22,6 +23,26 @@ use tenkei::{
     registry::Registry,
 };
 
+#[derive(Default, Serialize)]
+struct Timeouts {
+    build_ms: Option<NonZeroU64>,
+    test_ms: Option<NonZeroU64>,
+}
+
+impl Timeouts {
+    fn apply(&self, command: &mut Command) {
+        for (flag, milliseconds) in [
+            ("--build-timeout", self.build_ms),
+            ("--timeout", self.test_ms),
+        ] {
+            if let Some(milliseconds) = milliseconds {
+                let ms = milliseconds.get();
+                command.arg(format!("{flag}={}.{:03}", ms / 1000, ms % 1000));
+            }
+        }
+    }
+}
+
 struct Options {
     output: PathBuf,
     ownership: Ownership,
@@ -29,6 +50,7 @@ struct Options {
     law_baseline: Option<law_baseline::Inputs>,
     cache: Option<PathBuf>,
     gaps_of: Option<PathBuf>,
+    timeouts: Timeouts,
     cache_inputs: Vec<PathBuf>,
     audit_reuse: bool,
     require_reproducible: bool,
@@ -49,6 +71,7 @@ impl Options {
         let mut discover_laws = false;
         let mut cache = None;
         let mut gaps_of = None;
+        let mut timeouts = Timeouts::default();
         let mut cache_inputs = Vec::new();
         let mut audit_reuse = false;
         let mut require_reproducible = false;
@@ -93,6 +116,16 @@ impl Options {
                 }
                 "--gaps-of" if gaps_of.is_none() && !value.is_empty() => {
                     gaps_of = Some(PathBuf::from(value));
+                }
+                "--build-timeout-ms" if timeouts.build_ms.is_none() => {
+                    timeouts.build_ms = Some(value.parse().map_err(
+                        |_| "--build-timeout-ms expects a positive integer in milliseconds",
+                    )?);
+                }
+                "--test-timeout-ms" if timeouts.test_ms.is_none() => {
+                    timeouts.test_ms = Some(value.parse().map_err(
+                        |_| "--test-timeout-ms expects a positive integer in milliseconds",
+                    )?);
                 }
                 "--cache" if cache.is_none() && !value.is_empty() => {
                     cache = Some(PathBuf::from(value));
@@ -211,6 +244,7 @@ impl Options {
             law_baseline,
             cache,
             gaps_of,
+            timeouts,
             cache_inputs,
             audit_reuse,
             require_reproducible,
@@ -816,6 +850,7 @@ fn run_with_target(
         return Ok(Report::empty(output.to_owned(), law));
     }
     let mut cargo = mutants_command(options);
+    options.timeouts.apply(&mut cargo);
     cargo
         // Keep baseline witnesses visible even when libtest reports success.
         // The same evidence supports either policy when the run is cached.
