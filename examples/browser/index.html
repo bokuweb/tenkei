@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Todo Oracle</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Todo Oracle</h1>
+      <p>Quint が出力した期待値を、ブラウザー内の Wasm で Todo の実行結果と照合します。</p>
+    </header>
+
+    <section aria-label="実行結果">
+      <code>todo.unique_ids</code>
+      <output id="result" data-state="loading" aria-live="polite">Wasm と履歴を読み込み中</output>
+      <div class="controls">
+        <button id="normal" type="button" disabled>正常な実装で実行</button>
+        <button id="fault" type="button" disabled>重複を許す実装で実行</button>
+      </div>
+    </section>
+
+    <table>
+      <caption>操作履歴</caption>
+      <thead>
+        <tr><th scope="col">手順</th><th scope="col">操作</th><th scope="col">期待</th><th scope="col">観測</th></tr>
+      </thead>
+      <tbody id="observations"></tbody>
+    </table>
+  </main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
