@@ -198,3 +198,63 @@ impl ReplayGuard {
         Ok(completion.verdict)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::campaign::{Checkpoint, Observation, Witness};
+    use serde_json::json;
+
+    #[test]
+    fn completion_binds_command_contents_even_when_route_and_count_match() {
+        let history = History {
+            id: "sample".into(),
+            seed: Some(3),
+            commands: vec![json!({"operation": "before"})],
+        };
+        let mut request = Request {
+            test: "qualified::adapter".into(),
+            selection: HistorySelection::Reduced,
+            artifact: ReplayArtifact {
+                law: "sample.law".into(),
+                witness: Witness {
+                    checkpoint: "done".into(),
+                    path: "".into(),
+                },
+                original: history.clone(),
+                reduced: history,
+                shrink_attempts: 0,
+            },
+        };
+        let scratch = tempfile::tempdir().unwrap();
+        let completions = completions_path(&scratch.path().join("request.json"));
+        let guard = ReplayGuard {
+            request: serde_json::from_value(serde_json::to_value(&request).unwrap()).unwrap(),
+            completions: completions.clone(),
+        };
+        let result = guard
+            .evaluate(
+                &|_| {
+                    Ok(Some(vec![Checkpoint {
+                        step: 0,
+                        name: "done".into(),
+                        expected: json!(true),
+                    }]))
+                },
+                &|| {
+                    Ok(|_: &Value| {
+                        Ok(Observation {
+                            value: json!(true),
+                            reached: Default::default(),
+                        })
+                    })
+                },
+            )
+            .unwrap();
+        assert_eq!(result, Verdict::Passed);
+        let completion = serde_json::from_reader(File::open(completions).unwrap()).unwrap();
+        assert!(request.matches(&completion).unwrap());
+        request.artifact.reduced.commands[0] = json!({"operation": "after"});
+        assert!(!request.matches(&completion).unwrap());
+    }
+}
