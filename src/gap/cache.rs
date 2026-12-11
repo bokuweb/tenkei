@@ -142,7 +142,12 @@ pub(super) fn input_digest(
     frame(&mut digest, cwd.as_os_str().as_encoded_bytes());
     frame(
         &mut digest,
-        &serde_json::to_vec(&(&options.timeouts, &options.features, &options.package))?,
+        &serde_json::to_vec(&(
+            &options.timeouts,
+            &options.features,
+            &options.package,
+            &options.campaign_seed,
+        ))?,
     );
     if !options.mutant_cache {
         frame(

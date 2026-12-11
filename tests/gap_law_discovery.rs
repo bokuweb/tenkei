@@ -414,6 +414,11 @@ rustflags = ["--cfg", "from_cargo_config"]
     println!("cargo::rustc-check-cfg=cfg(from_cargo_config)");
     println!("cargo::rustc-check-cfg=cfg(from_build_script)");
     println!("cargo::rustc-cfg=from_build_script");
+    println!("cargo::rustc-check-cfg=cfg(from_fixture_seed)");
+    println!("cargo::rerun-if-env-changed=FIXTURE_SEED");
+    if std::env::var("FIXTURE_SEED").as_deref() == Ok("-7") {
+        println!("cargo::rustc-cfg=from_fixture_seed");
+    }
 }
 "#,
     )
@@ -428,7 +433,7 @@ mod inactive_missing_file;
 #[cfg_attr(from_build_script, cfg_attr(from_cargo_config, path = "support/registrations.rs"))]
 mod r#type;
 
-#[cfg(all(feature = "nested", not(feature = "primary")))]
+#[cfg(all(feature = "nested", not(feature = "primary"), from_fixture_seed))]
 #[cfg_attr(test, path = "support/nested.rs")]
 mod alternate;
 
@@ -510,7 +515,15 @@ tenkei::oracle_test! {
         ),
         (
             "nested-gap",
-            &["--no-default-features", "--features", "nested"][..],
+            &[
+                "--no-default-features",
+                "--features",
+                "nested",
+                "--seed",
+                "-7",
+                "--env-prefix",
+                "FIXTURE",
+            ][..],
             vec![
                 ("demo.alternate", "alternate::updated"),
                 ("demo.receive", "harness::incoming"),
@@ -522,6 +535,7 @@ tenkei::oracle_test! {
             .args(["gap", "--discover-laws", "--output", report_dir])
             .args(flags)
             .env_remove("CARGO_TARGET_DIR")
+            .env_remove("FIXTURE_SEED")
             .env("CARGO_NET_OFFLINE", "true")
             .current_dir(root)
             .output()

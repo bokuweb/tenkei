@@ -12,7 +12,7 @@ use syn::{
     punctuated::Punctuated,
 };
 
-use super::{CargoFeatures, Failure, TestTarget};
+use super::{Failure, Options, TestTarget};
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct CfgOption {
@@ -93,11 +93,7 @@ pub(super) struct ActiveAttributes {
 pub(super) struct TargetCfg(BTreeSet<CfgOption>);
 
 impl TargetCfg {
-    pub fn load(
-        target: &TestTarget,
-        features: &CargoFeatures,
-        workspace_scope: bool,
-    ) -> Result<Option<Self>, Failure> {
+    pub fn load(target: &TestTarget, options: &Options) -> Result<Option<Self>, Failure> {
         let mut cargo = Command::new("cargo");
         cargo
             .args(["rustc", "--locked", "--profile", "test", "--color", "never"])
@@ -112,7 +108,8 @@ impl TargetCfg {
                 format!("library of package {:?}", target.package)
             }
         };
-        features.apply(&mut cargo);
+        options.features.apply(&mut cargo);
+        options.campaign_seed.apply(&mut cargo);
         let output = cargo
             .args(["--", "--print", "cfg"])
             .stdin(Stdio::null())
@@ -137,7 +134,7 @@ impl TargetCfg {
             {
                 return Ok(None);
             }
-            let hint = if workspace_scope && stderr.contains("this feature:") {
+            let hint = if options.package.is_none() && stderr.contains("this feature:") {
                 "\nuse --package <Cargo name> to select the law package that supplies the feature"
             } else {
                 ""

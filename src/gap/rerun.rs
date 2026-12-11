@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use super::{
     Baseline, CargoFeatures, Finding, Mutant, MutantStatus, Options, Position, Report,
     ResolvedOwnership, RunSelection, Status, cache::publish, create_output, discover, print_report,
-    read_json, run_fresh,
+    read_json, run_fresh, selection::Inventory,
 };
 
 type Failure = Box<dyn Error>;
@@ -129,13 +129,17 @@ impl Sources {
             .ok_or_else(|| format!("cannot locate source for mutant {:?}", mutant.name).into())
     }
 
+    pub(super) fn candidate_key(&self, mutant: &Mutant) -> Result<String, Failure> {
+        anchor_key(mutant, &self.digest(mutant)?)
+    }
+
     fn anchors<'a>(
         &self,
         mutants: impl IntoIterator<Item = &'a Mutant>,
     ) -> Result<BTreeMap<String, Vec<&'a Mutant>>, Failure> {
         let mut anchors = BTreeMap::<_, Vec<_>>::new();
         for mutant in mutants {
-            let key = anchor_key(mutant, &self.digest(mutant)?)?;
+            let key = self.candidate_key(mutant)?;
             anchors.entry(key).or_default().push(mutant);
         }
         Ok(anchors)
@@ -436,18 +440,25 @@ pub(super) fn run(
     options: &Options,
     ownership: &ResolvedOwnership,
     sources: &Sources,
-    previous: &Path,
 ) -> Result<i32, Failure> {
-    let previous = previous
-        .canonicalize()
-        .map_err(|error| format!("locate --gaps-of directory {}: {error}", previous.display()))?;
-    let selection = Selection::read(&previous, options, sources)?;
-    let candidates = if selection.gaps.is_empty() {
-        BTreeSet::new()
-    } else {
-        discover(options, ownership)?.owned
-    };
-    let selected = selection.current(&candidates, sources)?;
+    let previous =
+        if let Some(path) = &options.gaps_of {
+            Some(path.canonicalize().map_err(|error| {
+                format!("locate --gaps-of directory {}: {error}", path.display())
+            })?)
+        } else {
+            None
+        };
+    let prior = previous
+        .as_ref()
+        .map(|path| Selection::read(path, options, sources))
+        .transpose()?;
+    let candidates = discover(options, ownership)?.owned;
+    let inventory = Inventory::new(&candidates, sources)?;
+    let prior = prior
+        .map(|selection| selection.current(&candidates, sources))
+        .transpose()?;
+    let selected = inventory.select(&options.selection, prior)?;
     sources.ensure_current()?;
     let output = create_output(&options.output)?;
     let mut report = run_fresh(
@@ -461,7 +472,8 @@ pub(super) fn run(
     )?;
     ownership.ensure_current()?;
     sources.ensure_current()?;
-    report.rerun_of = Some(previous);
+    report.rerun_of = previous;
+    report.candidate_inventory = Some(inventory.report(Some(&selected), &options.selection));
     finish_with_inventory(options, &output, report, Some(sources), Some(&candidates))
 }
 
@@ -484,6 +496,16 @@ fn finish_with_inventory(
     report.apply_route_policy(options);
     report.rerun_selection = sources
         .and_then(|sources| Selection::from_report(&report, options, sources, inventory).ok());
+    if report.candidate_inventory.is_none()
+        && report.rerun_selection.is_some()
+        && let Some(sources) = sources
+        && let Ok(inventory) = Inventory::new(
+            report.findings.iter().map(|finding| &finding.mutant),
+            sources,
+        )
+    {
+        report.candidate_inventory = Some(inventory.report(None, &options.selection));
+    }
     publish(&output.join("report.json"), &report)?;
     print_report(report)
 }

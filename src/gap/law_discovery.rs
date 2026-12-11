@@ -19,7 +19,7 @@ mod cfg;
 use cfg::TargetCfg;
 
 use super::{
-    CargoFeatures,
+    Options,
     law_baseline::{Binding, RegisteredLaw},
     ownership::{ModuleChild, TestTarget, WorkspaceInputs, module_child},
 };
@@ -88,9 +88,9 @@ impl Parse for Registration {
 
 pub(super) fn discover(
     workspace: &mut WorkspaceInputs,
-    features: &CargoFeatures,
-    package: Option<&str>,
+    options: &Options,
 ) -> Result<Vec<RegisteredLaw>, Failure> {
+    let package = options.package.as_deref();
     if let Some(package) = package
         && !workspace.has_package(package)
     {
@@ -103,7 +103,7 @@ pub(super) fn discover(
             continue;
         }
         workspace.include_test(&target.package, target.target.as_deref())?;
-        let Some(cfg) = TargetCfg::load(&target, features, package.is_none())? else {
+        let Some(cfg) = TargetCfg::load(&target, options)? else {
             continue;
         };
         let directory = target

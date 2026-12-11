@@ -4,13 +4,14 @@ mod law_discovery;
 mod mutant_cache;
 mod ownership;
 mod rerun;
+mod selection;
 
 use std::{
     collections::BTreeSet,
     error::Error,
     fs,
     io::{self, BufRead},
-    num::NonZeroU64,
+    num::{NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -19,6 +20,7 @@ use cache::Cache;
 use ownership::{Ownership, ResolvedOwnership};
 use serde::{Deserialize, Serialize};
 use tenkei::{
+    config::Settings,
     evidence::{LawEvidence, RoutedLawEvidence, VIOLATION_PREFIX},
     registry::Registry,
 };
@@ -84,6 +86,35 @@ impl CargoFeatures {
     }
 }
 
+#[derive(Serialize)]
+struct CampaignSeed {
+    name: String,
+    value: Option<i64>,
+}
+
+impl CampaignSeed {
+    fn parse(prefix: Option<&str>, value: Option<&str>) -> Result<Self, Box<dyn Error>> {
+        let settings = Settings::new(prefix.unwrap_or("ORACLE"), None, &[])?;
+        let name = settings.variable_name("SEED");
+        let value = settings
+            .read(|key| {
+                if key == name {
+                    value.map(str::to_owned)
+                } else {
+                    None
+                }
+            })?
+            .campaign_seed();
+        Ok(Self { name, value })
+    }
+
+    fn apply(&self, command: &mut Command) {
+        if let Some(value) = self.value {
+            command.env(&self.name, value.to_string());
+        }
+    }
+}
+
 struct Options {
     output: PathBuf,
     ownership: Ownership,
@@ -91,6 +122,8 @@ struct Options {
     law_baseline: Option<law_baseline::Inputs>,
     cache: Option<PathBuf>,
     gaps_of: Option<PathBuf>,
+    selection: selection::Options,
+    campaign_seed: CampaignSeed,
     timeouts: Timeouts,
     features: CargoFeatures,
     package: Option<String>,
@@ -114,6 +147,11 @@ impl Options {
         let mut discover_laws = false;
         let mut cache = None;
         let mut gaps_of = None;
+        let mut only = Vec::new();
+        let mut sample = None;
+        let mut sample_seed = None;
+        let mut seed = None;
+        let mut env_prefix = None;
         let mut timeouts = Timeouts::default();
         let mut features = CargoFeatures::default();
         let mut package = None;
@@ -170,6 +208,23 @@ impl Options {
                 "--gaps-of" if gaps_of.is_none() && !value.is_empty() => {
                     gaps_of = Some(PathBuf::from(value));
                 }
+                "--only" if !value.trim().is_empty() => only.push(value.clone()),
+                "--sample" if sample.is_none() => {
+                    sample = Some(
+                        value
+                            .parse::<NonZeroUsize>()
+                            .map_err(|_| "--sample expects a positive number per source file")?,
+                    );
+                }
+                "--sample-seed" if sample_seed.is_none() => {
+                    sample_seed = Some(
+                        value
+                            .parse::<u64>()
+                            .map_err(|_| "--sample-seed expects an unsigned integer")?,
+                    );
+                }
+                "--seed" if seed.is_none() => seed = Some(value.as_str()),
+                "--env-prefix" if env_prefix.is_none() => env_prefix = Some(value.as_str()),
                 "--build-timeout-ms" if timeouts.build_ms.is_none() => {
                     timeouts.build_ms = Some(value.parse().map_err(
                         |_| "--build-timeout-ms expects a positive integer in milliseconds",
@@ -252,10 +307,12 @@ impl Options {
                 );
             }
         };
-        if gaps_of.is_some() {
+        let selection = selection::Options::new(only, sample, sample_seed)?;
+        let campaign_seed = CampaignSeed::parse(env_prefix, seed)?;
+        if gaps_of.is_some() || selection.is_active() {
             if law_baseline.is_some() {
                 return Err(
-                    "--gaps-of supports whole-run checks with --file or --manifest and --law"
+                    "--gaps-of, --only and --sample support whole-run checks with --file or --manifest and --law"
                         .into(),
                 );
             }
@@ -266,7 +323,10 @@ impl Options {
                 || audit_sample.is_some()
                 || audit_seed.is_some()
             {
-                return Err("--gaps-of runs fresh and does not accept cache options".into());
+                return Err(
+                    "--gaps-of, --only and --sample run fresh and do not accept cache options"
+                        .into(),
+                );
             }
         }
         if law_baseline.is_some()
@@ -309,6 +369,8 @@ impl Options {
             law_baseline,
             cache,
             gaps_of,
+            selection,
+            campaign_seed,
             timeouts,
             features,
             package,
@@ -440,6 +502,8 @@ enum CacheState {
 #[derive(Serialize)]
 struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
+    candidate_inventory: Option<selection::Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     rerun_of: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     rerun_selection: Option<rerun::Selection>,
@@ -469,6 +533,7 @@ struct Report {
 impl Report {
     fn empty(report_dir: PathBuf, law: Option<String>) -> Self {
         Self {
+            candidate_inventory: None,
             rerun_of: None,
             rerun_selection: None,
             cache: None,
@@ -729,8 +794,8 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         return mutant_cache::run(&options, &resolved);
     }
     let sources = rerun::Sources::capture(&resolved);
-    if let Some(previous) = &options.gaps_of {
-        return rerun::run(&options, &resolved, &sources?, previous);
+    if options.gaps_of.is_some() || options.selection.is_active() {
+        return rerun::run(&options, &resolved, &sources?);
     }
     let sources = sources.ok();
     let cache = Cache::open(&options, &resolved)?;
@@ -823,6 +888,7 @@ fn mutants_command(options: &Options) -> Command {
         .args(["mutants", "--no-config"])
         .stdin(Stdio::null());
     options.features.apply(&mut command);
+    options.campaign_seed.apply(&mut command);
     if let Some(package) = &options.package {
         command.arg(format!("--package={package}"));
     } else if options.mutant_cache {

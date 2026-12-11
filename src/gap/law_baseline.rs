@@ -135,11 +135,7 @@ fn plans(
     let mut laws = match inputs {
         Inputs::Explicit { manifest, bindings } => explicit_laws(manifest, bindings)?,
         Inputs::Discovered { id, file, test } => {
-            let mut laws = super::law_discovery::discover(
-                workspace,
-                &options.features,
-                options.package.as_deref(),
-            )?;
+            let mut laws = super::law_discovery::discover(workspace, options)?;
             laws.retain(|law| {
                 id.as_ref().is_none_or(|id| &law.binding.law == id)
                     && file
