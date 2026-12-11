@@ -23,13 +23,17 @@ export type MutationBindings = {
   };
 };
 
-export type RuntimeCallBudget = {
+type RuntimeCallLimit = {
   key: ObservationRoute;
   active_site: string;
   limit: number;
 };
 
-export type RuntimeCallCutReceipt = RuntimeCallBudget & {
+export type RuntimeCallBudget = RuntimeCallLimit & {
+  baseline?: "clocked" | "unstable";
+};
+
+export type RuntimeCallCutReceipt = RuntimeCallLimit & {
   evaluations: number;
   selected_infections: number;
 };
@@ -52,7 +56,7 @@ function checkRouteNumbers({ route }: ObservationRoute): void {
   if (!Number.isSafeInteger(value)) throw new RangeError("Runtime history numbers must be safe integers");
 }
 
-function checkBudgetNumbers(budget: RuntimeCallBudget): void {
+function checkBudgetNumbers(budget: RuntimeCallLimit): void {
   checkRouteNumbers(budget.key);
   if (!Number.isSafeInteger(budget.limit) || !Number.isSafeInteger(budget.limit + 1)) {
     throw new RangeError("Runtime call budget and its first blocked call must be safe integers");
@@ -185,7 +189,7 @@ export function classifyRuntimeEvidence(
   return diagnostic;
 }
 
-/** Derive live comparison limits from matching clean captures that opted in. */
+/** Derive physical comparison limits for bounded routes from clean captures. */
 export function calibrateRuntimeCallBudgets(
   bindings: { calibrateRuntimeCallBudgets(source: string): string },
   site: string,
@@ -200,15 +204,33 @@ export function calibrateRuntimeCallBudgets(
   return budgets;
 }
 
-/** Verify a live cut receipt against the budgets handed to the active run. */
+/** Verify that a physical cutoff supplies evidence against the selected mutation. */
 export function validateRuntimeCallCut(
   bindings: { validateRuntimeCallCut(source: string): boolean },
   cut: RuntimeCallCutReceipt,
   budgets: readonly RuntimeCallBudget[],
+  clocked?: boolean,
 ): boolean {
+  return bindings.validateRuntimeCallCut(callCutRequest(cut, budgets, clocked));
+}
+
+/** Verify that the receipt matches a physical limit handed to the active run. */
+export function matchRuntimeCallCut(
+  bindings: { matchRuntimeCallCut(source: string): boolean },
+  cut: RuntimeCallCutReceipt,
+  budgets: readonly RuntimeCallBudget[],
+): boolean {
+  return bindings.matchRuntimeCallCut(callCutRequest(cut, budgets));
+}
+
+function callCutRequest(
+  cut: RuntimeCallCutReceipt,
+  budgets: readonly RuntimeCallBudget[],
+  clocked?: boolean,
+): string {
   checkCutNumbers(cut);
   budgets.forEach(checkBudgetNumbers);
-  return bindings.validateRuntimeCallCut(JSON.stringify({ cut, budgets }));
+  return JSON.stringify({ cut, budgets, clocked });
 }
 
 export type RuntimeRouteWork = { key: ObservationRoute; calls: bigint };

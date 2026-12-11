@@ -438,6 +438,9 @@ pub fn early(value: u64, driver: impl FnOnce() -> bool) -> bool {
 pub fn guarded(value: u64, driver: impl FnOnce() -> bool) -> bool {
     if value != 0 { driver() } else { true }
 }
+pub fn spin(value: u64, driver: impl FnOnce() -> bool) -> bool {
+    if value != 0 { driver() } else { true }
+}
 "#,
     );
     write(
@@ -456,14 +459,15 @@ pub fn driver(ticks: u64, result: bool) -> bool {
     result
 }
 
-pub fn check(law: &str, test: &str, run: impl FnOnce() -> bool) {
+pub fn check(law: &str, test: &str, clocked: bool, run: impl FnOnce() -> bool) {
     let mut switch = MutationSwitch::from_environment().unwrap();
     switch.declare("fixture.tick");
     let route = HistoryRoute::FixedHistory { id: "aggregate".into() };
     let key = ObservationRoute { law: law.into(), test: test.into(), route: route.clone() };
     let (observed, switch) = with_bounded_mutation_switch(switch, &key, run).unwrap();
-    switch.evidence(ObservationEvidence::new(key, &[observed.into()]).unwrap())
-        .append_to_capture().unwrap();
+    let mut evidence = switch.evidence(ObservationEvidence::new(key, &[observed.into()]).unwrap());
+    evidence.clocked = clocked;
+    evidence.append_to_capture().unwrap();
     if !observed {
         eprintln!("{}", RoutedLawEvidence {
             test: test.into(), route, kind: EvidenceKind::Behavior,
@@ -506,7 +510,7 @@ pub fn check(law: &str, test: &str, run: impl FnOnce() -> bool) {
     limits: "A fixed synchronous history",
     owns: ["src/lib.rs#{gate}"],
     fn checks_{gate}() {{
-        common::check("aggregate.{owner}.{gate}", "checks_{gate}", || {{
+        common::check("aggregate.{owner}.{gate}", "checks_{gate}", false, || {{
             aggregate_fixture::{gate}(0, || common::driver({ticks}, {result}))
         }});
     }}
@@ -523,13 +527,41 @@ pub fn check(law: &str, test: &str, run: impl FnOnce() -> bool) {
     limits: "A fixed synchronous history",
     owns: ["src/lib.rs#early"],
     fn checks_later() {
-        common::check("aggregate.a.later", "checks_later", || {
+        common::check("aggregate.a.later", "checks_later", false, || {
             aggregate_fixture::early(0, || common::driver(1, false))
         });
     }
 }
 "#,
             );
+        }
+        let cases: &[(&str, bool, &str)] = if owner == "a" {
+            &[
+                ("spin_first", false, "common::driver(30, true)"),
+                ("spin_stalls", true, "loop { common::driver(1, true); }"),
+                ("spin_unreached", false, "false"),
+            ]
+        } else {
+            &[("spin_followup", false, "false")]
+        };
+        for &(test, clocked, body) in cases {
+            use std::fmt::Write;
+            writeln!(
+                &mut source,
+                r#"tenkei::oracle_test! {{
+    id: "aggregate.{owner}.{test}",
+    statement: "The spin gate returns on its fixed history",
+    authority: "The unmutated gate",
+    limits: "A fixed synchronous history",
+    owns: ["src/lib.rs#spin"],
+    fn {test}() {{
+        common::check("aggregate.{owner}.{test}", "{test}", {clocked}, || {{
+            aggregate_fixture::spin(0, || {body})
+        }});
+    }}
+}}"#,
+            )
+            .unwrap();
         }
         write(checkout, &format!("tests/owner_{owner}.rs"), &source);
     }
@@ -544,7 +576,7 @@ tenkei::oracle_test! {
     limits: "A fixed synchronous history",
     owns: ["src/lib.rs#guarded"],
     fn checks_failing() {
-        common::check("aggregate.c.failing", "checks_failing", || {
+        common::check("aggregate.c.failing", "checks_failing", false, || {
             let _ = common::driver(15_000, true);
             let _ = aggregate_fixture::guarded(0, || true);
             false
@@ -673,6 +705,28 @@ tenkei::oracle_test! {
     assert_eq!(guarded["work"]["observed"], 100_002);
     assert!(guarded["work"].get("cut_at").is_none());
     assert_eq!(guarded["exit_code"], 1);
+    let spin = mutation_of("aggregate.a.spin_stalls");
+    assert_eq!(spin["exit_code"], 0);
+    assert!(spin["work"].get("cut_at").is_none());
+    assert_eq!(spin["work"]["observed"], 32);
+    let spin_report = report_of("aggregate.a.spin_stalls");
+    let spin_cut = &spin_report["mutants"][0];
+    assert_eq!(spin_cut["verdict"], "survived");
+    assert_eq!(spin_cut["run"]["exit_code"], 87);
+    assert_eq!(spin_cut["unjudged_call_cut"]["reason"], "clocked_baseline");
+    assert!(spin_cut.get("call_cut").is_none());
+    let unreached = report_of("aggregate.a.spin_unreached");
+    assert!(unreached["mutants"].as_array().unwrap().is_empty());
+    assert_eq!(
+        unreached["skipped_sites"],
+        law("aggregate.a.spin_unreached")["sites"]
+    );
+    let followup = report_of("aggregate.b.spin_followup");
+    assert_eq!(followup["mutants"][0]["verdict"], "caught");
+    assert_eq!(
+        followup["mutants"][0]["evidence"][0]["witness"]["checkpoint"],
+        "decision"
+    );
     let failing = report_of("aggregate.c.failing");
     assert_eq!(failing["verdict"], "baseline_failed");
     assert!(failing["mutants"].as_array().unwrap().is_empty());

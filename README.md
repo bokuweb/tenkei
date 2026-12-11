@@ -550,11 +550,11 @@ target/debug/tenkei cargo-runtime-gap --package tenkei --discover-laws \
 
 ### 比較回数が上限を超えた実行を打ち切る
 
-時計や外部 I/O に依存せず、現在のプロセス内で完結する同期処理は、Rust の `with_bounded_mutation_switch` に再現経路を渡して実行できます。返されたスイッチから、同じ経路の観測を通常どおり記録します。`runtime-gap` と `cargo-runtime-gap` は未変異実行2回で観測と比較回数が一致した経路について、比較回数の100倍と10万回の大きい方を上限にします。 [Todo の法則テスト](tests/todo_laws.rs)
+現在のプロセス内で完結する同期処理は、Rust の `with_bounded_mutation_switch` に再現経路を渡して実行できます。返されたスイッチから、同じ経路の観測を記録します。`runtime-gap` と `cargo-runtime-gap` は、経路ごとに未変異実行で観測した最大比較回数の100倍と10万回の大きい方を上限にします。未変異実行2回の記録が異なったり、時計を使ったりした経路でも、観測した比較回数から上限を設定します。 [Todo の法則テスト](tests/todo_laws.rs)
 
-例えば上限が10万回なら、10万1回目の比較を実行する前にテストプロセスが終了します。起動したプロセス自身の証跡で、同じ経路に選んだ変異で結果が変わった比較が既に記録されていれば `caught` と判定し、`call_cut` に上限と回数を残します。通常の `--timeout-ms` による時間切れは引き続き `timeout` です。
+上限が10万回なら、10万1回目の比較を実行する前にテストプロセスが終了します。未変異実行2回の記録が一致し、いずれの実行にも時計の記録がなく、選んだ変異が経路内の比較結果を変えていれば `caught` と判定します。`call_cut` に上限と回数が残ります。打ち切り証跡が有効でも検出の条件を満たさない場合は `survived` になり、`unjudged_call_cut` に理由と回数が残ります。`--timeout-ms` による時間切れの判定は `timeout` です。
 
-TypeScript では、Wasm のスイッチに `enableCallBudget` で経路を登録します。`calibrateRuntimeCallBudgets` が未変異の記録から上限を決め、上限を超える呼び出しは `RuntimeCallCut` を送出します。`validateRuntimeCallCut` で上限と証跡を照合できます。
+TypeScript では、Wasm のスイッチに `enableCallBudget` で経路を登録します。`calibrateRuntimeCallBudgets` が未変異の記録から上限を決め、上限を超える呼び出しは `RuntimeCallCut` を送出します。`matchRuntimeCallCut` で証跡を上限と照合できます。`validateRuntimeCallCut` は、未変異実行の記録が検出判定に使え、選んだ変異が比較結果を変えたことも確認します。打ち切り前に時計を使ったことをホストで記録した場合は、第4引数に `true` を渡します。
 
 ```sh
 ./scripts/build-wasm.sh
@@ -571,11 +571,19 @@ target/debug/tenkei runtime-gap --site todo.replay.advance --output target/todo-
   node examples/todo-call-budget.ts target/tenkei-wasm --runtime-gap
 ```
 
-Node.js の `withRuntimeCallBudget` と `captureRuntimeProgress` は、実時間の読み取り、実時間タイマーの作成、自分で開始した非同期 I/O のコールバックを経路ごとに追跡します。実行が完了すると、該当する証跡に `clocked: true` を記録します。これらの証跡は比較回数に基づく上限設定と処理量の判定から外れます。観測値の照合と、登録済み経路の無進捗判定には引き続き使えます。
+Node.js の `withRuntimeCallBudget` と `captureRuntimeProgress` は、実時間の読み取り、実時間タイマーの作成、自分で開始した非同期 I/O のコールバックを経路ごとに追跡します。実行が完了すると、該当する証跡に `clocked: true` を記録します。これらの証跡は暴走を止める上限の算定に使い、比較回数を根拠とする変異検出や処理量の判定から外します。観測値の照合と、登録済み経路の無進捗判定には引き続き使えます。
 
 比較回数の計測だけを行う場合は、対象の処理を `withRuntimeClockTracking(runtime, run)` で実行してから `captureRuntimeEvidence` に結果を渡します。経路ごとに新しい変異スイッチを使います。独自の thenable を待つ場合は `async` コールバックを渡します。
 
-Todo の例に `--runtime-gap before-cut` を渡すと、変異がカーソルを止めたとき、打ち切り前に実時刻を読みます。この実行の `report.json` には `clocked_call_cut: true` が残り、判定は `survived`、CLI の終了コードは `1` です。`after-cut` は打ち切り後の `finally` で時刻を読みます。最初の打ち切り時点の証跡で `caught` と判定され、CLI は `0` で終了します。
+Todo の例は、同じ履歴で時計を読む位置だけを変えられます。`--runtime-gap` の後ろにモード名を渡し、出力先には実行ごとに異なるディレクトリを指定します。
+
+| モード | 時計を読む位置 | 判定 |
+| --- | --- | --- |
+| `clean-clock` | 履歴を最後まで再生したあと。カーソルが止まる変異実行は時計を読む前に打ち切られる | `survived`、理由は `clocked_baseline` |
+| `before-cut` | 変異がカーソルを止めた直後 | `survived`、理由は `clocked_execution` |
+| `after-cut` | 変異実行の打ち切り後の `finally` | `caught` |
+
+`survived` の場合、CLI は `1` で終了します。打ち切りの理由は `report.json` の `unjudged_call_cut.reason` で確認できます。未変異の記録が一致しない場合は `unstable_baseline`、変異が比較結果を一度も変えていない場合は `uninfected_execution` です。`caught` の場合、CLI は `0` で終了します。
 
 時計 API の参照をアプリが保存する前に Node.js のアダプターを読み込みます。低レベルの Wasm API やネイティブ Rust で比較回数上限を使う場合は、呼び出し側が時計や外部 I/O に依存しない経路を選びます。 [Todo の打ち切り例](examples/todo-call-budget.ts) · [Node.js の async hooks](https://nodejs.org/api/async_hooks.html)
 
@@ -583,7 +591,7 @@ Todo の例に `--runtime-gap before-cut` を渡すと、変異がカーソル�
 
 `cargo-runtime-gap --discover-laws` では、同じ変異を担当する法則を登録ファイル順に実行します。上限は、担当ファイルごとに未変異実行で観測したテストの最大比較回数を合算し、その10倍と10万回の大きい方です。未変異実行2回の観測と回数が一致した同期経路について、変異実行で完了した比較を合算します。
 
-合計が上限と一致する場合は通常どおり判定します。上限を超え、計測した比較で変異の作用を確認できた場合は、超えたファイルの通常判定を処理量上限による検出に置き換えます。先に検出が成立したファイルがあれば、後続のファイルは実行しません。実時間のタイムアウトは合算の対象外です。
+合計が上限と一致する場合は通常どおり判定します。上限を超え、計測した比較で変異の作用を確認できた場合は、超えたファイルの通常判定を処理量上限による検出に置き換えます。検出が成立すると後続のファイルを実行しません。比較回数で打ち切られた法則が検出条件を満たさない場合、同じファイルの残りの法則を省き、次のファイルを検査します。実時間のタイムアウトは合算の対象外です。
 
 `laws.json` の `mutations[].work` に上限、実測値、超えた登録ファイルが残ります。法則ごとの `report.json` には、該当する場合に `aggregate_cut` または `skipped_sites` が記録されます。
 

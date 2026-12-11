@@ -94,7 +94,8 @@ test("Node route capture carries real clock use into Wasm without changing obser
     assert.equal(clockedAsync.clocked, true);
     assert.ok(rows.every((row) => row.observation.digest === clean.observation.digest));
     assert.equal(calibrateRuntimeCallBudgets(wasm, site, [clean], [clean]).length, 1);
-    assert.deepEqual(calibrateRuntimeCallBudgets(wasm, site, [clockedSync], [clockedSync]), []);
+    const [physical] = calibrateRuntimeCallBudgets(wasm, site, [clockedSync], [clockedSync]);
+    assert.equal(physical?.baseline, "clocked");
   } finally {
     if (previous === undefined) delete process.env[captureEnv];
     else process.env[captureEnv] = previous;

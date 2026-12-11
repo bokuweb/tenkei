@@ -12,6 +12,7 @@ import type { ObservationRoute } from "./observation.ts";
 import {
   RuntimeCallCut,
   calibrateRuntimeCallBudgets,
+  matchRuntimeCallCut,
   classifyRuntimeEvidence,
   createAggregateWork,
   createMutationSwitch,
@@ -165,6 +166,10 @@ test("Wasm blocks the first over-budget comparison and preserves its exact route
   const stableLongRun = structuredClone(first);
   stableLongRun[0].sites[site].evaluations = 1001;
   assert.equal(calibrateRuntimeCallBudgets(wasm, site, stableLongRun, stableLongRun)[0].limit, 100_100);
+  const unstable = calibrateRuntimeCallBudgets(wasm, site, first, stableLongRun);
+  assert.deepEqual(unstable, [{ key, active_site: site, limit: 100_100, baseline: "unstable" }]);
+  const clocked = calibrateRuntimeCallBudgets(wasm, site, first, [{ ...repeat[0], clocked: true }]);
+  assert.deepEqual(clocked, [{ key, active_site: site, limit: 100_000, baseline: "clocked" }]);
   stableLongRun[0].sites[site].evaluations = 100_000_000_000_000;
   assert.throws(() => calibrateRuntimeCallBudgets(wasm, site, stableLongRun, stableLongRun), /safe integers/);
 
@@ -172,7 +177,7 @@ test("Wasm blocks the first over-budget comparison and preserves its exact route
   try {
     assert.throws(() => active.enableCallBudget(key, { ...budget, limit: Number.MAX_SAFE_INTEGER }), /safe integers/);
     assert.throws(() => active.enableCallBudget(key, { ...budget, active_site: "different" }), /match/);
-    active.enableCallBudget(key, budget);
+    active.enableCallBudget(key, clocked[0]);
     assert.equal(active.choose(site, true, false), false);
     for (let index = 1; index < budget.limit; index++) active.choose("visit", false, false);
 
@@ -181,6 +186,10 @@ test("Wasm blocks the first over-budget comparison and preserves its exact route
       assert.ok(error instanceof RuntimeCallCut);
       assert.deepEqual(error.receipt, expected);
       assert.equal(validateRuntimeCallCut(wasm, error.receipt, budgets), true);
+      assert.equal(validateRuntimeCallCut(wasm, error.receipt, budgets, true), false);
+      assert.equal(validateRuntimeCallCut(wasm, error.receipt, clocked), false);
+      assert.equal(matchRuntimeCallCut(wasm, error.receipt, clocked), true);
+      assert.equal(matchRuntimeCallCut(wasm, error.receipt, unstable), false);
       return true;
     };
     assert.throws(() => active.compareNumbers(site, "==", 4, 4), checkCut);
@@ -188,8 +197,10 @@ test("Wasm blocks the first over-budget comparison and preserves its exact route
     assert.throws(() => active.evidence(observation), checkCut);
     assert.deepEqual(active.count(site), { evaluations: 1, infections: 1, original_true: 1 });
     assert.equal(active.count("another"), null);
-    assert.equal(validateRuntimeCallCut(wasm, { ...expected, selected_infections: 0 }, budgets), false);
-    assert.equal(validateRuntimeCallCut(wasm, expected, [{ ...budget, key: { ...key, test: "other" } }]), false);
+    const uninfected = { ...expected, selected_infections: 0 };
+    assert.equal(validateRuntimeCallCut(wasm, uninfected, budgets), false);
+    assert.equal(matchRuntimeCallCut(wasm, uninfected, budgets), true);
+    assert.equal(matchRuntimeCallCut(wasm, expected, [{ ...budget, key: { ...key, test: "other" } }]), false);
     assert.throws(() => validateRuntimeCallCut(wasm, { ...expected, evaluations: Number.MAX_SAFE_INTEGER + 1 }, budgets),
       /safe integers/);
   } finally {

@@ -3,9 +3,9 @@ use wasm_bindgen::prelude::*;
 
 use crate::evidence::{ObservationEvidence, ObservationRoute};
 use crate::mutation::{
-    AggregateWork as CoreAggregateWork, CallBudget, CallCut, Comparison,
+    AggregateWork as CoreAggregateWork, CallBudget, CallCut, CallCutJudgment, Comparison,
     MutationSwitch as CoreSwitch, RuntimeEvidence, RuntimeWorkPolicy, call_budgets,
-    classify_runtime, index_runtime_evidence, runtime_route_work, validates_call_cut,
+    classify_runtime, index_runtime_evidence, judge_call_cut, runtime_route_work,
 };
 
 #[wasm_bindgen]
@@ -139,17 +139,28 @@ pub fn calibrate_runtime_call_budgets(source: &str) -> Result<String, JsError> {
     ))?)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeCallCutRequest {
+    cut: CallCut,
+    budgets: Vec<CallBudget>,
+    #[serde(default)]
+    clocked: bool,
+}
+
 #[wasm_bindgen(js_name = validateRuntimeCallCut)]
 pub fn validate_runtime_call_cut(source: &str) -> Result<bool, JsError> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Request {
-        cut: CallCut,
-        budgets: Vec<CallBudget>,
-    }
+    let request: RuntimeCallCutRequest = serde_json::from_str(source)?;
+    Ok(
+        judge_call_cut(&request.cut, &request.budgets, request.clocked)
+            == Some(CallCutJudgment::Caught),
+    )
+}
 
-    let request: Request = serde_json::from_str(source)?;
-    Ok(validates_call_cut(&request.cut, &request.budgets))
+#[wasm_bindgen(js_name = matchRuntimeCallCut)]
+pub fn match_runtime_call_cut(source: &str) -> Result<bool, JsError> {
+    let request: RuntimeCallCutRequest = serde_json::from_str(source)?;
+    Ok(judge_call_cut(&request.cut, &request.budgets, request.clocked).is_some())
 }
 
 #[derive(Deserialize)]

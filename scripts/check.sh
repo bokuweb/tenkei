@@ -53,6 +53,10 @@ clock_status=0
 "$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-clock-before" -- \
   node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap before-cut > "$scratch/runtime-clock-before.json" || clock_status=$?
 test "$clock_status" -eq 1
+clock_status=0
+"$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-clock-clean" -- \
+  node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap clean-clock > "$scratch/runtime-clock-clean.json" || clock_status=$?
+test "$clock_status" -eq 1
 "$replay_cli" runtime-gap --site todo.toggle.deliver --timeout-ms 5000 --output "$scratch/runtime-progress" -- \
   node examples/todo-progress.ts "$wasm_dir" > "$scratch/runtime-progress.json"
 cmp "$scratch/runtime-rust/report.json" "$scratch/runtime-wasm/report.json"
@@ -62,7 +66,7 @@ done
 node --input-type=module - "$scratch/runtime-rust/report.json" \
   "$scratch/runtime-call-wasm/report.json" "$scratch/runtime-call-wasm-pure.json" \
   "$scratch/runtime-progress/report.json" "$scratch/runtime-clock-before/report.json" \
-  "$scratch/runtime-clock-after/report.json" <<'JS'
+  "$scratch/runtime-clock-after/report.json" "$scratch/runtime-clock-clean" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -89,9 +93,22 @@ assert.equal(clockBefore.verdict, "survived");
 assert.equal(clockBefore.run.exit_code, 87);
 assert.equal(clockBefore.clocked_call_cut, true);
 assert.equal(clockBefore.call_cut, undefined);
+assert.deepEqual(clockBefore.unjudged_call_cut, { reason: "clocked_execution", cut: cutoff });
 const clockAfter = JSON.parse(readFileSync(process.argv[7], "utf8")).mutants[0];
 assert.equal(clockAfter.verdict, "caught");
 assert.deepEqual(clockAfter.call_cut, cutoff);
+const clockCleanDir = process.argv[8];
+const clockClean = JSON.parse(readFileSync(`${clockCleanDir}/report.json`, "utf8")).mutants[0];
+for (const run of ["clean", "clean-repeat"]) {
+  const evidence = JSON.parse(readFileSync(`${clockCleanDir}/${run}/runtime.ndjson`, "utf8"));
+  assert.equal(evidence.clocked, true);
+}
+const clockCleanReceipt = JSON.parse(readFileSync(`${clockCleanDir}/mutant-1/runtime-call-cut.ndjson`, "utf8"));
+assert.equal(clockCleanReceipt.clocked, undefined);
+assert.equal(clockClean.run.exit_code, 87);
+assert.equal(clockClean.verdict, "survived");
+assert.equal(clockClean.call_cut, undefined);
+assert.deepEqual(clockClean.unjudged_call_cut, { reason: "clocked_baseline", cut: cutoff });
 console.log("The native runner and Wasm agree on the Todo replay cutoff and its clock snapshot.");
 const progressReport = JSON.parse(readFileSync(process.argv[5], "utf8"));
 const progress = progressReport.mutants[0];

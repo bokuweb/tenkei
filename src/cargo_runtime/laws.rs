@@ -344,7 +344,7 @@ fn run_mutation(
     let mut infected = false;
     for (file, members) in owners {
         let mut measured: Vec<(usize, MeasuredMutant)> = Vec::new();
-        let mut ended_early = false;
+        let mut stop_after_file = false;
         let mut timed_out = false;
         for index in members {
             let runtime = laws[index]
@@ -353,12 +353,13 @@ fn run_mutation(
                 .expect("scheduled law has a baseline");
             let result = runtime.execute_mutant(&site, || execution_checkout(archived))?;
             timed_out = result.outcome() == Verdict::Timeout;
-            ended_early = result.is_call_cut()
+            stop_after_file = result.is_credited_call_cut()
                 || result.is_progress_cut()
                 || result.is_behavior_catch()
                 || timed_out;
+            let stop_in_file = stop_after_file || result.is_unjudged_call_cut();
             measured.push((index, result));
-            if ended_early {
+            if stop_in_file {
                 break;
             }
         }
@@ -407,7 +408,7 @@ fn run_mutation(
         if caught {
             exit_code = Verdict::Caught.exit();
         }
-        if caught || ended_early {
+        if caught || stop_after_file {
             break;
         }
     }

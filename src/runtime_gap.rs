@@ -13,11 +13,12 @@ use tenkei::{
     evidence::{ObservationRoute, ROUTED_VIOLATION_PREFIX, RoutedLawEvidence},
     mutation::{
         ACTIVE_MUTATION_ENV, CALL_BUDGET_ENV, CALL_CUT_ENV, CALL_CUT_EXIT_CODE, CallBudget,
-        CallCut, PROGRESS_CUT_ENV, PROGRESS_CUT_EXIT_CODE, PROGRESS_PLAN_ENV, ProcessCallCut,
-        ProcessProgressCut, ProgressCut, ProgressPlan, RUNTIME_CAPTURE_ENV, RUNTIME_SITES_ENV,
-        RUNTIME_VIOLATION_EXIT_CODE, RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence,
-        RuntimeRouteDiagnostic, RuntimeRouteWork, call_budgets, classify_runtime, progress_routes,
-        runtime_route_work, validates_call_cut, validates_progress_cut,
+        CallCut, CallCutJudgment, PROGRESS_CUT_ENV, PROGRESS_CUT_EXIT_CODE, PROGRESS_PLAN_ENV,
+        ProcessCallCut, ProcessProgressCut, ProgressCut, ProgressPlan, RUNTIME_CAPTURE_ENV,
+        RUNTIME_SITES_ENV, RUNTIME_VIOLATION_EXIT_CODE, RuntimeClassification, RuntimeDiagnostic,
+        RuntimeEvidence, RuntimeRouteDiagnostic, RuntimeRouteWork, UnjudgedCallCutReason,
+        call_budgets, classify_runtime, judge_call_cut, progress_routes, runtime_route_work,
+        validates_progress_cut,
     },
     process::{self, Completion},
 };
@@ -142,8 +143,19 @@ enum TestCompletion {
 struct Recorded {
     traces: BTreeMap<ObservationRoute, RuntimeEvidence>,
     evidence: BTreeSet<RoutedLawEvidence>,
-    call_cut: Option<ProcessCallCut>,
+    call_cut: Option<VerifiedCallCut>,
     progress_cut: Option<ProgressCut>,
+}
+
+enum VerifiedCallCut {
+    Caught(CallCut),
+    Unjudged(UnjudgedCallCut),
+}
+
+#[derive(Serialize)]
+struct UnjudgedCallCut {
+    reason: UnjudgedCallCutReason,
+    cut: CallCut,
 }
 
 impl Recorded {
@@ -202,6 +214,8 @@ struct MutantReport {
     call_cut: Option<CallCut>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     clocked_call_cut: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unjudged_call_cut: Option<UnjudgedCallCut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     progress_cut: Option<ProgressCut>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -524,9 +538,18 @@ fn execute(
                     if let Some(receipt) = read_cut::<ProcessCallCut>(&logs.join(CALL_CUT))?
                         && receipt.pid == pid
                         && is_pending(&receipt.cut.key, &receipt.cut.active_site)
-                        && validates_call_cut(&receipt.cut, &plans.calls)
+                        && let Some(judgment) =
+                            judge_call_cut(&receipt.cut, &plans.calls, receipt.clocked)
                     {
-                        recorded.call_cut = Some(receipt);
+                        recorded.call_cut = Some(match judgment {
+                            CallCutJudgment::Caught => VerifiedCallCut::Caught(receipt.cut),
+                            CallCutJudgment::Unjudged(reason) => {
+                                VerifiedCallCut::Unjudged(UnjudgedCallCut {
+                                    reason,
+                                    cut: receipt.cut,
+                                })
+                            }
+                        });
                     }
                 }
                 Some(code) if code == i32::from(PROGRESS_CUT_EXIT_CODE) => {
@@ -606,6 +629,7 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
         work_evidence: Vec::new(),
         call_cut: None,
         clocked_call_cut: false,
+        unjudged_call_cut: None,
         progress_cut: None,
         aggregate_cut: None,
     };
@@ -613,15 +637,21 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
         ProcessStatus::Timeout => Verdict::Timeout,
         ProcessStatus::Terminated => Verdict::UnattributedFailure,
         _ if report.run.capture_error.is_some() => Verdict::InvalidCapture,
-        _ if let Some(receipt) = run.recorded.call_cut => {
-            if receipt.clocked {
-                report.clocked_call_cut = true;
-                Verdict::Survived
-            } else {
-                report.call_cut = Some(receipt.cut);
+        _ if let Some(cut) = run.recorded.call_cut => match cut {
+            VerifiedCallCut::Caught(cut) => {
+                report.call_cut = Some(cut);
                 Verdict::Caught
             }
-        }
+            VerifiedCallCut::Unjudged(cut) => {
+                report.clocked_call_cut = matches!(
+                    cut.reason,
+                    UnjudgedCallCutReason::ClockedBaseline
+                        | UnjudgedCallCutReason::ClockedExecution
+                );
+                report.unjudged_call_cut = Some(cut);
+                Verdict::Survived
+            }
+        },
         _ if run.recorded.progress_cut.is_some() => {
             report.progress_cut = run.recorded.progress_cut;
             Verdict::Caught
@@ -984,11 +1014,7 @@ impl PreparedCargo {
         )?;
         self.launched.insert(site.to_owned());
         let counted_work = if terminal_capture(&active.report)
-            || active
-                .recorded
-                .call_cut
-                .as_ref()
-                .is_some_and(|receipt| !receipt.clocked)
+            || active.recorded.call_cut.is_some()
             || active.recorded.progress_cut.is_some()
         {
             runtime_route_work(
@@ -1053,8 +1079,12 @@ impl MeasuredMutant {
         self.report.verdict
     }
 
-    pub(crate) fn is_call_cut(&self) -> bool {
+    pub(crate) fn is_credited_call_cut(&self) -> bool {
         self.report.call_cut.is_some()
+    }
+
+    pub(crate) fn is_unjudged_call_cut(&self) -> bool {
+        self.report.unjudged_call_cut.is_some()
     }
 
     pub(crate) fn is_progress_cut(&self) -> bool {
@@ -1080,6 +1110,7 @@ impl MeasuredMutant {
         self.report.work_evidence.clear();
         self.report.call_cut = None;
         self.report.clocked_call_cut = false;
+        self.report.unjudged_call_cut = None;
         self.report.progress_cut = None;
     }
 
@@ -1373,7 +1404,8 @@ mod tests {
             assert_eq!(prepared.clean_call_max(), 1);
             let mut measured = prepared.execute_mutant("comparison", checkout).unwrap();
             assert_eq!(measured.outcome(), Verdict::Caught);
-            assert!(!measured.is_call_cut());
+            assert!(!measured.is_credited_call_cut());
+            assert!(!measured.is_unjudged_call_cut());
             assert!(measured.infected_work());
             assert_eq!(measured.counted_work()[0].calls, 1);
             if mark_cut {
@@ -1427,15 +1459,28 @@ mod tests {
             .unwrap();
         let value = switch.choose("comparison", true, false);
         if value {
-            switch
-                .evidence(ObservationEvidence::new(key, &[json!(value)]).unwrap())
-                .append_to_capture()
-                .unwrap();
+            if mode == "unstable-baseline"
+                && Path::new(&env::var_os(RUNTIME_CAPTURE_ENV).unwrap())
+                    .parent()
+                    .unwrap()
+                    .ends_with("clean-repeat")
+            {
+                for _ in 0..1000 {
+                    switch.choose("unscheduled", true, true);
+                }
+            }
+            let mut evidence =
+                switch.evidence(ObservationEvidence::new(key, &[json!(value)]).unwrap());
+            evidence.clocked = mode == "clocked-baseline";
+            evidence.append_to_capture().unwrap();
             assert!(env::var_os(CALL_CUT_ENV).is_none());
             return;
         }
         let budget = budget.unwrap();
-        if mode == "actual" {
+        if matches!(
+            mode.as_str(),
+            "actual" | "clocked-baseline" | "unstable-baseline"
+        ) {
             loop {
                 std::hint::black_box(switch.choose("unscheduled", true, true));
             }
@@ -1493,10 +1538,12 @@ mod tests {
         for (mode, exit, verdict) in [
             ("actual", 0, "caught"),
             ("clocked", 1, "survived"),
+            ("clocked-baseline", 1, "survived"),
+            ("unstable-baseline", 1, "survived"),
             ("absent", 2, "unattributed_failure"),
             ("wrong-route", 2, "unattributed_failure"),
             ("wrong-process", 2, "unattributed_failure"),
-            ("noninfecting", 2, "unattributed_failure"),
+            ("noninfecting", 1, "survived"),
             ("contradictory", 2, "unattributed_failure"),
             ("malformed", 2, "invalid_capture"),
             ("trailing", 2, "invalid_capture"),
@@ -1547,8 +1594,25 @@ mod tests {
             }
             assert_eq!(
                 mutant.get("clocked_call_cut"),
-                (mode == "clocked").then_some(&Value::Bool(true)),
+                matches!(mode, "clocked" | "clocked-baseline").then_some(&Value::Bool(true)),
             );
+            let unjudged = mutant.get("unjudged_call_cut");
+            let expected = match mode {
+                "clocked" => Some(("clocked_execution", 100_000, 1)),
+                "clocked-baseline" => Some(("clocked_baseline", 100_000, 1)),
+                "unstable-baseline" => Some(("unstable_baseline", 100_100, 1)),
+                "noninfecting" => Some(("uninfected_execution", 100_000, 0)),
+                _ => None,
+            };
+            if let Some((reason, limit, infections)) = expected {
+                let unjudged = unjudged.unwrap();
+                assert_eq!(unjudged["reason"], reason);
+                assert_eq!(unjudged["cut"]["limit"], limit);
+                assert_eq!(unjudged["cut"]["evaluations"], limit + 1);
+                assert_eq!(unjudged["cut"]["selected_infections"], infections);
+            } else {
+                assert!(unjudged.is_none());
+            }
         }
     }
 

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +16,23 @@ pub struct CallBudget {
     pub key: ObservationRoute,
     pub active_site: String,
     pub limit: u64,
+    #[serde(default, skip_serializing_if = "CallBudgetBaseline::is_stable")]
+    pub baseline: CallBudgetBaseline,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallBudgetBaseline {
+    #[default]
+    Stable,
+    Clocked,
+    Unstable,
+}
+
+impl CallBudgetBaseline {
+    fn is_stable(&self) -> bool {
+        *self == Self::Stable
+    }
 }
 
 impl CallBudget {
@@ -49,7 +66,7 @@ pub(super) fn valid_route(key: &ObservationRoute) -> bool {
     !key.law.trim().is_empty() && !key.test.trim().is_empty() && key.route.is_reproducible()
 }
 
-/// Derive limits from stable clean replays of explicitly bounded routes.
+/// Derive limits from the maximum clean work of each explicitly bounded route.
 pub fn call_budgets(
     site: &str,
     first: &BTreeMap<ObservationRoute, RuntimeEvidence>,
@@ -59,47 +76,100 @@ pub fn call_budgets(
         return Vec::new();
     }
     first
-        .iter()
-        .filter_map(|(key, clean)| {
-            if !clean.bounded_calls
-                || clean.clocked
-                || clean.active.is_some()
-                || !clean.is_valid()
-                || clean.observation.key() != key
-                || repeat.get(key) != Some(clean)
-                || clean.sites.get(site)?.infections == 0
+        .keys()
+        .chain(repeat.keys())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|key| {
+            let left = first.get(key);
+            let right = repeat.get(key);
+            let rows = [left, right].into_iter().flatten();
+            if !valid_route(key)
+                || !rows.clone().all(|row| {
+                    row.bounded_calls
+                        && row.active.is_none()
+                        && row.is_valid()
+                        && row.observation.key() == key
+                })
+                || !rows.clone().any(|row| {
+                    row.sites
+                        .get(site)
+                        .is_some_and(|count| count.infections > 0)
+                })
             {
                 return None;
             }
-            let limit = clean
-                .evaluation_count()?
-                .saturating_mul(CLEAN_CALL_MULTIPLIER)
-                .max(CALL_FLOOR);
-            (limit < u64::MAX).then(|| CallBudget {
+
+            let calls = rows
+                .clone()
+                .try_fold(0, |largest, row| Some(largest.max(row.evaluation_count()?)))?;
+            let limit = calls.checked_mul(CLEAN_CALL_MULTIPLIER)?.max(CALL_FLOOR);
+            limit.checked_add(1)?;
+            let baseline = if rows.clone().any(|row| row.clocked) {
+                CallBudgetBaseline::Clocked
+            } else if left != right {
+                CallBudgetBaseline::Unstable
+            } else {
+                CallBudgetBaseline::Stable
+            };
+            Some(CallBudget {
                 key: key.clone(),
                 active_site: site.to_owned(),
                 limit,
+                baseline,
             })
         })
         .collect()
 }
 
-/// A receipt is a semantic cut only when it matches a granted limit and
-/// shows that the selected mutation changed at least one completed call.
-pub fn validates_call_cut(cut: &CallCut, budgets: &[CallBudget]) -> bool {
-    if cut.selected_infections == 0 || cut.selected_infections > cut.limit {
-        return false;
-    }
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnjudgedCallCutReason {
+    ClockedBaseline,
+    UnstableBaseline,
+    ClockedExecution,
+    UninfectedExecution,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CallCutJudgment {
+    Caught,
+    Unjudged(UnjudgedCallCutReason),
+}
+
+/// Return a judgment for a receipt that matches a physical comparison limit.
+pub fn judge_call_cut(
+    cut: &CallCut,
+    budgets: &[CallBudget],
+    clocked_execution: bool,
+) -> Option<CallCutJudgment> {
     let mut matches = budgets
         .iter()
         .filter(|budget| budget.key == cut.key && budget.active_site == cut.active_site);
-    let Some(budget) = matches.next() else {
-        return false;
+    let budget = matches.next()?;
+    if matches.next().is_some()
+        || !budget.is_valid()
+        || budget.limit != cut.limit
+        || cut.evaluations != budget.limit + 1
+        || cut.selected_infections > cut.limit
+    {
+        return None;
+    }
+    let reason = match budget.baseline {
+        CallBudgetBaseline::Clocked => UnjudgedCallCutReason::ClockedBaseline,
+        CallBudgetBaseline::Unstable => UnjudgedCallCutReason::UnstableBaseline,
+        CallBudgetBaseline::Stable if clocked_execution => UnjudgedCallCutReason::ClockedExecution,
+        CallBudgetBaseline::Stable if cut.selected_infections == 0 => {
+            UnjudgedCallCutReason::UninfectedExecution
+        }
+        CallBudgetBaseline::Stable => return Some(CallCutJudgment::Caught),
     };
-    matches.next().is_none()
-        && budget.is_valid()
-        && budget.limit == cut.limit
-        && cut.evaluations == budget.limit + 1
+    Some(CallCutJudgment::Unjudged(reason))
+}
+
+/// Verify that a physical receipt from an unclocked execution judges the mutation.
+pub fn validates_call_cut(cut: &CallCut, budgets: &[CallBudget]) -> bool {
+    judge_call_cut(cut, budgets, false) == Some(CallCutJudgment::Caught)
 }
 
 pub(super) struct CallMeter {
@@ -204,6 +274,7 @@ mod tests {
                     key: key("one"),
                     active_site: SITE.into(),
                     limit,
+                    baseline: CallBudgetBaseline::Stable,
                 }],
             );
         }
@@ -212,15 +283,11 @@ mod tests {
     }
 
     #[test]
-    fn calibration_rejects_unstable_unbounded_misattributed_and_uninfected_baselines() {
+    fn calibration_rejects_unbounded_misattributed_and_uninfected_baselines() {
         let record = clean(10);
         let baseline = manifest(record.clone());
-        assert!(call_budgets(SITE, &baseline, &manifest(clean(11))).is_empty());
         assert!(call_budgets("other", &baseline, &baseline).is_empty());
 
-        let mut changed = record.clone();
-        changed.observation = observations(key("one"), false);
-        assert!(call_budgets(SITE, &baseline, &manifest(changed)).is_empty());
         let mut ordinary = record.clone();
         ordinary.bounded_calls = false;
         let ordinary = manifest(ordinary);
@@ -230,16 +297,91 @@ mod tests {
     }
 
     #[test]
-    fn either_clocked_clean_route_disqualifies_the_live_budget() {
-        let clean = clean(10);
-        let stable = manifest(clean.clone());
-        let clocked = manifest(RuntimeEvidence {
-            clocked: true,
-            ..clean
-        });
-        assert!(call_budgets(SITE, &stable, &clocked).is_empty());
-        assert!(call_budgets(SITE, &clocked, &stable).is_empty());
-        assert!(call_budgets(SITE, &clocked, &clocked).is_empty());
+    fn a_clocked_or_unstable_baseline_uses_the_largest_measured_count_as_a_physical_limit() {
+        let short = manifest(clean(1001));
+        let long = manifest(clean(1011));
+        let mut clocked = clean(1011);
+        clocked.clocked = true;
+        let clocked = manifest(clocked);
+        let mut changed = clean(1011);
+        changed.observation = observations(key("one"), false);
+        let changed = manifest(changed);
+        let absent = BTreeMap::new();
+
+        for (first, repeat, limit, baseline, reason) in [
+            (
+                &short,
+                &clocked,
+                101_100,
+                CallBudgetBaseline::Clocked,
+                UnjudgedCallCutReason::ClockedBaseline,
+            ),
+            (
+                &clocked,
+                &short,
+                101_100,
+                CallBudgetBaseline::Clocked,
+                UnjudgedCallCutReason::ClockedBaseline,
+            ),
+            (
+                &clocked,
+                &clocked,
+                101_100,
+                CallBudgetBaseline::Clocked,
+                UnjudgedCallCutReason::ClockedBaseline,
+            ),
+            (
+                &short,
+                &long,
+                101_100,
+                CallBudgetBaseline::Unstable,
+                UnjudgedCallCutReason::UnstableBaseline,
+            ),
+            (
+                &long,
+                &changed,
+                101_100,
+                CallBudgetBaseline::Unstable,
+                UnjudgedCallCutReason::UnstableBaseline,
+            ),
+            (
+                &short,
+                &absent,
+                100_100,
+                CallBudgetBaseline::Unstable,
+                UnjudgedCallCutReason::UnstableBaseline,
+            ),
+            (
+                &absent,
+                &short,
+                100_100,
+                CallBudgetBaseline::Unstable,
+                UnjudgedCallCutReason::UnstableBaseline,
+            ),
+        ] {
+            let budgets = call_budgets(SITE, first, repeat);
+            assert_eq!(
+                budgets,
+                [CallBudget {
+                    key: key("one"),
+                    active_site: SITE.into(),
+                    limit,
+                    baseline,
+                }],
+            );
+            let cut = CallCut {
+                key: key("one"),
+                active_site: SITE.into(),
+                limit,
+                evaluations: limit + 1,
+                selected_infections: 1,
+            };
+            assert_eq!(
+                judge_call_cut(&cut, &budgets, false),
+                Some(CallCutJudgment::Unjudged(reason))
+            );
+            assert!(!validates_call_cut(&cut, &budgets));
+        }
     }
 
     #[test]
@@ -249,6 +391,7 @@ mod tests {
             key: key.clone(),
             active_site: SITE.into(),
             limit: CALL_FLOOR,
+            baseline: CallBudgetBaseline::Stable,
         };
         let mut switch = MutationSwitch::new(Some(SITE.into()));
         switch
@@ -274,6 +417,18 @@ mod tests {
         invalid = cut.clone();
         invalid.selected_infections = 0;
         assert!(!validates_call_cut(&invalid, std::slice::from_ref(&budget)));
+        assert_eq!(
+            judge_call_cut(&invalid, std::slice::from_ref(&budget), false),
+            Some(CallCutJudgment::Unjudged(
+                UnjudgedCallCutReason::UninfectedExecution
+            ))
+        );
+        assert_eq!(
+            judge_call_cut(&cut, std::slice::from_ref(&budget), true),
+            Some(CallCutJudgment::Unjudged(
+                UnjudgedCallCutReason::ClockedExecution
+            ))
+        );
         invalid = cut.clone();
         invalid.evaluations += 1;
         assert!(!validates_call_cut(&invalid, std::slice::from_ref(&budget)));
@@ -288,6 +443,7 @@ mod tests {
             key: key("one"),
             active_site: "wrong".into(),
             limit: 2,
+            baseline: CallBudgetBaseline::Stable,
         };
         assert!(switch.enable_call_budget(key("one"), Some(budget)).is_err());
         switch.enable_call_budget(key("one"), None).unwrap();

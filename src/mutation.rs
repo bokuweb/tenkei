@@ -13,7 +13,10 @@ mod scoped;
 use crate::evidence::ObservationRoute;
 
 pub use aggregate_work::{AggregateWork, RuntimeRouteWork, runtime_route_work};
-pub use call_budget::{CallBudget, CallCut, ProcessCallCut, call_budgets, validates_call_cut};
+pub use call_budget::{
+    CallBudget, CallBudgetBaseline, CallCut, CallCutJudgment, ProcessCallCut,
+    UnjudgedCallCutReason, call_budgets, judge_call_cut, validates_call_cut,
+};
 pub use classification::{
     RuntimeClassification, RuntimeDiagnostic, RuntimeEvidence, RuntimeRouteDiagnostic,
     RuntimeWorkDiagnostic, RuntimeWorkPolicy, classify_runtime, index_runtime_evidence,
