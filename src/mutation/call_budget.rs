@@ -72,6 +72,36 @@ pub fn call_budgets(
     first: &BTreeMap<ObservationRoute, RuntimeEvidence>,
     repeat: &BTreeMap<ObservationRoute, RuntimeEvidence>,
 ) -> Vec<CallBudget> {
+    scoped_call_budgets(site, first, repeat, None)
+}
+
+/// Derive route budgets using the registration file's maximum clean test work.
+pub fn call_budgets_for_file(
+    site: &str,
+    first: &BTreeMap<ObservationRoute, RuntimeEvidence>,
+    repeat: &BTreeMap<ObservationRoute, RuntimeEvidence>,
+    file_maximum: u128,
+) -> Vec<CallBudget> {
+    call_limit(file_maximum).map_or_else(Vec::new, |limit| {
+        scoped_call_budgets(site, first, repeat, Some(limit))
+    })
+}
+
+fn call_limit(calls: u128) -> Option<u64> {
+    let scaled = calls
+        .checked_mul(u128::from(CLEAN_CALL_MULTIPLIER))?
+        .max(u128::from(CALL_FLOOR));
+    let limit = u64::try_from(scaled).ok()?;
+    limit.checked_add(1)?;
+    Some(limit)
+}
+
+fn scoped_call_budgets(
+    site: &str,
+    first: &BTreeMap<ObservationRoute, RuntimeEvidence>,
+    repeat: &BTreeMap<ObservationRoute, RuntimeEvidence>,
+    file_limit: Option<u64>,
+) -> Vec<CallBudget> {
     if !valid_site(site) {
         return Vec::new();
     }
@@ -100,11 +130,15 @@ pub fn call_budgets(
                 return None;
             }
 
-            let calls = rows
-                .clone()
-                .try_fold(0, |largest, row| Some(largest.max(row.evaluation_count()?)))?;
-            let limit = calls.checked_mul(CLEAN_CALL_MULTIPLIER)?.max(CALL_FLOOR);
-            limit.checked_add(1)?;
+            let limit = match file_limit {
+                Some(limit) => limit,
+                None => {
+                    let calls = rows
+                        .clone()
+                        .try_fold(0, |largest, row| Some(largest.max(row.evaluation_count()?)))?;
+                    call_limit(u128::from(calls))?
+                }
+            };
             let baseline = if rows.clone().any(|row| row.clocked) {
                 CallBudgetBaseline::Clocked
             } else if left != right {
@@ -280,6 +314,43 @@ mod tests {
         }
         let saturated = manifest(clean(u64::MAX));
         assert!(call_budgets(SITE, &saturated, &saturated).is_empty());
+    }
+
+    #[test]
+    fn file_limit_is_shared_while_route_eligibility_remains_independent() {
+        let mut clocked = clean(3);
+        clocked.observation = observations(key("two"), true);
+        clocked.clocked = true;
+        let mut unbounded = clean(7);
+        unbounded.observation = observations(key("three"), true);
+        unbounded.bounded_calls = false;
+        let mut rows = manifest(clean(1));
+        rows.extend(manifest(clocked));
+        rows.extend(manifest(unbounded));
+
+        let limits = call_budgets_for_file(SITE, &rows, &rows, 2_200);
+        assert_eq!(
+            limits
+                .into_iter()
+                .map(|budget| (budget.key, budget.limit, budget.baseline))
+                .collect::<Vec<_>>(),
+            [
+                (key("one"), 220_000, CallBudgetBaseline::Stable),
+                (key("two"), 220_000, CallBudgetBaseline::Clocked),
+            ]
+        );
+    }
+
+    #[test]
+    fn file_limit_rejects_unrepresentable_maxima() {
+        let rows = manifest(clean(1));
+        let largest = u64::MAX / CLEAN_CALL_MULTIPLIER;
+        let maximum = u128::from(largest);
+        let budget = &call_budgets_for_file(SITE, &rows, &rows, maximum)[0];
+        assert_eq!(budget.limit, largest * CLEAN_CALL_MULTIPLIER);
+        assert!(budget.limit.checked_add(1).is_some());
+        assert!(call_budgets_for_file(SITE, &rows, &rows, maximum + 1).is_empty());
+        assert!(call_budgets_for_file(SITE, &rows, &rows, u128::MAX).is_empty());
     }
 
     #[test]

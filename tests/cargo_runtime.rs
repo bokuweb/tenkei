@@ -521,6 +521,19 @@ pub fn check(law: &str, test: &str, clocked: bool, run: impl FnOnce() -> bool) {
         if owner == "a" {
             source.push_str(
                 r#"tenkei::oracle_test! {
+    id: "aggregate.a.spin_calibration",
+    statement: "A clocked sibling contributes to the file's cutoff",
+    authority: "The unmutated gate",
+    limits: "A fixed synchronous history",
+    owns: ["src/lib.rs#spin"],
+    fn spin_calibration() {
+        common::check("aggregate.a.spin_calibration", "spin_calibration", true, || {
+            common::driver(1200, true);
+            aggregate_fixture::spin(0, || true)
+        });
+    }
+}
+tenkei::oracle_test! {
     id: "aggregate.a.later",
     statement: "A later case in the same owner can also exercise the gate",
     authority: "The unmutated gate",
@@ -701,7 +714,7 @@ tenkei::oracle_test! {
     );
 
     let guarded = mutation_of("aggregate.b.guarded");
-    assert_eq!(guarded["work"]["limit"], 150_030);
+    assert_eq!(guarded["work"]["limit"], 162_030);
     assert_eq!(guarded["work"]["observed"], 100_002);
     assert!(guarded["work"].get("cut_at").is_none());
     assert_eq!(guarded["exit_code"], 1);
@@ -714,6 +727,10 @@ tenkei::oracle_test! {
     assert_eq!(spin_cut["verdict"], "survived");
     assert_eq!(spin_cut["run"]["exit_code"], 87);
     assert_eq!(spin_cut["unjudged_call_cut"]["reason"], "clocked_baseline");
+    let receipt = &spin_cut["unjudged_call_cut"]["cut"];
+    assert_eq!(receipt["limit"], 120_100);
+    assert_eq!(receipt["evaluations"], 120_101);
+    assert_eq!(receipt["selected_infections"], 1);
     assert!(spin_cut.get("call_cut").is_none());
     let unreached = report_of("aggregate.a.spin_unreached");
     assert!(unreached["mutants"].as_array().unwrap().is_empty());

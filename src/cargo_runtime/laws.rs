@@ -326,7 +326,7 @@ fn run_mutations(
             }
             let budget =
                 AggregateWork::from_owner_maxima(owners.keys().map(|owner| owner_maxima[owner]));
-            run_mutation(archived, laws, site, owners, budget)
+            run_mutation(archived, laws, site, owners, &owner_maxima, budget)
         })
         .collect()
 }
@@ -336,6 +336,7 @@ fn run_mutation(
     laws: &mut [PreparedLaw<'_>],
     site: String,
     owners: BTreeMap<PathBuf, Vec<usize>>,
+    owner_maxima: &BTreeMap<PathBuf, u128>,
     mut budget: AggregateWork,
 ) -> Result<MutationResult, Failure> {
     let mut exit_code = Verdict::Survived.exit();
@@ -343,6 +344,7 @@ fn run_mutation(
     let mut routes = Vec::new();
     let mut infected = false;
     for (file, members) in owners {
+        let file_maximum = owner_maxima[&file];
         let mut measured: Vec<(usize, MeasuredMutant)> = Vec::new();
         let mut stop_after_file = false;
         let mut timed_out = false;
@@ -351,7 +353,8 @@ fn run_mutation(
                 .runtime
                 .as_mut()
                 .expect("scheduled law has a baseline");
-            let result = runtime.execute_mutant(&site, || execution_checkout(archived))?;
+            let result = runtime
+                .execute_mutant(&site, Some(file_maximum), || execution_checkout(archived))?;
             timed_out = result.outcome() == Verdict::Timeout;
             stop_after_file = result.is_credited_call_cut()
                 || result.is_progress_cut()

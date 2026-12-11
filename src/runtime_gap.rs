@@ -17,8 +17,8 @@ use tenkei::{
         ProcessCallCut, ProcessProgressCut, ProgressCut, ProgressPlan, RUNTIME_CAPTURE_ENV,
         RUNTIME_SITES_ENV, RUNTIME_VIOLATION_EXIT_CODE, RuntimeClassification, RuntimeDiagnostic,
         RuntimeEvidence, RuntimeRouteDiagnostic, RuntimeRouteWork, UnjudgedCallCutReason,
-        call_budgets, classify_runtime, judge_call_cut, progress_routes, runtime_route_work,
-        validates_progress_cut,
+        call_budgets, call_budgets_for_file, classify_runtime, judge_call_cut, progress_routes,
+        runtime_route_work, validates_progress_cut,
     },
     process::{self, Completion},
 };
@@ -740,7 +740,7 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
     let mut mutants = Vec::new();
     if baseline.verdict == Verdict::Passed {
         for (index, site) in options.sites.into_iter().enumerate() {
-            let plans = baseline.plans(site, runner.timeout);
+            let plans = baseline.plans(site, runner.timeout, None);
             let active = execute(
                 &runner,
                 test,
@@ -786,7 +786,7 @@ pub(crate) fn run_cargo(
     let mut prepared = prepare_cargo(config, &mut prepare)?;
     if prepared.baseline_exit() == 0 {
         for site in sites {
-            let measured = prepared.execute_mutant(site, &mut prepare)?;
+            let measured = prepared.execute_mutant(site, None, &mut prepare)?;
             prepared.record(measured);
         }
     }
@@ -856,12 +856,15 @@ impl Baselines {
         }
     }
 
-    fn plans(&self, site: &str, timeout: Duration) -> RunPlans {
+    fn plans(&self, site: &str, timeout: Duration, owner_maximum: Option<u128>) -> RunPlans {
         let first = &self.clean[0].recorded.traces;
         let repeat = &self.clean[1].recorded.traces;
         let routes = progress_routes(site, first, repeat);
         RunPlans {
-            calls: call_budgets(site, first, repeat),
+            calls: match owner_maximum {
+                Some(maximum) => call_budgets_for_file(site, first, repeat, maximum),
+                None => call_budgets(site, first, repeat),
+            },
             progress: (!routes.is_empty()).then(|| ProgressPlan {
                 active_site: site.to_owned(),
                 horizon_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
@@ -994,6 +997,7 @@ impl PreparedCargo {
     pub(crate) fn execute_mutant(
         &mut self,
         site: &str,
+        owner_maximum: Option<u128>,
         prepare: impl FnMut() -> Result<tempfile::TempDir, Box<dyn Error>>,
     ) -> Result<MeasuredMutant, Box<dyn Error>> {
         if self.baseline.verdict != Verdict::Passed {
@@ -1004,7 +1008,9 @@ impl PreparedCargo {
         {
             return Err(format!("cannot launch unassigned or repeated mutation {site:?}").into());
         }
-        let plans = self.baseline.plans(site, self.config.timeout);
+        let plans = self
+            .baseline
+            .plans(site, self.config.timeout, owner_maximum);
         let active = self.config.invoke(
             &self.config.instrumented,
             format!("mutant-{}", self.launched.len() + 1),
@@ -1402,7 +1408,9 @@ mod tests {
             .unwrap();
             assert_eq!(prepared.baseline_exit(), 0);
             assert_eq!(prepared.clean_call_max(), 1);
-            let mut measured = prepared.execute_mutant("comparison", checkout).unwrap();
+            let mut measured = prepared
+                .execute_mutant("comparison", None, checkout)
+                .unwrap();
             assert_eq!(measured.outcome(), Verdict::Caught);
             assert!(!measured.is_credited_call_cut());
             assert!(!measured.is_unjudged_call_cut());
@@ -1740,7 +1748,7 @@ mod tests {
                 Ok(checkout)
             };
             let mut run = prepare_cargo(config, checkout).unwrap();
-            let mutation = run.execute_mutant("comparison", checkout).unwrap();
+            let mutation = run.execute_mutant("comparison", None, checkout).unwrap();
             assert_eq!(mutation.is_progress_cut(), mode == "receipt", "{mode}");
             run.record(mutation);
             assert_eq!(run.finish().unwrap(), exit, "{mode}");
