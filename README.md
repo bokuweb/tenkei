@@ -333,6 +333,8 @@ cargo run --locked -- gap --file src/itf.rs --output target/itf-gap
 
 所有範囲を [法則のマニフェスト](examples/laws.json) から指定することもできます。ファイル全体には `src/itf.rs`、関数を入口にする場合は `src/itf.rs#normalize_integer` のように `owns` に記述します。モジュール配下の関数やメソッドは `module::function`、`module::Type::method` と指定できます。入口から同じクレート内の静的に解決できる関数参照を追うため、相対パス、名前付きインポートと再エクスポート、モジュール直下のワイルドカード経由で一意に解決できる同一クレート内の参照も対象になります。明示型の引数やローカル変数、参照できるフィールド、型別名、同期関数の明示した戻り値型から受信側を一意に特定できる場合は、inherent メソッドも追跡します。受信側とメソッドの参照形を照合します。曖昧なワイルドカード、外部クレート、動的ディスパッチ、展開後のマクロを通る参照に依存する場合は、変異対象の定義を `owns` に明示します。指定が曖昧、または入口の関数が見つからない場合は実行前に失敗します。
 
+関数の所有範囲は、Cargo がライブラリやバイナリの本体に渡す `cfg` から解決します。機能によって同名の関数が切り替わる場合も、その構成で有効な定義を選びます。cargo-mutants 27.1.0 が `cfg_attr` の `path` からしか到達できないファイルを列挙できない場合は、対象ファイルへのパッチを `authored-gap` に渡せます。
+
 ```sh
 cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projection --output target/itf-law-gap
 ```
