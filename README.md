@@ -394,6 +394,12 @@ cargo run --locked -- gap --file src/itf.rs --sample 5 --sample-seed 7 --output 
 
 `--sample` は候補を絞った後で、ソースファイルごとに指定件数まで選びます。同じ候補一覧と `--sample-seed` からは同じサンプルを選びます。`--seed` はテストキャンペーンに渡すシードで、既定の環境変数は `ORACLE_SEED` です。`--env-prefix` で接頭辞を変更できます。`candidate_inventory` の `total`、`selected`、`partial` で検査範囲を確認できます。候補を絞る実行は通常の `--file` または `--manifest --law` で使えます。
 
+```sh
+cargo run --locked -- gap --file src/itf.rs --diff-base HEAD --output target/gap-changes
+```
+
+`--diff-base` は指定コミットと作業ツリーを比較し、追加・変更された行に重なる候補を検査します。Git で未追跡の対象ファイルは全行を対象にします。`--only` やサンプリングを組み合わせた場合は、その選択結果を Git 差分で絞ります。解決したコミット ID は `candidate_inventory.diff_base` に残ります。
+
 ### 指定した変異を検証する
 
 変異演算子の生成結果を待たず、確認したい置換を一件指定できます。[ITF の例](examples/itf-unsafe-number-mutation.json) は、不正な数値を受け入れるように入力検証を変えます。
