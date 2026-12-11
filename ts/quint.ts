@@ -1,18 +1,22 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
+
+import type { Checkpoint, Model } from "./campaign.ts";
+import type { Json, OracleBindings, Step } from "./index.ts";
 
 type Spec = {
   spec: string;
   main?: string;
   seed?: string;
   executable?: string;
+  timeoutMs?: number;
 };
 
 export type QuintHistorySource = Spec & (
-  | { test: string }
+  | { test: string; samples?: number }
   | {
       init?: string;
       step?: string;
@@ -57,6 +61,7 @@ export async function generateQuintTraces(input: QuintHistorySource): Promise<st
 
     if ("test" in input) {
       args.push(`--match=${literalMatch(input.test)}`);
+      if (input.samples !== undefined) args.push(`--max-samples=${positive(input.samples, "samples")}`);
     } else {
       if (input.count > input.samples) throw new Error("count cannot exceed samples");
       args.push("--mbt", "--verbosity=1",
@@ -68,7 +73,16 @@ export async function generateQuintTraces(input: QuintHistorySource): Promise<st
       if (input.invariant !== undefined) args.push(`--invariant=${input.invariant}`);
     }
 
-    await exec(input.executable ?? "quint", args);
+    try {
+      await exec(input.executable ?? "quint", args, {
+        timeout: input.timeoutMs === undefined ? undefined : Number(positive(input.timeoutMs, "timeoutMs")),
+      });
+    } catch (error) {
+      if (error instanceof Error && "stdout" in error && typeof error.stdout === "string" && error.stdout.trim()) {
+        throw new Error(`${error.message.trim()}\n${error.stdout.trim()}`, { cause: error });
+      }
+      throw error;
+    }
     const files = (await readdir(output)).filter((name) => /^history\d*\.itf\.json$/.test(name));
     if (files.length === 0) throw new Error("Quint emitted no traces");
     files.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
@@ -76,4 +90,67 @@ export async function generateQuintTraces(input: QuintHistorySource): Promise<st
   } finally {
     await rm(output, { recursive: true, force: true });
   }
+}
+
+type QuintReplay = {
+  module: string;
+  /** Trusted action expressions, including the initial action. Return null for unsupported histories. */
+  actions(commands: readonly Json[]): readonly string[] | null;
+  checkpoints?(steps: readonly Step[]): readonly Checkpoint[];
+  executable?: string;
+  timeoutMs?: number;
+} & ({ spec: string } | { source: string });
+
+const replayModule = "TenkeiCommandReplay";
+const replayTest = "replayCandidateTest";
+
+/** Compute the plan for each history by evaluating its exact actions in Quint. */
+export function createQuintModel(bindings: Pick<OracleBindings, "parseTrace">, options: QuintReplay): Model {
+  if (!/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(options.module) || options.module === replayModule) {
+    throw new Error("Expected a distinct Quint module name");
+  }
+  const specPath = "spec" in options ? resolve(options.spec) : null;
+  if (specPath !== null && !specPath.endsWith(".qnt")) {
+    throw new Error("Expected a .qnt specification file");
+  }
+  const base = "source" in options ? options.source : "";
+  return async (commands) => {
+    const actions = options.actions(commands);
+    if (actions === null) return null;
+    if (actions.length === 0 || actions.length !== commands.length || actions.some((action) => !action.trim())) {
+      throw new Error("Quint replay needs one action per command, including the initial action");
+    }
+    const [initial, ...subsequent] = actions;
+    const directory = await outputDirectory();
+    try {
+      const spec = join(directory, "candidate.qnt");
+      let imported = "";
+      if (specPath !== null) {
+        const path = relative(directory, specPath.slice(0, -4));
+        if (isAbsolute(path) || /["\r\n]/.test(path)) {
+          throw new Error("Quint replay cannot represent this relative specification path");
+        }
+        imported = ` from "${path.split(sep).join("/")}"`;
+      }
+      const continuations = subsequent.map((action) => `    .then(${action})`);
+      const replay = [
+        base, `module ${replayModule} {`, `  import ${options.module}.*${imported}`,
+        `  run ${replayTest} = (${initial})`, ...continuations, "}", "",
+      ].join("\n");
+      await writeFile(spec, replay);
+      const [trace, ...duplicates] = await generateQuintTraces({
+        spec, main: replayModule, test: replayTest, samples: 1,
+        executable: options.executable, timeoutMs: options.timeoutMs,
+      });
+      if (!trace || duplicates.length !== 0) throw new Error("Expected one Quint candidate trace");
+      const steps: Step[] = JSON.parse(bindings.parseTrace(trace));
+      if (!isDeepStrictEqual(steps.map(({ command }) => command), commands)) {
+        throw new Error("Quint replay returned different commands");
+      }
+      return options.checkpoints?.(steps) ??
+        steps.map(({ expected }, step) => ({ step, expected, name: `step.${step}` }));
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  };
 }

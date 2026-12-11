@@ -10,7 +10,7 @@ function isId(value: Json | undefined): value is number {
   return typeof value === "number" && Number.isSafeInteger(value);
 }
 
-function decode(command: Json): Command {
+export function decodeTodoCommand(command: Json): Command {
   if (command === null || typeof command !== "object" || Array.isArray(command)) {
     throw new Error("Expected a Todo command");
   }
@@ -37,7 +37,7 @@ export class TodoApp {
   }
 
   dispatch(raw: Json): Json {
-    const command = decode(raw);
+    const command = decodeTodoCommand(raw);
     switch (command.tag) {
       case "Start":
         this.#todos = [];
