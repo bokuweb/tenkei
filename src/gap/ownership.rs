@@ -6,10 +6,11 @@ use std::{
 };
 
 use serde::Serialize;
+mod active_syntax;
 mod modules;
 mod references;
 
-use super::{Mutant, Span};
+use super::{Mutant, Options, Span};
 
 type Failure = Box<dyn Error>;
 
@@ -53,7 +54,7 @@ impl Ownership {
         self.0.values().any(|scope| !scope.symbols.is_empty())
     }
 
-    pub(super) fn resolve(&self) -> Result<ResolvedOwnership, Failure> {
+    pub(super) fn resolve(&self, options: &Options) -> Result<ResolvedOwnership, Failure> {
         let mut resolved = ResolvedOwnership {
             files: self
                 .0
@@ -64,7 +65,7 @@ impl Ownership {
             sources: BTreeMap::new(),
         };
         if self.is_scoped() {
-            modules::resolve(self, &mut resolved)?;
+            modules::resolve(self, &mut resolved, options)?;
         }
         Ok(resolved)
     }
@@ -112,7 +113,18 @@ impl SourceSnapshot {
 #[derive(Serialize)]
 pub(super) enum Scope {
     Whole,
-    Spans(BTreeSet<Span>),
+    Spans(BTreeSet<OwnedSpan>),
+}
+
+#[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct OwnedSpan {
+    bounds: Span,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    inactive: BTreeSet<Span>,
+}
+
+fn contains(outer: &Span, inner: &Span) -> bool {
+    outer.start <= inner.start && inner.start < inner.end && inner.end <= outer.end
 }
 
 pub(super) struct ResolvedOwnership {
@@ -133,13 +145,22 @@ impl ResolvedOwnership {
         &self.files
     }
 
-    fn include(&mut self, file: String, span: Span) {
+    fn include<'a>(
+        &mut self,
+        file: String,
+        bounds: Span,
+        inactive: impl Iterator<Item = &'a Span>,
+    ) {
         if let Scope::Spans(spans) = self
             .files
             .entry(file)
             .or_insert_with(|| Scope::Spans(BTreeSet::new()))
         {
-            spans.insert(span);
+            let inactive = inactive
+                .filter(|span| contains(&bounds, span))
+                .cloned()
+                .collect();
+            spans.insert(OwnedSpan { bounds, inactive });
         }
     }
 
@@ -147,9 +168,11 @@ impl ResolvedOwnership {
         match self.files.get(&mutant.file) {
             Some(Scope::Whole) => true,
             Some(Scope::Spans(spans)) => spans.iter().any(|span| {
-                span.start <= mutant.span.start
-                    && mutant.span.start < mutant.span.end
-                    && mutant.span.end <= span.end
+                contains(&span.bounds, &mutant.span)
+                    && !span
+                        .inactive
+                        .iter()
+                        .any(|inactive| contains(inactive, &mutant.span))
             }),
             None => false,
         }

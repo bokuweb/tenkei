@@ -1,4 +1,5 @@
 mod cache;
+mod cfg;
 mod diff;
 mod law_baseline;
 mod law_discovery;
@@ -794,7 +795,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     if let Some(inputs) = &options.law_baseline {
         return law_baseline::run(&options, inputs);
     }
-    let resolved = options.ownership.resolve()?;
+    let resolved = options.ownership.resolve(&options)?;
     if options.mutant_cache {
         return mutant_cache::run(&options, &resolved);
     }

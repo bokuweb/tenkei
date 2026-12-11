@@ -472,7 +472,7 @@ set -eu
 case "$*" in
   "--version --verbose"|"mutants --version") printf '%s\n' 'tool version 27.1.0'; exit 0;;
   "metadata --no-deps --format-version 1")
-    printf '{"workspace_root":"%s","packages":[{"manifest_path":"%s/Cargo.toml","targets":[{"src_path":"%s/src/lib.rs"}]}]}\n' "$PWD" "$PWD" "$PWD"
+    printf '{"workspace_root":"%s","packages":[{"manifest_path":"%s/Cargo.toml","targets":[{"kind":["lib"],"src_path":"%s/src/lib.rs"}]}]}\n' "$PWD" "$PWD" "$PWD"
     exit 0;;
 esac
 test "$1" = mutants
@@ -792,7 +792,7 @@ fn invalid_owned_functions_stop_before_launch_and_empty_scope_does_not_widen() {
 
     fs::write(
         fixture.0.repo.join("src/lib.rs"),
-        "#[cfg(unix)] fn save() {} #[cfg(windows)] fn save() {}",
+        "fn save() {} fn save() {}",
     )
     .unwrap();
     set_ownership(&fixture, &["src/lib.rs#save"]);
@@ -881,7 +881,7 @@ fn function_ownership_stops_at_ambiguous_transitive_definitions() {
     .unwrap();
     fs::write(
         repo.join("src/model.rs"),
-        "\n\n#[cfg(unix)] pub fn shared() -> usize { 1 }\n#[cfg(windows)] pub fn shared() -> usize { 2 }\n",
+        "\n\npub fn shared() -> usize { 1 }\npub fn shared() -> usize { 2 }\n",
     )
     .unwrap();
     set_ownership(&fixture, &["src/lib.rs#entry"]);
@@ -918,7 +918,7 @@ fn ownership_avoids_ambiguous_globs_and_preserves_explicit_precedence() {
     for (label, uses, expected) in [
         (
             "glob-ambiguous",
-            "use crate::model::*; #[cfg(any())] use crate::rival::*;",
+            "use crate::model::*; use crate::rival::*;",
             "2",
         ),
         (
@@ -1074,7 +1074,7 @@ fn typed_ownership_does_not_infer_shadowed_ambiguous_or_adjusted_receivers() {
     .unwrap();
     fs::write(
         repo.join("src/model.rs"),
-        "pub struct Store;\nimpl Store {\n#[cfg(unix)] pub fn read(&self) -> usize { 1 }\n#[cfg(windows)] pub fn read(&self) -> usize { 2 }\n}\n",
+        "pub struct Store;\nimpl Store {\npub fn read(&self) -> usize { 1 }\npub fn read(&self) -> usize { 2 }\n}\n",
     )
     .unwrap();
     let ambiguous = report(run_owned(&fixture.0, "ambiguous-type", "whole", &[]), 0);
@@ -1344,4 +1344,204 @@ fn a_successful_baseline_cannot_report_the_same_reproducible_behavioral_violatio
     assert_eq!(outcome["status"], "baseline_failed");
     assert_eq!(outcome["runner_status"], "passed");
     assert_eq!(outcome["baseline_routed_evidence"], json!([fixed]));
+}
+
+#[test]
+#[ignore = "requires cargo-mutants 27.1.0"]
+fn ownership_resolves_the_active_production_functions_and_module_path() {
+    let fixture = TestDir::new();
+    let root = &fixture.0;
+    fs::create_dir(root.join("src")).unwrap();
+    fs::create_dir(root.join("tests")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"ownership-fixture\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[features]\nalternate = []\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/lib.rs"),
+        r#"#[cfg_attr(feature = "alternate", path = "alternate.rs")]
+#[cfg_attr(not(feature = "alternate"), path = "standard.rs")]
+mod implementation;
+
+// Literal module paths also make these files discoverable by cargo-mutants.
+#[path = "alternate.rs"]
+mod alternate_catalog;
+#[path = "standard.rs"]
+mod standard_catalog;
+
+#[cfg(feature = "alternate")]
+pub use implementation::Store;
+#[cfg(not(feature = "alternate"))]
+pub use standard_catalog::Store;
+
+#[cfg(all(feature = "alternate", not(test)))]
+pub fn state() -> usize { 8 }
+#[cfg(all(not(feature = "alternate"), not(test)))]
+pub fn state() -> usize { 7 }
+#[cfg(test)]
+pub fn state() -> usize { 99 }
+
+fn ghost_statement() -> usize { 90 }
+fn ghost_match() -> usize { 91 }
+fn ghost_argument() -> usize { 92 }
+fn passthrough(value: usize) -> usize { value }
+
+pub fn entry(receiver: &Store) -> usize {
+    #[cfg(any())]
+    ghost_statement();
+    match () {
+        #[cfg(any())]
+        () => ghost_match(),
+        _ => passthrough(
+            #[cfg(any())]
+            ghost_argument(),
+            receiver.read(),
+        ),
+    }
+}
+#[cfg(any())]
+mod inactive;
+"#,
+    )
+    .unwrap();
+    for (file, value) in [("alternate.rs", 21), ("standard.rs", 20)] {
+        fs::write(
+            root.join("src").join(file),
+            format!(
+                "pub struct Store;\nimpl Store {{\n#[cfg(not(test))]\npub fn read(&self) -> usize {{ {value} }}\n#[cfg(test)]\npub fn read(&self) -> usize {{ 99 }}\n}}\n"
+            ),
+        )
+        .unwrap();
+    }
+    fs::write(
+        root.join("src/inactive.rs"),
+        "pub fn inactive() -> usize { 1 }",
+    )
+    .unwrap();
+    fs::write(
+        root.join("tests/behavior.rs"),
+        r#"#[test]
+fn observes_production_behavior() {
+    let (state, read) = if cfg!(feature = "alternate") { (8, 21) } else { (7, 20) };
+    assert_eq!(ownership_fixture::state(), state);
+    assert_eq!(ownership_fixture::entry(&ownership_fixture::Store), read);
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("laws.json"),
+        json!({"laws":[{
+            "id":"fixture.state",
+            "statement":"State and Store follow the active production configuration.",
+            "authority":"fixture",
+            "limits":"sample crate",
+            "owns":["src/lib.rs#state","src/lib.rs#entry"]
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    let lock = Command::new("cargo")
+        .args(["generate-lockfile", "--offline"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        lock.status.success(),
+        "{}",
+        String::from_utf8_lossy(&lock.stderr)
+    );
+
+    for (output, flags, expected_file, expected_line) in [
+        ("standard-gap", &[][..], "src/standard.rs", 19),
+        (
+            "alternate-gap",
+            &["--features", "alternate"][..],
+            "src/alternate.rs",
+            17,
+        ),
+    ] {
+        let run = Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args([
+                "gap",
+                "--manifest",
+                "laws.json",
+                "--law",
+                "fixture.state",
+                "--output",
+                output,
+            ])
+            .args(flags)
+            .env_remove("CARGO_TARGET_DIR")
+            .env("CARGO_NET_OFFLINE", "true")
+            .current_dir(root)
+            .output()
+            .unwrap();
+        let result = report(run, 0);
+        let findings = result["findings"].as_array().unwrap();
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding["mutant"]["file"] == expected_file),
+            "{findings:?}"
+        );
+        assert!(
+            findings.iter().all(|finding| {
+                let file = &finding["mutant"]["file"];
+                file == "src/lib.rs" || file == expected_file
+            }),
+            "{findings:?}"
+        );
+        assert!(
+            findings.iter().all(|finding| {
+                !finding["mutant"]["name"]
+                    .as_str()
+                    .unwrap()
+                    .contains("ghost_")
+            }),
+            "{findings:?}"
+        );
+        let state: Vec<_> = findings
+            .iter()
+            .filter(|finding| {
+                finding["mutant"]["name"]
+                    .as_str()
+                    .unwrap()
+                    .contains("replace state")
+            })
+            .collect();
+        assert!(!state.is_empty(), "{findings:?}");
+        assert!(
+            state
+                .iter()
+                .all(|finding| { finding["mutant"]["span"]["start"]["line"] == expected_line }),
+            "{state:?}"
+        );
+    }
+    let manifest = root.join("laws.json");
+    let mut registry: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    registry["laws"][0]["owns"] = json!(["src/inactive.rs#inactive"]);
+    fs::write(manifest, registry.to_string()).unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_tenkei"))
+        .args([
+            "gap",
+            "--manifest",
+            "laws.json",
+            "--law",
+            "fixture.state",
+            "--output",
+            "inactive-gap",
+        ])
+        .env_remove("CARGO_TARGET_DIR")
+        .env("CARGO_NET_OFFLINE", "true")
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&run.stderr)
+            .contains("owned Rust function src/inactive.rs#inactive was not found")
+    );
+    assert!(!root.join("inactive-gap").exists());
 }

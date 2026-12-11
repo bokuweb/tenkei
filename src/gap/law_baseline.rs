@@ -185,7 +185,7 @@ fn plans(
                 ownership.insert_selector(selector)?;
             }
             workspace.include_test(&binding.package, binding.target.as_deref())?;
-            let resolved = ownership.resolve()?;
+            let resolved = ownership.resolve(options)?;
             workspace.include_ownership(&resolved)?;
             let discovered = discover(options, &resolved)?;
             workspace.ensure_current()?;

@@ -14,13 +14,16 @@ use syn::{
 
 use super::{
     Failure, Ownership, PackageInputs, ResolvedOwnership, SourceSnapshot, Span, TestSource,
-    WorkspaceInputs,
+    WorkspaceInputs, active_syntax,
     references::{
         Aliases, Import, Namespace, ReceiverMode, Reference, TypeFact, explicit_receiver, imports,
         lifetime_arguments, named_type, references,
     },
 };
-use crate::gap::Position;
+use crate::gap::{
+    Options, Position,
+    cfg::{TargetCfg, TargetKind},
+};
 
 type Name = Vec<String>;
 
@@ -48,6 +51,27 @@ struct Target {
     #[serde(default, rename = "required-features")]
     required_features: Vec<String>,
     src_path: PathBuf,
+}
+
+impl Target {
+    fn is_library(&self) -> bool {
+        self.kind.iter().any(|kind| {
+            matches!(
+                kind.as_str(),
+                "lib" | "rlib" | "dylib" | "staticlib" | "cdylib" | "proc-macro"
+            )
+        })
+    }
+
+    fn production_kind(&self) -> Option<TargetKind<'_>> {
+        if self.is_library() {
+            Some(TargetKind::Library)
+        } else if self.kind.iter().any(|kind| kind == "bin") {
+            Some(TargetKind::Binary(&self.name))
+        } else {
+            None
+        }
+    }
 }
 
 impl Metadata {
@@ -82,18 +106,14 @@ pub(super) fn workspace_inputs() -> Result<WorkspaceInputs, Failure> {
                     if target.test == Some(false) {
                         return None;
                     }
+                    let is_library = target.is_library();
                     let source = TestSource {
                         path: target.src_path,
                         requires_features: !target.required_features.is_empty(),
                     };
                     if target.kind.iter().any(|kind| kind == "test") {
                         Some((Some(target.name), source))
-                    } else if target.kind.iter().any(|kind| {
-                        matches!(
-                            kind.as_str(),
-                            "lib" | "rlib" | "dylib" | "staticlib" | "cdylib" | "proc-macro"
-                        )
-                    }) {
+                    } else if is_library {
                         Some((None, source))
                     } else {
                         None
@@ -117,7 +137,11 @@ pub(super) fn workspace_inputs() -> Result<WorkspaceInputs, Failure> {
     })
 }
 
-pub(super) fn resolve(owners: &Ownership, resolved: &mut ResolvedOwnership) -> Result<(), Failure> {
+pub(super) fn resolve(
+    owners: &Ownership,
+    resolved: &mut ResolvedOwnership,
+    options: &Options,
+) -> Result<(), Failure> {
     let metadata = Metadata::load()?;
     let root = metadata.workspace_root.canonicalize()?;
     let packages: BTreeMap<_, _> = metadata
@@ -128,28 +152,31 @@ pub(super) fn resolve(owners: &Ownership, resolved: &mut ResolvedOwnership) -> R
                 .manifest_path
                 .parent()
                 .ok_or("Cargo manifest has no parent")?;
-            Ok((directory.canonicalize()?, package.targets))
+            Ok((directory.canonicalize()?, package))
         })
         .collect::<Result<_, Failure>>()?;
 
-    let mut crates = BTreeMap::<PathBuf, Crate>::new();
-    let mut detached = BTreeMap::<String, Crate>::new();
+    let mut crates = BTreeMap::new();
     for (file, scope) in &owners.0 {
         if scope.symbols.is_empty() {
             continue;
         }
         let selected = resolved.source(&root, file)?.canonical.clone();
-        let (package, targets) = packages
+        let (package_dir, package) = packages
             .iter()
             .filter(|(package, _)| selected.starts_with(package))
             .max_by_key(|(package, _)| package.components().count())
             .ok_or_else(|| format!("owned Rust source {file} has no Cargo package"))?;
-        for target in targets {
-            if crates.contains_key(&target.src_path) {
+        for target in &package.targets {
+            let Some(kind) = target.production_kind() else {
+                continue;
+            };
+            let key = (&target.src_path, &target.name, &target.kind);
+            if crates.contains_key(&key) {
                 continue;
             }
             let mut graph = Crate::default();
-            if let Some(relative) = package_file(&root, package, &packages, &target.src_path) {
+            if let Some(relative) = package_file(&root, package_dir, &packages, &target.src_path) {
                 let directory = root
                     .join(&relative)
                     .parent()
@@ -157,8 +184,13 @@ pub(super) fn resolve(owners: &Ownership, resolved: &mut ResolvedOwnership) -> R
                     .to_owned();
                 Loader {
                     root: &root,
-                    package,
+                    package_dir,
                     packages: &packages,
+                    package,
+                    kind,
+                    requires_features: !target.required_features.is_empty(),
+                    options,
+                    cfg: None,
                     resolved,
                     graph: &mut graph,
                     ancestors: BTreeSet::new(),
@@ -166,24 +198,13 @@ pub(super) fn resolve(owners: &Ownership, resolved: &mut ResolvedOwnership) -> R
                 .load(&relative, &[], directory)?;
             }
             graph.index_typed_methods();
-            crates.insert(target.src_path.clone(), graph);
+            crates.insert(key, graph);
         }
 
-        let is_connected = crates.values().any(|graph| graph.files.contains(file));
-        if !is_connected {
-            let mut graph = Crate::default();
-            let owner = resolved.source(&root, file)?;
-            let ast = syn::parse_file(&owner.contents)
-                .map_err(|error| format!("parse owned Rust source {file}: {error}"))?;
-            graph.record(file, &[], &[], &ast.items);
-            graph.index_typed_methods();
-            detached.insert(file.clone(), graph);
-        }
         for symbol in &scope.symbols {
             let symbol: Name = symbol.split("::").map(str::to_owned).collect();
             let entries: Vec<_> = crates
                 .values()
-                .chain(detached.get(file))
                 .flat_map(|graph| {
                     graph
                         .units
@@ -234,7 +255,7 @@ impl ResolvedOwnership {
 fn package_file(
     root: &Path,
     package: &Path,
-    packages: &BTreeMap<PathBuf, Vec<Target>>,
+    packages: &BTreeMap<PathBuf, Package>,
     path: &Path,
 ) -> Option<String> {
     let canonical = path.canonicalize().ok()?;
@@ -262,23 +283,89 @@ fn package_file(
 
 struct Loader<'a> {
     root: &'a Path,
-    package: &'a Path,
-    packages: &'a BTreeMap<PathBuf, Vec<Target>>,
+    package_dir: &'a Path,
+    packages: &'a BTreeMap<PathBuf, Package>,
+    package: &'a Package,
+    kind: TargetKind<'a>,
+    requires_features: bool,
+    options: &'a Options,
+    cfg: Option<TargetCfg>,
     resolved: &'a mut ResolvedOwnership,
     graph: &'a mut Crate,
     ancestors: BTreeSet<PathBuf>,
 }
 
 impl Loader<'_> {
+    fn probe_cfg(&mut self) -> Result<Option<TargetCfg>, Failure> {
+        self.resolved.source(
+            self.root,
+            self.package
+                .manifest_path
+                .to_str()
+                .ok_or("Cargo manifest path is not UTF-8")?,
+        )?;
+        if let Some(build) = self
+            .package
+            .targets
+            .iter()
+            .find(|target| target.kind.iter().any(|kind| kind == "custom-build"))
+        {
+            self.resolved.source(
+                self.root,
+                build
+                    .src_path
+                    .to_str()
+                    .ok_or("Cargo build script path is not UTF-8")?,
+            )?;
+        }
+        for optional in [
+            "Cargo.toml",
+            "Cargo.lock",
+            ".cargo/config",
+            ".cargo/config.toml",
+        ] {
+            if self.root.join(optional).is_file() {
+                self.resolved.source(self.root, optional)?;
+            }
+        }
+        TargetCfg::load(
+            &self.package.name,
+            self.kind,
+            self.requires_features,
+            self.options,
+        )
+    }
+
     fn load(&mut self, file: &str, name: &[String], directory: PathBuf) -> Result<(), Failure> {
         let source = self.resolved.source(self.root, file)?;
         if !self.ancestors.insert(source.canonical.clone()) {
             return Ok(());
         }
         let canonical = source.canonical.clone();
-        let ast = syn::parse_file(&source.contents)
+        let mut ast = syn::parse_file(&source.contents)
             .map_err(|error| format!("parse Rust source {file}: {error}"))?;
-        self.graph.files.insert(file.to_owned());
+        if self.cfg.is_none() && (self.requires_features || active_syntax::is_conditional(&ast)) {
+            self.cfg = self.probe_cfg()?;
+            if self.cfg.is_none() {
+                self.ancestors.remove(&canonical);
+                return Ok(());
+            }
+        }
+        if let Some(cfg) = &self.cfg {
+            let inactive = active_syntax::prune(&mut ast, cfg)
+                .map_err(|error| format!("evaluate Rust cfg in {file}: {error}"))?;
+            let Some(inactive) = inactive else {
+                self.ancestors.remove(&canonical);
+                return Ok(());
+            };
+            if !inactive.is_empty() {
+                self.graph
+                    .inactive
+                    .entry(file.to_owned())
+                    .or_default()
+                    .extend(inactive.into_iter().map(source_span));
+            }
+        }
         self.graph.record(file, name, &[], &ast.items);
         let source_dir = self
             .root
@@ -304,19 +391,19 @@ impl Loader<'_> {
         }) {
             let member = module.ident.unraw().to_string();
             let child = [name, std::slice::from_ref(&member)].concat();
-            match module_child(
-                module,
-                &member,
-                directory,
-                path_directory,
-                module_path(module).as_deref(),
-            ) {
+            let path = self
+                .cfg
+                .as_ref()
+                .unwrap_or(&TargetCfg::default())
+                .attributes(&module.attrs)?
+                .and_then(|active| active.path);
+            match module_child(module, &member, directory, path_directory, path.as_deref()) {
                 Some(ModuleChild::Inline(items, nested)) => {
                     self.children(&child, &nested, &nested, items)?;
                 }
                 Some(ModuleChild::File(path, next_directory)) => {
                     if let Some(relative) =
-                        package_file(self.root, self.package, self.packages, &path)
+                        package_file(self.root, self.package_dir, self.packages, &path)
                     {
                         self.load(&relative, &child, next_directory)?;
                     }
@@ -363,22 +450,6 @@ pub(in crate::gap) fn module_child<'a>(
         }
     };
     Some(ModuleChild::File(path, next_directory))
-}
-
-fn module_path(module: &ItemMod) -> Option<String> {
-    module.attrs.iter().find_map(|attribute| {
-        if !attribute.path().is_ident("path") {
-            return None;
-        }
-        let value = attribute.meta.require_name_value().ok()?;
-        let syn::Expr::Lit(literal) = &value.value else {
-            return None;
-        };
-        match &literal.lit {
-            syn::Lit::Str(path) => Some(path.value()),
-            _ => None,
-        }
-    })
 }
 
 struct Unit {
@@ -429,7 +500,7 @@ struct ResolvedType {
 
 #[derive(Default)]
 struct Crate {
-    files: BTreeSet<String>,
+    inactive: BTreeMap<String, BTreeSet<Span>>,
     modules: BTreeMap<Name, Vec<Aliases>>,
     members: BTreeMap<(Name, Namespace), Vec<Option<Name>>>,
     definitions: BTreeMap<Name, Vec<usize>>,
@@ -719,7 +790,11 @@ impl Crate {
                 continue;
             }
             let unit = &self.units[index];
-            destination.include(unit.file.clone(), unit.span.clone());
+            destination.include(
+                unit.file.clone(),
+                unit.span.clone(),
+                self.inactive.get(&unit.file).into_iter().flatten(),
+            );
             for reference in &unit.references {
                 let target = match reference {
                     Reference::Path(path) => self.resolve(&unit.module, path, &mut BTreeSet::new()),

@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeSet,
+    error::Error,
     io,
     process::{Command, Stdio},
 };
@@ -12,7 +13,23 @@ use syn::{
     punctuated::Punctuated,
 };
 
-use super::{Failure, Options, TestTarget};
+use super::Options;
+
+type Failure = Box<dyn Error>;
+
+#[derive(Clone, Copy)]
+pub(super) enum TargetKind<'a> {
+    Library,
+    Binary(&'a str),
+    TestLibrary,
+    IntegrationTest(&'a str),
+}
+
+impl TargetKind<'_> {
+    fn harness(self) -> bool {
+        matches!(self, Self::TestLibrary | Self::IntegrationTest(_))
+    }
+}
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct CfgOption {
@@ -90,24 +107,43 @@ pub(super) struct ActiveAttributes {
     pub path: Option<String>,
 }
 
+#[derive(Default)]
 pub(super) struct TargetCfg(BTreeSet<CfgOption>);
 
 impl TargetCfg {
-    pub fn load(target: &TestTarget, options: &Options) -> Result<Option<Self>, Failure> {
+    pub fn load(
+        package: &str,
+        kind: TargetKind<'_>,
+        requires_features: bool,
+        options: &Options,
+    ) -> Result<Option<Self>, Failure> {
         let mut cargo = Command::new("cargo");
-        cargo
-            .args(["rustc", "--locked", "--profile", "test", "--color", "never"])
-            .args(["--package", &target.package]);
-        let label = match &target.target {
-            Some(name) => {
-                cargo.args(["--test", name]);
-                format!("test {name:?} in package {:?}", target.package)
-            }
-            None => {
+        cargo.args([
+            "rustc",
+            "--locked",
+            "--color",
+            "never",
+            "--package",
+            package,
+        ]);
+        if kind.harness() {
+            cargo.args(["--profile", "test"]);
+        }
+        let (label, named) = match kind {
+            TargetKind::Library | TargetKind::TestLibrary => {
                 cargo.arg("--lib");
-                format!("library of package {:?}", target.package)
+                ("library".to_owned(), None)
+            }
+            TargetKind::Binary(name) => {
+                cargo.args(["--bin", name]);
+                (format!("binary {name:?}"), Some(name))
+            }
+            TargetKind::IntegrationTest(name) => {
+                cargo.args(["--test", name]);
+                (format!("test {name:?}"), Some(name))
             }
         };
+        let label = format!("{label} in package {package:?}");
         options.features.apply(&mut cargo);
         options.campaign_seed.apply(&mut cargo);
         let output = cargo
@@ -122,20 +158,19 @@ impl TargetCfg {
             })?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            if let Some(name) = &target.target
-                && target.requires_features
+            if let Some(name) = named
+                && requires_features
                 && output.status.code() == Some(101)
                 && stderr.lines().any(|line| {
                     line.starts_with(&format!(
-                        "error: target `{name}` in package `{}` requires the features:",
-                        target.package,
+                        "error: target `{name}` in package `{package}` requires the features:"
                     ))
                 })
             {
                 return Ok(None);
             }
             let hint = if options.package.is_none() && stderr.contains("this feature:") {
-                "\nuse --package <Cargo name> to select the law package that supplies the feature"
+                "\nuse --package <Cargo name> to select the package that supplies the feature"
             } else {
                 ""
             };
@@ -145,10 +180,12 @@ impl TargetCfg {
             .lines()
             .map(syn::parse_str)
             .collect::<syn::Result<BTreeSet<CfgOption>>>()?;
-        if !options.contains(&CfgOption {
-            name: "test".into(),
-            value: None,
-        }) {
+        if kind.harness()
+            && !options.contains(&CfgOption {
+                name: "test".into(),
+                value: None,
+            })
+        {
             return Err(format!("Cargo did not report a test cfg for {label}").into());
         }
         Ok(Some(Self(options)))

@@ -14,12 +14,9 @@ use syn::{
 };
 use tenkei::registry::{Law, Registry};
 
-mod cfg;
-
-use cfg::TargetCfg;
-
 use super::{
     Options,
+    cfg::{TargetCfg, TargetKind},
     law_baseline::{Binding, RegisteredLaw},
     ownership::{ModuleChild, TestTarget, WorkspaceInputs, module_child},
 };
@@ -103,7 +100,12 @@ pub(super) fn discover(
             continue;
         }
         workspace.include_test(&target.package, target.target.as_deref())?;
-        let Some(cfg) = TargetCfg::load(&target, options)? else {
+        let kind = target
+            .target
+            .as_deref()
+            .map_or(TargetKind::TestLibrary, TargetKind::IntegrationTest);
+        let Some(cfg) = TargetCfg::load(&target.package, kind, target.requires_features, options)?
+        else {
             continue;
         };
         let directory = target
