@@ -115,7 +115,7 @@ Gap レポートは `target/oracle-gaps` に出力されます。互換経路と
 node examples/campaign.ts fixtures/todo-lifecycle.itf.json target/tenkei-wasm
 ```
 
-自分の実装では [createCampaign](ts/campaign.ts) に初期化済みの Wasm、同期モデル、ドライバーのファクトリーを渡します。モデルは操作列から `{ step, name, expected }` の配列を返します。期待値を計算できない操作列には `null` を返します。ファクトリーは履歴の再実行ごとに初期状態を作り、操作を受けて `{ value, reached }` を返す関数を用意します。初期化と操作には Promise を使えます。
+自分の実装では [createCampaign](ts/campaign.ts) に初期化済みの Wasm、モデル、ドライバーのファクトリーを渡します。モデルは操作列から `{ step, name, expected }` の配列を返します。期待値を計算できない操作列には `null` を返します。ファクトリーは履歴の再実行ごとに初期状態を作り、操作を受けて `{ value, reached }` を返す関数を用意します。モデル、ドライバーの初期化と操作には Promise を使えます。
 
 ```ts
 import { createCampaign } from "./ts/campaign.ts";
@@ -131,9 +131,24 @@ if (!result.ok) {
 }
 ```
 
-`evaluate` は一つの履歴を調べ、`run` は複数の履歴の到達数を集計します。`calibrate` は正常なドライバーと故障させたドライバーを比較します。`verifyDeterminism` は新しいドライバーで検査を二度実行します。`shrink` は操作を削除した候補を同期モデルで再評価し、`replay` は保存した履歴を再実行します。固定 ITF の例で評価できるのは記録済みの操作列です。縮小を使う場合は、候補にも期待値を返せるモデルを渡します。
+`evaluate` は一つの履歴を調べ、`run` は複数の履歴の到達数を集計します。`calibrate` は正常なドライバーと故障させたドライバーを比較します。`verifyDeterminism` は新しいドライバーで検査を二度実行します。`shrink` は操作を削除した候補をモデルで再評価し、`replay` は保存した履歴を再実行します。固定 ITF の例で評価できるのは記録済みの操作列です。縮小を使う場合は、候補にも期待値を返せるモデルを渡します。
 
 操作、観測値、期待値の受け渡しには JSON を使います。整数とシードは JavaScript の安全な整数の範囲で指定します。法則違反とモデル・ドライバーの失敗は `Result` で返り、JSON に変換できないリクエストは Promise が拒否されます。
+
+### 縮小候補を Quint で再評価する
+
+Node.js では [createQuintModel](ts/quint.ts) が操作列を Quint のアクションに変換し、候補ごとにテストを実行して ITF を読みます。`spec` には既存の `.qnt` ファイルを渡します。仕様の相対インポートも解決されます。`source` を使う場合は必要なモジュールを一つの文字列に含めます。
+
+`actions` は初期アクションを含め、操作ごとに一つのアクション式を返します。履歴を表現できなければ `null` を返します。式は入力から文字列として組み立てるので、仕様と変換関数にはテストで管理しているコードを使います。Quint の終了コードが異常な場合や、ITF に出力された操作が元の操作列と一致しない場合は、モデルの失敗として報告します。一回の Quint 実行に上限を設けるには `timeoutMs` を指定します。
+
+[Todo の Quint キャンペーン](examples/quint-campaign.ts) は、重複を許す実装の履歴を縮小して再生ファイルを保存します。同じファイルを Rust でも再生できます。
+
+```sh
+./scripts/build-wasm.sh
+node examples/quint-campaign.ts target/tenkei-wasm fixtures/todo-lifecycle.itf.json target/todo-wasm-replay.json
+node examples/quint-campaign.ts target/tenkei-wasm --replay target/todo-wasm-replay.json
+cargo run --locked --example campaign -- --replay target/todo-wasm-replay.json
+```
 
 ## Rust でキャンペーンを実行する
 
@@ -171,6 +186,8 @@ cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projecti
 
 テストが失敗するときに `tenkei::evidence::LawEvidence` を独立した行に出力すると、検出された変異の `evidence` に法則 ID とチェックポイントを含められます。目印のない失敗には、法則の検出証拠が付きません。`--law` は所有ファイルを選択します。検出済みの判定は Cargo の全テストから得られ、法則別の証拠は別フィールドに記録します。
 
+法則を指定した検査に `--require-reproducible` を付けると、検出済みとする条件に再現可能な経路を加えます。テストの失敗時に [RoutedLawEvidence](src/evidence.rs) を一行で出力し、テスト名、経路、法則 ID、違反箇所を記録します。固定シード、固定履歴、列挙ケース、名前付きの構築履歴が対象です。ランダムなシードでの失敗、校正、到達記録だけの失敗は、法則の検出数に含めません。集計には元の変異ツールの判定も `runner_status` に残ります。記録はテストコードから明示的に出力します。 [ITF のテスト例](tests/oracle.rs)
+
 ### 指定した変異を検証する
 
 変異演算子の生成結果を待たず、確認したい置換を一件指定できます。[ITF の例](examples/itf-unsafe-number-mutation.json) は、不正な数値を受け入れるように入力検証を変えます。
@@ -191,7 +208,7 @@ cargo run --locked -- authored-gap \
 cargo run --locked -- authored-gap \
   --manifest examples/laws.json \
   --patch examples/itf-unsafe-number.patch \
-  --law itf.valid_projection \
+  --law itf.valid_projection --require-reproducible \
   --output target/itf-authored-patch \
   -- cargo test --locked --test oracle
 ```
@@ -204,11 +221,18 @@ cargo run --locked -- authored-gap \
 cargo run --locked -- lint --oracle tests/campaign.rs --model tests/campaign.rs#model
 ```
 
-`--oracle` では、無効化されたテストや Tenkei を経由しないプロパティテストを検出します。`--model` では指定した関数と同じモジュールで追跡できるヘルパーを調べ、時計・環境変数・ファイルシステムなどへの依存を報告します。結果はファイル・行・列・規則名を含む JSON です。終了コードは問題なしが `0`、検出ありは `1`、入力エラーは `2` です。検査は構文ベースです。マクロ展開、型解決、外部関数の本体は行いません。
+`--oracle` では、無効化されたテストや Tenkei を経由しないプロパティテストを検出します。`--model` では指定した関数と同じモジュールで追跡できるヘルパーを調べ、時計・環境変数・ファイルシステムなどへの依存を報告します。結果はファイル・行・列・規則名を含む JSON です。終了コードは問題なしが `0`、検出ありは `1`、入力エラーは `2` です。検査は構文ベースです。マクロ展開、型解決、外部関数の本体の解析は行いません。
+
+`--oracle` は固定シードの宣言も調べます。`--production <file>` は本番ソースで型や生成元を追える `Probes::record` を調べます。プローブを独立した文に置き、テストまたはデバッグビルドでのみ有効にします。名前は `package#name` 形式です。
+
+```rust
+#[cfg(any(test, debug_assertions))]
+probes.record("todo#already_exists", already_exists);
+```
 
 ### 非同期ドライバーと再現性
 
-Rust では同期版と同じモデルを、`evaluate_async`、`run_campaign_async`、`calibrate_async`、`shrink_async`、`replay_async` に渡せます。ドライバーの初期化と操作を待機します。関数を呼び出すアプリが async ランタイムを用意します。
+Rust では同期版と同じモデルを、`evaluate_async`、`run_campaign_async`、`calibrate_async`、`shrink_async`、`replay_async` に渡せます。ドライバーの初期化と操作を待機します。モデルにも外部実行が必要な場合は `evaluate_with_async_model`、`shrink_with_async_model` などを使います。関数を呼び出すアプリが async ランタイムを用意します。
 
 `verify_determinism` と `verify_determinism_async` は同じ履歴を新しいドライバーで二度実行し、モデルの計画、各操作の観測値、到達の記録を比較します。後続操作の異常終了で、先に検出された仕様違反を上書きしません。 [非同期ドライバーの実行例](tests/async_campaign.rs)
 
