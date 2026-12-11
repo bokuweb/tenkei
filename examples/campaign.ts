@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createCampaign } from "../ts/campaign.ts";
+import { withOracleClock } from "../ts/clock.ts";
 import type { CampaignBindings, DriverFactory, History, Model, Result } from "../ts/campaign.ts";
 import type { OracleBindings, Step } from "../ts/index.ts";
 import { TodoApp } from "./todo.ts";
@@ -21,6 +22,7 @@ function newDriver(allowDuplicate: boolean): DriverFactory {
   return async () => {
     const app = new TodoApp(allowDuplicate);
     return async (command) => {
+      await new Promise<void>((ready) => setTimeout(ready, 5));
       const value = app.dispatch(command);
       return { value, reached: statusOf(value) === "duplicate" ? [duplicate] : [] };
     };
@@ -50,10 +52,12 @@ try {
     }));
   };
   const campaign = createCampaign(bindings, model, newDriver(false));
-  const run = requireSuccess(await campaign.run(law, [history], { [duplicate]: 1 }));
-  requireSuccess(await campaign.verifyDeterminism(law, history));
-  const { mismatch } = requireSuccess(await campaign.calibrate(
-    law, history, { checkpoint: duplicate, path: "/status" }, newDriver(true),
+  const run = requireSuccess(await withOracleClock(() =>
+    campaign.run(law, [history], { [duplicate]: 1 }),
+  ));
+  requireSuccess(await withOracleClock(() => campaign.verifyDeterminism(law, history)));
+  const { mismatch } = requireSuccess(await withOracleClock(() =>
+    campaign.calibrate(law, history, { checkpoint: duplicate, path: "/status" }, newDriver(true)),
   ));
   console.log(JSON.stringify({ run, mismatch }));
 } catch (error) {
