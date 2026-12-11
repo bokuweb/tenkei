@@ -20,6 +20,10 @@ export type OracleBindings = {
   compareObservations(source: string): string;
 };
 
+export type CounterexampleBindings = Pick<OracleBindings, "compareObservations"> & {
+  parseCounterexampleTrace(source: string, unitPaths: string): string;
+};
+
 export type Driver = (command: Json) => Json | Promise<Json>;
 
 function encodeObservation(_key: string, entry: unknown): unknown {
@@ -39,7 +43,27 @@ export async function replay(
   source: string,
   drive: Driver,
 ): Promise<{ steps: number; mismatch: Mismatch | null }> {
-  const trace: Step[] = JSON.parse(bindings.parseTrace(source));
+  return replaySteps(bindings, law, JSON.parse(bindings.parseTrace(source)), drive);
+}
+
+/** Check model-checker ITF whose states expose command and observation. */
+export async function replayCounterexample(
+  bindings: CounterexampleBindings,
+  law: string,
+  source: string,
+  drive: Driver,
+  unitPaths: readonly string[] = [],
+): Promise<{ steps: number; mismatch: Mismatch | null }> {
+  const trace: Step[] = JSON.parse(bindings.parseCounterexampleTrace(source, JSON.stringify(unitPaths)));
+  return replaySteps(bindings, law, trace, drive);
+}
+
+async function replaySteps(
+  bindings: Pick<OracleBindings, "compareObservations">,
+  law: string,
+  trace: Step[],
+  drive: Driver,
+): Promise<{ steps: number; mismatch: Mismatch | null }> {
   for (const [step, { command, expected }] of trace.entries()) {
     const actual = await drive(command);
     const mismatch: Mismatch | null = JSON.parse(bindings.compareObservations(

@@ -20,7 +20,7 @@ mod wasm;
 
 use std::collections::BTreeSet;
 
-pub use itf::{Step, read_trace};
+pub use itf::{Step, read_counterexample_trace, read_trace};
 use serde::{Deserialize, Serialize, de::Error as _};
 use serde_json::Value;
 

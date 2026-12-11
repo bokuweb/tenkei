@@ -1,10 +1,18 @@
 use wasm_bindgen::prelude::*;
 
-use crate::{compare_json, read_trace};
+use crate::{compare_json, read_counterexample_trace, read_trace};
 
 #[wasm_bindgen(js_name = parseTrace)]
 pub fn parse_trace(source: &str) -> Result<String, JsError> {
     let trace = read_trace(source)?;
+    Ok(serde_json::to_string(&trace)?)
+}
+
+#[wasm_bindgen(js_name = parseCounterexampleTrace)]
+pub fn parse_counterexample_trace(source: &str, unit_paths: &str) -> Result<String, JsError> {
+    let unit_paths: Vec<String> = serde_json::from_str(unit_paths)?;
+    let unit_paths = unit_paths.iter().map(String::as_str).collect::<Vec<_>>();
+    let trace = read_counterexample_trace(source, &unit_paths)?;
     Ok(serde_json::to_string(&trace)?)
 }
 

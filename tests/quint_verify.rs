@@ -71,6 +71,11 @@ fn verifies_a_bound_and_projects_an_actual_apalache_counterexample() {
         .project_with_unit_paths(&["/command/value"])
         .unwrap();
     assert_eq!(steps.len(), 2);
+    assert_eq!(
+        tenkei::read_counterexample_trace(&counterexample.itf.to_string(), &["/command/value"])
+            .unwrap(),
+        steps,
+    );
     assert_eq!(steps[0].command, json!({"tag":"Start","value":[]}));
     assert_eq!(steps[1].command["tag"], "Add");
     assert!(steps[1].command["value"]["id"].is_i64());

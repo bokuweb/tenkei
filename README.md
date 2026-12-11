@@ -234,7 +234,7 @@ const run = readOracleConfig(wasm, {
 
 ### Quint の不変条件を検証する
 
-Rust の `tenkei::quint::Runner::verify` は、Quint の Apalache バックエンドで不変条件を指定した手数まで検証します。`Verification` にメインモジュール、不変条件名、最大手数を渡します。チェッカーが問題を検出すると `VerificationOutcome::Violated` が返ります。Quint が出力した反例 ITF も取得できます。反例をテストに再利用するには `Counterexample::project` で操作と観測値を読み取ります。Apalache の単位値を空タプルに戻すには、モデルで位置を指定できる場合に限り `project_with_unit_paths` を使います。Todo の単位値は各状態の `/command/value` にあります。
+Rust の `tenkei::quint::Runner::verify` は、Quint の Apalache バックエンドで不変条件を指定した手数まで検証します。`Verification` にメインモジュール、不変条件名、最大手数を渡します。チェッカーが問題を検出すると `VerificationOutcome::Violated` が返ります。Quint が出力した反例 ITF も取得できます。反例をテストに再利用するには `Counterexample::project` で操作と観測値を読み取ります。Apalache の単位値を空タプルに戻すには、モデルで位置を指定できる場合に限り `project_with_unit_paths` を使います。Todo の単位値は各状態の `/command/value` にあります。保存した反例の JSON は、TypeScript の `replayCounterexample(wasm, law, source, drive, ["/command/value"])` にそのまま渡せます。
 
 ```rust
 use std::{path::Path, time::Duration};
@@ -251,11 +251,21 @@ let outcome = runner.verify(Path::new("specs/todo.qnt"), Verification {
     invariant: "uniqueIds",
     max_steps: 2,
 })?;
-assert!(matches!(outcome, VerificationOutcome::Verified));
+if let VerificationOutcome::Violated { counterexample: Some(trace) } = outcome {
+    std::fs::write("counterexample.itf.json", serde_json::to_vec_pretty(&trace.itf)?)?;
+}
 ```
 
 ```sh
 cargo test --locked --test quint_verify -- --ignored
+```
+
+Todo の反例 ITF を保存したら、同じファイルを両方の実装で照合できます。各ドライバーが反例中の期待どおりに動くかを検査します。
+
+```sh
+./scripts/build-wasm.sh
+cargo run --locked --example todo -- counterexample.itf.json --counterexample
+node examples/replay.ts counterexample.itf.json target/tenkei-wasm --counterexample
 ```
 
 実行には Quint と Apalache が使う Java が必要です。チェッカーの異常終了や実行時間の上限超過は、仕様の違反と区別して返ります。
@@ -294,6 +304,8 @@ cargo run --locked -- gap --file src/itf.rs --output target/itf-gap
 ```
 
 `--file` は複数回指定できます。Tenkei は作業ツリーをコピーして変異を実行し、集計 JSON を標準出力に書きます。`caught` は Cargo のテストが変異を検出したことを示します。`survived`、`timeout`、`unviable` は別件として扱います。終了コードは、全候補検出が `0`、生存が `1`、入力やツールの異常が `2`、時間切れが `3`、ベースライン失敗が `4`、検査できる変異がない場合が `5` です。
+
+`--test-timeout-ms` でベースラインと変異適用後のテストに実行上限を、`--build-timeout-ms` で変異適用後のビルドに実行上限を設定できます。どちらも正のミリ秒です。変異での時間切れは `timeout` と記録されます。上限を変えた場合は新しく検査します。
 
 所有範囲を [法則のマニフェスト](examples/laws.json) から指定することもできます。ファイル全体には `src/itf.rs`、関数を入口にする場合は `src/itf.rs#normalize_integer` のように `owns` に記述します。モジュール配下の関数やメソッドは `module::function`、`module::Type::method` と指定できます。入口から同じクレート内の静的に解決できる関数参照を追うため、相対パス、名前付きインポートと再エクスポート、モジュール直下のワイルドカード経由で一意に解決できる同一クレート内の参照も対象になります。明示型の引数やローカル変数、参照できるフィールド、型別名、同期関数の明示した戻り値型から受信側を一意に特定できる場合は、inherent メソッドも追跡します。受信側とメソッドの参照形を照合します。曖昧なワイルドカード、外部クレート、動的ディスパッチ、展開後のマクロを通る参照に依存する場合は、変異対象の定義を `owns` に明示します。指定が曖昧、または入口の関数が見つからない場合は実行前に失敗します。
 

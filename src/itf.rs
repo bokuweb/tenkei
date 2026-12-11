@@ -29,7 +29,47 @@ struct State {
 }
 
 pub fn read_trace(source: &str) -> serde_json::Result<Vec<Step>> {
-    let trace: Trace = serde_json::from_str(source)?;
+    project_trace(serde_json::from_str(source)?)
+}
+
+/// Read Apalache ITF projected into a model's `command` and `observation` fields.
+///
+/// Apalache encodes both units and `{tag: "UNIT"}` records identically. It is
+/// safe to decode units only at JSON Pointers known to the model, relative to
+/// each state. Other positions retain their original value.
+pub fn read_counterexample_trace(
+    source: &str,
+    unit_paths: &[&str],
+) -> serde_json::Result<Vec<Step>> {
+    project_counterexample(serde_json::from_str(source)?, unit_paths)
+}
+
+pub(crate) fn project_counterexample(
+    mut trace: Value,
+    unit_paths: &[&str],
+) -> serde_json::Result<Vec<Step>> {
+    if let Some(meta) = trace.get_mut("#meta").and_then(Value::as_object_mut) {
+        // Unlike Quint simulation, Apalache ITF omits the execution status.
+        meta.entry("status").or_insert_with(|| Value::from("ok"));
+    }
+    if let Some(states) = trace.get_mut("states").and_then(Value::as_array_mut) {
+        let encoded_unit = serde_json::json!({"tag": "UNIT"});
+        let empty_tuple = serde_json::json!({"#tup": []});
+        for state in states {
+            for path in unit_paths {
+                if let Some(value) = state
+                    .pointer_mut(path)
+                    .filter(|value| **value == encoded_unit)
+                {
+                    *value = empty_tuple.clone();
+                }
+            }
+        }
+    }
+    project_trace(serde_json::from_value(trace)?)
+}
+
+fn project_trace(trace: Trace) -> serde_json::Result<Vec<Step>> {
     if trace.meta.format != "ITF" || trace.meta.status != "ok" {
         return Err(serde_json::Error::custom(
             "expected a successful Quint ITF trace",

@@ -432,26 +432,8 @@ impl Counterexample {
     /// Apalache encodes a unit and the record `{tag: "UNIT"}` identically.
     /// Pass only positions the model reserves for units or other noncolliding values.
     pub fn project_with_unit_paths(&self, unit_paths: &[&str]) -> Result<Vec<Step>, QuintError> {
-        let mut trace = self.itf.clone();
-        if let Some(meta) = trace.get_mut("#meta").and_then(Value::as_object_mut) {
-            // Apalache emits ITF with no execution status.
-            meta.entry("status").or_insert_with(|| Value::from("ok"));
-        }
-        if let Some(states) = trace.get_mut("states").and_then(Value::as_array_mut) {
-            let encoded_unit = serde_json::json!({"tag": "UNIT"});
-            let empty_tuple = serde_json::json!({"#tup": []});
-            for state in states {
-                for path in unit_paths {
-                    if let Some(value) = state
-                        .pointer_mut(path)
-                        .filter(|value| **value == encoded_unit)
-                    {
-                        *value = empty_tuple.clone();
-                    }
-                }
-            }
-        }
-        read_trace(&trace.to_string()).map_err(QuintError::InvalidTrace)
+        crate::itf::project_counterexample(self.itf.clone(), unit_paths)
+            .map_err(QuintError::InvalidTrace)
     }
 }
 

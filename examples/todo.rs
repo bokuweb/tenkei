@@ -8,7 +8,7 @@ use tenkei::{
     Mismatch, Step, compare,
     config::{Selection, Settings, assert_registered_process, configure_process, read_process},
     quint::{Runner, Simulation},
-    read_trace,
+    read_counterexample_trace, read_trace,
 };
 
 const LAW: &str = "todo.unique_ids";
@@ -76,20 +76,30 @@ fn report_mismatch(mismatch: &Mismatch) -> Result<ExitCode, Box<dyn Error>> {
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let (path, allow_duplicate) = match args.as_slice() {
+    enum Mode {
+        Normal,
+        Fault,
+        Counterexample,
+    }
+    let (path, mode) = match args.as_slice() {
         [flag] if flag == "--sample" => return sample(),
-        [path] => (path, false),
-        [path, flag] if flag == "--allow-duplicate" => (path, true),
+        [path] => (path, Mode::Normal),
+        [path, flag] if flag == "--allow-duplicate" => (path, Mode::Fault),
+        [path, flag] if flag == "--counterexample" => (path, Mode::Counterexample),
         _ => {
             return Err(
-                "usage: cargo run --example todo -- <trace> [--allow-duplicate] | --sample".into(),
+                "usage: cargo run --example todo -- <trace> [--allow-duplicate|--counterexample] | --sample".into(),
             );
         }
     };
 
-    let steps = read_trace(&fs::read_to_string(path)?)?;
+    let source = fs::read_to_string(path)?;
+    let steps = match mode {
+        Mode::Counterexample => read_counterexample_trace(&source, &["/command/value"])?,
+        _ => read_trace(&source)?,
+    };
     let state_count = steps.len();
-    match replay(steps, allow_duplicate)? {
+    match replay(steps, matches!(mode, Mode::Fault))? {
         Ok(()) => {
             println!("Todo trace passed ({state_count} states).");
             Ok(ExitCode::SUCCESS)

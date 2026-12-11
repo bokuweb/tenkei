@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { replay } from "./index.ts";
+import { replay, replayCounterexample } from "./index.ts";
 import type { OracleBindings } from "./index.ts";
 
 const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
@@ -50,4 +50,17 @@ test("replay stops at the first mismatch before a later driver error", async () 
   });
   assert.equal(result.mismatch?.step, 0);
   assert.equal(result.mismatch?.actual, 2);
+});
+
+test("Apalache replay decodes only model-declared units and preserves ordinary UNIT records", async () => {
+  const source = JSON.stringify({
+    "#meta": { format: "ITF" },
+    states: [{ command: { tag: "Start", value: { tag: "UNIT" } }, observation: { tag: "UNIT" } }],
+  });
+  await assert.rejects(replay(bindings, "todo.counterexample", source, () => null));
+  const result = await replayCounterexample(wasm, "todo.counterexample", source, (command) => {
+    assert.deepEqual(command, { tag: "Start", value: [] });
+    return { tag: "UNIT" };
+  }, ["/command/value"]);
+  assert.deepEqual(result, { steps: 0, mismatch: null });
 });
