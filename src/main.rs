@@ -4,6 +4,7 @@ mod daemon;
 mod gap;
 mod instrument;
 mod lint;
+mod node_inputs;
 mod quint_cli;
 mod replay_cli;
 mod runtime_gap;
@@ -13,6 +14,7 @@ use std::{
     error::Error,
     fs,
     io::{self, Read},
+    path::Path,
     process::ExitCode,
 };
 
@@ -53,6 +55,9 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         [command, args @ ..] if command == "runtime-gap" => {
             Ok(ExitCode::from(runtime_gap::run(args)?))
         }
+        [command, path] if command == "node-inputs" => {
+            Ok(ExitCode::from(node_inputs::check(Path::new(path)).print()?))
+        }
         [command, args @ ..] if command == "verify" => quint_cli::run(args),
         [command, args @ ..] if command == "replay" => {
             Ok(ExitCode::from(replay_cli::run(args)?))
@@ -60,7 +65,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         [command, args @ ..] if command == "lint" => {
             Ok(ExitCode::from(lint::run(args)? as u8))
         }
-        _ => Err(format!("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei replay --artifact <file> --test <adapter id> [--history original|reduced] [--timeout-ms <milliseconds>] -- <test command> | tenkei gap --output <directory> [--gaps-of <previous output>] [--only <id|key|name>] [--diff-base <rev>] [--sample <count> [--sample-seed <n>]] [--seed <n>] [--env-prefix <prefix>] [--build-timeout-ms <milliseconds>] [--test-timeout-ms <milliseconds>] [--package <name>] [--features <features>] [--all-features] [--no-default-features] (--file <source.rs> | --discover-laws [--law <id>] [--law-file <workspace-relative source>] [--test-name <exact libtest name>] [--require-reproducible] | --manifest <file> (--law <id> | --law-tests <file>) [--require-reproducible]) | tenkei authored-gap --manifest <file> [--observe] (--mutation <file> | (--patch <file> | --catalog <dir>) --law <id>) [--require-reproducible] --output <directory> -- <test command> | tenkei instrument --list <input.rs> | tenkei instrument --file <input.rs> (--plan <plan.json> | --line <line> --column <byte column> --site <id>) --output <fresh.rs> | tenkei cargo-runtime-gap --package <name> (--discover-laws [--law <id>] | (--bin <name>|--example <name>) (--list|--source <file>|--plan <file>)) --output <directory> [-- <adapter args>] | tenkei runtime-gap --site <site> [--site <site>] --output <fresh directory> [--timeout-ms <milliseconds>] -- <test command> | tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] | tenkei daemon <serve|status|stop> --socket <path> | tenkei daemon check --socket <path> [--watch] -- <gap options> | {}", quint_cli::USAGE).into()),
+        _ => Err(format!("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei replay --artifact <file> --test <adapter id> [--history original|reduced] [--timeout-ms <milliseconds>] -- <test command> | tenkei gap --output <directory> [--gaps-of <previous output>] [--only <id|key|name>] [--diff-base <rev>] [--sample <count> [--sample-seed <n>]] [--seed <n>] [--env-prefix <prefix>] [--build-timeout-ms <milliseconds>] [--test-timeout-ms <milliseconds>] [--package <name>] [--features <features>] [--all-features] [--no-default-features] (--file <source.rs> | --discover-laws [--law <id>] [--law-file <workspace-relative source>] [--test-name <exact libtest name>] [--require-reproducible] | --manifest <file> (--law <id> | --law-tests <file>) [--require-reproducible]) | tenkei authored-gap --manifest <file> [--observe] (--mutation <file> | (--patch <file> | --catalog <dir>) --law <id>) [--require-reproducible] --output <directory> -- <test command> | tenkei instrument --list <input.rs> | tenkei instrument --file <input.rs> (--plan <plan.json> | --line <line> --column <byte column> --site <id>) --output <fresh.rs> | tenkei cargo-runtime-gap --package <name> (--discover-laws [--law <id>] | (--bin <name>|--example <name>) (--list|--source <file>|--plan <file>)) --output <directory> [-- <adapter args>] | tenkei runtime-gap --site <site> [--site <site>] --output <fresh directory> [--timeout-ms <milliseconds>] [--node-inputs <preload.ts>] -- <test command> | tenkei node-inputs <journal.ndjson> | tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] | tenkei daemon <serve|status|stop> --socket <path> | tenkei daemon check --socket <path> [--watch] -- <gap options> | {}", quint_cli::USAGE).into()),
     }
 }
 

@@ -656,6 +656,26 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-
 
 子プロセスには `{ env }` を渡し、Worker には `{ env, execArgv: [...execArgv] }` を渡します。親は子の終了を待ってから計数を取り込みます。Node.js の終了イベントで計数を確定するため、その後に呼ばれるアプリの終了リスナーでは計測と変異が無効になります。指定したモジュールが読み込まれずに正常終了しようとした場合は、計測エラーになります。計測の設定は一回の子の起動で消費されます。さらに下のプロセスや Worker が同じプリロード引数を引き継いでも、個別の起動設定がある場合に計測を開始します。 [Node.js の起動引数](https://nodejs.org/api/cli.html#--importmodule) · [Worker の起動オプション](https://nodejs.org/api/worker_threads.html#new-workerfilename-options)
 
+### Node.js の検査が読み込んだ入力を記録する
+
+`runtime-gap --node-inputs ts/node-input-preload.ts` は、各実行で Node.js が読み込んだファイルのパスと SHA-256 を `node-inputs.ndjson` に保存します。Node.js の ESM 読み込みと `fs.readFile`、`fs.readFileSync`、`fs.promises.readFile` を追跡します。ファイルが存在しなかった場合も記録します。追跡している実行が先に書き込んだファイルは、その後で読んでも外部入力から外れます。Node.js の子プロセスは起動環境を引き継ぎ、Worker は起動時に同じ記録先を受け取ります。
+
+```sh
+npm ci
+cargo build --locked --bin tenkei
+./scripts/build-wasm.sh
+cp fixtures/todo-lifecycle.itf.json target/todo-input.itf.json
+
+TENKEI_TODO_RUNTIME_TRACE=target/todo-input.itf.json \
+  target/debug/tenkei runtime-gap --site todo.duplicate.skip \
+  --node-inputs ts/node-input-preload.ts --output target/todo-input-gap -- \
+  node examples/todo-runtime.ts target/tenkei-wasm --preload-worker
+
+target/debug/tenkei node-inputs target/todo-input-gap/clean/node-inputs.ndjson
+```
+
+`node-inputs` は記録したファイルを現在の状態と比較します。終了コードは、一致する `stable` が `0`、変化した `changed` が `1`、記録を検証できない `incomplete` が `2` です。例えばコピーした ITF に改行を一つ加えて同じコマンドを実行すると、`changes` にそのパスが出ます。各実行の `report.json` にも `node_inputs` が付きます。追跡対象は上記のファイルアクセスで、記録は入力変更の確認に使います。
+
 ### 同期起動する子にも比較回数の上限を適用する
 
 子側の処理を `withAutomaticDescendantCounts(runtime, run)` で囲むと、計測された比較1,024回ごとと処理の完了時に計数を公開します。起動ごとに新しい変異スイッチを一つ使ってください。子は自身の比較で上限を超えた場合も、さらに下の子から検証済みの打ち切りを受け取った場合も、終端証跡を親へ渡します。親の経路を `withRuntimeCallBudget` で実行すると、ランナーが許可した上限を子にも渡します。親が `execFileSync` で待っている場合も、子は最初の上限超過で終了し、親は子の終了状態と証跡を照合してから、親の打ち切りを記録します。

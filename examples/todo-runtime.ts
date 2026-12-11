@@ -18,7 +18,8 @@ const directory = resolve(isMainThread ? process.argv[2] ?? "target/tenkei-wasm"
 const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
 await wasm.default({ module_or_path: readFileSync(resolve(directory, "tenkei_bg.wasm")) });
 
-const trace = new URL("../fixtures/todo-lifecycle.itf.json", import.meta.url);
+const trace = process.env.TENKEI_TODO_RUNTIME_TRACE
+  ?? new URL("../fixtures/todo-lifecycle.itf.json", import.meta.url);
 const steps: Step[] = JSON.parse(wasm.parseTrace(readFileSync(trace, "utf8")));
 const key: ObservationRoute = {
   law: "todo.unique_ids",

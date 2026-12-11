@@ -1,3 +1,5 @@
+use crate::node_inputs;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
@@ -37,6 +39,7 @@ struct Options<'a> {
     output: PathBuf,
     timeout: Duration,
     command: &'a [String],
+    node_inputs: Option<node_inputs::Preload>,
 }
 
 impl<'a> Options<'a> {
@@ -52,6 +55,7 @@ impl<'a> Options<'a> {
         let mut sites = Vec::new();
         let mut output = None;
         let mut timeout = None;
+        let mut node_inputs = None;
         for pair in args[..split].chunks(2) {
             let flag = &pair[0];
             let value = pair
@@ -71,6 +75,9 @@ impl<'a> Options<'a> {
                     sites.push(value.as_str());
                 }
                 "--output" if output.is_none() => output = Some(PathBuf::from(value)),
+                "--node-inputs" if node_inputs.is_none() => {
+                    node_inputs = Some(node_inputs::Preload::new(Path::new(value))?);
+                }
                 "--timeout-ms" if timeout.is_none() => {
                     let milliseconds = value.parse::<u64>()?;
                     if milliseconds == 0 {
@@ -89,6 +96,7 @@ impl<'a> Options<'a> {
             output: output.ok_or("runtime-gap requires --output <fresh dir>")?,
             timeout: timeout.unwrap_or(Duration::from_millis(DEFAULT_TIMEOUT_MS)),
             command,
+            node_inputs,
         })
     }
 }
@@ -112,6 +120,8 @@ struct RunReport {
     capture_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     test_completion: Option<TestCompletion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    node_inputs: Option<node_inputs::Report>,
 }
 
 impl RunReport {
@@ -476,6 +486,7 @@ struct Runner<'a> {
     timeout: Duration,
     declared_sites: Option<&'a str>,
     law: Option<NamedLaw<'a>>,
+    node_inputs: Option<&'a node_inputs::Preload>,
 }
 
 #[derive(Clone, Copy)]
@@ -548,6 +559,10 @@ fn execute(
             .env(PROGRESS_PLAN_ENV, plan)
             .env(PROGRESS_CUT_ENV, logs.join(PROGRESS_CUT));
     }
+    let journal = logs.join(node_inputs::JOURNAL);
+    if let Some(preload) = runner.node_inputs {
+        preload.configure(&mut command, &journal)?;
+    }
     let (completion, pid) = process::run_with_id(&mut command, Some(runner.timeout))?;
     let (status, exit_code) = match completion {
         Completion::TimedOut => (ProcessStatus::Timeout, None),
@@ -563,6 +578,7 @@ fn execute(
         exit_code,
         capture_error: None,
         test_completion: runner.law.map(|_| TestCompletion::Unavailable),
+        node_inputs: runner.node_inputs.map(|_| node_inputs::check(&journal)),
     };
     let mut read = || {
         if let Some(law) = runner.law {
@@ -780,6 +796,7 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
         timeout: options.timeout,
         declared_sites: None,
         law: None,
+        node_inputs: options.node_inputs.as_ref(),
     };
     let test = TestCommand {
         executable: Path::new(&options.command[0]),
@@ -881,6 +898,7 @@ impl OwnedCargoRun {
             timeout: self.timeout,
             declared_sites: Some(&self.declared_sites),
             law: self.law.as_ref().map(|(id, test)| NamedLaw { id, test }),
+            node_inputs: None,
         };
         let checkout = prepare()?;
         let working_directory = checkout.path().join(&self.relative_directory);

@@ -18,7 +18,7 @@ sh ./scripts/check-instrument.sh
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
-node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts
+node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts ts/node-input-preload.test.ts
 
 replay_both() {
   "$binary" "$1"
@@ -102,6 +102,47 @@ for (const mode of ["esm-child", "esm-worker", "preload-child", "preload-worker"
   assert.deepEqual(report.mutants[0].evidence[0].witness, read("wasm", "report.json").mutants[0].evidence[0].witness);
 }
 console.log("Todo child processes and Workers agree on the observations and report comparison counts.");
+JS
+input_trace="$scratch/todo-input.itf.json"
+cp "$fixture" "$input_trace"
+for mode in preload-child preload-worker; do
+  TENKEI_TODO_RUNTIME_TRACE="$input_trace" \
+    "$replay_cli" runtime-gap --node-inputs ts/node-input-preload.ts --site todo.duplicate.skip \
+    --output "$scratch/inputs-$mode" -- node examples/todo-runtime.ts "$wasm_dir" "--$mode" \
+    > "$scratch/inputs-$mode.json"
+  "$replay_cli" node-inputs "$scratch/inputs-$mode/clean/node-inputs.ndjson" > "$scratch/inputs-$mode-stable.json"
+done
+printf '\n' >> "$input_trace"
+for mode in preload-child preload-worker; do
+  input_status=0
+  "$replay_cli" node-inputs "$scratch/inputs-$mode/clean/node-inputs.ndjson" \
+    > "$scratch/inputs-$mode-changed.json" || input_status=$?
+  test "$input_status" -eq 1
+done
+node --input-type=module - "$scratch" "$input_trace" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync, realpathSync } from "node:fs";
+
+const [scratch, trace] = process.argv.slice(2);
+const read = (path) => JSON.parse(readFileSync(`${scratch}/${path}`, "utf8"));
+for (const mode of ["preload-child", "preload-worker"]) {
+  const report = read(`inputs-${mode}/report.json`);
+  assert.equal(report.verdict, "passed");
+  assert.equal(report.mutants[0].verdict, "caught");
+  const stable = read(`inputs-${mode}-stable.json`);
+  assert.equal(stable.status, "stable");
+  assert.ok(stable.tracked >= 2);
+  assert.deepEqual(report.baseline[0].node_inputs, stable);
+  assert.equal(report.baseline[1].node_inputs.status, "stable");
+  assert.equal(report.mutants[0].run.node_inputs.status, "stable");
+  assert.deepEqual(read(`inputs-${mode}-changed.json`).changes.map((path) => realpathSync(path)), [realpathSync(trace)]);
+  const journal = readFileSync(`${scratch}/inputs-${mode}/clean/node-inputs.ndjson`, "utf8")
+    .trimEnd().split("\n").map((line) => JSON.parse(line));
+  const root = journal.find(({ kind }) => kind === "begin");
+  assert.ok(journal.some(({ kind, path, pid, thread }) => kind === "read" &&
+    path.endsWith("todo-replay-child.ts") && (pid !== root.pid || thread !== root.thread)));
+}
+console.log("Node input evidence follows the Todo child and Worker and expires after its Quint ITF changes.");
 JS
 for mode in child-loop child-chain; do
   child_status=0

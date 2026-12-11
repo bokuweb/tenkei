@@ -11,6 +11,7 @@ import { threadId } from "node:worker_threads";
 import { ESM_DESCENDANT_PRELOAD_ENV } from "./esm-descendant-environment.ts";
 import { RuntimeCallCut } from "./mutation.ts";
 import type { RuntimeCallCutReceipt } from "./mutation.ts";
+import { withoutNodeInputTracking } from "./node-input-scope.ts";
 import { withoutNodeProgressTracking } from "./node-progress.ts";
 import type { ObservationRoute } from "./observation.ts";
 
@@ -62,16 +63,18 @@ function childEnvironment(active: string | null): NodeJS.ProcessEnv {
 }
 
 function readRecord(filePath: string): unknown {
-  const file = openSync(
-    filePath,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  );
-  try {
-    if (!fstatSync(file).isFile()) throw new Error("Invalid descendant receipt");
-    return JSON.parse(readFileSync(file, "utf8"));
-  } finally {
-    closeSync(file);
-  }
+  return withoutNodeInputTracking(() => {
+    const file = openSync(
+      filePath,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      if (!fstatSync(file).isFile()) throw new Error("Invalid descendant receipt");
+      return JSON.parse(readFileSync(file, "utf8"));
+    } finally {
+      closeSync(file);
+    }
+  });
 }
 
 function isMissing(error: unknown): boolean {
@@ -292,13 +295,15 @@ function isDescendantCutoff(error: unknown): boolean {
 }
 
 function publish(directory: string, name: string, record: unknown): void {
-  const temporary = join(directory, `snapshot-${randomUUID()}.tmp`);
-  try {
-    writeFileSync(temporary, JSON.stringify(record), { flag: "wx", encoding: "utf8" });
-    linkSync(temporary, join(directory, name));
-  } finally {
-    remove(temporary);
-  }
+  withoutNodeInputTracking(() => {
+    const temporary = join(directory, `snapshot-${randomUUID()}.tmp`);
+    try {
+      writeFileSync(temporary, JSON.stringify(record), { flag: "wx", encoding: "utf8" });
+      linkSync(temporary, join(directory, name));
+    } finally {
+      remove(temporary);
+    }
+  });
 }
 
 function validObservationRoute(key: unknown): key is ObservationRoute {
