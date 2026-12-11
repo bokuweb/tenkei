@@ -9,10 +9,10 @@ mod unix {
         os::unix::{
             fs::{FileTypeExt, MetadataExt, PermissionsExt},
             net::{UnixListener, UnixStream},
-            process::ExitStatusExt,
+            process::{CommandExt, ExitStatusExt},
         },
         path::{Path, PathBuf},
-        process::{Command, Stdio},
+        process::{Child, Command, Stdio},
         thread::{self, JoinHandle},
         time::{Duration, Instant},
     };
@@ -22,12 +22,17 @@ mod unix {
     const MAX_REQUEST: u64 = 64 * 1024;
     const READ_TIMEOUT: Duration = Duration::from_secs(2);
     const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+    const WATCH_TIMEOUT: Duration = Duration::from_secs(60);
+    const WATCH_INTERVAL: Duration = Duration::from_millis(250);
+    const HEARTBEAT: u8 = 0;
+    const COMPLETE: u8 = 1;
 
     #[derive(Serialize, Deserialize)]
     #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
     enum Request {
         Status,
         Check { args: Vec<String> },
+        Watch { args: Vec<String> },
         Stop,
     }
 
@@ -61,13 +66,27 @@ mod unix {
                         path,
                     ))
                 }
+                [command, flag, path, watch, separator, gap_args @ ..]
+                    if command == "check"
+                        && flag == "--socket"
+                        && watch == "--watch"
+                        && separator == "--"
+                        && !gap_args.is_empty() =>
+                {
+                    Ok((
+                        Self::Send(Request::Watch {
+                            args: gap_args.to_vec(),
+                        }),
+                        path,
+                    ))
+                }
                 _ => Err(usage().into()),
             }
         }
     }
 
     fn usage() -> &'static str {
-        "usage: tenkei daemon <serve|status|stop> --socket <path> | tenkei daemon check --socket <path> -- <gap flags>"
+        "usage: tenkei daemon <serve|status|stop> --socket <path> | tenkei daemon check --socket <path> [--watch] -- <gap flags>"
     }
 
     fn socket_path(raw: &str) -> io::Result<PathBuf> {
@@ -195,7 +214,26 @@ mod unix {
         send_output(stream, 2, &[], format!("{error}\n").as_bytes())
     }
 
-    fn run_gap(args: &[String]) -> io::Result<(u8, File, File)> {
+    fn interrupt_check(child: &mut Child) {
+        if let Ok(pid) = i32::try_from(child.id()) {
+            // The worker is the leader of a process group we created. SIGINT
+            // also gives cargo-mutants a chance to interrupt its own workers.
+            unsafe { libc::kill(-pid, libc::SIGINT) };
+            let deadline = Instant::now() + WATCH_INTERVAL;
+            while Instant::now() < deadline {
+                if child.try_wait().is_ok_and(|status| status.is_some()) {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            unsafe { libc::kill(-pid, libc::SIGKILL) };
+        } else {
+            let _ = child.kill();
+        }
+        let _ = child.wait();
+    }
+
+    fn run_gap(args: &[String], watch: Option<&mut UnixStream>) -> io::Result<(u8, File, File)> {
         if args.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -204,13 +242,29 @@ mod unix {
         }
         let stdout = tempfile::tempfile()?;
         let stderr = tempfile::tempfile()?;
-        let result = Command::new(env::current_exe()?)
+        let mut command = Command::new(env::current_exe()?);
+        command
             .arg("gap")
             .args(args)
             .stdin(Stdio::null())
             .stdout(stdout.try_clone()?)
-            .stderr(stderr.try_clone()?)
-            .status()?;
+            .stderr(stderr.try_clone()?);
+        let result = if let Some(stream) = watch {
+            stream.write_all(&[HEARTBEAT])?;
+            let mut child = command.process_group(0).spawn()?;
+            loop {
+                if let Some(result) = child.try_wait()? {
+                    break result;
+                }
+                thread::sleep(WATCH_INTERVAL);
+                if let Err(error) = stream.write_all(&[HEARTBEAT]) {
+                    interrupt_check(&mut child);
+                    return Err(error);
+                }
+            }
+        } else {
+            command.status()?
+        };
         let code = result
             .code()
             .or_else(|| result.signal().map(|signal| 128 + signal))
@@ -269,13 +323,31 @@ mod unix {
                     let _ = send_output(&mut stream, 0, b"stopped\n", &[]);
                     return Ok(0);
                 }
-                Ok(Request::Check { args }) if !busy => {
-                    active = Some(thread::spawn(move || match run_gap(&args) {
-                        Ok((code, mut stdout, mut stderr)) => {
-                            let _ = send_gap_output(&mut stream, code, &mut stdout, &mut stderr);
+                Ok(request @ (Request::Check { .. } | Request::Watch { .. })) => {
+                    let (args, watched) = match request {
+                        Request::Check { args } => (args, false),
+                        Request::Watch { args } => (args, true),
+                        _ => unreachable!(),
+                    };
+                    if busy {
+                        if !watched || stream.write_all(&[COMPLETE]).is_ok() {
+                            let _ = send_error(&mut stream, "daemon is running a gap check");
                         }
-                        Err(error) => {
-                            let _ = send_error(&mut stream, &error.to_string());
+                        continue;
+                    }
+                    active = Some(thread::spawn(move || {
+                        let result = run_gap(&args, watched.then_some(&mut stream));
+                        if watched && stream.write_all(&[COMPLETE]).is_err() {
+                            return;
+                        }
+                        match result {
+                            Ok((code, mut stdout, mut stderr)) => {
+                                let _ =
+                                    send_gap_output(&mut stream, code, &mut stdout, &mut stderr);
+                            }
+                            Err(error) => {
+                                let _ = send_error(&mut stream, &error.to_string());
+                            }
                         }
                     }));
                 }
@@ -306,7 +378,10 @@ mod unix {
             return Err("daemon socket is not a private socket owned by the current user".into());
         }
         let mut stream = UnixStream::connect(path)?;
-        if !matches!(request, Request::Check { .. }) {
+        let watched = matches!(request, Request::Watch { .. });
+        if watched {
+            stream.set_read_timeout(Some(WATCH_TIMEOUT))?;
+        } else if !matches!(request, Request::Check { .. }) {
             stream.set_read_timeout(Some(READ_TIMEOUT))?;
         }
         stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
@@ -316,6 +391,17 @@ mod unix {
         }
         stream.write_all(&payload)?;
         stream.shutdown(Shutdown::Write)?;
+        if watched {
+            let mut tag = [0];
+            loop {
+                stream.read_exact(&mut tag)?;
+                match tag[0] {
+                    HEARTBEAT => {}
+                    COMPLETE => break,
+                    _ => return Err("daemon does not support watched checks".into()),
+                }
+            }
+        }
         let header = Header::read(&mut stream)?;
         copy_frame(&mut stream, io::stdout().lock(), header.stdout)?;
         copy_frame(&mut stream, io::stderr().lock(), header.stderr)?;

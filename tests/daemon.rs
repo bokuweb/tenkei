@@ -147,7 +147,15 @@ exit 2
     assert_eq!(response[0], 2);
     assert_eq!(status(&socket).unwrap()["busy"], false);
 
-    let mut job = check(&socket, "report")
+    let mut job = daemon("check", &socket)
+        .args([
+            "--watch",
+            "--",
+            "--output",
+            "report",
+            "--file",
+            "src/model.rs",
+        ])
         .current_dir(home.path())
         .env("DAEMON_FIXTURE", "client")
         .stdout(Stdio::piped())
@@ -187,6 +195,13 @@ exit 2
         status(&socket).filter(|value| value["busy"] == false)
     });
 
+    let legacy = check(&socket, "legacy-report").output().unwrap();
+    assert_code(&legacy, 1);
+    assert!(serde_json::from_slice::<Value>(&legacy.stdout).is_ok());
+    until("legacy idle", || {
+        status(&socket).filter(|value| value["busy"] == false)
+    });
+
     assert_code(&daemon("stop", &socket).output().unwrap(), 0);
     assert!(server.0.wait().unwrap().success());
     assert!(!socket.exists());
@@ -216,4 +231,81 @@ fn preserves_existing_entries_and_rejects_a_shared_directory() {
     assert_code(&output, 2);
     assert!(text(&output.stderr).contains("private directory"));
     assert!(!rejected.exists());
+}
+
+#[test]
+fn watched_checks_send_heartbeats_and_stop_when_the_client_disconnects() {
+    let home = tempfile::tempdir().unwrap();
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = home.path().join("gap.sock");
+    executable(
+        &home.path().join("cargo"),
+        r#"#!/bin/sh
+printf '%s\n' "$$" > worker
+trap 'exit 0' INT TERM
+while :; do sleep 0.025; done
+"#,
+    );
+    let path = env::join_paths(
+        std::iter::once(home.path().to_owned())
+            .chain(env::split_paths(&env::var_os("PATH").unwrap_or_default())),
+    )
+    .unwrap();
+    let mut server = Process(
+        daemon("serve", &socket)
+            .current_dir(home.path())
+            .env("PATH", path)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    until("listening", || status(&socket));
+
+    let mut watch = UnixStream::connect(&socket).unwrap();
+    watch
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let args = ["--output", "abandoned", "--file", "src/model.rs"];
+    let request = json!({"command": "watch", "args": args});
+    serde_json::to_writer(&mut watch, &request).unwrap();
+    watch.shutdown(Shutdown::Write).unwrap();
+    let mut beats = [255; 2];
+    watch.read_exact(&mut beats).unwrap();
+    assert_eq!(beats, [0, 0]);
+    let pid = until("worker launched", || {
+        fs::read_to_string(home.path().join("worker"))
+            .ok()?
+            .trim()
+            .parse::<i32>()
+            .ok()
+            .filter(|pid| *pid > 0)
+    });
+    assert_eq!(status(&socket).unwrap()["busy"], true);
+    let busy = daemon("check", &socket)
+        .args([
+            "--watch",
+            "--",
+            "--output",
+            "busy",
+            "--file",
+            "src/model.rs",
+        ])
+        .output()
+        .unwrap();
+    assert_code(&busy, 2);
+    assert!(text(&busy.stderr).contains("running a gap check"));
+    drop(watch);
+
+    until("idle after disconnect", || {
+        status(&socket).filter(|value| value["busy"] == false)
+    });
+    until("worker stopped", || {
+        let gone = unsafe { libc::kill(pid, 0) } == -1
+            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        gone.then_some(())
+    });
+    assert!(!home.path().join("busy").exists());
+    assert_code(&daemon("stop", &socket).output().unwrap(), 0);
+    assert!(server.0.wait().unwrap().success());
 }
