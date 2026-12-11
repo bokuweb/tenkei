@@ -8,7 +8,8 @@ export type History = {
 };
 export type Checkpoint = { step: number; name: string; expected: Json };
 export type Observation = { value: Json; reached: string[] };
-export type Model = (commands: readonly Json[]) => readonly Checkpoint[] | null;
+type ModelPlan = readonly Checkpoint[] | null;
+export type Model = (commands: readonly Json[]) => ModelPlan | Promise<ModelPlan>;
 export type Driver = (command: Json) => Observation | Promise<Observation>;
 export type DriverFactory = () => Driver | Promise<Driver>;
 
@@ -50,7 +51,7 @@ export type ReplayError =
 
 export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
 
-type ModelCallback = (source: string) => string;
+type ModelCallback = (source: string) => string | Promise<string>;
 type DriverCallback = (source: string) => Promise<string>;
 type FactoryCallback = () => Promise<DriverCallback>;
 
@@ -87,11 +88,14 @@ function setup(factory: DriverFactory): FactoryCallback {
 /** Runs JavaScript callbacks using the same campaign engine as native Rust. */
 export function createCampaign(bindings: CampaignBindings, model: Model, driver: DriverFactory) {
   const modelCallback: ModelCallback = (source) => {
-    const plan = model(JSON.parse(source));
-    if (plan !== null && !Array.isArray(plan)) {
-      throw new Error("Model must return a checkpoint array or null synchronously");
-    }
-    return encodeJson(plan);
+    const result = model(JSON.parse(source));
+    if (result === null || Array.isArray(result)) return encodeJson(result);
+    return Promise.resolve(result).then((plan) => {
+      if (plan !== null && !Array.isArray(plan)) {
+        throw new Error("Model must return a checkpoint array or null");
+      }
+      return encodeJson(plan);
+    });
   };
   const driverCallback = setup(driver);
 

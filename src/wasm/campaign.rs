@@ -8,8 +8,8 @@ use wasm_bindgen_futures::JsFuture;
 
 use crate::campaign::{
     AsyncDriver, History, ModelPlan, Observation, ReplayArtifact, ReplayHistory, Witness,
-    calibrate_async, evaluate_async, replay_async, run_campaign_async, shrink_async,
-    verify_determinism_async,
+    calibrate_with_async_model, evaluate_with_async_model, replay_with_async_model,
+    run_campaign_with_async_model, shrink_with_async_model, verify_determinism_with_async_model,
 };
 
 #[derive(Deserialize)]
@@ -137,25 +137,25 @@ pub async fn run_campaign_operation(
     let model_callback = callback(model_callback, "model").map_err(|error| JsError::new(&error))?;
     let driver_factory =
         callback(driver_factory, "driver factory").map_err(|error| JsError::new(&error))?;
-    let model = |commands: &[Value]| -> ModelPlan {
+    let model = async |commands: &[Value]| -> ModelPlan {
         let source = serde_json::to_string(commands).map_err(|error| error.to_string())?;
         let plan = model_callback
             .call1(&JsValue::UNDEFINED, &JsValue::from_str(&source))
             .map_err(js_message)?;
-        callback_json(plan, "model")
+        callback_json(resolve(plan).await?, "model")
     };
     let driver = async || Driver::setup(&driver_factory).await;
 
     Ok(match request {
         Request::Evaluate { law, history } => {
-            encode_result(evaluate_async(&law, &history, &model, &driver).await)
+            encode_result(evaluate_with_async_model(&law, &history, &model, &driver).await)
         }
         Request::Run {
             law,
             histories,
             required_reach,
         } => encode_result(
-            run_campaign_async(&law, &histories, &model, &driver, &required_reach).await,
+            run_campaign_with_async_model(&law, &histories, &model, &driver, &required_reach).await,
         ),
         Request::Calibrate {
             law,
@@ -168,18 +168,21 @@ pub async fn run_campaign_operation(
             )
             .map_err(|error| JsError::new(&error))?;
             let mutant = async || Driver::setup(&mutant_factory).await;
-            encode_result(calibrate_async(&law, &history, &witness, &model, &driver, &mutant).await)
+            encode_result(
+                calibrate_with_async_model(&law, &history, &witness, &model, &driver, &mutant)
+                    .await,
+            )
         }
-        Request::VerifyDeterminism { law, history } => {
-            encode_result(verify_determinism_async(&law, &history, &model, &driver).await)
-        }
+        Request::VerifyDeterminism { law, history } => encode_result(
+            verify_determinism_with_async_model(&law, &history, &model, &driver).await,
+        ),
         Request::Shrink {
             law,
             history,
             budget,
-        } => encode_result(shrink_async(&law, history, &model, &driver, budget).await),
+        } => encode_result(shrink_with_async_model(&law, history, &model, &driver, budget).await),
         Request::Replay { artifact, which } => {
-            encode_result(replay_async(&artifact, which, &model, &driver).await)
+            encode_result(replay_with_async_model(&artifact, which, &model, &driver).await)
         }
     })
 }

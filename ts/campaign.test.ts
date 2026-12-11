@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { TodoApp } from "../examples/todo.ts";
 import { createCampaign } from "./campaign.ts";
 import type { CampaignBindings, DriverFactory, History, Model } from "./campaign.ts";
-import type { OracleBindings, Step } from "./index.ts";
+import type { Json, OracleBindings, Step } from "./index.ts";
 
 const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
 const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
@@ -26,7 +26,8 @@ function status(value: Step["expected"]): unknown {
   return value && typeof value === "object" && !Array.isArray(value) ? value.status : undefined;
 }
 
-const model: Model = (commands) => {
+const model: Model = async (commands) => {
+  await setImmediate();
   if (commands.length !== history.commands.length) return null;
   const step = steps.findIndex(({ expected }) => status(expected) === "duplicate");
   return [{ step, name: duplicate, expected: { status: "duplicate" } }];
@@ -98,9 +99,10 @@ test("mutant setup and driver rejection remain execution failures", async () => 
   });
 });
 
-test("shrink preserves the witness and replays both histories", async () => {
+test("shrink awaits a new model plan for each candidate and replays both histories", async () => {
   const name = "must-retain-second-add";
-  const shrinkModel: Model = (commands) => {
+  const shrinkModel: Model = async (commands) => {
+    await setImmediate();
     const step = commands.indexOf("second add");
     return step >= 0 && commands.slice(0, step).includes("add")
       ? [{ step, name: "second_add", expected: { added: false } }]
@@ -175,5 +177,39 @@ test("compares adjacent JSON floating point values without rounding them togethe
     () => () => ({ value: actual, reached: [] }));
   assert.deepEqual(await oracle.evaluate(law, { id: "adjacent values", commands: [null] }), {
     ok: true, value: { reach: {}, violation: { checkpoint: "value", mismatch } },
+  });
+});
+
+test("a rejected candidate model aborts shrink before driving the candidate", async () => {
+  const initial = { id: "fixture", commands: ["noise", "failure"] };
+  const factoryHistories: Json[][] = [];
+  const oracle = createCampaign(bindings, async (commands) => {
+    await setImmediate();
+    if (commands.length < initial.commands.length) throw new Error("Quint model unavailable");
+    return [{ step: 1, name: "failure", expected: "expected outcome" }];
+  }, () => {
+    const driven: Json[] = [];
+    factoryHistories.push(driven);
+    return (command) => {
+      driven.push(command);
+      return { value: "observed outcome", reached: [] };
+    };
+  });
+  assert.deepEqual(await oracle.shrink("law", initial, 10), {
+    ok: false, error: {
+      kind: "execution", detail: { kind: "model", detail: { message: "Quint model unavailable" } },
+    },
+  });
+  assert.deepEqual(factoryHistories, [initial.commands]);
+});
+
+test("synchronous plans are captured before the next microtask", async () => {
+  const oracle = createCampaign(bindings, () => {
+    const plan = [{ step: 0, name: "value", expected: "observed" }];
+    queueMicrotask(() => { plan[0].expected = "subsequent mutation"; });
+    return plan;
+  }, () => () => ({ value: "observed", reached: [] }));
+  assert.deepEqual(await oracle.evaluate(law, { id: "snapshot", commands: [null] }), {
+    ok: true, value: { reach: {}, violation: null },
   });
 });

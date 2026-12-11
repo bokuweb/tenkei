@@ -117,11 +117,8 @@ where
     }
 }
 
-fn validated_plan(
-    history: &History,
-    model: &impl Fn(&[Value]) -> ModelPlan,
-) -> Result<Vec<Checkpoint>, ExecutionError> {
-    let mut plan = model(&history.commands)
+fn validated_plan(history: &History, plan: ModelPlan) -> Result<Vec<Checkpoint>, ExecutionError> {
+    let mut plan = plan
         .map_err(|message| ExecutionError::Model { message })?
         .ok_or(ExecutionError::InvalidHistory)?;
     if plan.is_empty() {
@@ -241,27 +238,37 @@ pub fn evaluate<D: Driver>(
     drive_history(
         law,
         history,
-        validated_plan(history, model)?,
+        validated_plan(history, model(&history.commands))?,
         driver,
         |_| {},
     )
 }
 
-/// Await setup and each command in the caller's executor.
+/// Run a synchronous model and await driver setup and commands.
 pub async fn evaluate_async<D: AsyncDriver>(
     law: &str,
     history: &History,
     model: &impl Fn(&[Value]) -> ModelPlan,
     driver: &impl AsyncFn() -> Result<D, String>,
 ) -> Result<Evaluation, ExecutionError> {
-    drive_history_async(
+    evaluate_with_async_model(
         law,
         history,
-        validated_plan(history, model)?,
+        &async |commands: &[Value]| model(commands),
         driver,
-        |_| {},
     )
     .await
+}
+
+/// Await the model before setting up or driving the implementation.
+pub async fn evaluate_with_async_model<D: AsyncDriver>(
+    law: &str,
+    history: &History,
+    model: &impl AsyncFn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+) -> Result<Evaluation, ExecutionError> {
+    let plan = validated_plan(history, model(&history.commands).await)?;
+    drive_history_async(law, history, plan, driver, |_| {}).await
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -279,21 +286,16 @@ pub enum DeterminismError {
     },
 }
 
-fn verify_plan(
-    first: &[Checkpoint],
-    history: &History,
-    model: &impl Fn(&[Value]) -> ModelPlan,
-) -> Result<Vec<Checkpoint>, DeterminismError> {
-    let second = validated_plan(history, model).map_err(DeterminismError::SecondExecution)?;
+fn verify_plan(first: &[Checkpoint], second: &[Checkpoint]) -> Result<(), DeterminismError> {
     let index = first
         .iter()
-        .zip(&second)
+        .zip(second)
         .position(|(first, second)| first != second)
         .or_else(|| (first.len() != second.len()).then_some(first.len().min(second.len())));
     if let Some(index) = index {
         Err(DeterminismError::PlanChanged { index })
     } else {
-        Ok(second)
+        Ok(())
     }
 }
 
@@ -320,13 +322,16 @@ pub fn verify_determinism<D: Driver>(
     model: &impl Fn(&[Value]) -> ModelPlan,
     factory: &impl Fn() -> Result<D, String>,
 ) -> Result<Evaluation, DeterminismError> {
-    let plan = validated_plan(history, model).map_err(DeterminismError::FirstExecution)?;
+    let plan = validated_plan(history, model(&history.commands))
+        .map_err(DeterminismError::FirstExecution)?;
     let mut first = Vec::new();
     let result = drive_history(law, history, plan.clone(), factory, |value| {
         first.push(value.clone())
     })
     .map_err(DeterminismError::FirstExecution)?;
-    let second_plan = verify_plan(&plan, history, model)?;
+    let second_plan = validated_plan(history, model(&history.commands))
+        .map_err(DeterminismError::SecondExecution)?;
+    verify_plan(&plan, &second_plan)?;
     let mut second = Vec::new();
     drive_history(law, history, second_plan, factory, |value| {
         second.push(value.clone())
@@ -342,14 +347,32 @@ pub async fn verify_determinism_async<D: AsyncDriver>(
     model: &impl Fn(&[Value]) -> ModelPlan,
     factory: &impl AsyncFn() -> Result<D, String>,
 ) -> Result<Evaluation, DeterminismError> {
-    let plan = validated_plan(history, model).map_err(DeterminismError::FirstExecution)?;
+    verify_determinism_with_async_model(
+        law,
+        history,
+        &async |commands: &[Value]| model(commands),
+        factory,
+    )
+    .await
+}
+
+pub async fn verify_determinism_with_async_model<D: AsyncDriver>(
+    law: &str,
+    history: &History,
+    model: &impl AsyncFn(&[Value]) -> ModelPlan,
+    factory: &impl AsyncFn() -> Result<D, String>,
+) -> Result<Evaluation, DeterminismError> {
+    let plan = validated_plan(history, model(&history.commands).await)
+        .map_err(DeterminismError::FirstExecution)?;
     let mut first = Vec::new();
     let result = drive_history_async(law, history, plan.clone(), factory, |value| {
         first.push(value.clone())
     })
     .await
     .map_err(DeterminismError::FirstExecution)?;
-    let second_plan = verify_plan(&plan, history, model)?;
+    let second_plan = validated_plan(history, model(&history.commands).await)
+        .map_err(DeterminismError::SecondExecution)?;
+    verify_plan(&plan, &second_plan)?;
     let mut second = Vec::new();
     drive_history_async(law, history, second_plan, factory, |value| {
         second.push(value.clone())
@@ -450,9 +473,29 @@ pub async fn run_campaign_async<D: AsyncDriver>(
     driver: &impl AsyncFn() -> Result<D, String>,
     required_reach: &BTreeMap<String, usize>,
 ) -> Result<CampaignReport, CampaignError> {
+    run_campaign_with_async_model(
+        law,
+        histories,
+        &async |commands: &[Value]| model(commands),
+        driver,
+        required_reach,
+    )
+    .await
+}
+
+pub async fn run_campaign_with_async_model<D: AsyncDriver>(
+    law: &str,
+    histories: &[History],
+    model: &impl AsyncFn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+    required_reach: &BTreeMap<String, usize>,
+) -> Result<CampaignReport, CampaignError> {
     let mut report = CampaignReport::default();
     for history in histories {
-        report.record(history, evaluate_async(law, history, model, driver).await)?;
+        report.record(
+            history,
+            evaluate_with_async_model(law, history, model, driver).await,
+        )?;
     }
     report.finish(required_reach)
 }
@@ -511,8 +554,30 @@ pub async fn calibrate_async<D: AsyncDriver, M: AsyncDriver>(
     driver: &impl AsyncFn() -> Result<D, String>,
     mutant: &impl AsyncFn() -> Result<M, String>,
 ) -> Result<Violation, CalibrationError> {
-    passing_baseline(evaluate_async(law, history, model, driver).await)?;
-    expected_mutant(evaluate_async(law, history, model, mutant).await, witness)
+    calibrate_with_async_model(
+        law,
+        history,
+        witness,
+        &async |commands: &[Value]| model(commands),
+        driver,
+        mutant,
+    )
+    .await
+}
+
+pub async fn calibrate_with_async_model<D: AsyncDriver, M: AsyncDriver>(
+    law: &str,
+    history: &History,
+    witness: &Witness,
+    model: &impl AsyncFn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+    mutant: &impl AsyncFn() -> Result<M, String>,
+) -> Result<Violation, CalibrationError> {
+    passing_baseline(evaluate_with_async_model(law, history, model, driver).await)?;
+    expected_mutant(
+        evaluate_with_async_model(law, history, model, mutant).await,
+        witness,
+    )
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -673,6 +738,17 @@ pub async fn shrink_async<D: AsyncDriver>(
     shrink_with_async(law, history, model, driver, budget, |_| Vec::new()).await
 }
 
+pub async fn shrink_with_async_model<D: AsyncDriver>(
+    law: &str,
+    history: History,
+    model: &impl AsyncFn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+    budget: usize,
+) -> Result<ReplayArtifact, ReplayError> {
+    shrink_with_async_model_and_simplifier(law, history, model, driver, budget, |_| Vec::new())
+        .await
+}
+
 pub async fn shrink_with_async<D: AsyncDriver>(
     law: &str,
     history: History,
@@ -681,13 +757,32 @@ pub async fn shrink_with_async<D: AsyncDriver>(
     budget: usize,
     simplify: impl Fn(&Value) -> Vec<Value>,
 ) -> Result<ReplayArtifact, ReplayError> {
-    let witness = original_witness(evaluate_async(law, &history, model, driver).await)?;
+    shrink_with_async_model_and_simplifier(
+        law,
+        history,
+        &async |commands: &[Value]| model(commands),
+        driver,
+        budget,
+        simplify,
+    )
+    .await
+}
+
+pub async fn shrink_with_async_model_and_simplifier<D: AsyncDriver>(
+    law: &str,
+    history: History,
+    model: &impl AsyncFn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+    budget: usize,
+    simplify: impl Fn(&Value) -> Vec<Value>,
+) -> Result<ReplayArtifact, ReplayError> {
+    let witness = original_witness(evaluate_with_async_model(law, &history, model, driver).await)?;
     let mut search = ShrinkSearch::new(&history, budget);
     loop {
         let mut accepted = None;
         for candidate in search.candidates(&simplify) {
             if preserves_witness(
-                evaluate_async(law, &candidate, model, driver).await,
+                evaluate_with_async_model(law, &candidate, model, driver).await,
                 &witness,
             )? {
                 accepted = Some(candidate);
@@ -752,7 +847,22 @@ pub async fn replay_async<D: AsyncDriver>(
     model: &impl Fn(&[Value]) -> ModelPlan,
     driver: &impl AsyncFn() -> Result<D, String>,
 ) -> Result<Violation, ReplayError> {
+    replay_with_async_model(
+        artifact,
+        history,
+        &async |commands: &[Value]| model(commands),
+        driver,
+    )
+    .await
+}
+
+pub async fn replay_with_async_model<D: AsyncDriver>(
+    artifact: &ReplayArtifact,
+    history: ReplayHistory,
+    model: &impl AsyncFn(&[Value]) -> ModelPlan,
+    driver: &impl AsyncFn() -> Result<D, String>,
+) -> Result<Violation, ReplayError> {
     artifact.verify_witness(
-        evaluate_async(&artifact.law, artifact.history(history), model, driver).await,
+        evaluate_with_async_model(&artifact.law, artifact.history(history), model, driver).await,
     )
 }

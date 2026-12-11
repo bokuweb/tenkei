@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use tenkei::campaign::{
     AsyncDriver, CampaignError, Checkpoint, DeterminismError, Evaluation, ExecutionError, History,
     ModelPlan, Observation, ReplayArtifact, ReplayHistory, Witness, calibrate_async,
-    evaluate_async, replay_async, run_campaign_async, shrink_async, verify_determinism,
-    verify_determinism_async,
+    evaluate_async, evaluate_with_async_model, replay_async, run_campaign_async, shrink_async,
+    verify_determinism, verify_determinism_async,
 };
 
 const LAW: &str = "todo.save";
@@ -268,23 +268,34 @@ fn determinism_checks_model_checkpoints_and_reach_membership() {
 }
 
 #[test]
-fn async_closure_can_borrow_command_across_suspension() {
+fn async_model_and_driver_can_borrow_commands_across_suspension() {
     let factory = async || {
         Ok(async |command: &Value| {
             suspend_once().await;
             Ok(command.clone().into())
         })
     };
-    let finish = |_: &[Value]| {
-        Ok(Some(vec![Checkpoint {
-            step: 2,
-            name: "read".into(),
-            expected: json!("read"),
-        }]))
+    let finish = async |commands: &[Value]| {
+        suspend_once().await;
+        Ok(commands
+            .iter()
+            .position(|command| command == "read")
+            .map(|step| {
+                vec![Checkpoint {
+                    step,
+                    name: "read".into(),
+                    expected: json!("read"),
+                }]
+            }))
     };
-    let (result, pending) = poll_to_completion(evaluate_async(LAW, &history(), &finish, &factory));
+    let (result, pending) = poll_to_completion(evaluate_with_async_model(
+        LAW,
+        &history(),
+        &finish,
+        &factory,
+    ));
     assert!(result.unwrap().violation.is_none());
-    assert_eq!(pending, 3);
+    assert_eq!(pending, 4);
 }
 
 #[test]
