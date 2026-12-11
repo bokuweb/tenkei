@@ -383,6 +383,17 @@ cargo run --locked -- gap --file src/itf.rs --gaps-of target/gap-first --output 
 
 再検査は 対象を絞った新規実行で、出力の `rerun_of` に元のディレクトリが入ります。対象は `--file` または `--manifest` と `--law` で実行したレポートです。法則別のベースラインや変異単位キャッシュのレポートは対象外です。
 
+### 変異候補を指定する
+
+通常の変異レポートの `candidate_inventory.candidates` に、候補の表示 ID、安定キー、実行ツール上の名前が入ります。`--only` にこのいずれかを渡すと、対象の候補だけを検査します。`--only` は繰り返し指定でき、`--gaps-of` と組み合わせると前回の検出漏れに候補を追加できます。
+
+```sh
+cargo run --locked -- gap --file src/itf.rs --only src/itf.rs:M1 --output target/gap-one
+cargo run --locked -- gap --file src/itf.rs --sample 5 --sample-seed 7 --output target/gap-sample
+```
+
+`--sample` は候補を絞った後で、ソースファイルごとに指定件数まで選びます。同じ候補一覧と `--sample-seed` からは同じサンプルを選びます。`--seed` はテストキャンペーンに渡すシードで、既定の環境変数は `ORACLE_SEED` です。`--env-prefix` で接頭辞を変更できます。`candidate_inventory` の `total`、`selected`、`partial` で検査範囲を確認できます。候補を絞る実行は通常の `--file` または `--manifest --law` で使えます。
+
 ### 指定した変異を検証する
 
 変異演算子の生成結果を待たず、確認したい置換を一件指定できます。[ITF の例](examples/itf-unsafe-number-mutation.json) は、不正な数値を受け入れるように入力検証を変えます。
