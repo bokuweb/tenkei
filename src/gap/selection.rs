@@ -15,6 +15,7 @@ type Failure = Box<dyn Error>;
 pub(super) struct Options {
     pub only: Vec<String>,
     pub sample: Option<Sampling>,
+    pub diff_base: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -28,12 +29,14 @@ impl Options {
         only: Vec<String>,
         per_file: Option<NonZeroUsize>,
         seed: Option<u64>,
+        diff_base: Option<String>,
     ) -> Result<Self, Failure> {
         if seed.is_some() && per_file.is_none() {
             return Err("--sample-seed requires --sample".into());
         }
         Ok(Self {
             only,
+            diff_base,
             sample: per_file.map(|per_file| Sampling {
                 per_file,
                 seed: seed.unwrap_or(20_251_102),
@@ -42,7 +45,7 @@ impl Options {
     }
 
     pub fn is_active(&self) -> bool {
-        !self.only.is_empty() || self.sample.is_some()
+        !self.only.is_empty() || self.sample.is_some() || self.diff_base.is_some()
     }
 }
 
@@ -162,6 +165,7 @@ impl<'a> Inventory<'a> {
             selected: selection.map_or(self.candidates.len(), BTreeSet::len),
             partial: selection.is_some(),
             sampling: options.sample,
+            diff_base: None,
             candidates: self
                 .candidates
                 .iter()
@@ -183,6 +187,8 @@ pub(super) struct Report {
     partial: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     sampling: Option<Sampling>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff_base: Option<String>,
     candidates: Vec<CandidateReport>,
 }
 

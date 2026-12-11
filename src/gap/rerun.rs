@@ -453,12 +453,21 @@ pub(super) fn run(
         .as_ref()
         .map(|path| Selection::read(path, options, sources))
         .transpose()?;
+    let diff = options
+        .selection
+        .diff_base
+        .as_deref()
+        .map(|base| super::diff::DiffScope::load(&sources.workspace, base, ownership.files()))
+        .transpose()?;
     let candidates = discover(options, ownership)?.owned;
     let inventory = Inventory::new(&candidates, sources)?;
     let prior = prior
         .map(|selection| selection.current(&candidates, sources))
         .transpose()?;
-    let selected = inventory.select(&options.selection, prior)?;
+    let mut selected = inventory.select(&options.selection, prior)?;
+    if let Some(diff) = &diff {
+        selected.retain(|candidate| diff.includes(candidate));
+    }
     sources.ensure_current()?;
     let output = create_output(&options.output)?;
     let mut report = run_fresh(
@@ -473,7 +482,9 @@ pub(super) fn run(
     ownership.ensure_current()?;
     sources.ensure_current()?;
     report.rerun_of = previous;
-    report.candidate_inventory = Some(inventory.report(Some(&selected), &options.selection));
+    let mut selection = inventory.report(Some(&selected), &options.selection);
+    selection.diff_base = diff.as_ref().map(|diff| diff.commit().to_owned());
+    report.candidate_inventory = Some(selection);
     finish_with_inventory(options, &output, report, Some(sources), Some(&candidates))
 }
 

@@ -215,3 +215,130 @@ fn response_is_two() {
     );
     assert!(!root.join("unknown").exists());
 }
+
+#[test]
+#[ignore = "requires cargo-mutants 27.1.0"]
+fn git_diff_limits_a_real_run_to_mutants_on_changed_lines() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"candidate-diff\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    let library = r#"pub mod extra;
+
+pub fn unchanged() -> bool { true }
+pub fn changed() -> bool { true }
+
+#[cfg(test)]
+#[test]
+fn checks_the_new_behavior() { assert!(!changed()); }
+"#;
+    fs::write(root.join("src/lib.rs"), library).unwrap();
+    fs::write(
+        root.join("src/extra.rs"),
+        "// obsolete comment\npub fn extra() -> bool { true }\n",
+    )
+    .unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    git(&["init", "--quiet"]);
+    git(&["add", "Cargo.toml", "src"]);
+    git(&[
+        "-c",
+        "user.name=Tenkei Test",
+        "-c",
+        "user.email=tenkei-test@example.org",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=",
+        "commit",
+        "--quiet",
+        "-m",
+        "initial sources",
+    ]);
+    let base = git(&["rev-parse", "HEAD"]);
+    fs::write(
+        root.join("src/lib.rs"),
+        library.replace(
+            "pub fn changed() -> bool { true }",
+            "pub fn changed() -> bool { false }",
+        ),
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/extra.rs"),
+        "pub fn extra() -> bool { true }\n",
+    )
+    .unwrap();
+
+    let diff = command(root)
+        .args(["--output", "diff", "--diff-base", "HEAD"])
+        .env("GIT_DIFF_OPTS", "--unified=3")
+        .output()
+        .unwrap();
+    let diff = read_report(root, "diff", diff);
+    let inventory = &diff["candidate_inventory"];
+    assert_eq!(inventory["diff_base"], base.trim());
+    assert_eq!(inventory["partial"], true);
+    let selected = selected_candidates(&diff);
+    assert!(!selected.is_empty());
+    let candidates = inventory["candidates"].as_array().unwrap();
+    assert!(candidates.len() > selected.len());
+    assert!(
+        candidates
+            .iter()
+            .filter(|candidate| candidate["selected"] == true)
+            .all(|candidate| {
+                candidate["name"]
+                    .as_str()
+                    .unwrap()
+                    .contains("replace changed")
+            })
+    );
+    let extra = candidates
+        .iter()
+        .find(|candidate| {
+            candidate["name"]
+                .as_str()
+                .unwrap()
+                .contains("replace extra")
+        })
+        .unwrap();
+    let none = run(
+        root,
+        &[
+            "--output",
+            "none",
+            "--diff-base",
+            "HEAD",
+            "--only",
+            extra["id"].as_str().unwrap(),
+        ],
+    );
+    assert_eq!(none.status.code(), Some(5));
+    let none: Value = serde_json::from_slice(&none.stdout).unwrap();
+    assert!(selected_candidates(&none).is_empty());
+
+    let missing = run(
+        root,
+        &["--output", "invalid", "--diff-base", "missing-base"],
+    );
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("resolve --diff-base"));
+    assert!(!root.join("invalid").exists());
+}

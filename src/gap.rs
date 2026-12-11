@@ -1,4 +1,5 @@
 mod cache;
+mod diff;
 mod law_baseline;
 mod law_discovery;
 mod mutant_cache;
@@ -150,6 +151,7 @@ impl Options {
         let mut only = Vec::new();
         let mut sample = None;
         let mut sample_seed = None;
+        let mut diff_base = None;
         let mut seed = None;
         let mut env_prefix = None;
         let mut timeouts = Timeouts::default();
@@ -222,6 +224,9 @@ impl Options {
                             .parse::<u64>()
                             .map_err(|_| "--sample-seed expects an unsigned integer")?,
                     );
+                }
+                "--diff-base" if diff_base.is_none() && !value.trim().is_empty() => {
+                    diff_base = Some(value.clone());
                 }
                 "--seed" if seed.is_none() => seed = Some(value.as_str()),
                 "--env-prefix" if env_prefix.is_none() => env_prefix = Some(value.as_str()),
@@ -307,12 +312,12 @@ impl Options {
                 );
             }
         };
-        let selection = selection::Options::new(only, sample, sample_seed)?;
+        let selection = selection::Options::new(only, sample, sample_seed, diff_base)?;
         let campaign_seed = CampaignSeed::parse(env_prefix, seed)?;
         if gaps_of.is_some() || selection.is_active() {
             if law_baseline.is_some() {
                 return Err(
-                    "--gaps-of, --only and --sample support whole-run checks with --file or --manifest and --law"
+                    "--gaps-of, --only, --sample and --diff-base support whole-run checks with --file or --manifest and --law"
                         .into(),
                 );
             }
@@ -324,7 +329,7 @@ impl Options {
                 || audit_seed.is_some()
             {
                 return Err(
-                    "--gaps-of, --only and --sample run fresh and do not accept cache options"
+                    "--gaps-of, --only, --sample and --diff-base run fresh and do not accept cache options"
                         .into(),
                 );
             }
