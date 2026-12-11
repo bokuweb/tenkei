@@ -12,7 +12,7 @@ cmp "$fixture" "$scratch/regenerated.itf.json"
 node examples/generate.ts "$scratch" 1
 
 cargo test --locked
-cargo build --locked --example todo --example campaign
+cargo build --locked --bin tenkei --example todo --example campaign
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
@@ -30,6 +30,29 @@ node examples/campaign.ts "$fixture" "$wasm_dir"
 node examples/quint-campaign.ts "$wasm_dir" "$fixture" "$scratch/wasm-replay.json"
 node examples/quint-campaign.ts "$wasm_dir" --replay "$scratch/replay.json" > "$scratch/wasm-replayed.json"
 "$CARGO_TARGET_DIR/debug/examples/campaign" --replay "$scratch/wasm-replay.json" > "$scratch/native-replayed-wasm.json"
+replay_cli="$CARGO_TARGET_DIR/debug/tenkei"
+campaign_driver="$CARGO_TARGET_DIR/debug/examples/campaign"
+"$replay_cli" replay --artifact "$scratch/wasm-replay.json" --test todo.lifecycle -- \
+  "$campaign_driver" --guarded > "$scratch/guarded-pass.json"
+guard_status=0
+"$replay_cli" replay --artifact "$scratch/replay.json" --test todo.lifecycle --history original -- \
+  "$campaign_driver" --guarded --allow-duplicate > "$scratch/guarded-failure.json" || guard_status=$?
+test "$guard_status" -eq 1
+guard_status=0
+"$replay_cli" replay --artifact "$scratch/replay.json" --test todo.lifecycle -- \
+  sh -c 'exit 0' 2> "$scratch/guarded-unused.log" || guard_status=$?
+test "$guard_status" -eq 2
+node --input-type=module - "$scratch/replay.json" "$scratch/unplanned.json" <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+const [source, output] = process.argv.slice(2);
+const artifact = JSON.parse(readFileSync(source, "utf8"));
+artifact.witness.checkpoint = "unplanned";
+writeFileSync(output, JSON.stringify(artifact));
+JS
+guard_status=0
+"$replay_cli" replay --artifact "$scratch/unplanned.json" --test todo.lifecycle -- \
+  "$campaign_driver" --guarded > "$scratch/guarded-unplanned.json" || guard_status=$?
+test "$guard_status" -eq 2
 for trace in "$scratch"/run*.itf.json; do
   replay_both "$trace"
 done
@@ -49,11 +72,12 @@ check_fault() {
 check_fault rust "$binary" "$fixture" --allow-duplicate
 check_fault typescript node examples/replay.ts "$fixture" "$wasm_dir" --allow-duplicate
 node --input-type=module - "$scratch/rust.json" "$scratch/typescript.json" "$scratch/replay.json" "$scratch/replayed.json" \
-  "$scratch/wasm-replay.json" "$scratch/wasm-replayed.json" "$scratch/native-replayed-wasm.json" <<'JS'
+  "$scratch/wasm-replay.json" "$scratch/wasm-replayed.json" "$scratch/native-replayed-wasm.json" \
+  "$scratch/guarded-pass.json" "$scratch/guarded-failure.json" "$scratch/guarded-unplanned.json" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const [rust, typescript, artifact, replayed, wasmArtifact, wasmReplayed, nativeReplayedWasm] = process.argv.slice(2).map((file) =>
+const [rust, typescript, artifact, replayed, wasmArtifact, wasmReplayed, nativeReplayedWasm, guardPass, guardFailure, guardUnplanned] = process.argv.slice(2).map((file) =>
   JSON.parse(readFileSync(file, "utf8")),
 );
 assert.deepEqual(rust, {
@@ -70,5 +94,16 @@ assert.deepEqual(replayed, { ...rust, step: 2 });
 assert.deepEqual(wasmArtifact, artifact);
 assert.deepEqual(wasmReplayed, replayed);
 assert.deepEqual(nativeReplayedWasm, replayed);
+assert.equal(guardPass.selection, "reduced");
+assert.equal(guardPass.commands, artifact.reduced.commands.length);
+assert.equal(guardPass.requested_path, artifact.witness.path);
+assert.deepEqual(guardPass.verdict, { kind: "passed" });
+assert.equal(guardFailure.selection, "original");
+assert.equal(guardFailure.commands, artifact.original.commands.length);
+assert.deepEqual(guardFailure.verdict, {
+  kind: "violation", detail: { checkpoint: artifact.witness.checkpoint, mismatch: rust },
+});
+assert.equal(guardUnplanned.verdict.kind, "execution_error");
+assert.match(guardUnplanned.verdict.detail.detail.message, /did not plan checkpoint "unplanned"/);
 console.log("Rust and TypeScript + Wasm reject the duplicate Todo at step 3.");
 JS

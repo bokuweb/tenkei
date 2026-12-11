@@ -6,6 +6,8 @@ pub mod probe;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quint;
 pub mod registry;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod replay_guard;
 pub mod runtime;
 pub mod schedule;
 

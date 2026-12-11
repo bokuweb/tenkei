@@ -17,6 +17,7 @@ use tenkei::{
         Witness, calibrate, replay, run_campaign, shrink,
     },
     quint, read_trace,
+    replay_guard::ReplayGuard,
 };
 
 const LAW: &str = "todo.unique_ids";
@@ -118,9 +119,23 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
+    if let [mode, rest @ ..] = arguments.as_slice()
+        && mode == "--guarded"
+    {
+        let allow_duplicate = match rest {
+            [] => false,
+            [flag] if flag == "--allow-duplicate" => true,
+            _ => return Err("usage: campaign --guarded [--allow-duplicate]".into()),
+        };
+        let selected =
+            ReplayGuard::select(LAW, "todo.lifecycle")?.ok_or("no guarded Todo replay selected")?;
+        selected.evaluate(&model, &|| Ok(driver(allow_duplicate)))?;
+        return Ok(());
+    }
+
     let [fixture, artifact_path] = arguments.as_slice() else {
         return Err(
-            "usage: campaign <trace> <replay-output.json> | --replay <replay-output.json>".into(),
+            "usage: campaign <trace> <replay-output.json> | --replay <replay-output.json> | --guarded [--allow-duplicate]".into(),
         );
     };
     let history = History {

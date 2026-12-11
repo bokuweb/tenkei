@@ -2,6 +2,7 @@ mod authored;
 mod daemon;
 mod gap;
 mod lint;
+mod replay_cli;
 
 use std::{
     env,
@@ -39,10 +40,13 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         [command, args @ ..] if command == "daemon" => {
             Ok(ExitCode::from(daemon::run(args)? as u8))
         }
+        [command, args @ ..] if command == "replay" => {
+            Ok(ExitCode::from(replay_cli::run(args)?))
+        }
         [command, args @ ..] if command == "lint" => {
             Ok(ExitCode::from(lint::run(args)? as u8))
         }
-        _ => Err("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei gap --output <directory> (--file <source.rs> | --manifest <file> --law <id> [--require-reproducible]) | tenkei authored-gap --manifest <file> (--mutation <file> | --patch <file> --law <id>) [--require-reproducible] --output <directory> -- <test command> | tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] | tenkei daemon <serve|status|check|stop> --socket <path>".into()),
+        _ => Err("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei replay --artifact <file> --test <adapter id> [--history original|reduced] -- <test command> | tenkei gap --output <directory> (--file <source.rs> | --manifest <file> --law <id> [--require-reproducible]) | tenkei authored-gap --manifest <file> (--mutation <file> | --patch <file> --law <id>) [--require-reproducible] --output <directory> -- <test command> | tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] | tenkei daemon <serve|status|check|stop> --socket <path>".into()),
     }
 }
 
