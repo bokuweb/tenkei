@@ -2,6 +2,17 @@
 
 Tenkei は Quint の実行トレースを使い、Rust や TypeScript の実装が仕様どおりに動くかを検証します。Quint が操作と期待値を ITF と呼ばれる JSON 形式で出力します。実装のドライバーは、同じ操作を実行して観測値を返します。同じ Rust の比較関数が、ネイティブ Rust と TypeScript から呼び出す WebAssembly の両方で動きます。
 
+```mermaid
+flowchart LR
+    A[Quint の仕様] --> B[ITF]
+    B -->|操作| C[Rust の Todo]
+    B -->|操作| D[TypeScript の Todo]
+    C -->|観測値| E[Rust の比較関数]
+    D -->|観測値| F[Wasm 版の比較関数]
+    B -->|期待値| E
+    B -->|期待値| F
+```
+
 ## Todo の例を実行する
 
 Rust と Cargo、Node.js 24 以上、Quint 0.33.1、wasm-bindgen-cli 0.2.128 を用意します。
