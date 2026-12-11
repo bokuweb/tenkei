@@ -221,6 +221,18 @@ cargo run --locked -- gap --manifest examples/laws.json --law itf.valid_projecti
 
 法則を指定した検査に `--require-reproducible` を付けると、検出済みとする条件に再現可能な経路を加えます。テストの失敗時に [RoutedLawEvidence](src/evidence.rs) を一行で出力し、テスト名、経路、法則 ID、違反箇所を記録します。固定シード、固定履歴、列挙ケース、名前付きの構築履歴が対象です。ランダムなシードでの失敗、校正、到達記録だけの失敗は、法則の検出数に含めません。集計には元の変異ツールの判定も `runner_status` に残ります。記録はテストコードから明示的に出力します。 [ITF のテスト例](tests/oracle.rs)
 
+### 法則ごとにベースラインを確認する
+
+`gap --law-tests` では、[法則のマニフェスト](examples/laws.json) と [テスト名の対応表](examples/law-tests.json) を渡します。各法則に Cargo パッケージ名、統合テストのターゲット名、libtest の完全なテスト名を指定します。ライブラリ内の単体テストを使う場合は `target` を省きます。テストと変異対象は同じ Cargo パッケージに置きます。Cargo は `--locked` で実行します。
+
+```sh
+cargo run --locked -- gap --manifest examples/laws.json \
+  --law-tests examples/law-tests.json --require-reproducible \
+  --output target/itf-law-baselines
+```
+
+ある法則のベースラインが失敗しても、同じテストターゲットにある別の法則は検査を続けます。失敗した法則だけが所有する候補には `blocked` が付きます。複数の法則が同じ候補を所有する場合は、ベースラインを通過した法則の結果で判定できます。各法則のベースライン、候補別の判定、検査結果が暫定かどうかを `report.json` で確認できます。このモードは各実行で新しいログを作ります。所有ファイル、指定したテストのソース、Cargo の設定が実行中に変わった場合は、異なるコードの結果を集計せずに停止します。保留があり、実行済みの候補に検出漏れがなければ、集計は `provisional` と終了コード `4` を返します。
+
 ### 指定した変異を検証する
 
 変異演算子の生成結果を待たず、確認したい置換を一件指定できます。[ITF の例](examples/itf-unsafe-number-mutation.json) は、不正な数値を受け入れるように入力検証を変えます。
@@ -247,6 +259,18 @@ cargo run --locked -- authored-gap \
 ```
 
 終了コード `0` の `caught` には、指定した法則の違反記録が付きます。変異が通れば `1`、法則を特定できない失敗や入力異常は `2`、変異実行の時間切れは `3`、ベースライン失敗は `4` です。既定の120秒を変更するには、`--` の前に `--timeout-ms` を指定します。
+
+### 著者と意図を記録した変異カタログを実行する
+
+`--catalog` はディレクトリ直下の JSON を名前順に読みます。各ファイルは一件または配列を取ります。カタログには `id`、`source`、`find`、`replace`、`intent`、`author` を記録します。 [カタログの例](examples/authored/unsafe-number.json)
+
+```sh
+cargo run --locked -- authored-gap --catalog examples/authored \
+  --manifest examples/laws.json --law itf.valid_projection --require-reproducible \
+  --output target/itf-authored-catalog -- cargo test --locked --test oracle
+```
+
+コミット済みのソースで `find` が一か所に一致した変異を、一件ずつ別の作業ディレクトリで実行します。一致しない変異は `does_not_apply` として、作成者と意図を残します。重複した ID は実行前に拒否します。
 
 ### Rust の法則とモデルを静的に検査する
 
@@ -302,6 +326,27 @@ const responses = await Promise.all([save.promise, notify.promise]);
 
 キューは注入した応答を呼び出し元に公開する時点を制御します。ホスト側の通信の完了を待つ場合は、解放後も各応答の Promise を待ちます。 [Rust のキュー検証](tests/runtime.rs)
 
+### TypeScript の fetch を記録済みの応答で試す
+
+[withOracleFetch](ts/fetch.ts) で、スコープ内のグローバル `fetch` にテスト用の応答を返せます。通常の `Request` や `AbortSignal` を使うドライバーをそのまま呼び出せます。先に操作を始めてから、Wasm のキューを進めます。
+
+```ts
+await withOracleFetch(wasm, {
+  choices: [0],
+  fixtures: [
+    { request: { url: "https://todo.example.test/items" }, response: { body: "[]" } },
+  ],
+}, async (replay) => {
+  const pending = fetch("https://todo.example.test/items");
+  await replay.waitIdle(20);
+  const records = await (await pending).json();
+  replay.assertConsumed();
+  console.log(records);
+});
+```
+
+URL とメソッド、本文の UTF-8 バイト列で対応を決めます。ヘッダーを指定したフィクスチャはヘッダーも照合します。対応するデータのない要求にはエラーを返し、実ネットワークへ送信しません。スコープが終了すると元の `fetch` が復元されます。事前に取得した `fetch` 関数や別の HTTP クライアントには、それぞれのテスト用ドライバーを接続します。 [Wasm の実行例](ts/fetch.test.ts)
+
 ### 変異検査の証拠を再利用する
 
 同じチェックアウトで再検査する場合は、任意でキャッシュを使えます。出力ディレクトリには毎回新しいパスを指定します。
@@ -350,3 +395,10 @@ target/debug/tenkei daemon stop --socket target/tenkei-daemon/oracle.sock
 ```
 
 作業ディレクトリと環境変数は `serve` を起動した端末の設定を使います。検査は一度に一件実行します。実行中も `status` で状態を確認できます。`stop` は検査が終わってから送ります。異常終了後にソケットが残った場合は、新しいソケットパスで起動できます。
+
+`daemon check` に `--watch` を付けると、実行中のデーモンから生存通知を受け取ります。通知を受け取れない状態が60秒続くとクライアントはエラー終了します。接続が切れた場合、デーモンは該当する検査のプロセスグループに中断を通知します。別のプロセスグループを作る子プロセスは、各ランナーの中断処理に従います。
+
+```sh
+target/debug/tenkei daemon check --socket target/tenkei-daemon/oracle.sock --watch -- \
+  --file src/itf.rs --output target/gap-watched
+```
