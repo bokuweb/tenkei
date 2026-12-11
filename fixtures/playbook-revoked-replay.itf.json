@@ -1,0 +1,294 @@
+{
+  "#meta": {
+    "format": "ITF",
+    "format-description": "https://apalache-mc.org/docs/adr/015adr-trace.html",
+    "source": "specs/playbook.qnt",
+    "status": "ok"
+  },
+  "vars": [
+    "auditCount",
+    "canSave",
+    "command",
+    "current",
+    "observation",
+    "receipts"
+  ],
+  "states": [
+    {
+      "#meta": {
+        "index": 0
+      },
+      "auditCount": {
+        "#bigint": "0"
+      },
+      "canSave": true,
+      "command": {
+        "tag": "Start",
+        "value": {
+          "#tup": []
+        }
+      },
+      "current": {
+        "name": "Initial",
+        "revision": {
+          "#bigint": "1"
+        },
+        "version": {
+          "#bigint": "1"
+        }
+      },
+      "observation": {
+        "auditCount": {
+          "#bigint": "0"
+        },
+        "code": "",
+        "name": "Initial",
+        "response": {
+          "tag": "NoReceipt",
+          "value": {
+            "#tup": []
+          }
+        },
+        "revision": {
+          "#bigint": "1"
+        },
+        "status": {
+          "#bigint": "0"
+        },
+        "version": {
+          "#bigint": "1"
+        }
+      },
+      "receipts": {
+        "#map": []
+      }
+    },
+    {
+      "#meta": {
+        "index": 1
+      },
+      "auditCount": {
+        "#bigint": "1"
+      },
+      "canSave": true,
+      "command": {
+        "tag": "Save",
+        "value": {
+          "expectedRevision": {
+            "#bigint": "1"
+          },
+          "name": "Updated",
+          "operationId": "save-1"
+        }
+      },
+      "current": {
+        "name": "Updated",
+        "revision": {
+          "#bigint": "2"
+        },
+        "version": {
+          "#bigint": "2"
+        }
+      },
+      "observation": {
+        "auditCount": {
+          "#bigint": "1"
+        },
+        "code": "",
+        "name": "Updated",
+        "response": {
+          "tag": "ReceiptRevision",
+          "value": {
+            "#bigint": "2"
+          }
+        },
+        "revision": {
+          "#bigint": "2"
+        },
+        "status": {
+          "#bigint": "200"
+        },
+        "version": {
+          "#bigint": "2"
+        }
+      },
+      "receipts": {
+        "#map": [
+          [
+            "save-1",
+            {
+              "#tup": [
+                {
+                  "expectedRevision": {
+                    "#bigint": "1"
+                  },
+                  "name": "Updated",
+                  "operationId": "save-1"
+                },
+                {
+                  "name": "Updated",
+                  "revision": {
+                    "#bigint": "2"
+                  },
+                  "version": {
+                    "#bigint": "2"
+                  }
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "#meta": {
+        "index": 2
+      },
+      "auditCount": {
+        "#bigint": "1"
+      },
+      "canSave": false,
+      "command": {
+        "tag": "Revoke",
+        "value": {
+          "#tup": []
+        }
+      },
+      "current": {
+        "name": "Updated",
+        "revision": {
+          "#bigint": "2"
+        },
+        "version": {
+          "#bigint": "2"
+        }
+      },
+      "observation": {
+        "auditCount": {
+          "#bigint": "1"
+        },
+        "code": "",
+        "name": "Updated",
+        "response": {
+          "tag": "NoReceipt",
+          "value": {
+            "#tup": []
+          }
+        },
+        "revision": {
+          "#bigint": "2"
+        },
+        "status": {
+          "#bigint": "204"
+        },
+        "version": {
+          "#bigint": "2"
+        }
+      },
+      "receipts": {
+        "#map": [
+          [
+            "save-1",
+            {
+              "#tup": [
+                {
+                  "expectedRevision": {
+                    "#bigint": "1"
+                  },
+                  "name": "Updated",
+                  "operationId": "save-1"
+                },
+                {
+                  "name": "Updated",
+                  "revision": {
+                    "#bigint": "2"
+                  },
+                  "version": {
+                    "#bigint": "2"
+                  }
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "#meta": {
+        "index": 3
+      },
+      "auditCount": {
+        "#bigint": "1"
+      },
+      "canSave": false,
+      "command": {
+        "tag": "Save",
+        "value": {
+          "expectedRevision": {
+            "#bigint": "1"
+          },
+          "name": "Updated",
+          "operationId": "save-1"
+        }
+      },
+      "current": {
+        "name": "Updated",
+        "revision": {
+          "#bigint": "2"
+        },
+        "version": {
+          "#bigint": "2"
+        }
+      },
+      "observation": {
+        "auditCount": {
+          "#bigint": "1"
+        },
+        "code": "FORBIDDEN",
+        "name": "Updated",
+        "response": {
+          "tag": "NoReceipt",
+          "value": {
+            "#tup": []
+          }
+        },
+        "revision": {
+          "#bigint": "2"
+        },
+        "status": {
+          "#bigint": "403"
+        },
+        "version": {
+          "#bigint": "2"
+        }
+      },
+      "receipts": {
+        "#map": [
+          [
+            "save-1",
+            {
+              "#tup": [
+                {
+                  "expectedRevision": {
+                    "#bigint": "1"
+                  },
+                  "name": "Updated",
+                  "operationId": "save-1"
+                },
+                {
+                  "name": "Updated",
+                  "revision": {
+                    "#bigint": "2"
+                  },
+                  "version": {
+                    "#bigint": "2"
+                  }
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

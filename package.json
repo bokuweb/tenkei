@@ -1,0 +1,7 @@
+{
+  "name": "tenkei",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "test": "./scripts/check.sh" }
+}
