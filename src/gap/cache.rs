@@ -46,7 +46,13 @@ impl Cache {
         {
             return None;
         }
-        let report = Report::read(entry.report_dir, &options.files, options.law.clone()).ok()?;
+        let report = Report::read(
+            entry.report_dir,
+            &options.ownership,
+            options.law.clone(),
+            None,
+        )
+        .ok()?;
         (report.cacheable() && !self.quarantined().ok()?).then_some(report)
     }
 
@@ -128,7 +134,7 @@ pub(super) fn input_digest(options: &Options) -> Result<String, Failure> {
     if !options.mutant_cache {
         frame(
             &mut digest,
-            &serde_json::to_vec(&(&options.files, &options.law))?,
+            &serde_json::to_vec(&(&options.ownership, &options.law))?,
         );
     }
     hash_path(&mut digest, &env::current_exe()?.canonicalize()?)?;

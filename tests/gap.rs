@@ -471,15 +471,17 @@ impl MutantCacheFixture {
 set -eu
 case "$*" in
   "--version --verbose"|"mutants --version") printf '%s\n' 'tool version 27.1.0'; exit 0;;
+  "locate-project --workspace --message-format plain") printf '%s\n' "$PWD/Cargo.toml"; exit 0;;
 esac
 test "$1" = mutants
 test "$2" = --no-config
 shift 2
-files= filters= dir= list= mode= locked=
+files= filters= dir= list= workspace= mode= locked=
 for arg; do
   case "$arg" in
     --list) list=yes;;
-    --json|--output|--workspace) ;;
+    --json|--output) ;;
+    --workspace) workspace=yes;;
     --file=*) files="$files ${arg#--file=}";;
     --re=*) filters="$filters
 ${arg#--re=}";;
@@ -514,9 +516,8 @@ if [ "$list" = yes ]; then
   print_selected "$selected"
   exit 0
 fi
-test "$mode" = yes
+if [ "$workspace" = yes ]; then test "$mode" = yes; test "$locked" = yes; fi
 test "$RUST_TEST_NOCAPTURE" = 1
-test "$locked" = yes
 printf '%s\n' "$selected" >> "$SETUP/runs"
 if [ -e "$SETUP/wrong-plan" ]; then selected='1'; fi
 root="$dir/mutants.out"
@@ -700,6 +701,115 @@ fn run_owned(fixture: &CacheFixture, output: &str, mode: &str, flags: &[&str]) -
         .args(flags)
         .output()
         .unwrap()
+}
+
+fn function_scope_fixture() -> MutantCacheFixture {
+    let fixture = MutantCacheFixture::new();
+    let source = "mod todo { struct Store; impl Store { fn save() -> u32 { /* 保存 */ 1 } fn save_more() -> u32 { 2 } fn empty() {} } }";
+    fs::write(fixture.0.repo.join("src/lib.rs"), source).unwrap();
+    let setup = fixture.0.temp.0.join("setup");
+    for (identifier, pattern) in [(1, "1 }"), (2, "2 }")] {
+        let offset = source.find(pattern).unwrap();
+        let column = source[..offset].chars().count() + 1;
+        let mut item = mutant("src/lib.rs", identifier);
+        item["span"] = json!({
+            "start": {"line": 1, "column": column},
+            "end": {"line": 1, "column": column + 1}
+        });
+        fs::write(setup.join(format!("mutant-{identifier}")), item.to_string()).unwrap();
+        let mut result = outcome(&item, "CaughtMutant");
+        result["log_path"] = format!("log/{identifier}.log").into();
+        result["diff_path"] = format!("diff/{identifier}.diff").into();
+        fs::write(
+            setup.join(format!("caught-{identifier}")),
+            result.to_string(),
+        )
+        .unwrap();
+    }
+    fixture
+}
+
+fn set_ownership(fixture: &MutantCacheFixture, selectors: &[&str]) {
+    let manifest = fixture.0.temp.0.join("setup/laws.json");
+    let mut registry: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    registry["laws"][0]["owns"] = json!(selectors);
+    fs::write(manifest, registry.to_string()).unwrap();
+}
+
+#[test]
+fn symbol_ownership_filters_same_line_mutants_and_separates_whole_report_cache() {
+    let fixture = function_scope_fixture();
+    set_ownership(&fixture, &["src/lib.rs#todo::Store::save"]);
+    let first = report(run_owned(&fixture.0, "first-symbol", "whole", &[]), 0);
+    assert_eq!(first["planned_mutants"], 1);
+    assert_eq!(first["findings"][0]["mutant"]["name"], "change line 1");
+    assert_eq!(fixture.runs(), ["1"]);
+
+    set_ownership(&fixture, &["src/lib.rs#todo.Store.save_more"]);
+    let second = report(run_owned(&fixture.0, "second-symbol", "whole", &[]), 0);
+    assert_eq!(second["cache"], "miss");
+    assert_eq!(second["planned_mutants"], 1);
+    assert_eq!(second["findings"][0]["mutant"]["name"], "change line 2");
+
+    set_ownership(&fixture, &["src/lib.rs#todo::Store::save"]);
+    let hit = report(run_owned(&fixture.0, "same-symbol", "whole", &[]), 0);
+    assert_eq!(hit["cache"], "hit");
+    assert_eq!(fixture.runs(), ["1", "2"]);
+}
+
+#[test]
+fn narrower_mutation_scope_uses_the_same_per_mutant_cache() {
+    let fixture = function_scope_fixture();
+    set_ownership(&fixture, &["src/lib.rs#todo::Store::save"]);
+    let first = report(run_owned(&fixture.0, "first-symbol", "mutant", &[]), 0);
+    assert_eq!(first["mutant_cache"]["executed"], 1);
+    assert_eq!(fixture.runs(), ["1"]);
+
+    set_ownership(&fixture, &["src/lib.rs"]);
+    let broad = report(run_owned(&fixture.0, "whole-file", "mutant", &[]), 0);
+    assert_eq!(broad["planned_mutants"], 2);
+    assert_eq!(broad["mutant_cache"]["reused"], 1);
+    assert_eq!(broad["mutant_cache"]["executed"], 1);
+    assert_eq!(fixture.runs(), ["1", "2"]);
+}
+
+#[test]
+fn invalid_owned_functions_stop_before_launch_and_empty_scope_does_not_widen() {
+    let fixture = function_scope_fixture();
+    set_ownership(&fixture, &["src/lib.rs#todo::Store::empty"]);
+    let empty = report(run_owned(&fixture.0, "empty-symbol", "whole", &[]), 5);
+    assert_eq!(empty["status"], "no_mutants");
+    assert_eq!(empty["planned_mutants"], 0);
+    assert_eq!(empty["baseline"], Value::Null);
+
+    set_ownership(&fixture, &["src/lib.rs#todo::Store::renamed"]);
+    let missing = run_owned(&fixture.0, "missing-symbol", "mutant", &[]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("was not found"));
+    assert!(!fixture.0.temp.0.join("missing-symbol").exists());
+
+    fs::write(
+        fixture.0.repo.join("src/lib.rs"),
+        "#[cfg(unix)] fn save() {} #[cfg(windows)] fn save() {}",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#save"]);
+    let ambiguous = run_owned(&fixture.0, "ambiguous-symbol", "whole", &[]);
+    assert_eq!(ambiguous.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("ambiguous owned Rust function"));
+    assert!(!fixture.0.temp.0.join("setup/runs").exists());
+}
+
+#[test]
+fn scoped_selection_refuses_different_runner_plan_even_if_baseline_failed() {
+    let fixture = function_scope_fixture();
+    set_ownership(&fixture, &["src/lib.rs#todo::Store::save_more"]);
+    fixture.mode("wrong-plan");
+    fixture.mode("fail");
+    let bad = run_owned(&fixture.0, "wrong-plan", "whole", &[]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("planned a different set"));
+    assert!(bad.stdout.is_empty());
 }
 
 fn route_witness(law: &str, route: HistoryRoute, kind: EvidenceKind) -> RoutedLawEvidence {

@@ -1,5 +1,6 @@
 mod cache;
 mod mutant_cache;
+mod ownership;
 
 use std::{
     collections::BTreeSet,
@@ -11,6 +12,7 @@ use std::{
 };
 
 use cache::Cache;
+use ownership::{Ownership, ResolvedOwnership};
 use serde::{Deserialize, Serialize};
 use tenkei::{
     evidence::{LawEvidence, RoutedLawEvidence, VIOLATION_PREFIX},
@@ -19,7 +21,7 @@ use tenkei::{
 
 struct Options {
     output: PathBuf,
-    files: BTreeSet<String>,
+    ownership: Ownership,
     law: Option<String>,
     cache: Option<PathBuf>,
     cache_inputs: Vec<PathBuf>,
@@ -33,7 +35,7 @@ struct Options {
 impl Options {
     fn parse(args: &[String]) -> Result<Self, Box<dyn Error>> {
         let mut output = None;
-        let mut files = BTreeSet::new();
+        let mut ownership = Ownership::default();
         let mut law = None;
         let mut manifest = None;
         let mut cache = None;
@@ -93,31 +95,19 @@ impl Options {
                 "--cache-input" if !value.is_empty() => {
                     cache_inputs.push(PathBuf::from(value));
                 }
-                "--file" if is_source_path(value) => {
-                    files.insert(value.clone());
-                }
-                "--file" => {
-                    return Err(
-                        format!("expected an exact workspace-relative Rust path: {value}").into(),
-                    );
-                }
+                "--file" => ownership.insert_file(value)?,
                 _ => return Err(format!("invalid gap option: {flag}").into()),
             }
         }
         let output = output.ok_or("gap requires --output <new-directory>")?;
         match (&law, manifest) {
-            (Some(id), Some(path)) if files.is_empty() => {
+            (Some(id), Some(path)) if ownership.is_empty() => {
                 let registry: Registry = read_json(&path)?;
-                for file in &registry.get(id)?.owns {
-                    if !is_source_path(file) {
-                        return Err(
-                            format!("native gap requires file-level ownership: {file}").into()
-                        );
-                    }
-                    files.insert(file.clone());
+                for selector in &registry.get(id)?.owns {
+                    ownership.insert_selector(selector)?;
                 }
             }
-            (None, None) if !files.is_empty() => {}
+            (None, None) if !ownership.is_empty() => {}
             _ => return Err("gap requires --file, or both --manifest and --law".into()),
         }
         if require_reproducible && law.is_none() {
@@ -143,7 +133,7 @@ impl Options {
         cache_inputs.dedup();
         Ok(Self {
             output,
-            files,
+            ownership,
             law,
             cache,
             cache_inputs,
@@ -154,12 +144,6 @@ impl Options {
             audit_seed: audit_seed.unwrap_or(0),
         })
     }
-}
-
-fn is_source_path(path: &str) -> bool {
-    path.ends_with(".rs")
-        && !path.contains(['*', '?', '[', ']', '{', '}', '\\', ':'])
-        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -345,12 +329,20 @@ impl Report {
 
     fn read(
         report_dir: PathBuf,
-        files: &BTreeSet<String>,
+        ownership: &Ownership,
         law: Option<String>,
+        expected: Option<&BTreeSet<Mutant>>,
     ) -> Result<Self, Box<dyn Error>> {
-        let planned: Vec<Mutant> = read_json(&report_dir.join("mutants.json"))?;
-        if planned.iter().any(|mutant| !files.contains(&mutant.file)) {
+        let mut planned: Vec<Mutant> = read_json(&report_dir.join("mutants.json"))?;
+        if planned
+            .iter()
+            .any(|mutant| !ownership.contains_file(&mutant.file))
+        {
             return Err("cargo-mutants selected a file outside the declared ownership".into());
+        }
+        planned.sort_unstable();
+        if expected.is_some_and(|expected| !planned.iter().eq(expected)) {
+            return Err("cargo mutants planned a different set than the selected ownership, misses, or audits".into());
         }
         let mut report = Self::empty(report_dir, law);
         report.planned_mutants = planned.len();
@@ -425,8 +417,6 @@ impl Report {
             return Ok(report);
         }
 
-        let mut planned = planned;
-        planned.sort_unstable();
         if !planned
             .iter()
             .eq(report.findings.iter().map(|finding| &finding.mutant))
@@ -543,8 +533,9 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Box<dyn E
 
 pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let options = Options::parse(args)?;
+    let resolved = options.ownership.resolve()?;
     if options.mutant_cache {
-        return mutant_cache::run(&options);
+        return mutant_cache::run(&options, &resolved);
     }
     let cache = Cache::open(&options)?;
     fs::create_dir(&options.output).map_err(|error| {
@@ -557,6 +548,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let cached = cache.as_ref().and_then(|cache| cache.load(&options));
     let cached = match cached {
         Some(mut report) if !options.audit_reuse => {
+            resolved.ensure_current()?;
             report.cache = Some(CacheState::Hit);
             report.apply_route_policy(&options);
             return print_report(report);
@@ -564,7 +556,20 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         evidence => evidence,
     };
 
-    let mut report = run_fresh(&options, &output, &[])?;
+    let mut report = if options.ownership.is_scoped() {
+        let discovered = discover(&options, &resolved)?;
+        run_fresh(
+            &options,
+            &output,
+            Some(RunSelection {
+                mutants: &discovered.owned,
+                filter: discovered.excluded,
+            }),
+        )?
+    } else {
+        run_fresh(&options, &output, None)?
+    };
+    resolved.ensure_current()?;
     if let Some(cache) = cache {
         match cached {
             Some(previous) => {
@@ -622,11 +627,85 @@ fn mutants_command(options: &Options) -> Command {
     command
 }
 
+struct Discovery {
+    owned: BTreeSet<Mutant>,
+    excluded: bool,
+}
+
+fn discover(options: &Options, resolved: &ResolvedOwnership) -> Result<Discovery, Box<dyn Error>> {
+    let output = mutants_command(options)
+        .args(["--list", "--json"])
+        .args(
+            options
+                .ownership
+                .files()
+                .map(|file| format!("--file={file}")),
+        )
+        .stderr(std::process::Stdio::inherit())
+        .output()?;
+    if !output.status.success() {
+        return Err(format!("cargo mutants discovery failed: {}", output.status).into());
+    }
+    let mutants: Vec<Mutant> = serde_json::from_slice(&output.stdout)?;
+    let mut names = BTreeSet::new();
+    for mutant in &mutants {
+        if !options.ownership.contains_file(&mutant.file) {
+            return Err("cargo mutants discovered a file outside the declared ownership".into());
+        }
+        if mutant.span.start.line == 0
+            || mutant.span.start.column == 0
+            || mutant.span.end.line == 0
+            || mutant.span.end.column == 0
+            || mutant.span.start > mutant.span.end
+        {
+            return Err("cargo mutants discovery returned an invalid source span".into());
+        }
+        if mutant.name.is_empty() || !names.insert(&mutant.name) {
+            return Err(
+                "cargo mutants discovery returned an empty or duplicate mutant name".into(),
+            );
+        }
+    }
+    let before = mutants.len();
+    let owned: BTreeSet<_> = mutants
+        .into_iter()
+        .filter(|mutant| resolved.owns(mutant))
+        .collect();
+    resolved.ensure_current()?;
+    Ok(Discovery {
+        excluded: before != owned.len(),
+        owned,
+    })
+}
+
+fn exact_name_filter(name: &str) -> String {
+    let mut filter = String::from("^");
+    for ch in name.chars() {
+        if "\\.+*?()|[]{}^$".contains(ch) {
+            filter.push('\\');
+        }
+        filter.push(ch);
+    }
+    filter.push('$');
+    filter
+}
+
+struct RunSelection<'a> {
+    mutants: &'a BTreeSet<Mutant>,
+    filter: bool,
+}
+
 fn run_fresh(
     options: &Options,
     output: &Path,
-    filters: &[String],
+    selection: Option<RunSelection<'_>>,
 ) -> Result<Report, Box<dyn Error>> {
+    if selection
+        .as_ref()
+        .is_some_and(|selection| selection.mutants.is_empty())
+    {
+        return Ok(Report::empty(output.to_owned(), options.law.clone()));
+    }
     let mut cargo = mutants_command(options);
     cargo
         // Keep baseline witnesses visible even when libtest reports success.
@@ -634,10 +713,24 @@ fn run_fresh(
         .env("RUST_TEST_NOCAPTURE", "1")
         .arg("--output")
         .arg(output)
-        .args(options.files.iter().map(|file| format!("--file={file}")))
-        .args(filters.iter().map(|filter| format!("--re={filter}")))
+        .args(
+            options
+                .ownership
+                .files()
+                .map(|file| format!("--file={file}")),
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::from(io::stderr()));
+    if let Some(selection) = &selection
+        && selection.filter
+    {
+        cargo.args(
+            selection
+                .mutants
+                .iter()
+                .map(|mutant| format!("--re={}", exact_name_filter(&mutant.name))),
+        );
+    }
     if options.mutant_cache {
         // cargo-mutants normally scopes the baseline to packages selected for mutation.
         // Cargo's --workspace makes both baseline and mutant test suites selection-independent.
@@ -655,8 +748,9 @@ fn run_fresh(
     };
     let report = Report::read(
         output.join("mutants.out"),
-        &options.files,
+        &options.ownership,
         options.law.clone(),
+        selection.map(|selection| selection.mutants),
     )?;
     let (expected, _) = report.status.codes();
     if code != expected {

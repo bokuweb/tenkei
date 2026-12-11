@@ -10,9 +10,10 @@ use sha2::{Digest, Sha256};
 use tenkei::evidence::RoutedLawEvidence;
 
 use super::{
-    Baseline, Finding, Mutant, MutantStatus, Options, Report, Status,
+    Baseline, Finding, Mutant, MutantStatus, Options, Report, ResolvedOwnership, RunSelection,
+    Status,
     cache::{frame, hash_path, input_digest, publish},
-    mutants_command, print_report, read_json, run_fresh,
+    discover, print_report, read_json, run_fresh,
 };
 
 type Failure = Box<dyn Error>;
@@ -160,42 +161,6 @@ fn reusable(status: &MutantStatus) -> bool {
     matches!(status, MutantStatus::Caught | MutantStatus::Survived)
 }
 
-fn discover(options: &Options) -> Result<BTreeSet<Mutant>, Failure> {
-    let output = mutants_command(options)
-        .args(["--list", "--json"])
-        .args(options.files.iter().map(|file| format!("--file={file}")))
-        .stderr(std::process::Stdio::inherit())
-        .output()?;
-    if !output.status.success() {
-        return Err(format!("cargo mutants discovery failed: {}", output.status).into());
-    }
-    let mutants: Vec<Mutant> = serde_json::from_slice(&output.stdout)?;
-    let mut names = BTreeSet::new();
-    for mutant in &mutants {
-        if !options.files.contains(&mutant.file) {
-            return Err("cargo mutants discovered a file outside the declared ownership".into());
-        }
-        if mutant.name.is_empty() || !names.insert(&mutant.name) {
-            return Err(
-                "cargo mutants discovery returned an empty or duplicate mutant name".into(),
-            );
-        }
-    }
-    Ok(mutants.into_iter().collect())
-}
-
-fn exact_name_filter(name: &str) -> String {
-    let mut filter = String::from("^");
-    for ch in name.chars() {
-        if "\\.+*?()|[]{}^$".contains(ch) {
-            filter.push('\\');
-        }
-        filter.push(ch);
-    }
-    filter.push('$');
-    filter
-}
-
 fn sampled<T>(
     hits: &BTreeMap<Mutant, T>,
     percent: u8,
@@ -220,9 +185,11 @@ fn sampled<T>(
         .collect())
 }
 
-pub(super) fn run(options: &Options) -> Result<i32, Failure> {
+pub(super) fn run(options: &Options, resolved: &ResolvedOwnership) -> Result<i32, Failure> {
     let mut cache = Cache::open(options)?;
-    let discovered = discover(options)?;
+    let discovered = discover(options, resolved)?;
+    let excluded = discovered.excluded;
+    let discovered = discovered.owned;
     fs::create_dir(&options.output).map_err(|error| {
         format!(
             "create fresh gap output directory {}: {error}",
@@ -254,25 +221,18 @@ pub(super) fn run(options: &Options) -> Result<i32, Failure> {
     let mut report = if pending.is_empty() {
         Report::empty(output.clone(), options.law.clone())
     } else {
-        let filters = if pending == discovered {
-            Vec::new()
-        } else {
-            pending
-                .iter()
-                .map(|mutant| exact_name_filter(&mutant.name))
-                .collect()
-        };
-        let mut report = run_fresh(options, &output, &filters)?;
-        let mut planned: Vec<Mutant> = read_json(&report.report_dir.join("mutants.json"))?;
-        planned.sort_unstable();
-        if !planned.iter().eq(&pending) {
-            return Err(
-                "cargo mutants planned a different set than the selected misses and audits".into(),
-            );
-        }
+        let mut report = run_fresh(
+            options,
+            &output,
+            Some(RunSelection {
+                mutants: &pending,
+                filter: excluded || pending != discovered,
+            }),
+        )?;
         report.baseline_report_dir = Some(report.report_dir.clone());
         report
     };
+    resolved.ensure_current()?;
     if input_digest(options)? != cache.fingerprint {
         return Err(
             "gap inputs changed during execution; cached mutant evidence was preserved".into(),
