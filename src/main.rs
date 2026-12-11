@@ -2,6 +2,7 @@ mod authored;
 mod daemon;
 mod gap;
 mod lint;
+mod quint_cli;
 mod replay_cli;
 
 use std::{
@@ -40,13 +41,14 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         [command, args @ ..] if command == "daemon" => {
             Ok(ExitCode::from(daemon::run(args)? as u8))
         }
+        [command, args @ ..] if command == "verify" => quint_cli::run(args),
         [command, args @ ..] if command == "replay" => {
             Ok(ExitCode::from(replay_cli::run(args)?))
         }
         [command, args @ ..] if command == "lint" => {
             Ok(ExitCode::from(lint::run(args)? as u8))
         }
-        _ => Err("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei replay --artifact <file> --test <adapter id> [--history original|reduced] [--timeout-ms <milliseconds>] -- <test command> | tenkei gap --output <directory> [--gaps-of <previous output>] [--build-timeout-ms <milliseconds>] [--test-timeout-ms <milliseconds>] (--file <source.rs> | --discover-laws [--law <id>] [--law-file <workspace-relative source>] [--test-name <exact libtest name>] [--require-reproducible] | --manifest <file> (--law <id> | --law-tests <file>) [--require-reproducible]) | tenkei authored-gap --manifest <file> (--mutation <file> | (--patch <file> | --catalog <dir>) --law <id>) [--require-reproducible] --output <directory> -- <test command> | tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] | tenkei daemon <serve|status|stop> --socket <path> | tenkei daemon check --socket <path> [--watch] -- <gap options>".into()),
+        _ => Err(format!("usage: tenkei trace <trace.itf.json> | tenkei compare | tenkei replay --artifact <file> --test <adapter id> [--history original|reduced] [--timeout-ms <milliseconds>] -- <test command> | tenkei gap --output <directory> [--gaps-of <previous output>] [--build-timeout-ms <milliseconds>] [--test-timeout-ms <milliseconds>] (--file <source.rs> | --discover-laws [--law <id>] [--law-file <workspace-relative source>] [--test-name <exact libtest name>] [--require-reproducible] | --manifest <file> (--law <id> | --law-tests <file>) [--require-reproducible]) | tenkei authored-gap --manifest <file> (--mutation <file> | (--patch <file> | --catalog <dir>) --law <id>) [--require-reproducible] --output <directory> -- <test command> | tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] | tenkei daemon <serve|status|stop> --socket <path> | tenkei daemon check --socket <path> [--watch] -- <gap options> | {}", quint_cli::USAGE).into()),
     }
 }
 
