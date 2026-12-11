@@ -33,7 +33,7 @@ test("runtime-gap reuses validated Node executions independently and rejects sta
   writeFileSync(untracked, "initial metadata");
   writeFileSync(opaqueMode, "0");
   writeFileSync(entry, `
-    import { closeSync, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
+    import { closeSync, createReadStream, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
     import { basename, dirname, join } from "node:path";
     import probe from "cache-probe";
     import * as wasm from ${JSON.stringify(wasm)};
@@ -41,7 +41,9 @@ test("runtime-gap reuses validated Node executions independently and rejects sta
     await wasm.default({ module_or_path: readFileSync(${JSON.stringify(wasmBytes)}) });
     const active = process.env.TENKEI_ORACLE_ACTIVE_MUTATION;
     const inputs = { first: ${JSON.stringify(first)}, second: ${JSON.stringify(second)} };
-    if (active) readFileSync(inputs[active]);
+    if (active) {
+      for await (const _ of createReadStream(inputs[active], { highWaterMark: 4 })) {}
+    }
     function size(path) {
       const fd = openSync(path, "r");
       try { return fstatSync(fd).size; } finally { closeSync(fd); }

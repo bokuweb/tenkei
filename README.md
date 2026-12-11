@@ -658,7 +658,9 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-
 
 ### Node.js の検査が読み込んだ入力を記録する
 
-`runtime-gap --node-inputs ts/node-input-preload.ts` は、各実行で Node.js が参照したファイルやディレクトリの証跡を `node-inputs.ndjson` に保存します。対象は ESM の読み込みと、同期・コールバック・Promise 版の `readFile`、`stat`、`lstat`、`readdir`、`opendir` です。ファイルの内容は SHA-256 で比較します。属性の比較にはファイルの種別、サイズ、Unix のモード、内容を使います。`lstat` ではシンボリックリンクの行き先も比較します。ディレクトリ一覧では名前と種別を照合し、再帰版ではサブディレクトリも対象にします。再帰 `readdir` でシンボリックリンクが見つかった場合や、再帰一覧の起点に `..` が含まれる場合は `incomplete` を返します。追跡している実行が先に書いたファイルは、その後で読んでも外部入力から外れます。Node.js の子プロセスは起動環境を引き継ぎ、Worker は起動時に同じ記録先を受け取ります。
+`runtime-gap --node-inputs ts/node-input-preload.ts` は、各実行で Node.js が参照したファイルやディレクトリの証跡を `node-inputs.ndjson` に保存します。対象は ESM の読み込みと、同期・コールバック・Promise 版の `readFile`、`stat`、`lstat`、`readdir`、`opendir` と、パスを指定した `createReadStream` です。ファイルの内容は SHA-256 で比較します。属性の比較にはファイルの種別、サイズ、Unix のモード、内容を使います。`lstat` ではシンボリックリンクの行き先も比較します。ディレクトリ一覧では名前と種別を照合し、再帰版ではサブディレクトリも対象にします。再帰 `readdir` でシンボリックリンクが見つかった場合や、再帰一覧の起点に `..` が含まれる場合は `incomplete` を返します。追跡している実行が先に書いたファイルは、その後で読んでも外部入力から外れます。Node.js の子プロセスは起動環境を引き継ぎ、Worker は起動時に同じ記録先を受け取ります。
+
+`createWriteStream` は書き込みが完了したファイルを出力として記録し、追記や上書き開始位置の指定で既存のデータが残る場合は元のファイルも入力として記録します。これらの API に外部のファイルディスクリプターや独自の `fs` 実装を渡した場合は `incomplete` になります。 [Node.js のファイルストリーム API](https://nodejs.org/api/fs.html#fscreatereadstreampath-options)
 
 ```sh
 npm ci
@@ -676,7 +678,7 @@ TENKEI_TODO_RUNTIME_TRACE=target/todo-inputs \
   target/debug/tenkei node-inputs target/todo-input-gap/clean/node-inputs.ndjson
 ```
 
-`node-inputs` は記録したファイルと環境変数を現在の状態と比較します。終了コードは、一致する `stable` が `0`、変化した `changed` が `1`、記録を検証できない `incomplete` が `2` です。Todo の例では、`TENKEI_TODO_RUNTIME_TRACE` に ITF ファイルまたは ITF が一つあるディレクトリを指定できます。上の例で ITF に改行を一つ加えると、`changes` にファイルのパスが出ます。元に戻してから同じディレクトリにファイルを追加すると、代わりにディレクトリのパスが出ます。各実行の `report.json` にも `node_inputs` が付きます。
+`node-inputs` は記録したファイルと環境変数を現在の状態と比較します。終了コードは、一致する `stable` が `0`、変化した `changed` が `1`、記録を検証できない `incomplete` が `2` です。Todo の例では、`TENKEI_TODO_RUNTIME_TRACE` に ITF ファイルまたは ITF が一つあるディレクトリを指定でき、選んだ ITF を `createReadStream` で読み込みます。上の例で ITF に改行を一つ加えると、`changes` にファイルのパスが出ます。元に戻してから同じディレクトリにファイルを追加すると、代わりにディレクトリのパスが出ます。各実行の `report.json` にも `node_inputs` が付きます。
 
 `process.env` から参照された変数は、名前と値のハッシュを記録します。列挙された環境変数名の集合が変わると `env:*` を報告します。同じ環境で照合したあと、上の最後のコマンドで `TENKEI_TODO_RUNTIME_TRACE` の値をファイルパスに変えると、`changes` に `env:TENKEI_TODO_RUNTIME_TRACE` が出ます。子がランチャーと異なる環境を参照した場合も差分として扱います。Tenkei が起動時に設定する変数と `NODE_OPTIONS` は照合から除外します。
 

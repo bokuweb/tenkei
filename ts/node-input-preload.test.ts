@@ -108,8 +108,12 @@ test("ordinary children and empty-environment eval Workers append to the same jo
       const assert = require("node:assert/strict");
       const { parentPort, workerData } = require("node:worker_threads");
       assert.equal(process.env.TENKEI_ORACLE_NODE_INPUTS_FILE, undefined);
-      assert.equal(require("node:fs").readFileSync("worker.txt", "utf8"), "worker input");
-      parentPort.postMessage(workerData);
+      (async () => {
+        let text = "";
+        for await (const chunk of require("node:fs").createReadStream("worker.txt", { encoding: "utf8" })) text += chunk;
+        assert.equal(text, "worker input");
+        parentPort.postMessage(workerData);
+      })().catch((error) => { throw error; });
     \`;
     const options = Object.create({ eval: true, env: {}, execArgv: [] });
     Object.defineProperty(options, "workerData", { value: 41 });
@@ -123,6 +127,7 @@ test("ordinary children and empty-environment eval Workers append to the same jo
   const child = entries.find(({ kind, path }) => kind === "read" && path === join(directory, "child.txt"));
   assert.equal(worker?.pid, pid);
   assert.ok(worker && worker.thread > 0);
+  assert.equal(worker.digest, sha("worker input"));
   assert.ok(child && child.pid !== pid && child.thread === 0);
   assert.ok([worker, child].every((input) => entries.some(({ kind, pid, thread }) =>
     kind === "end" && pid === input.pid && thread === input.thread)));
@@ -434,4 +439,212 @@ test("module resolution captures the logical symlink and manifests before canoni
     source === "lstat" && path === join(directory, "logical.mjs") && digest === sha("link\0target.mjs")));
   assert.ok(entries.some(({ source, path, digest }) =>
     source === undefined && path === join(directory, "node_modules/input-probe/package.json") && digest === sha(manifest)));
+});
+
+test("path streams retain native behavior and record whole inputs and ordered successful writes", (t) => {
+  const { directory, put, run } = fixture(t);
+  put("range.txt", "abcdef");
+  put("append.txt", "prior");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { once } from "node:events";
+    import { ReadStream, WriteStream, createReadStream, createWriteStream } from "node:fs";
+    import { pipeline } from "node:stream/promises";
+    const read = createReadStream(new URL("./range.txt", import.meta.url),
+      { flags: "r+", start: 2, end: 4, highWaterMark: 1 });
+    assert.ok(read instanceof ReadStream);
+    assert.equal(read.readableFlowing, null);
+    assert.equal(read.listenerCount("data"), 0);
+    assert.equal(read.listenerCount("error"), 0);
+    const chunks = [];
+    for await (const chunk of read) chunks.push(chunk);
+    assert.equal(Buffer.concat(chunks).toString(), "cde");
+    await pipeline(createReadStream("range.txt"), createWriteStream("copy.txt"));
+    const output = createWriteStream("append.txt", Object.create({ flags: "sa" }));
+    assert.ok(output instanceof WriteStream);
+    const finished = once(output, "finish");
+    output.end("-added");
+    await finished;
+    let copy = "";
+    for await (const chunk of createReadStream("copy.txt", { encoding: "utf8" })) copy += chunk;
+    assert.equal(copy, "abcdef");
+  `);
+  assert.ok(!entries.some(({ kind }) => kind === "incomplete"));
+  const captures = (name: string) => entries.filter(({ path }) => path === join(directory, name));
+  assert.equal(captures("range.txt").find(({ kind }) => kind === "read")?.digest, sha("abcdef"));
+  assert.ok(captures("range.txt").some(({ source }) => source === "stat"));
+  assert.ok(captures("range.txt").some(({ source }) => source === "lstat"));
+  assert.deepEqual(captures("copy.txt").map(({ kind }) => kind), ["write", "read"]);
+  assert.deepEqual(captures("append.txt").map(({ kind, digest }) => [kind, digest]),
+    [["read", sha("prior")], ["write", undefined]]);
+  assert.equal(readFileSync(join(directory, "append.txt"), "utf8"), "prior-added");
+});
+
+test("an empty read-only write stream leaves the existing file an input", (t) => {
+  const { directory, put, run } = fixture(t);
+  put("shared.txt", "pre-existing");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { createWriteStream, readFileSync } from "node:fs";
+    import { finished } from "node:stream/promises";
+    const stream = createWriteStream("shared.txt", { flags: null });
+    stream.end();
+    await finished(stream);
+    assert.equal(readFileSync("shared.txt", "utf8"), "pre-existing");
+  `);
+  assert.ok(!entries.some(({ kind }) => kind === "incomplete"));
+  const file = entries.filter(({ path }) => path === join(directory, "shared.txt"));
+  assert.ok(file.some(({ kind, digest }) => kind === "read" && digest === sha("pre-existing")));
+  assert.ok(!file.some(({ kind }) => kind === "write"));
+});
+
+test("missing and early-closed read streams leave the application errors and data flow alone", (t) => {
+  const { directory, put, run } = fixture(t);
+  put("early.txt", "unconsumed");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { once } from "node:events";
+    import { createReadStream } from "node:fs";
+    const missing = createReadStream("absent/child.txt");
+    await assert.rejects(once(missing, "end"), { code: "ENOENT" });
+    const early = createReadStream("early.txt");
+    const closed = once(early, "close");
+    early.destroy();
+    await closed;
+    assert.equal(early.readableFlowing, null);
+  `);
+  assert.ok(!entries.some(({ kind }) => kind === "incomplete"));
+  assert.ok(entries.some(({ path, digest }) => path === join(directory, "absent/child.txt") && digest === "missing"));
+  assert.ok(entries.some(({ path, digest, source }) =>
+    path === join(directory, "absent") && digest === "missing" && source === "stat"));
+  assert.ok(entries.some(({ path, digest }) => path === join(directory, "early.txt") && digest === sha("unconsumed")));
+});
+
+test("a stream input that changes after opening cannot look reusable", (t) => {
+  const { directory, put, run } = fixture(t);
+  put("moving.txt", "before");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { createReadStream, writeFileSync } from "node:fs";
+    const stream = createReadStream("moving.txt", { encoding: "utf8", highWaterMark: 2 });
+    stream.once("open", () => writeFileSync("moving.txt", "afterward"));
+    let text = "";
+    for await (const part of stream) text += part;
+    assert.equal(text, "afterward");
+  `);
+  assert.ok(entries.some(({ kind }) => kind === "incomplete"));
+  assert.ok(entries.some(({ kind, path, digest }) =>
+    kind === "read" && path === join(directory, "moving.txt") && digest === sha("afterward")));
+});
+
+test("failed writes, explicit stream descriptors and custom filesystem options are conservative", (t) => {
+  const { directory, put, run } = fixture(t);
+  put("existing.txt", "prior");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { once } from "node:events";
+    import { closeSync, createReadStream, createWriteStream, openSync, readFileSync, read, open, close } from "node:fs";
+    const write = createWriteStream("existing.txt", { flags: "wx" });
+    const failure = once(write, "finish");
+    write.end("rejected");
+    await assert.rejects(failure, { code: "EEXIST" });
+    assert.equal(readFileSync("existing.txt", "utf8"), "prior");
+    const fd = openSync("existing.txt", "r");
+    try {
+      const descriptor = createReadStream("unused-by-node.txt", { fd, autoClose: false, encoding: "utf8" });
+      let actual = "";
+      for await (const part of descriptor) actual += part;
+      assert.equal(actual, "prior");
+    } finally { closeSync(fd); }
+    const custom = createReadStream("existing.txt", { fs: { read, open, close }, encoding: "utf8" });
+    let actual = "";
+    for await (const part of custom) actual += part;
+    assert.equal(actual, "prior");
+  `);
+  assert.ok(entries.some(({ kind }) => kind === "incomplete"));
+  assert.ok(!entries.some(({ kind, path }) => kind === "write" && path === join(directory, "existing.txt")));
+  assert.ok(!entries.some(({ path }) => path === join(directory, "unused-by-node.txt")));
+});
+
+test("exclusive append records absence without mistaking the created file for a prior input", (t) => {
+  const { directory, run } = fixture(t);
+  const { entries } = run(`
+    import { once } from "node:events";
+    import { createWriteStream, unlinkSync } from "node:fs";
+    const write = createWriteStream("exclusive.txt", { flags: "ax" });
+    const closed = once(write, "close");
+    write.end("created");
+    await closed;
+    unlinkSync("exclusive.txt");
+  `);
+  assert.ok(!entries.some(({ kind }) => kind === "incomplete"));
+  assert.deepEqual(entries.filter(({ path }) => path === join(directory, "exclusive.txt")).map(
+    ({ kind, source, digest }) => [kind, source, digest],
+  ), [["read", "lstat", "missing"], ["write", undefined, undefined]]);
+});
+
+test("relative streams opened after a cwd change cannot certify the original pathname", (t) => {
+  const { directory, put, run } = fixture(t);
+  mkdirSync(join(directory, "other"));
+  put("relative.txt", "same");
+  put("other/relative.txt", "same");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { once } from "node:events";
+    import { createReadStream, createWriteStream, existsSync } from "node:fs";
+    const read = createReadStream("relative.txt", { encoding: "utf8" });
+    const write = createWriteStream("relative.output");
+    const closed = once(write, "close");
+    process.chdir("other");
+    write.end("written under the new cwd");
+    let text = "";
+    for await (const part of read) text += part;
+    assert.equal(text, "same");
+    await closed;
+    assert.ok(existsSync("relative.output"));
+  `);
+  assert.ok(entries.some(({ kind }) => kind === "incomplete"));
+  assert.ok(!entries.some(({ kind, path }) => kind === "write" && path === join(directory, "relative.output")));
+});
+
+test("exclusive stream creation after a present snapshot is incomplete", (t) => {
+  const { directory, put, run } = fixture(t);
+  put("replace.txt", "same");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { once } from "node:events";
+    import { createWriteStream, readFileSync, unlinkSync } from "node:fs";
+    const write = createWriteStream("replace.txt", { flags: "wx" });
+    const closed = once(write, "close");
+    unlinkSync("replace.txt");
+    write.end("same");
+    await closed;
+    assert.equal(readFileSync("replace.txt", "utf8"), "same");
+  `);
+  assert.ok(entries.some(({ kind }) => kind === "incomplete"));
+  assert.ok(!entries.some(({ kind, path }) => kind === "write" && path === join(directory, "replace.txt")));
+});
+
+test("changing a stream descriptor cannot certify the original file", (t) => {
+  const { put, run } = fixture(t);
+  put("original.txt", "old");
+  put("replacement.txt", "new");
+  const { entries } = run(`
+    import assert from "node:assert/strict";
+    import { closeSync, createReadStream, openSync } from "node:fs";
+    const read = createReadStream("original.txt", { autoClose: false, encoding: "utf8" });
+    let original;
+    let replacement;
+    read.once("open", (fd) => {
+      original = fd;
+      replacement = openSync("replacement.txt", "r");
+      read.fd = replacement;
+    });
+    let text = "";
+    for await (const part of read) text += part;
+    assert.equal(text, "new");
+    closeSync(original);
+    closeSync(replacement);
+  `);
+  assert.ok(entries.some(({ kind }) => kind === "incomplete"));
 });

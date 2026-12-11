@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { createReadStream, readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
@@ -28,8 +28,9 @@ function todoTrace(): string | URL {
   return `${path}${sep}${histories[0].name}`;
 }
 
-const trace = todoTrace();
-const steps: Step[] = JSON.parse(wasm.parseTrace(readFileSync(trace, "utf8")));
+let trace = "";
+for await (const chunk of createReadStream(todoTrace(), { encoding: "utf8" })) trace += chunk;
+const steps: Step[] = JSON.parse(wasm.parseTrace(trace));
 const key: ObservationRoute = {
   law: "todo.unique_ids",
   test: "todo-runtime",

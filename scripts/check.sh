@@ -138,6 +138,10 @@ for mode in preload-child preload-worker; do
     > "$scratch/inputs-$mode-changed.json" || input_status=$?
   test "$input_status" -eq 1
 done
+TENKEI_TODO_RUNTIME_TRACE="$input_directory" \
+  "$replay_cli" runtime-gap --node-inputs ts/node-input-preload.ts --node-cache "$scratch/todo-node-cache" \
+  --site todo.duplicate.skip --output "$scratch/inputs-stream-updated" -- \
+  "$node_executable" examples/todo-runtime.ts "$wasm_dir" --preload-worker > "$scratch/inputs-stream-updated.json"
 cp "$fixture" "$input_trace"
 cp "$fixture" "$input_directory/another.itf.json"
 for mode in preload-child preload-worker; do
@@ -158,6 +162,10 @@ assert.deepEqual(reused.baseline.map(({ cache }) => cache), ["hit", "hit"]);
 assert.equal(reused.mutants[0].run.cache, "hit");
 assert.equal(reused.mutants[0].verdict, "caught");
 assert.deepEqual(reused.mutants[0].evidence, read("inputs-preload-worker/report.json").mutants[0].evidence);
+const updated = read("inputs-stream-updated/report.json");
+assert.deepEqual(updated.baseline.map(({ cache }) => cache), ["miss", "miss"]);
+assert.equal(updated.mutants[0].run.cache, "miss");
+assert.deepEqual(updated.mutants[0].evidence, reused.mutants[0].evidence);
 const audited = read("inputs-audited/report.json");
 assert.equal(audited.verdict, reused.verdict);
 assert.deepEqual(audited.mutants[0].evidence, reused.mutants[0].evidence);
@@ -183,6 +191,7 @@ for (const mode of ["preload-child", "preload-worker"]) {
   assert.deepEqual(read(`inputs-${mode}-added.json`).changes.map((path) => realpathSync(path)), [realpathSync(directory)]);
   const journal = readFileSync(`${scratch}/inputs-${mode}/clean/node-inputs.ndjson`, "utf8")
     .trimEnd().split("\n").map((line) => JSON.parse(line));
+  assert.ok(journal.some(({ kind, source, path }) => kind === "read" && source === undefined && path === trace));
   const root = journal.find(({ kind }) => kind === "begin");
   assert.ok(journal.some(({ kind, path, pid, thread }) => kind === "read" &&
     path.endsWith("todo-replay-child.ts") && (pid !== root.pid || thread !== root.thread)));

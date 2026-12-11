@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { errorMonitor } from "node:events";
 import fs from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
@@ -86,6 +87,7 @@ function installInputCapture(journal: string): void {
 
   const fd = journalFd;
   let ended = false;
+  let pendingStreams = 0;
   const record = (entry: Entry) => {
     if (lost) return;
     if (ended) {
@@ -102,6 +104,7 @@ function installInputCapture(journal: string): void {
 
   record({ kind: "begin" });
   process.once("exit", () => {
+    if (pendingStreams !== 0) markIncomplete();
     record({ kind: "end" });
     ended = true;
     try { closeSync(fd); } catch { lose(); }
@@ -159,23 +162,40 @@ function installInputCapture(journal: string): void {
     return undefined;
   }
 
+  function streamStamp(file: number): fs.BigIntStats | undefined {
+    const metadata = fstatSync(file, { bigint: true });
+    return metadata.isFile() ? metadata : undefined;
+  }
+
+  function sameStreamStamp(first: fs.BigIntStats, second: fs.BigIntStats | undefined): boolean {
+    return second !== undefined && first.dev === second.dev && first.ino === second.ino &&
+      first.ctimeNs === second.ctimeNs && first.mtimeNs === second.mtimeNs && first.size === second.size;
+  }
+
+  function digestFile(file: number, metadata: fs.BigIntStats): string | undefined {
+    const size = Number(metadata.size);
+    if (!Number.isSafeInteger(size)) return undefined;
+    const hash = createHash("sha256");
+    const chunk = Buffer.allocUnsafe(64 * 1024);
+    let position = 0;
+    while (position < size) {
+      // Positional reads do not advance the stream's descriptor.
+      const count = readSync(file, chunk, 0, Math.min(chunk.length, size - position), position);
+      if (count === 0) return undefined;
+      hash.update(chunk.subarray(0, count));
+      position += count;
+    }
+    if (readSync(file, chunk, 0, 1, position) !== 0 || !sameStreamStamp(metadata, streamStamp(file))) return undefined;
+    return hash.digest("hex");
+  }
+
   function digest(path: string): string | undefined {
     let input: number | undefined;
     try {
       if (!statSync(path).isFile()) return undefined;
       input = openSync(path, O_RDONLY | O_NONBLOCK | O_NOCTTY);
-      const metadata = fstatSync(input);
-      if (!metadata.isFile() || !Number.isSafeInteger(metadata.size)) return undefined;
-      const hash = createHash("sha256");
-      const chunk = Buffer.allocUnsafe(64 * 1024);
-      let remaining = metadata.size;
-      while (remaining > 0) {
-        const count = readSync(input, chunk, 0, Math.min(chunk.length, remaining), null);
-        if (count === 0) return undefined;
-        hash.update(chunk.subarray(0, count));
-        remaining -= count;
-      }
-      return readSync(input, chunk, 0, 1, null) === 0 ? hash.digest("hex") : undefined;
+      const metadata = streamStamp(input);
+      return metadata === undefined ? undefined : digestFile(input, metadata);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException)?.code;
       return code === "ENOENT" || code === "ENOTDIR" ? "missing" : undefined;
@@ -293,7 +313,12 @@ function installInputCapture(journal: string): void {
 
   function flagKeepsContents(flag: unknown): boolean {
     if (typeof flag === "number") return (flag & fs.constants.O_TRUNC) === 0;
-    return typeof flag === "string" && /^[ar]/.test(flag);
+    return typeof flag === "string" && /^(?:[ar]|s[ar]|xa)/.test(flag);
+  }
+
+  function exclusiveCreate(flag: unknown): boolean {
+    if (typeof flag === "number") return (flag & (O_EXCL | O_CREAT)) === (O_EXCL | O_CREAT);
+    return typeof flag === "string" && flag.includes("x");
   }
 
   function wrapSync(original: Operation, capture: (args: unknown[]) => (ok: boolean) => void): Operation {
@@ -366,6 +391,150 @@ function installInputCapture(journal: string): void {
     };
   };
 
+  function streamPath(args: unknown[], writing: boolean): string | undefined {
+    if (lost || !nodeInputTrackingEnabled()) return undefined;
+    const descriptor = optionValue(args[1], "fd");
+    const custom = optionValue(args[1], "fs");
+    const flags = optionValue(args[1], "flags");
+    const knownFlags = flags == null || (writing ? typeof flags === "string" || typeof flags === "number"
+      : (typeof flags === "string" && /^(r|rs|sr)\+?$/.test(flags)) ||
+        (typeof flags === "number" && (flags & (O_WRONLY | fs.constants.O_RDWR | O_CREAT | fs.constants.O_TRUNC)) === 0));
+    if (descriptor != null || custom != null || !knownFlags) {
+      markIncomplete();
+      return undefined;
+    }
+    return watchedPath(args[0], !writing || !exclusiveCreate(flags));
+  }
+
+  function pendingStream(): () => boolean {
+    pendingStreams++;
+    let finished = false;
+    return () => {
+      if (finished) return false;
+      finished = true;
+      pendingStreams--;
+      return true;
+    };
+  }
+
+  function missingStreamInputs(path: string): (Input | undefined)[] {
+    // A missing stream with an absent parent can fail differently when that parent
+    // becomes a regular file. Also track a dangling final link without following it.
+    const inputs = [read(path, "lstat")];
+    for (let parent = dirname(path);; parent = dirname(parent)) {
+      inputs.push(read(parent, "stat"));
+      if (parent === dirname(parent)) break;
+    }
+    return inputs;
+  }
+
+  function streamPathMatches(stream: fs.ReadStream | fs.WriteStream, path: string): boolean {
+    try { return requestedPath(optionValue(stream, "path")) === path; } catch { return false; }
+  }
+
+  function missingOpenMatches(stream: fs.ReadStream, path: string, code: string | undefined): boolean {
+    if ((code !== "ENOENT" && code !== "ENOTDIR") || !streamPathMatches(stream, path)) return false;
+    try { statSync(path); } catch (error) { return (error as NodeJS.ErrnoException)?.code === code; }
+    return false;
+  }
+
+  function watchReadStream(stream: fs.ReadStream, input: Input, dependencies: (Input | undefined)[]): void {
+    const finish = pendingStream();
+    let stamp: fs.BigIntStats | undefined;
+    let descriptor: number | undefined;
+    stream.prependOnceListener("open", (file: number) => {
+      try {
+        descriptor = file;
+        stamp = streamStamp(file);
+        if (stamp === undefined || !streamPathMatches(stream, input.key.path) ||
+            !sameStreamStamp(stamp, statSync(input.key.path, { bigint: true }))) {
+          markIncomplete();
+          return;
+        }
+        const observed = digestFile(file, stamp);
+        if (observed === undefined) markIncomplete();
+        else if (observed !== input.digest) record({ kind: "read", ...input.key, digest: observed });
+      } catch {
+        markIncomplete();
+      }
+    });
+    const complete = (descriptorOpen: boolean) => {
+      if (!finish()) return;
+      verify(input);
+      for (const dependency of dependencies) verify(dependency);
+      if (stamp === undefined) {
+        if (descriptorOpen) markIncomplete();
+        return;
+      }
+      if (descriptorOpen ? optionValue(stream, "fd") !== descriptor : stream.bytesRead !== 0) {
+        markIncomplete();
+        return;
+      }
+      try {
+        const latest = descriptorOpen && descriptor !== undefined
+          ? streamStamp(descriptor)
+          : statSync(input.key.path, { bigint: true });
+        if (!sameStreamStamp(stamp, latest)) markIncomplete();
+      } catch {
+        markIncomplete();
+      }
+    };
+    stream.prependOnceListener("end", () => complete(true));
+    stream.prependOnceListener("close", () => complete(false));
+    stream.prependOnceListener(errorMonitor, (error: NodeJS.ErrnoException) => {
+      complete(false);
+      // A consistent failed open is evidence that the path was missing.
+      if (stamp !== undefined || input.digest !== "missing" || !missingOpenMatches(stream, input.key.path, error?.code)) {
+        markIncomplete();
+      }
+    });
+  }
+
+  function watchWriteStream(
+    stream: fs.WriteStream,
+    path: string,
+    prior: Input | undefined,
+    exclusive: Input | undefined,
+    replaces: boolean,
+  ): void {
+    const finish = pendingStream();
+    let opened: fs.BigIntStats | undefined;
+    let descriptor: number | undefined;
+    stream.prependOnceListener("open", (file: number) => {
+      try {
+        opened = streamStamp(file);
+        if (opened === undefined || !streamPathMatches(stream, path) ||
+            !sameStreamStamp(opened, statSync(path, { bigint: true })) ||
+            (exclusive !== undefined && exclusive.digest !== "missing")) {
+          markIncomplete();
+          return;
+        }
+        descriptor = file;
+        verify(prior);
+      } catch {
+        markIncomplete();
+      }
+    });
+    stream.prependOnceListener("finish", () => {
+      if (!finish()) return;
+      try {
+        const current = statSync(path, { bigint: true });
+        if (descriptor === undefined || optionValue(stream, "fd") !== descriptor ||
+            opened === undefined || current.dev !== opened.dev || current.ino !== opened.ino) markIncomplete();
+        else if (replaces || stream.bytesWritten > 0 || prior?.digest === "missing" ||
+                 exclusive?.digest === "missing") completedWrite(path);
+      } catch {
+        markIncomplete();
+      }
+    });
+    const failed = () => { if (finish()) markIncomplete(); };
+    stream.prependOnceListener("close", failed);
+    stream.prependOnceListener(errorMonitor, () => {
+      finish();
+      markIncomplete();
+    });
+  }
+
   const wrap = <T>(operation: T, wrapping: (fn: Operation) => Operation): T =>
     wrapping(operation as Operation) as T;
   const fileReads = [
@@ -388,6 +557,35 @@ function installInputCapture(journal: string): void {
   fs.appendFileSync = wrap(fs.appendFileSync, (fn) => wrapSync(fn, writeCapture(true)));
   fs.appendFile = wrap(fs.appendFile, (fn) => wrapCallback(fn, writeCapture(true)));
   fs.promises.appendFile = wrap(fs.promises.appendFile, (fn) => wrapPromise(fn, writeCapture(true)));
+
+  fs.createReadStream = new Proxy(fs.createReadStream, {
+    apply(target, receiver, args: [unknown, unknown]) {
+      const path = streamPath(args, false);
+      const input = path === undefined ? undefined : observe(path);
+      const dependencies = input?.digest === "missing" ? missingStreamInputs(input.key.path) : [];
+      const flags = optionValue(args[1], "flags");
+      if (path !== undefined && flags != null && flags !== "r") {
+        dependencies.push(observe(path, "stat"), observe(path, "lstat"));
+      }
+      const stream = Reflect.apply(target, receiver, args) as fs.ReadStream;
+      if (input !== undefined) watchReadStream(stream, input, dependencies);
+      return stream;
+    },
+  });
+  fs.createWriteStream = new Proxy(fs.createWriteStream, {
+    apply(target, receiver, args: [unknown, unknown]) {
+      const path = streamPath(args, true);
+      const flags = optionValue(args[1], "flags");
+      const exclusive = exclusiveCreate(flags);
+      const absent = path !== undefined && exclusive ? observe(path, "lstat") : undefined;
+      // Node uses "w" for omitted flags, but null converts to O_RDONLY.
+      const retains = flags === null || flagKeepsContents(flags);
+      const prior = path !== undefined && !exclusive && retains ? observe(path) : undefined;
+      const stream = Reflect.apply(target, receiver, args) as fs.WriteStream;
+      if (path !== undefined) watchWriteStream(stream, path, prior, absent, !retains);
+      return stream;
+    },
+  });
 
   const resolutionInputs: Input[] = [];
   const resolution = captureResolutionInputs((path, source) => {
