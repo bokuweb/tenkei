@@ -2,8 +2,12 @@
 
 use std::{
     env, fs,
-    io::Read,
-    os::unix::fs::{PermissionsExt, symlink},
+    io::{Read, Write},
+    net::Shutdown,
+    os::unix::{
+        fs::{PermissionsExt, symlink},
+        net::UnixStream,
+    },
     path::Path,
     process::{Child, Command, Output, Stdio},
     thread,
@@ -134,6 +138,14 @@ exit 2
     });
     assert_eq!(ready["busy"], false);
     assert_eq!(ready["workspace"], json!(work.canonicalize().unwrap()));
+
+    let mut invalid_request = UnixStream::connect(&socket).unwrap();
+    invalid_request.write_all(b"{invalid").unwrap();
+    invalid_request.shutdown(Shutdown::Write).unwrap();
+    let mut response = Vec::new();
+    invalid_request.read_to_end(&mut response).unwrap();
+    assert_eq!(response[0], 2);
+    assert_eq!(status(&socket).unwrap()["busy"], false);
 
     let mut job = check(&socket, "report")
         .current_dir(home.path())
