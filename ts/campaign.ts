@@ -106,6 +106,17 @@ function encodeJson(value: unknown): string {
   });
 }
 
+/** Find the first matching snapshot at or after a previously matched index. */
+export function forwardCut(
+  bindings: { forwardCut(source: string): number | undefined },
+  cuts: readonly Json[],
+  observed: Json,
+  from: number,
+): number | null {
+  if (!Number.isSafeInteger(from) || from < 0) throw new RangeError("from must be a nonnegative safe integer");
+  return bindings.forwardCut(encodeJson({ cuts, observed, from })) ?? null;
+}
+
 function setup(factory: DriverFactory): FactoryCallback {
   return async () => {
     const driver = await factory();

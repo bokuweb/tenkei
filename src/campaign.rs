@@ -23,6 +23,22 @@ pub use trace::{
     calibrate_trace_with_async_model,
 };
 
+/// Find the first allowed state at or after `from` that matches the observation.
+///
+/// Keep the returned index for the next observation. States can repeat or be
+/// skipped, but a subsequent observation cannot precede that index.
+pub fn forward_cut<T>(
+    cuts: &[T],
+    observed: &T,
+    from: usize,
+    mut same: impl FnMut(&T, &T) -> bool,
+) -> Option<usize> {
+    cuts.get(from..)?
+        .iter()
+        .position(|allowed| same(allowed, observed))
+        .map(|offset| from + offset)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct History {
     pub id: String,

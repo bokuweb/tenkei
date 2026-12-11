@@ -3,11 +3,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 use tenkei::campaign::{
     CalibrationError, CampaignError, Checkpoint, Driver, ExecutionError, History, ModelPlan,
-    Observation, ReplayArtifact, ReplayError, ReplayHistory, Witness, calibrate, evaluate, replay,
-    run_campaign, shrink,
+    Observation, ReplayArtifact, ReplayError, ReplayHistory, Witness, calibrate, evaluate,
+    forward_cut, replay, run_campaign, shrink,
 };
 
 const LAW: &str = "todo.unique_ids";
+
+#[test]
+fn ordered_observations_can_skip_and_repeat_but_cannot_rewind() {
+    let snapshots = ["empty", "draft", "ready", "draft", "published"];
+    let same = |allowed: &&str, observed: &&str| allowed.eq_ignore_ascii_case(observed);
+    assert_eq!(forward_cut(&snapshots, &"READY", 0, same), Some(2));
+    assert_eq!(forward_cut(&snapshots, &"ready", 2, same), Some(2));
+    assert_eq!(forward_cut(&snapshots, &"draft", 2, same), Some(3));
+    assert_eq!(forward_cut(&snapshots, &"empty", 2, same), None);
+    assert_eq!(
+        forward_cut(&snapshots, &"published", usize::MAX, same),
+        None
+    );
+}
 
 fn history(id: &str, commands: &[&str]) -> History {
     History {

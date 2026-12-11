@@ -5,7 +5,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { TodoApp } from "../examples/todo.ts";
-import { createCampaign } from "./campaign.ts";
+import { createCampaign, forwardCut } from "./campaign.ts";
 import type { CampaignBindings, DriverFactory, History, Model, TraceCorruptor } from "./campaign.ts";
 import type { Json, OracleBindings, Step } from "./index.ts";
 
@@ -50,6 +50,18 @@ function todoDriver(allowDuplicate = false): DriverFactory {
     };
   };
 }
+
+test("Todo publishing may skip or repeat a snapshot but cannot go back", () => {
+  const app = new TodoApp();
+  const cuts = steps.map(({ expected }) => expected);
+  const observations = history.commands.map((command) => app.dispatch(command));
+  assert.equal(forwardCut(wasm, cuts, observations[0], 0), 0);
+  const published = forwardCut(wasm, cuts, observations[4], 0);
+  assert.equal(published, 4);
+  assert.equal(forwardCut(wasm, cuts, observations[4], published), 4);
+  assert.equal(forwardCut(wasm, cuts, observations[2], published), null);
+  assert.equal(forwardCut(wasm, cuts, observations[4], Number.MAX_SAFE_INTEGER), null);
+});
 
 test("campaign can await fresh Todo drivers and reports coverage shortfalls", async () => {
   const oracle = createCampaign(bindings, model, todoDriver());
