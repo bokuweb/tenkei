@@ -30,14 +30,14 @@ impl History {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checkpoint {
     pub step: usize,
     pub name: String,
     pub expected: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Observation {
     pub value: Value,
     pub reached: BTreeSet<String>,
@@ -67,7 +67,8 @@ where
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 pub enum ExecutionError {
     InvalidHistory,
     Model { message: String },
@@ -82,7 +83,7 @@ pub struct Witness {
     pub path: String,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Violation {
     pub checkpoint: String,
     pub mismatch: Mismatch,
@@ -97,7 +98,7 @@ impl Violation {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Evaluation {
     pub reach: BTreeMap<String, usize>,
     pub violation: Option<Violation>,
@@ -263,7 +264,8 @@ pub async fn evaluate_async<D: AsyncDriver>(
     .await
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 pub enum DeterminismError {
     FirstExecution(ExecutionError),
     SecondExecution(ExecutionError),
@@ -358,13 +360,14 @@ pub async fn verify_determinism_async<D: AsyncDriver>(
     Ok(result)
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct CampaignReport {
     pub histories: usize,
     pub reach: BTreeMap<String, usize>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 pub enum CampaignError {
     EmptyCampaign,
     Execution {
@@ -454,7 +457,8 @@ pub async fn run_campaign_async<D: AsyncDriver>(
     report.finish(required_reach)
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 pub enum CalibrationError {
     BaselineExecution(ExecutionError),
     BaselineViolation(Box<Violation>),
@@ -520,7 +524,8 @@ pub struct ReplayArtifact {
     pub shrink_attempts: usize,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 pub enum ReplayError {
     Execution(ExecutionError),
     Passed,
@@ -696,7 +701,8 @@ pub async fn shrink_with_async<D: AsyncDriver>(
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReplayHistory {
     Original,
     Reduced,

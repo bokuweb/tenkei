@@ -1,0 +1,185 @@
+use std::collections::BTreeMap;
+
+use js_sys::{Error, Function, Promise};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::JsFuture;
+
+use crate::campaign::{
+    AsyncDriver, History, ModelPlan, Observation, ReplayArtifact, ReplayHistory, Witness,
+    calibrate_async, evaluate_async, replay_async, run_campaign_async, shrink_async,
+    verify_determinism_async,
+};
+
+#[derive(Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+enum Request {
+    Evaluate {
+        law: String,
+        history: History,
+    },
+    Run {
+        law: String,
+        histories: Vec<History>,
+        required_reach: BTreeMap<String, usize>,
+    },
+    Calibrate {
+        law: String,
+        history: History,
+        witness: Witness,
+    },
+    VerifyDeterminism {
+        law: String,
+        history: History,
+    },
+    Shrink {
+        law: String,
+        history: History,
+        budget: usize,
+    },
+    Replay {
+        artifact: ReplayArtifact,
+        which: ReplayHistory,
+    },
+}
+
+fn js_message(error: JsValue) -> String {
+    if let Some(error) = error.dyn_ref::<Error>() {
+        error.message().into()
+    } else {
+        error
+            .as_string()
+            .unwrap_or_else(|| "JavaScript callback rejected without an Error or string".into())
+    }
+}
+
+fn callback(value: JsValue, name: &str) -> Result<Function, String> {
+    value
+        .dyn_into()
+        .map_err(|_| format!("{name} must be a function"))
+}
+
+fn checked_json<T: DeserializeOwned>(source: &str) -> Result<T, String> {
+    fn check(value: &Value) -> Result<(), String> {
+        const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+        match value {
+            Value::Array(values) => values.iter().try_for_each(check),
+            Value::Object(values) => values.values().try_for_each(check),
+            Value::Number(number)
+                if number.as_f64().is_some_and(|number| {
+                    number.fract() == 0.0 && number.abs() > MAX_SAFE_INTEGER
+                }) =>
+            {
+                Err("JSON integer exceeds JavaScript's safe integer range".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    let value = serde_json::from_str(source).map_err(|error| error.to_string())?;
+    check(&value)?;
+    serde_json::from_value(value).map_err(|error| error.to_string())
+}
+
+fn callback_json<T: DeserializeOwned>(value: JsValue, name: &str) -> Result<T, String> {
+    let source = value
+        .as_string()
+        .ok_or_else(|| format!("{name} must return a JSON string"))?;
+    checked_json(&source)
+}
+
+async fn resolve(value: JsValue) -> Result<JsValue, String> {
+    JsFuture::from(Promise::resolve(&value))
+        .await
+        .map_err(js_message)
+}
+
+struct Driver(Function);
+
+impl Driver {
+    async fn setup(factory: &Function) -> Result<Self, String> {
+        let value = factory.call0(&JsValue::UNDEFINED).map_err(js_message)?;
+        callback(resolve(value).await?, "driver factory result").map(Self)
+    }
+}
+
+impl AsyncDriver for Driver {
+    async fn drive(&mut self, command: &Value) -> Result<Observation, String> {
+        let value = self
+            .0
+            .call1(
+                &JsValue::UNDEFINED,
+                &JsValue::from_str(&command.to_string()),
+            )
+            .map_err(js_message)?;
+        callback_json(resolve(value).await?, "driver")
+    }
+}
+
+fn encode_result<T: Serialize, E: Serialize>(result: Result<T, E>) -> String {
+    match result {
+        Ok(value) => json!({ "ok": true, "value": value }),
+        Err(error) => json!({ "ok": false, "error": error }),
+    }
+    .to_string()
+}
+
+#[wasm_bindgen(js_name = runCampaignOperation)]
+pub async fn run_campaign_operation(
+    source: String,
+    model_callback: JsValue,
+    driver_factory: JsValue,
+    mutant_factory: Option<JsValue>,
+) -> Result<String, JsError> {
+    let request = checked_json(&source).map_err(|error| JsError::new(&error))?;
+    let model_callback = callback(model_callback, "model").map_err(|error| JsError::new(&error))?;
+    let driver_factory =
+        callback(driver_factory, "driver factory").map_err(|error| JsError::new(&error))?;
+    let model = |commands: &[Value]| -> ModelPlan {
+        let source = serde_json::to_string(commands).map_err(|error| error.to_string())?;
+        let plan = model_callback
+            .call1(&JsValue::UNDEFINED, &JsValue::from_str(&source))
+            .map_err(js_message)?;
+        callback_json(plan, "model")
+    };
+    let driver = async || Driver::setup(&driver_factory).await;
+
+    Ok(match request {
+        Request::Evaluate { law, history } => {
+            encode_result(evaluate_async(&law, &history, &model, &driver).await)
+        }
+        Request::Run {
+            law,
+            histories,
+            required_reach,
+        } => encode_result(
+            run_campaign_async(&law, &histories, &model, &driver, &required_reach).await,
+        ),
+        Request::Calibrate {
+            law,
+            history,
+            witness,
+        } => {
+            let mutant_factory = callback(
+                mutant_factory.unwrap_or(JsValue::UNDEFINED),
+                "mutant factory",
+            )
+            .map_err(|error| JsError::new(&error))?;
+            let mutant = async || Driver::setup(&mutant_factory).await;
+            encode_result(calibrate_async(&law, &history, &witness, &model, &driver, &mutant).await)
+        }
+        Request::VerifyDeterminism { law, history } => {
+            encode_result(verify_determinism_async(&law, &history, &model, &driver).await)
+        }
+        Request::Shrink {
+            law,
+            history,
+            budget,
+        } => encode_result(shrink_async(&law, history, &model, &driver, budget).await),
+        Request::Replay { artifact, which } => {
+            encode_result(replay_async(&artifact, which, &model, &driver).await)
+        }
+    })
+}

@@ -16,7 +16,7 @@ cargo build --locked --example todo --example campaign
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
-node --test ts/replay.test.ts
+node --test ts/replay.test.ts ts/campaign.test.ts
 
 replay_both() {
   "$binary" "$1"
@@ -24,6 +24,7 @@ replay_both() {
 }
 
 replay_both "$fixture"
+node examples/campaign.ts "$fixture" "$wasm_dir"
 "$CARGO_TARGET_DIR/debug/examples/campaign" "$fixture" "$scratch/replay.json"
 "$CARGO_TARGET_DIR/debug/examples/campaign" --replay "$scratch/replay.json" > "$scratch/replayed.json"
 for trace in "$scratch"/run*.itf.json; do

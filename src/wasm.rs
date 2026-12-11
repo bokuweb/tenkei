@@ -13,3 +13,5 @@ pub fn compare_observations(source: &str) -> Result<String, JsError> {
     let mismatch = compare_json(source)?;
     Ok(serde_json::to_string(&mismatch)?)
 }
+
+mod campaign;

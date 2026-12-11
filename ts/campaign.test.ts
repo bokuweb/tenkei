@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
+import { TodoApp } from "../examples/todo.ts";
+import { createCampaign } from "./campaign.ts";
+import type { CampaignBindings, DriverFactory, History, Model } from "./campaign.ts";
+import type { OracleBindings, Step } from "./index.ts";
+
+const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
+const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
+await wasm.default({ module_or_path: readFileSync(resolve(directory, "tenkei_bg.wasm")) });
+const bindings: CampaignBindings & OracleBindings = wasm;
+
+const law = "todo.unique_ids";
+const duplicate = "duplicate.add";
+const witness = { checkpoint: duplicate, path: "/status" };
+const steps: Step[] = JSON.parse(bindings.parseTrace(
+  readFileSync(resolve("fixtures", "todo-lifecycle.itf.json"), "utf8"),
+));
+const history: History = { id: "Quint Todo trace", seed: 42, commands: steps.map(({ command }) => command) };
+
+function status(value: Step["expected"]): unknown {
+  return value && typeof value === "object" && !Array.isArray(value) ? value.status : undefined;
+}
+
+const model: Model = (commands) => {
+  if (commands.length !== history.commands.length) return null;
+  const step = steps.findIndex(({ expected }) => status(expected) === "duplicate");
+  return [{ step, name: duplicate, expected: { status: "duplicate" } }];
+};
+
+function todoDriver(allowDuplicate = false): DriverFactory {
+  return async () => {
+    await setImmediate();
+    const todos = new TodoApp(allowDuplicate);
+    let started = false;
+    return async (command) => {
+      await setImmediate();
+      if (command && typeof command === "object" && !Array.isArray(command) && command.tag === "Start") {
+        assert.equal(started, false, "each history needs its own Todo driver");
+        started = true;
+      }
+      const state = status(todos.dispatch(command));
+      assert.equal(typeof state, "string");
+      return { value: { status: state as string }, reached: state === "duplicate" ? [duplicate] : [] };
+    };
+  };
+}
+
+test("campaign can await fresh Todo drivers and reports coverage shortfalls", async () => {
+  const oracle = createCampaign(bindings, model, todoDriver());
+  const report = { histories: 2, reach: { [duplicate]: 2 } };
+  assert.deepEqual(await oracle.run(law, [history, history], { [duplicate]: 2 }), { ok: true, value: report });
+  assert.deepEqual(await oracle.run(law, [history, history], { [duplicate]: 3 }), {
+    ok: false, error: { kind: "insufficient_reach", detail: { report, missing: { [duplicate]: 1 } } },
+  });
+  assert.deepEqual(await oracle.verifyDeterminism(law, history), {
+    ok: true, value: { violation: null, reach: { [duplicate]: 1 } },
+  });
+});
+
+test("calibration reports the Quint fixture's first duplicate mismatch", async () => {
+  const oracle = createCampaign(bindings, model, todoDriver());
+  assert.deepEqual(await oracle.calibrate(law, history, witness, todoDriver(true)), {
+    ok: true,
+    value: {
+      checkpoint: duplicate,
+      mismatch: { law, step: 3, path: "/status", expected: "duplicate", actual: "added" },
+    },
+  });
+});
+
+test("mutant setup and driver rejection remain execution failures", async () => {
+  const oracle = createCampaign(bindings, model, todoDriver());
+  const setupFailure = async () => {
+    await setImmediate();
+    throw new Error("fixture unavailable");
+  };
+  assert.deepEqual(await oracle.calibrate(law, history, witness, setupFailure), {
+    ok: false,
+    error: {
+      kind: "mutant_execution", detail: { kind: "driver_setup", detail: { message: "fixture unavailable" } },
+    },
+  });
+  const driveFailure: DriverFactory = () => async () => {
+    await setImmediate();
+    throw new Error("command unavailable");
+  };
+  assert.deepEqual(await oracle.calibrate(law, history, witness, driveFailure), {
+    ok: false,
+    error: {
+      kind: "mutant_execution",
+      detail: { kind: "driver_step", detail: { message: "command unavailable", step: 0 } },
+    },
+  });
+});
+
+test("shrink preserves the witness and replays both histories", async () => {
+  const name = "must-retain-second-add";
+  const shrinkModel: Model = (commands) => {
+    const step = commands.indexOf("second add");
+    return step >= 0 && commands.slice(0, step).includes("add")
+      ? [{ step, name: "second_add", expected: { added: false } }]
+      : null;
+  };
+  const shrinkDriver: DriverFactory = () => async (command) => {
+    await setImmediate();
+    if (command === "unreachable") throw new Error("the engine should stop at the failed checkpoint");
+    return { value: { added: true }, reached: [] };
+  };
+  const oracle = createCampaign(bindings, shrinkModel, shrinkDriver);
+  const history = {
+    id: "fixture", seed: Number.MAX_SAFE_INTEGER, commands: ["add", "noise", "second add", "unreachable"],
+  };
+  const shrunk = await oracle.shrink(name, history, 30);
+  assert.ok(shrunk.ok, JSON.stringify(shrunk));
+  const artifact = shrunk.value;
+  assert.deepEqual(artifact.witness, { checkpoint: "second_add", path: "/added" });
+  assert.deepEqual(artifact.original, history);
+  assert.deepEqual(artifact.reduced, { ...history, commands: ["add", "second add"] });
+  for (const [which, step] of [["original", 2], ["reduced", 1]] as const) {
+    assert.deepEqual(await oracle.replay(artifact, which), {
+      ok: true,
+      value: {
+        checkpoint: "second_add",
+        mismatch: { law: name, path: "/added", step, expected: false, actual: true },
+      },
+    });
+  }
+});
+
+test("determinism compares observations before the first checkpoint", async () => {
+  let version = 0;
+  const oracle = createCampaign(bindings, () => [{ step: 1, name: "finish", expected: "done" }], () => {
+    const instance = ++version;
+    return (command) => ({ value: command === "finish" ? "done" : instance, reached: [] });
+  });
+  assert.deepEqual(await oracle.verifyDeterminism("stable", { id: "fixture", commands: ["start", "finish"] }), {
+    ok: false,
+    error: {
+      kind: "observation_changed",
+      detail: { step: 0, first: { value: 1, reached: [] }, second: { value: 2, reached: [] } },
+    },
+  });
+});
+
+test("unsafe numbers and invalid callback results cannot become law verdicts", async () => {
+  const oracle = createCampaign(bindings, model, todoDriver());
+  await assert.rejects(oracle.evaluate(law, { ...history, seed: 2 ** 53 }), /safe JSON range/);
+  await assert.rejects(wasm.runCampaignOperation(
+    '{"operation":"evaluate","law":"unsafe","history":{"id":"unsafe","commands":[{"value":9007199254740993}]}}',
+    () => "null", () => () => "",
+  ), /safe integer range/);
+  const invalidObservation = createCampaign(bindings, model, () => () => ({ value: NaN, reached: [] }));
+  assert.deepEqual(await invalidObservation.evaluate(law, history), {
+    ok: false, error: { kind: "driver_step", detail: { message: "Number exceeds the safe JSON range", step: 0 } },
+  });
+  const invalidModel: Model = () => { throw new Error("model unavailable"); };
+  assert.deepEqual(await createCampaign(bindings, invalidModel, todoDriver()).evaluate(law, history), {
+    ok: false, error: { kind: "model", detail: { message: "model unavailable" } },
+  });
+});
+
+test("compares adjacent JSON floating point values without rounding them together", async () => {
+  const expected = 1.2931664098277251;
+  const actual = 1.2931664098277253;
+  const mismatch = { law, step: 0, path: "", expected, actual };
+  assert.deepEqual(JSON.parse(bindings.compareObservations(JSON.stringify({
+    law, expected: [expected], actual: [actual],
+  }))), mismatch);
+  const oracle = createCampaign(bindings, () => [{ step: 0, name: "value", expected }],
+    () => () => ({ value: actual, reached: [] }));
+  assert.deepEqual(await oracle.evaluate(law, { id: "adjacent values", commands: [null] }), {
+    ok: true, value: { reach: {}, violation: { checkpoint: "value", mismatch } },
+  });
+});
