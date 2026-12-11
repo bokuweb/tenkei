@@ -107,8 +107,18 @@ tenkei::oracle_test! {
     )
     .unwrap();
 
+    assert!(
+        Command::new("cargo")
+            .args(["generate-lockfile", "--offline"])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success()
+    );
     let output = Command::new(env!("CARGO_BIN_EXE_tenkei"))
         .args(["gap", "--discover-laws", "--output", "gap"])
+        .env_remove("CARGO_TARGET_DIR")
+        .env("CARGO_NET_OFFLINE", "true")
         .current_dir(root)
         .output()
         .unwrap();
@@ -363,4 +373,271 @@ fn real_runner_isolates_equal_ids_and_test_names_in_separate_source_files() {
     assert_eq!(unmatched.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&unmatched.stderr).contains("no discovered laws match"));
     assert!(!root.join("unmatched-gap").exists());
+}
+
+#[test]
+#[ignore = "requires cargo-mutants 27.1.0"]
+fn conditional_registrations_follow_the_cargo_test_target_configuration() {
+    use std::io::Write as _;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path();
+    cargo_fixture(root);
+    fs::OpenOptions::new()
+        .append(true)
+        .open(root.join("Cargo.toml"))
+        .unwrap()
+        .write_all(
+            br#"
+[features]
+default = ["primary"]
+primary = []
+nested = []
+
+[[test]]
+name = "nested_only"
+required-features = ["nested"]
+"#,
+        )
+        .unwrap();
+    fs::create_dir(root.join(".cargo")).unwrap();
+    fs::write(
+        root.join(".cargo/config.toml"),
+        r#"[build]
+rustflags = ["--cfg", "from_cargo_config"]
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("build.rs"),
+        r#"fn main() {
+    println!("cargo::rustc-check-cfg=cfg(from_cargo_config)");
+    println!("cargo::rustc-check-cfg=cfg(from_build_script)");
+    println!("cargo::rustc-cfg=from_build_script");
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("tests/check.rs"),
+        r#"#![cfg(all(test, from_cargo_config, from_build_script))]
+#[cfg_attr(test, cfg(false))]
+mod inactive_missing_file;
+
+#[cfg(feature = "primary")]
+#[cfg_attr(from_build_script, cfg_attr(from_cargo_config, path = "support/registrations.rs"))]
+mod r#type;
+
+#[cfg(all(feature = "nested", not(feature = "primary")))]
+#[cfg_attr(test, path = "support/nested.rs")]
+mod alternate;
+
+#[cfg(any())]
+use other::package as tenkei;
+#[cfg(false)]
+tenkei::oracle_test! { inactive malformed metadata }
+"#,
+    )
+    .unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(root.join("tests/support/registrations.rs"))
+        .unwrap()
+        .write_all(
+            br#"
+#[cfg_attr(from_build_script, cfg(not(test)))]
+tenkei::oracle_test! {
+    id: "demo.save",
+    statement: "inactive duplicate ID",
+    authority: "fixture",
+    limits: "test",
+    owns: ["src/lib.rs#save"],
+    fn duplicate() {}
+}
+"#,
+        )
+        .unwrap();
+    fs::write(
+        root.join("tests/support/nested.rs"),
+        r#"#![cfg(any(feature = "nested", false))]
+tenkei::oracle_test! {
+    id: "demo.alternate",
+    statement: "checks the feature-selected path",
+    authority: "fixture",
+    limits: "test",
+    owns: ["src/lib.rs#save"],
+    fn updated() { assert!(oracle_fixture::save()); }
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("tests/nested_only.rs"),
+        r#"#[cfg(not(feature = "nested"))]
+tenkei::oracle_test! { would be malformed without the required feature }
+
+tenkei::oracle_test! {
+    id: "demo.required",
+    statement: "checks the target selected by Cargo",
+    authority: "fixture",
+    limits: "test",
+    owns: ["src/lib.rs#unrelated"],
+    fn required() { assert!(oracle_fixture::unrelated()); }
+}
+"#,
+    )
+    .unwrap();
+
+    let lock = Command::new("cargo")
+        .args(["generate-lockfile", "--offline"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        lock.status.success(),
+        "{}",
+        String::from_utf8_lossy(&lock.stderr)
+    );
+
+    for (report_dir, flags, expected) in [
+        (
+            "default-gap",
+            &[][..],
+            vec![
+                ("demo.receive", "harness::incoming"),
+                ("demo.save", "r#type::r#match"),
+            ],
+        ),
+        (
+            "nested-gap",
+            &["--no-default-features", "--features", "nested"][..],
+            vec![
+                ("demo.alternate", "alternate::updated"),
+                ("demo.receive", "harness::incoming"),
+                ("demo.required", "required"),
+            ],
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["gap", "--discover-laws", "--output", report_dir])
+            .args(flags)
+            .env_remove("CARGO_TARGET_DIR")
+            .env("CARGO_NET_OFFLINE", "true")
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "stdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let laws = result["laws"].as_array().unwrap();
+        let actual: Vec<_> = laws
+            .iter()
+            .map(|law| {
+                assert_eq!(law["baseline"], "passed");
+                (
+                    law["binding"]["law"].as_str().unwrap(),
+                    law["binding"]["test"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(actual, expected);
+        assert!(
+            result["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|finding| finding["status"] == "caught")
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires cargo-mutants 27.1.0"]
+fn a_package_feature_is_only_applied_to_the_selected_workspace_member() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path();
+    let tenkei = serde_json::to_string(env!("CARGO_MANIFEST_DIR")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nresolver = \"3\"\nmembers = [\"a\", \"b\"]\n",
+    )
+    .unwrap();
+    for package in ["a", "b"] {
+        let dir = root.join(package);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname = {package:?}\nversion = \"0.0.0\"\nedition = \"2024\"\n"),
+        )
+        .unwrap();
+        fs::write(dir.join("src/lib.rs"), "pub fn other() -> bool { true }\n").unwrap();
+    }
+    fs::write(
+        root.join("a/Cargo.toml"),
+        format!(
+            "[package]\nname = \"a\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[features]\nx = []\n[dev-dependencies]\ntenkei = {{ path = {tenkei} }}\n"
+        ),
+    )
+    .unwrap();
+    fs::write(
+        root.join("a/src/lib.rs"),
+        r#"pub fn enabled() -> bool { true }
+
+#[cfg(all(test, feature = "x"))]
+mod tests {
+    tenkei::oracle_test! {
+        id: "demo.feature",
+        statement: "observes the selected package",
+        authority: "fixture",
+        limits: "test",
+        owns: ["a/src/lib.rs#enabled"],
+        fn property() { assert!(super::enabled()); }
+    }
+}
+"#,
+    )
+    .unwrap();
+    assert!(
+        Command::new("cargo")
+            .args(["generate-lockfile", "--offline"])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["gap", "--discover-laws", "--features", "a/x"])
+            .args(args)
+            .env_remove("CARGO_TARGET_DIR")
+            .env("CARGO_NET_OFFLINE", "true")
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    let output = run(&["--package", "a", "--output", "a-gap"]);
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["laws"].as_array().unwrap().len(), 1);
+    let law = &result["laws"][0];
+    assert_eq!(law["binding"]["package"], "a");
+    assert_eq!(law["binding"]["test"], "tests::property");
+    assert_eq!(law["baseline"], "passed");
+    assert_eq!(result["findings"][0]["status"], "caught");
+
+    let unknown = run(&["--package", "missing", "--output", "unknown-gap"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&unknown.stderr).contains("Cargo workspace has no package named")
+    );
 }

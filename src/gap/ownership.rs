@@ -170,7 +170,13 @@ impl ResolvedOwnership {
 
 struct PackageInputs {
     manifest: PathBuf,
-    tests: BTreeMap<Option<String>, PathBuf>,
+    build_script: Option<PathBuf>,
+    tests: BTreeMap<Option<String>, TestSource>,
+}
+
+struct TestSource {
+    path: PathBuf,
+    requires_features: bool,
 }
 
 pub(super) use modules::{ModuleChild, module_child};
@@ -179,6 +185,7 @@ pub(super) struct TestTarget {
     pub package: String,
     pub target: Option<String>,
     pub source: PathBuf,
+    pub requires_features: bool,
 }
 
 /// Retain one coherent snapshot for every law scope and selected test harness.
@@ -201,6 +208,10 @@ impl WorkspaceInputs {
         Ok(workspace)
     }
 
+    pub(super) fn has_package(&self, package: &str) -> bool {
+        self.packages.contains_key(package)
+    }
+
     pub(super) fn test_targets(&self) -> Vec<TestTarget> {
         self.packages
             .iter()
@@ -208,7 +219,8 @@ impl WorkspaceInputs {
                 inputs.tests.iter().map(move |(target, source)| TestTarget {
                     package: package.clone(),
                     target: target.clone(),
-                    source: source.clone(),
+                    source: source.path.clone(),
+                    requires_features: source.requires_features,
                 })
             })
             .collect()
@@ -262,8 +274,15 @@ impl WorkspaceInputs {
     ) -> Result<(), Failure> {
         if let Some(inputs) = self.packages.get(package) {
             let manifest = inputs.manifest.clone();
-            let harness = inputs.tests.get(&target.map(str::to_owned)).cloned();
+            let harness = inputs
+                .tests
+                .get(&target.map(str::to_owned))
+                .map(|source| source.path.clone());
+            let build_script = inputs.build_script.clone();
             self.watch(&manifest)?;
+            if let Some(build_script) = build_script {
+                self.watch(&build_script)?;
+            }
             if let Some(harness) = harness {
                 self.watch(&harness)?;
             }

@@ -135,7 +135,11 @@ fn plans(
     let mut laws = match inputs {
         Inputs::Explicit { manifest, bindings } => explicit_laws(manifest, bindings)?,
         Inputs::Discovered { id, file, test } => {
-            let mut laws = super::law_discovery::discover(workspace)?;
+            let mut laws = super::law_discovery::discover(
+                workspace,
+                &options.features,
+                options.package.as_deref(),
+            )?;
             laws.retain(|law| {
                 id.as_ref().is_none_or(|id| &law.binding.law == id)
                     && file
@@ -149,6 +153,9 @@ fn plans(
             laws
         }
     };
+    if let Some(package) = &options.package {
+        laws.retain(|law| &law.binding.package == package);
+    }
     // Keep the original law-first ordering, with the source path breaking ties.
     laws.sort_by(|a, b| (&a.binding.law, &a.file).cmp(&(&b.binding.law, &b.file)));
     if laws.is_empty() {

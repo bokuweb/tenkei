@@ -13,7 +13,8 @@ use syn::{
 };
 
 use super::{
-    Failure, Ownership, PackageInputs, ResolvedOwnership, SourceSnapshot, Span, WorkspaceInputs,
+    Failure, Ownership, PackageInputs, ResolvedOwnership, SourceSnapshot, Span, TestSource,
+    WorkspaceInputs,
     references::{
         Aliases, Import, Namespace, ReceiverMode, Reference, TypeFact, explicit_receiver, imports,
         lifetime_arguments, named_type, references,
@@ -44,6 +45,8 @@ struct Target {
     #[serde(default)]
     kind: Vec<String>,
     test: Option<bool>,
+    #[serde(default, rename = "required-features")]
+    required_features: Vec<String>,
     src_path: PathBuf,
 }
 
@@ -67,6 +70,11 @@ pub(super) fn workspace_inputs() -> Result<WorkspaceInputs, Failure> {
         .packages
         .into_iter()
         .map(|package| {
+            let build_script = package
+                .targets
+                .iter()
+                .find(|target| target.kind.iter().any(|kind| kind == "custom-build"))
+                .map(|target| target.src_path.clone());
             let tests = package
                 .targets
                 .into_iter()
@@ -74,15 +82,19 @@ pub(super) fn workspace_inputs() -> Result<WorkspaceInputs, Failure> {
                     if target.test == Some(false) {
                         return None;
                     }
+                    let source = TestSource {
+                        path: target.src_path,
+                        requires_features: !target.required_features.is_empty(),
+                    };
                     if target.kind.iter().any(|kind| kind == "test") {
-                        Some((Some(target.name), target.src_path))
+                        Some((Some(target.name), source))
                     } else if target.kind.iter().any(|kind| {
                         matches!(
                             kind.as_str(),
                             "lib" | "rlib" | "dylib" | "staticlib" | "cdylib" | "proc-macro"
                         )
                     }) {
-                        Some((None, target.src_path))
+                        Some((None, source))
                     } else {
                         None
                     }
@@ -92,6 +104,7 @@ pub(super) fn workspace_inputs() -> Result<WorkspaceInputs, Failure> {
                 package.name,
                 PackageInputs {
                     manifest: package.manifest_path,
+                    build_script,
                     tests,
                 },
             )
@@ -291,7 +304,13 @@ impl Loader<'_> {
         }) {
             let member = module.ident.unraw().to_string();
             let child = [name, std::slice::from_ref(&member)].concat();
-            match module_child(module, &member, directory, path_directory) {
+            match module_child(
+                module,
+                &member,
+                directory,
+                path_directory,
+                module_path(module).as_deref(),
+            ) {
                 Some(ModuleChild::Inline(items, nested)) => {
                     self.children(&child, &nested, &nested, items)?;
                 }
@@ -319,12 +338,11 @@ pub(in crate::gap) fn module_child<'a>(
     member: &str,
     directory: &Path,
     path_directory: &Path,
+    explicit_path: Option<&str>,
 ) -> Option<ModuleChild<'a>> {
-    let explicit_path = module_path(module);
     if let Some((_, items)) = &module.content {
-        let nested = explicit_path
-            .as_deref()
-            .map_or_else(|| directory.join(member), |path| path_directory.join(path));
+        let nested =
+            explicit_path.map_or_else(|| directory.join(member), |path| path_directory.join(path));
         return Some(ModuleChild::Inline(items, nested));
     }
     let (path, next_directory) = if let Some(path) = explicit_path {

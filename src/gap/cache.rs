@@ -140,7 +140,10 @@ pub(super) fn input_digest(
     );
     let cwd = env::current_dir()?.canonicalize()?;
     frame(&mut digest, cwd.as_os_str().as_encoded_bytes());
-    frame(&mut digest, &serde_json::to_vec(&options.timeouts)?);
+    frame(
+        &mut digest,
+        &serde_json::to_vec(&(&options.timeouts, &options.features, &options.package))?,
+    );
     if !options.mutant_cache {
         frame(
             &mut digest,

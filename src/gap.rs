@@ -43,6 +43,47 @@ impl Timeouts {
     }
 }
 
+#[derive(Clone, Default, Deserialize, Eq, PartialEq, Serialize)]
+struct CargoFeatures {
+    names: BTreeSet<String>,
+    all: bool,
+    no_default: bool,
+}
+
+impl CargoFeatures {
+    fn insert(&mut self, value: &str) -> Result<(), Box<dyn Error>> {
+        let names: Vec<_> = value
+            .split(|character: char| character == ',' || character.is_whitespace())
+            .filter(|name| !name.is_empty())
+            .collect();
+        if names.is_empty() || names.iter().any(|name| name.starts_with('-')) {
+            return Err(
+                "--features expects comma-separated or space-separated Cargo feature names".into(),
+            );
+        }
+        self.names.extend(names.into_iter().map(str::to_owned));
+        Ok(())
+    }
+
+    fn apply(&self, command: &mut Command) {
+        if !self.names.is_empty() {
+            let names = self
+                .names
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(",");
+            command.arg(format!("--features={names}"));
+        }
+        if self.all {
+            command.arg("--all-features");
+        }
+        if self.no_default {
+            command.arg("--no-default-features");
+        }
+    }
+}
+
 struct Options {
     output: PathBuf,
     ownership: Ownership,
@@ -51,6 +92,8 @@ struct Options {
     cache: Option<PathBuf>,
     gaps_of: Option<PathBuf>,
     timeouts: Timeouts,
+    features: CargoFeatures,
+    package: Option<String>,
     cache_inputs: Vec<PathBuf>,
     audit_reuse: bool,
     require_reproducible: bool,
@@ -72,6 +115,8 @@ impl Options {
         let mut cache = None;
         let mut gaps_of = None;
         let mut timeouts = Timeouts::default();
+        let mut features = CargoFeatures::default();
+        let mut package = None;
         let mut cache_inputs = Vec::new();
         let mut audit_reuse = false;
         let mut require_reproducible = false;
@@ -90,6 +135,14 @@ impl Options {
             }
             if flag == "--discover-laws" && !discover_laws {
                 discover_laws = true;
+                continue;
+            }
+            if flag == "--all-features" && !features.all {
+                features.all = true;
+                continue;
+            }
+            if flag == "--no-default-features" && !features.no_default {
+                features.no_default = true;
                 continue;
             }
             let value = args
@@ -126,6 +179,18 @@ impl Options {
                     timeouts.test_ms = Some(value.parse().map_err(
                         |_| "--test-timeout-ms expects a positive integer in milliseconds",
                     )?);
+                }
+                "--features" => features.insert(value)?,
+                "--package" if package.is_none() => {
+                    if !value.starts_with(|character: char| {
+                        character.is_ascii_alphanumeric() || character == '_'
+                    }) || !value
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+                    {
+                        return Err("--package expects an exact Cargo package name".into());
+                    }
+                    package = Some(value.clone());
                 }
                 "--cache" if cache.is_none() && !value.is_empty() => {
                     cache = Some(PathBuf::from(value));
@@ -245,6 +310,8 @@ impl Options {
             cache,
             gaps_of,
             timeouts,
+            features,
+            package,
             cache_inputs,
             audit_reuse,
             require_reproducible,
@@ -755,7 +822,10 @@ fn mutants_command(options: &Options) -> Command {
     command
         .args(["mutants", "--no-config"])
         .stdin(Stdio::null());
-    if options.mutant_cache {
+    options.features.apply(&mut command);
+    if let Some(package) = &options.package {
+        command.arg(format!("--package={package}"));
+    } else if options.mutant_cache {
         command.arg("--workspace");
     }
     command
@@ -873,14 +943,15 @@ fn run_with_target(
     if let Some(target) = target {
         target.arguments(&mut cargo);
     }
+    if let Some(package) = &options.package {
+        cargo.arg(format!("--test-package={package}"));
+    }
     if options.mutant_cache {
-        // cargo-mutants normally scopes the baseline to packages selected for mutation.
-        // Cargo's --workspace makes both baseline and mutant test suites selection-independent.
-        cargo.args([
-            "--test-workspace=false",
-            "--cargo-arg=--workspace",
-            "--cargo-arg=--locked",
-        ]);
+        // A partial run must keep the same baseline test scope as a full run.
+        if options.package.is_none() {
+            cargo.args(["--test-workspace=false", "--cargo-arg=--workspace"]);
+        }
+        cargo.arg("--cargo-arg=--locked");
     }
     let status = cargo
         .status()

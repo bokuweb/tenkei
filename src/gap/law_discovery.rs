@@ -5,7 +5,7 @@ use std::{
 };
 
 use syn::{
-    Block, Ident, Item, LitStr, Token, Type, UseTree, bracketed,
+    Attribute, Block, Ident, Item, ItemMacro, LitStr, Token, Type, UseTree, bracketed,
     ext::IdentExt,
     parenthesized,
     parse::{Parse, ParseStream},
@@ -14,7 +14,12 @@ use syn::{
 };
 use tenkei::registry::{Law, Registry};
 
+mod cfg;
+
+use cfg::TargetCfg;
+
 use super::{
+    CargoFeatures,
     law_baseline::{Binding, RegisteredLaw},
     ownership::{ModuleChild, TestTarget, WorkspaceInputs, module_child},
 };
@@ -81,10 +86,26 @@ impl Parse for Registration {
     }
 }
 
-pub(super) fn discover(workspace: &mut WorkspaceInputs) -> Result<Vec<RegisteredLaw>, Failure> {
+pub(super) fn discover(
+    workspace: &mut WorkspaceInputs,
+    features: &CargoFeatures,
+    package: Option<&str>,
+) -> Result<Vec<RegisteredLaw>, Failure> {
+    if let Some(package) = package
+        && !workspace.has_package(package)
+    {
+        return Err(format!("Cargo workspace has no package named {package:?}").into());
+    }
     let mut registries = BTreeMap::new();
     let mut laws = Vec::new();
     for target in workspace.test_targets() {
+        if package.is_some_and(|package| package != target.package) {
+            continue;
+        }
+        workspace.include_test(&target.package, target.target.as_deref())?;
+        let Some(cfg) = TargetCfg::load(&target, features, package.is_none())? else {
+            continue;
+        };
         let directory = target
             .source
             .parent()
@@ -93,6 +114,7 @@ pub(super) fn discover(workspace: &mut WorkspaceInputs) -> Result<Vec<Registered
         let mut scanner = Scanner {
             workspace,
             target: &target,
+            cfg,
             registries: &mut registries,
             laws: &mut laws,
             ancestors: BTreeSet::new(),
@@ -101,7 +123,8 @@ pub(super) fn discover(workspace: &mut WorkspaceInputs) -> Result<Vec<Registered
         scanner.file(&target.source, &[], &directory)?;
     }
     if laws.is_empty() {
-        return Err("no native law tests found; register a module-scope tenkei::oracle_test! in a Cargo library or integration test".into());
+        let location = package.map_or_else(String::new, |name| format!(" in package {name:?}"));
+        return Err(format!("no native law tests found{location}; register a module-scope tenkei::oracle_test! in a Cargo library or integration test").into());
     }
     Ok(laws)
 }
@@ -109,6 +132,7 @@ pub(super) fn discover(workspace: &mut WorkspaceInputs) -> Result<Vec<Registered
 struct Scanner<'a> {
     workspace: &'a mut WorkspaceInputs,
     target: &'a TestTarget,
+    cfg: TargetCfg,
     registries: &'a mut BTreeMap<String, Registry>,
     laws: &'a mut Vec<RegisteredLaw>,
     ancestors: BTreeSet<PathBuf>,
@@ -122,7 +146,7 @@ struct Source<'a> {
 
 // A relative `tenkei::...` path can refer to an ordinary local module or
 // import. Only the external package spelling is a discovery protocol.
-fn relative_package_is_shadowed(items: &[Item]) -> bool {
+fn relative_package_is_shadowed<'a>(items: impl IntoIterator<Item = &'a Item>) -> bool {
     fn imported_name(tree: &UseTree, parent: Option<&Ident>) -> bool {
         match tree {
             UseTree::Path(path) => imported_name(&path.tree, Some(&path.ident)),
@@ -137,7 +161,7 @@ fn relative_package_is_shadowed(items: &[Item]) -> bool {
             UseTree::Glob(_) => false,
         }
     }
-    items.iter().any(|item| match item {
+    items.into_iter().any(|item| match item {
         Item::Mod(module) => module.ident == "tenkei",
         Item::Use(import) => imported_name(&import.tree, None),
         Item::ExternCrate(import) => import.rename.as_ref().is_some_and(|(_, alias)| {
@@ -145,6 +169,23 @@ fn relative_package_is_shadowed(items: &[Item]) -> bool {
         }),
         _ => false,
     })
+}
+
+fn registers_law(item: &ItemMacro) -> bool {
+    let path = &item.mac.path;
+    path.segments.len() == 2
+        && path.segments[0].ident == "tenkei"
+        && path.segments[1].ident == "oracle_test"
+}
+
+fn discovery_attributes(item: &Item) -> Option<&[Attribute]> {
+    match item {
+        Item::Macro(item) if registers_law(item) => Some(&item.attrs),
+        Item::Mod(item) => Some(&item.attrs),
+        Item::Use(item) => Some(&item.attrs),
+        Item::ExternCrate(item) => Some(&item.attrs),
+        _ => None,
+    }
 }
 
 impl Scanner<'_> {
@@ -155,6 +196,14 @@ impl Scanner<'_> {
         else {
             return Ok(());
         };
+        if self
+            .cfg
+            .attributes(&source.attrs)
+            .map_err(|error| format!("{}: {error}", path.display()))?
+            .is_none()
+        {
+            return Ok(());
+        }
         if !self.ancestors.insert(canonical.clone()) {
             return Ok(());
         }
@@ -176,15 +225,24 @@ impl Scanner<'_> {
         path_directory: &Path,
         items: &[Item],
     ) -> Result<(), Failure> {
-        let shadowed = relative_package_is_shadowed(items);
+        let mut active = Vec::new();
         for item in items {
+            if let Some(attributes) = discovery_attributes(item)
+                && let Some(attributes) = self.cfg.attributes(attributes).map_err(|error| {
+                    format!(
+                        "{}:{}: {error}",
+                        source.path.display(),
+                        item.span().start().line
+                    )
+                })?
+            {
+                active.push((item, attributes));
+            }
+        }
+        let shadowed = relative_package_is_shadowed(active.iter().map(|(item, _)| *item));
+        for (item, attributes) in active {
             match item {
-                Item::Macro(item)
-                    if item.mac.path.segments.len() == 2
-                        && item.mac.path.segments[0].ident == "tenkei"
-                        && item.mac.path.segments[1].ident == "oracle_test"
-                        && (!shadowed || item.mac.path.leading_colon.is_some()) =>
-                {
+                Item::Macro(item) if !shadowed || item.mac.path.leading_colon.is_some() => {
                     let location =
                         || format!("{}:{}", source.path.display(), item.span().start().line);
                     let registration: Registration =
@@ -217,7 +275,13 @@ impl Scanner<'_> {
                     let name = module.ident.to_string();
                     let child = [modules, &[name]].concat();
                     let member = module.ident.unraw().to_string();
-                    match module_child(module, &member, directory, path_directory) {
+                    match module_child(
+                        module,
+                        &member,
+                        directory,
+                        path_directory,
+                        attributes.path.as_deref(),
+                    ) {
                         Some(ModuleChild::Inline(items, nested)) => {
                             self.items(source, &child, &nested, &nested, items)?;
                         }
