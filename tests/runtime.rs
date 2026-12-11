@@ -1,12 +1,12 @@
 use std::{
     cell::{Cell, RefCell},
-    future::{Future, pending, poll_fn},
+    future::{Future, pending, poll_fn, ready},
     pin::pin,
     rc::Rc,
     task::{Context, Poll, Waker},
 };
 use tenkei::{
-    runtime::{RunReport, RunStop, Runtime},
+    runtime::{QueueSchedule, RunReport, RunStop, Runtime},
     schedule::{ControlError, TieBreak},
 };
 
@@ -313,4 +313,231 @@ fn oracle_checkpoint_uses_an_awaited_driver_response() {
     let result = result.take().unwrap();
     assert_eq!(result.violation, None);
     assert_eq!(result.reach.get("todo_saved"), Some(&1));
+}
+
+#[test]
+fn recorded_choices_release_fifo_across_and_within_queues() {
+    let history = "[1,1,100]";
+    let release = || {
+        let choices = serde_json::from_str(history).unwrap();
+        let schedule = QueueSchedule::new(choices);
+        let mut runtime = Runtime::new(TieBreak::Fifo);
+        let observed = Rc::new(RefCell::new(Vec::new()));
+        assert!(!schedule.release_one());
+        for (queue, label) in [
+            ("stock", "stock1"),
+            ("billing", "billing1"),
+            ("stock", "stock2"),
+            ("shipment", "shipment1"),
+            ("billing", "billing2"),
+        ] {
+            let held = schedule.schedule(queue, label, ready(label));
+            let observed = observed.clone();
+            runtime
+                .spawn(async move {
+                    let value = held.await;
+                    observed.borrow_mut().push(value.to_owned());
+                })
+                .unwrap();
+        }
+        assert_eq!(runtime.run_ready(20).stop, RunStop::Stalled);
+        assert!(schedule.released().is_empty());
+        assert!(observed.borrow().is_empty());
+        assert_eq!(runtime.run_queued(&schedule, 20).stop, RunStop::Idle);
+        assert_eq!(*observed.borrow(), schedule.released());
+        schedule.released()
+    };
+
+    let first = release();
+    assert_eq!(
+        first,
+        ["billing1", "shipment1", "stock1", "stock2", "billing2"]
+    );
+    assert_eq!(first, release());
+}
+
+#[test]
+fn a_ready_io_failure_stays_invisible_until_its_queue_is_released() {
+    let schedule = QueueSchedule::new(vec![1]);
+    let mut runtime = Runtime::new(TieBreak::Fifo);
+    let producer_finished = Rc::new(Cell::new(false));
+    let failure = schedule.schedule("store", "write", {
+        let producer_finished = producer_finished.clone();
+        async move {
+            producer_finished.set(true);
+            Err::<(), _>("write failed")
+        }
+    });
+    let success = schedule.schedule("audit", "read", ready(Ok("found")));
+    let observed = Rc::new(RefCell::new(Vec::new()));
+
+    runtime
+        .spawn({
+            let observed = observed.clone();
+            async move {
+                let result = failure.await;
+                observed.borrow_mut().push(result.map(|()| "written"));
+            }
+        })
+        .unwrap();
+    runtime
+        .spawn({
+            let observed = observed.clone();
+            async move {
+                let result = success.await;
+                observed.borrow_mut().push(result);
+            }
+        })
+        .unwrap();
+
+    assert_eq!(runtime.run_ready(20).stop, RunStop::Stalled);
+    assert!(producer_finished.get());
+    assert!(observed.borrow().is_empty());
+    assert!(schedule.release_one());
+    assert_eq!(runtime.run_ready(20).stop, RunStop::Stalled);
+    assert_eq!(*observed.borrow(), [Ok("found")]);
+    assert!(schedule.release_one());
+    assert_eq!(runtime.run_ready(20).stop, RunStop::Idle);
+    assert_eq!(*observed.borrow(), [Ok("found"), Err("write failed")]);
+}
+
+#[test]
+fn cancelling_registered_or_unpolled_io_preserves_unused_choices() {
+    let schedule = QueueSchedule::new(vec![1]);
+    let mut runtime = Runtime::new(TieBreak::Fifo);
+    let never_polled = schedule.schedule("early", "unpolled", pending::<()>());
+    let cancel_task = runtime
+        .spawn(schedule.schedule("early", "polled", pending::<()>()))
+        .unwrap();
+    runtime
+        .spawn(schedule.schedule("stock", "first", ready(())))
+        .unwrap();
+    runtime
+        .spawn(schedule.schedule("billing", "second", ready(())))
+        .unwrap();
+
+    assert_eq!(runtime.run_ready(20).stop, RunStop::Stalled);
+    drop(never_polled);
+    assert!(runtime.cancel(cancel_task));
+    assert_eq!(runtime.run_queued(&schedule, 20).stop, RunStop::Idle);
+    assert_eq!(schedule.released(), ["second", "first"]);
+}
+
+#[test]
+fn each_queue_release_uses_a_turn_and_settles_new_io_between_releases() {
+    let schedule = QueueSchedule::new(vec![0, 1]);
+    let mut runtime = Runtime::new(TieBreak::Fifo);
+    let first = schedule.schedule("store", "write", ready(()));
+    let second = schedule.schedule("store", "read", ready(()));
+    runtime
+        .spawn({
+            let schedule = schedule.clone();
+            async move {
+                first.await;
+                schedule.schedule("audit", "index", ready(())).await;
+            }
+        })
+        .unwrap();
+    runtime.spawn(second).unwrap();
+
+    assert_eq!(runtime.run_queued(&schedule, 2).turns, 2);
+    assert!(schedule.released().is_empty());
+    assert_eq!(
+        runtime.run_queued(&schedule, 1),
+        RunReport {
+            turns: 1,
+            stop: RunStop::TurnLimit,
+        }
+    );
+    assert_eq!(schedule.released(), ["write"]);
+    assert_eq!(runtime.run_queued(&schedule, 20).stop, RunStop::Idle);
+    assert_eq!(schedule.released(), ["write", "index", "read"]);
+}
+
+#[test]
+fn a_producer_on_the_virtual_clock_can_complete_after_its_gate() {
+    let schedule = QueueSchedule::new(Vec::new());
+    let mut runtime = Runtime::new(TieBreak::Fifo);
+    let clock = runtime.clock();
+    let received = Rc::new(Cell::new(None));
+    let response = schedule.schedule("index", "save", clock.deliver(8, "saved").unwrap());
+    runtime
+        .spawn({
+            let received = received.clone();
+            async move {
+                received.set(Some(response.await));
+            }
+        })
+        .unwrap();
+
+    assert_eq!(runtime.run_ready(10).stop, RunStop::Waiting);
+    assert!(schedule.release_one());
+    assert_eq!(
+        runtime.run_until(7, 10).unwrap().stop,
+        RunStop::ReachedHorizon
+    );
+    assert_eq!(received.get(), None);
+    assert_eq!(runtime.run_queued(&schedule, 10).stop, RunStop::Idle);
+    assert_eq!(received.get(), Some("saved"));
+}
+
+#[test]
+fn waking_a_consumer_can_release_another_queue_without_reentrant_borrow() {
+    use std::{sync::Arc, task::Wake};
+
+    thread_local! {
+        static SCHEDULE: RefCell<Option<QueueSchedule>> = const { RefCell::new(None) };
+    }
+
+    struct ReleaseAnother;
+    impl Wake for ReleaseAnother {
+        fn wake(self: Arc<Self>) {
+            let schedule = SCHEDULE.with(|schedule| schedule.borrow().clone().unwrap());
+            assert!(schedule.release_one());
+        }
+    }
+
+    let schedule = QueueSchedule::new(Vec::new());
+    SCHEDULE.with(|saved| *saved.borrow_mut() = Some(schedule.clone()));
+    let mut first = pin!(schedule.schedule("store", "write", ready(())));
+    let mut second = pin!(schedule.schedule("audit", "read", ready(())));
+    let wake = Waker::from(Arc::new(ReleaseAnother));
+    assert!(
+        first
+            .as_mut()
+            .poll(&mut Context::from_waker(&wake))
+            .is_pending()
+    );
+    assert!(schedule.release_one());
+    assert_eq!(schedule.released(), ["write", "read"]);
+    assert!(
+        second
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_ready()
+    );
+    SCHEDULE.with(|saved| saved.take());
+}
+
+#[test]
+fn an_explicit_cancellation_wakes_a_consumer_after_release() {
+    let schedule = QueueSchedule::new(vec![]);
+    let mut runtime = Runtime::new(TieBreak::Fifo);
+    let cancelled = Rc::new(Cell::new(false));
+    let (held, cancel) = schedule.schedule_cancellable("storage", "save", pending::<()>());
+    runtime
+        .spawn({
+            let cancelled = cancelled.clone();
+            async move {
+                cancelled.set(held.await.is_none());
+            }
+        })
+        .unwrap();
+
+    assert_eq!(runtime.run_queued(&schedule, 20).stop, RunStop::Stalled);
+    assert_eq!(schedule.released(), ["save"]);
+    assert!(cancel.cancel());
+    assert_eq!(runtime.run_ready(20).stop, RunStop::Idle);
+    assert!(cancelled.get());
+    assert!(!cancel.cancel());
 }

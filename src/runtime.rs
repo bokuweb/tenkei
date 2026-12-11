@@ -1,3 +1,7 @@
+mod queue;
+
+pub use queue::{QueueCancellation, QueueSchedule};
+
 use crate::schedule::{ControlError, TieBreak, shuffled};
 use std::{
     cell::RefCell,
@@ -242,7 +246,7 @@ impl Runtime {
 
     /// Poll runnable tasks and release timers due now without advancing time.
     pub fn run_ready(&mut self, turn_limit: usize) -> RunReport {
-        self.drive(Advance::Ready, turn_limit)
+        self.drive(Advance::Ready, turn_limit, None)
     }
 
     /// Advance up to an inclusive horizon. A turn limit leaves the runtime
@@ -255,16 +259,29 @@ impl Runtime {
         if horizon < self.clock.now() {
             return Err(ControlError::ClockReversal);
         }
-        Ok(self.drive(Advance::Until(horizon), turn_limit))
+        Ok(self.drive(Advance::Until(horizon), turn_limit, None))
     }
 
     /// Advance to each pending deadline until no more progress can be made or
     /// the turn limit is reached.
     pub fn run(&mut self, turn_limit: usize) -> RunReport {
-        self.drive(Advance::Auto, turn_limit)
+        self.drive(Advance::Auto, turn_limit, None)
     }
 
-    fn drive(&mut self, advance: Advance, turn_limit: usize) -> RunReport {
+    /// Drive tasks while releasing an explicit I/O queue. When no task is
+    /// runnable, release pending gates before advancing virtual time. Each
+    /// task poll and release made by the runtime counts as one turn. A pending
+    /// source can still stall after release.
+    pub fn run_queued(&mut self, schedule: &QueueSchedule, turn_limit: usize) -> RunReport {
+        self.drive(Advance::Auto, turn_limit, Some(schedule))
+    }
+
+    fn drive(
+        &mut self,
+        advance: Advance,
+        turn_limit: usize,
+        queue: Option<&QueueSchedule>,
+    ) -> RunReport {
         let horizon = match advance {
             Advance::Ready => self.clock.now(),
             Advance::Until(at) => at,
@@ -288,6 +305,17 @@ impl Runtime {
                 continue;
             }
             drop(ready);
+
+            if let Some(queue) = queue
+                && queue.pending_count() != 0
+            {
+                if turns == turn_limit {
+                    break RunStop::TurnLimit;
+                }
+                queue.release_one();
+                turns += 1;
+                continue;
+            }
 
             let mut timers = self.clock.0.borrow_mut();
             if let Some((&(deadline, _, _), _)) = timers.pending.first_key_value()
