@@ -329,20 +329,17 @@ impl Report {
 
     fn read(
         report_dir: PathBuf,
-        ownership: &Ownership,
+        ownership: &ResolvedOwnership,
         law: Option<String>,
         expected: Option<&BTreeSet<Mutant>>,
     ) -> Result<Self, Box<dyn Error>> {
         let mut planned: Vec<Mutant> = read_json(&report_dir.join("mutants.json"))?;
-        if planned
-            .iter()
-            .any(|mutant| !ownership.contains_file(&mutant.file))
-        {
-            return Err("cargo-mutants selected a file outside the declared ownership".into());
-        }
         planned.sort_unstable();
         if expected.is_some_and(|expected| !planned.iter().eq(expected)) {
             return Err("cargo mutants planned a different set than the selected ownership, misses, or audits".into());
+        }
+        if planned.iter().any(|mutant| !ownership.owns(mutant)) {
+            return Err("cargo-mutants selected a mutant outside the declared ownership".into());
         }
         let mut report = Self::empty(report_dir, law);
         report.planned_mutants = planned.len();
@@ -537,7 +534,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     if options.mutant_cache {
         return mutant_cache::run(&options, &resolved);
     }
-    let cache = Cache::open(&options)?;
+    let cache = Cache::open(&options, &resolved)?;
     fs::create_dir(&options.output).map_err(|error| {
         format!(
             "create fresh gap output directory {}: {error}",
@@ -545,7 +542,9 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         )
     })?;
     let output = options.output.canonicalize()?;
-    let cached = cache.as_ref().and_then(|cache| cache.load(&options));
+    let cached = cache
+        .as_ref()
+        .and_then(|cache| cache.load(&options, &resolved));
     let cached = match cached {
         Some(mut report) if !options.audit_reuse => {
             resolved.ensure_current()?;
@@ -560,6 +559,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
         let discovered = discover(&options, &resolved)?;
         run_fresh(
             &options,
+            &resolved,
             &output,
             Some(RunSelection {
                 mutants: &discovered.owned,
@@ -567,13 +567,13 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
             }),
         )?
     } else {
-        run_fresh(&options, &output, None)?
+        run_fresh(&options, &resolved, &output, None)?
     };
     resolved.ensure_current()?;
     if let Some(cache) = cache {
         match cached {
             Some(previous) => {
-                if !cache.inputs_unchanged(&options)? {
+                if !cache.inputs_unchanged(&options, &resolved)? {
                     return Err(
                         "gap inputs changed during audit; cached evidence was preserved".into(),
                     );
@@ -598,7 +598,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                 }
             }
             None => {
-                cache.store(&options, &report)?;
+                cache.store(&options, &resolved, &report)?;
                 report.cache = Some(if cache.quarantined()? {
                     CacheState::Quarantined
                 } else {
@@ -635,12 +635,7 @@ struct Discovery {
 fn discover(options: &Options, resolved: &ResolvedOwnership) -> Result<Discovery, Box<dyn Error>> {
     let output = mutants_command(options)
         .args(["--list", "--json"])
-        .args(
-            options
-                .ownership
-                .files()
-                .map(|file| format!("--file={file}")),
-        )
+        .args(resolved.files().map(|file| format!("--file={file}")))
         .stderr(std::process::Stdio::inherit())
         .output()?;
     if !output.status.success() {
@@ -649,7 +644,7 @@ fn discover(options: &Options, resolved: &ResolvedOwnership) -> Result<Discovery
     let mutants: Vec<Mutant> = serde_json::from_slice(&output.stdout)?;
     let mut names = BTreeSet::new();
     for mutant in &mutants {
-        if !options.ownership.contains_file(&mutant.file) {
+        if !resolved.contains_file(&mutant.file) {
             return Err("cargo mutants discovered a file outside the declared ownership".into());
         }
         if mutant.span.start.line == 0
@@ -697,6 +692,7 @@ struct RunSelection<'a> {
 
 fn run_fresh(
     options: &Options,
+    resolved: &ResolvedOwnership,
     output: &Path,
     selection: Option<RunSelection<'_>>,
 ) -> Result<Report, Box<dyn Error>> {
@@ -713,12 +709,7 @@ fn run_fresh(
         .env("RUST_TEST_NOCAPTURE", "1")
         .arg("--output")
         .arg(output)
-        .args(
-            options
-                .ownership
-                .files()
-                .map(|file| format!("--file={file}")),
-        )
+        .args(resolved.files().map(|file| format!("--file={file}")))
         .stdin(Stdio::null())
         .stdout(Stdio::from(io::stderr()));
     if let Some(selection) = &selection
@@ -748,7 +739,7 @@ fn run_fresh(
     };
     let report = Report::read(
         output.join("mutants.out"),
-        &options.ownership,
+        resolved,
         options.law.clone(),
         selection.map(|selection| selection.mutants),
     )?;

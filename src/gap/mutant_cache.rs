@@ -63,7 +63,7 @@ struct Cache {
 
 impl Cache {
     fn open(options: &Options) -> Result<Self, Failure> {
-        let fingerprint = input_digest(options)?;
+        let fingerprint = input_digest(options, None)?;
         let root = options
             .cache
             .as_ref()
@@ -223,6 +223,7 @@ pub(super) fn run(options: &Options, resolved: &ResolvedOwnership) -> Result<i32
     } else {
         let mut report = run_fresh(
             options,
+            resolved,
             &output,
             Some(RunSelection {
                 mutants: &pending,
@@ -233,7 +234,7 @@ pub(super) fn run(options: &Options, resolved: &ResolvedOwnership) -> Result<i32
         report
     };
     resolved.ensure_current()?;
-    if input_digest(options)? != cache.fingerprint {
+    if input_digest(options, None)? != cache.fingerprint {
         return Err(
             "gap inputs changed during execution; cached mutant evidence was preserved".into(),
         );

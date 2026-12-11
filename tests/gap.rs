@@ -471,7 +471,9 @@ impl MutantCacheFixture {
 set -eu
 case "$*" in
   "--version --verbose"|"mutants --version") printf '%s\n' 'tool version 27.1.0'; exit 0;;
-  "locate-project --workspace --message-format plain") printf '%s\n' "$PWD/Cargo.toml"; exit 0;;
+  "metadata --no-deps --format-version 1")
+    printf '{"workspace_root":"%s","packages":[{"manifest_path":"%s/Cargo.toml","targets":[{"src_path":"%s/src/lib.rs"}]}]}\n' "$PWD" "$PWD" "$PWD"
+    exit 0;;
 esac
 test "$1" = mutants
 test "$2" = --no-config
@@ -810,6 +812,85 @@ fn scoped_selection_refuses_different_runner_plan_even_if_baseline_failed() {
     assert_eq!(bad.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&bad.stderr).contains("planned a different set"));
     assert!(bad.stdout.is_empty());
+}
+
+#[test]
+fn function_ownership_follows_cross_file_aliases_without_owning_a_shadowed_function() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model; use self::model::{actual as helper, unrelated as shadow};\nfn entry() -> usize { let shadow = || 0; shadow() + (helper)() }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/model.rs"),
+        "\n\npub fn actual() -> usize { 1 }\npub fn unrelated() -> usize { 2 }\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    let report = report(run_owned(&fixture.0, "cross-file", "whole", &[]), 0);
+    assert_eq!(fixture.runs(), ["2 3"]);
+    assert_eq!(report["planned_mutants"], 2);
+    assert_eq!(report["findings"][0]["mutant"]["name"], "change line 2");
+    assert_eq!(report["findings"][1]["mutant"]["name"], "change line 3");
+}
+
+#[test]
+fn type_declarations_do_not_shadow_imports_used_as_values() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model; use model::helper; use self::model as access;\nfn entry() -> bool { #[allow(non_camel_case_types, dead_code)] type helper = bool; let access = true; helper() && access::second() && access }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/model.rs"),
+        "\n\npub fn helper() -> bool { true }\npub fn second() -> bool { false }\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    let report = report(run_owned(&fixture.0, "namespace", "whole", &[]), 0);
+    assert_eq!(fixture.runs(), ["2 3 4"]);
+    assert_eq!(report["planned_mutants"], 3);
+}
+
+#[test]
+fn qualified_ownership_can_select_a_function_inside_a_function_local_module() {
+    let fixture = MutantCacheFixture::new();
+    fs::write(
+        fixture.0.repo.join("src/lib.rs"),
+        "pub fn outer() -> bool { mod local {\npub fn helper() -> bool { true }\n} local::helper() }\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#outer::local::helper"]);
+    let report = report(run_owned(&fixture.0, "local-module", "whole", &[]), 0);
+    assert_eq!(fixture.runs(), ["2"]);
+    assert_eq!(report["planned_mutants"], 1);
+}
+
+#[test]
+fn function_ownership_stops_at_ambiguous_transitive_definitions() {
+    let fixture = MutantCacheFixture::new();
+    let repo = &fixture.0.repo;
+    fs::write(
+        repo.join("src/lib.rs"),
+        "mod model;\nfn entry() -> usize { model::shared() }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/model.rs"),
+        "\n\n#[cfg(unix)] pub fn shared() -> usize { 1 }\n#[cfg(windows)] pub fn shared() -> usize { 2 }\n",
+    )
+    .unwrap();
+    set_ownership(&fixture, &["src/lib.rs#entry"]);
+    let report = report(
+        run_owned(&fixture.0, "ambiguous-dependency", "whole", &[]),
+        0,
+    );
+    assert_eq!(fixture.runs(), ["2"]);
+    assert_eq!(report["planned_mutants"], 1);
 }
 
 fn route_witness(law: &str, route: HistoryRoute, kind: EvidenceKind) -> RoutedLawEvidence {

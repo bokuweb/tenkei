@@ -11,7 +11,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{Options, Report, read_json};
+use super::{Options, Report, ResolvedOwnership, read_json};
 
 type Failure = Box<dyn Error>;
 
@@ -26,16 +26,19 @@ struct Entry {
 }
 
 impl Cache {
-    pub(super) fn open(options: &Options) -> Result<Option<Self>, Failure> {
+    pub(super) fn open(
+        options: &Options,
+        resolved: &ResolvedOwnership,
+    ) -> Result<Option<Self>, Failure> {
         let Some(dir) = &options.cache else {
             return Ok(None);
         };
         fs::create_dir_all(dir)?;
-        let entry = dir.join(format!("{}.json", input_digest(options)?));
+        let entry = dir.join(format!("{}.json", input_digest(options, Some(resolved))?));
         Ok(Some(Self { entry }))
     }
 
-    pub(super) fn load(&self, options: &Options) -> Option<Report> {
+    pub(super) fn load(&self, options: &Options, resolved: &ResolvedOwnership) -> Option<Report> {
         if self.quarantined().ok()? {
             return None;
         }
@@ -46,18 +49,16 @@ impl Cache {
         {
             return None;
         }
-        let report = Report::read(
-            entry.report_dir,
-            &options.ownership,
-            options.law.clone(),
-            None,
-        )
-        .ok()?;
+        let report = Report::read(entry.report_dir, resolved, options.law.clone(), None).ok()?;
         (report.cacheable() && !self.quarantined().ok()?).then_some(report)
     }
 
-    pub(super) fn inputs_unchanged(&self, options: &Options) -> Result<bool, Failure> {
-        let after = format!("{}.json", input_digest(options)?);
+    pub(super) fn inputs_unchanged(
+        &self,
+        options: &Options,
+        resolved: &ResolvedOwnership,
+    ) -> Result<bool, Failure> {
+        let after = format!("{}.json", input_digest(options, Some(resolved))?);
         Ok(self
             .entry
             .file_name()
@@ -85,11 +86,16 @@ impl Cache {
         self.entry.with_extension("quarantine")
     }
 
-    pub(super) fn store(&self, options: &Options, report: &Report) -> Result<(), Failure> {
+    pub(super) fn store(
+        &self,
+        options: &Options,
+        resolved: &ResolvedOwnership,
+        report: &Report,
+    ) -> Result<(), Failure> {
         if !report.cacheable() || self.quarantined()? {
             return Ok(());
         }
-        if !self.inputs_unchanged(options)? {
+        if !self.inputs_unchanged(options, resolved)? {
             eprintln!("gap inputs changed during execution; skipping evidence cache write");
             return Ok(());
         }
@@ -119,7 +125,10 @@ fn artifact_digest(dir: &Path) -> Result<String, Failure> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-pub(super) fn input_digest(options: &Options) -> Result<String, Failure> {
+pub(super) fn input_digest(
+    options: &Options,
+    resolved: Option<&ResolvedOwnership>,
+) -> Result<String, Failure> {
     let mut digest = Sha256::new();
     frame(
         &mut digest,
@@ -134,7 +143,11 @@ pub(super) fn input_digest(options: &Options) -> Result<String, Failure> {
     if !options.mutant_cache {
         frame(
             &mut digest,
-            &serde_json::to_vec(&(&options.ownership, &options.law))?,
+            &serde_json::to_vec(&(
+                &options.ownership,
+                &options.law,
+                resolved.map(ResolvedOwnership::selection),
+            ))?,
         );
     }
     hash_path(&mut digest, &env::current_exe()?.canonicalize()?)?;
