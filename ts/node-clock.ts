@@ -1,5 +1,6 @@
 import { AsyncLocalStorage, asyncWrapProviders, createHook } from "node:async_hooks";
 import { createRequire, syncBuiltinESMExports } from "node:module";
+import { fileURLToPath } from "node:url";
 import { promisify, types } from "node:util";
 
 import { isConsoleForwarding, stdioAsyncIds } from "./node-stdio.ts";
@@ -19,6 +20,46 @@ const providers = new Set(Object.keys(asyncWrapProviders));
 providers.delete("PROMISE");
 let activeScopes = 0;
 let stdio: Set<number>;
+let nativeLaunchSeen = false;
+
+const trackerPath = fileURLToPath(import.meta.url);
+const runnerModule = /\/node_modules\/(?:vitest|@vitest|vite|fast-check|@fast-check|tinypool|tinyspy|chai|@tanstack\/oracles)\//;
+
+function hasApplicationFrame(): boolean {
+  let stack: string | undefined;
+  try {
+    const previousLimit = Error.stackTraceLimit;
+    let origin: Error;
+    try {
+      Error.stackTraceLimit = 50;
+      origin = new Error();
+    } finally {
+      Error.stackTraceLimit = previousLimit;
+    }
+    stack = origin.stack;
+  } catch {
+    return true;
+  }
+  if (typeof stack !== "string") return true;
+
+  const frames = stack.split("\n").slice(1);
+  const files = frames
+    .map((frame) => frame.match(/\((.*):\d+:\d+\)$/)?.[1] ?? frame.match(/^\s*at (?:async )?(.*):\d+:\d+$/)?.[1])
+    .filter((file) => file !== undefined);
+  return files.length === 0 || files.some((file) =>
+    !file.startsWith("node:") && file !== import.meta.url && file !== trackerPath &&
+    !runnerModule.test(file.replaceAll("\\", "/"))
+  );
+}
+
+function markNativeLaunch(): void {
+  const scope = clockScope.getStore();
+  if (nativeLaunchSeen && (scope === undefined || scope.finished || scope.state.clocked)) return;
+  if (!hasApplicationFrame()) return;
+
+  nativeLaunchSeen = true;
+  markClocked(scope);
+}
 
 function markClocked(scope = clockScope.getStore()): void {
   if (scope !== undefined && !scope.finished) scope.state.clocked = true;
@@ -60,6 +101,7 @@ export function withNodeClockTracking<T>(state: NodeClockState, run: () => T): T
     io.enable();
   }
   activeScopes++;
+  state.clocked ||= nativeLaunchSeen;
   const scope: ClockScope = { state, resources: new Set(), finished: false };
   function finish(): void {
     scope.finished = true;
@@ -116,8 +158,8 @@ function copyWithTrackedPromisifier<T extends Function>(
 
 type FunctionMembers = Record<string, Function>;
 
-function trackMethods(target: FunctionMembers, names: readonly string[]): void {
-  for (const name of names) target[name] = trackFunction(target[name]);
+function trackMethods(target: FunctionMembers, names: readonly string[], mark?: () => void): void {
+  for (const name of names) target[name] = trackFunction(target[name], mark);
 }
 
 const functionSource = Function.prototype.toString;
@@ -181,7 +223,10 @@ function installClockTracking(): void {
   trackMethods(hooks, ["monitorEventLoopDelay"]);
   trackMethods(require("node:child_process"), [
     "spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork",
-  ]);
+  ], markNativeLaunch);
+  const threads = require("node:worker_threads") as typeof import("node:worker_threads");
+  threads.Worker = trackFunction(threads.Worker, markNativeLaunch);
+  threads.Worker.prototype.constructor = threads.Worker;
   syncBuiltinESMExports();
 }
 

@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type { Json, Step } from "../ts/index.ts";
 import {
@@ -18,8 +19,21 @@ const directory = resolve(process.argv[2] ?? "target/tenkei-wasm");
 const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
 await wasm.default({ module_or_path: readFileSync(resolve(directory, "tenkei_bg.wasm")) });
 
+const managed = process.argv[3] === "--runtime-gap";
+const mode = managed ? process.argv[4] : undefined;
+if (mode !== undefined && mode !== "before-cut" && mode !== "after-cut" &&
+    mode !== "clean-clock" && mode !== "native-setup") {
+  throw new Error("Expected before-cut, after-cut, clean-clock, or native-setup");
+}
+
 const trace = new URL("../fixtures/todo-lifecycle.itf.json", import.meta.url);
-const steps: Step[] = JSON.parse(wasm.parseTrace(readFileSync(trace, "utf8")));
+const source = mode === "native-setup"
+  ? execFileSync(process.execPath, [
+    "-e", 'process.stdout.write(require("node:fs").readFileSync(process.argv[1], "utf8"))',
+    fileURLToPath(trace),
+  ], { encoding: "utf8" })
+  : readFileSync(trace, "utf8");
+const steps: Step[] = JSON.parse(wasm.parseTrace(source));
 const key: ObservationRoute = {
   law: "todo.replay_progress",
   test: "todo-call-budget",
@@ -67,11 +81,8 @@ function replay(active?: string, budget?: RuntimeCallBudget): RuntimeEvidence {
   }
 }
 
-if (process.argv[3] === "--runtime-gap") {
-  const clockRead = process.argv[4];
-  if (clockRead !== undefined && clockRead !== "before-cut" && clockRead !== "after-cut" && clockRead !== "clean-clock") {
-    throw new Error("Expected before-cut, after-cut, or clean-clock");
-  }
+if (managed) {
+  const clockRead = mode === "native-setup" ? undefined : mode;
   const runtime = createRuntimeMutationSwitch(wasm);
   try {
     const actual = withRuntimeCallBudget(runtime, key, () => observeReplay(runtime, clockRead));

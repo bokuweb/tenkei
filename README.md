@@ -585,6 +585,8 @@ Todo の例は、同じ履歴で時計を読む位置だけを変えられます
 
 `survived` の場合、CLI は `1` で終了します。打ち切りの理由は `report.json` の `unjudged_call_cut.reason` で確認できます。未変異の記録が一致しない場合は `unstable_baseline`、変異が比較結果を一度も変えていない場合は `uninfected_execution` です。`caught` の場合、CLI は `0` で終了します。
 
+アプリのコードが子プロセスや `Worker` を起動すると、起動した経路と、その Node.js の実行環境で後から始まる経路に `clocked: true` を記録します。モジュールを読み込む間の起動も含みます。Todo の例に `--runtime-gap native-setup` を渡すと、子プロセスから ITF を読み込みます。変異は比較回数の上限で止まり、`clocked_baseline` が残ります。
+
 時計 API の参照をアプリが保存する前に Node.js のアダプターを読み込みます。低レベルの Wasm API やネイティブ Rust で比較回数上限を使う場合は、呼び出し側が時計や外部 I/O に依存しない経路を選びます。 [Todo の打ち切り例](examples/todo-call-budget.ts) · [Node.js の async hooks](https://nodejs.org/api/async_hooks.html)
 
 ### 複数の法則の比較回数を合算する

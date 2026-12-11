@@ -57,6 +57,10 @@ clock_status=0
 "$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-clock-clean" -- \
   node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap clean-clock > "$scratch/runtime-clock-clean.json" || clock_status=$?
 test "$clock_status" -eq 1
+native_status=0
+"$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-native-setup" -- \
+  node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap native-setup > "$scratch/runtime-native-setup.json" || native_status=$?
+test "$native_status" -eq 1
 "$replay_cli" runtime-gap --site todo.toggle.deliver --timeout-ms 5000 --output "$scratch/runtime-progress" -- \
   node examples/todo-progress.ts "$wasm_dir" > "$scratch/runtime-progress.json"
 cmp "$scratch/runtime-rust/report.json" "$scratch/runtime-wasm/report.json"
@@ -66,7 +70,8 @@ done
 node --input-type=module - "$scratch/runtime-rust/report.json" \
   "$scratch/runtime-call-wasm/report.json" "$scratch/runtime-call-wasm-pure.json" \
   "$scratch/runtime-progress/report.json" "$scratch/runtime-clock-before/report.json" \
-  "$scratch/runtime-clock-after/report.json" "$scratch/runtime-clock-clean" <<'JS'
+  "$scratch/runtime-clock-after/report.json" "$scratch/runtime-clock-clean" \
+  "$scratch/runtime-native-setup" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -109,6 +114,13 @@ assert.equal(clockClean.run.exit_code, 87);
 assert.equal(clockClean.verdict, "survived");
 assert.equal(clockClean.call_cut, undefined);
 assert.deepEqual(clockClean.unjudged_call_cut, { reason: "clocked_baseline", cut: cutoff });
+const nativeSetupDir = process.argv[9];
+const nativeSetup = JSON.parse(readFileSync(`${nativeSetupDir}/report.json`, "utf8")).mutants[0];
+assert.equal(nativeSetup.run.exit_code, 87);
+assert.equal(nativeSetup.verdict, "survived");
+assert.deepEqual(nativeSetup.unjudged_call_cut, { reason: "clocked_baseline", cut: cutoff });
+const nativeSetupReceipt = JSON.parse(readFileSync(`${nativeSetupDir}/mutant-1/runtime-call-cut.ndjson`, "utf8"));
+assert.equal(nativeSetupReceipt.clocked, true);
 console.log("The native runner and Wasm agree on the Todo replay cutoff and its clock snapshot.");
 const progressReport = JSON.parse(readFileSync(process.argv[5], "utf8"));
 const progress = progressReport.mutants[0];
