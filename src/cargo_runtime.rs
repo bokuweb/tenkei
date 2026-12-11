@@ -1,5 +1,6 @@
 mod build;
 mod diagnostics;
+mod laws;
 mod selection;
 
 use std::{
@@ -30,6 +31,8 @@ struct Options<'a> {
     all_features: bool,
     no_default_features: bool,
     list: bool,
+    discover_laws: bool,
+    law: Option<&'a str>,
     build_timeout: Option<Duration>,
     timeout: Option<Duration>,
     args: &'a [String],
@@ -49,6 +52,10 @@ impl<'a> Options<'a> {
                     options.list = true;
                     continue;
                 }
+                "--discover-laws" if !options.discover_laws => {
+                    options.discover_laws = true;
+                    continue;
+                }
                 "--all-features" if !options.all_features => {
                     options.all_features = true;
                     continue;
@@ -63,6 +70,7 @@ impl<'a> Options<'a> {
             let value = args.next().ok_or_else(value)?;
             match flag.as_str() {
                 "--package" if options.package.is_none() => options.package = Some(value),
+                "--law" if options.law.is_none() => options.law = Some(value),
                 "--bin" if options.kind.is_none() => options.kind = Some(Kind::Bin(value)),
                 "--example" if options.kind.is_none() => options.kind = Some(Kind::Example(value)),
                 "--manifest-path" if options.manifest.is_none() => {
@@ -88,9 +96,19 @@ impl<'a> Options<'a> {
         }
         let selected = u8::from(options.list)
             + u8::from(options.plan.is_some())
-            + u8::from(!options.sources.is_empty());
+            + u8::from(!options.sources.is_empty())
+            + u8::from(options.discover_laws);
         if selected != 1 {
-            return Err("cargo-runtime-gap requires one of --list, --plan, or --source".into());
+            return Err(
+                "cargo-runtime-gap requires one of --discover-laws, --list, --plan, or --source"
+                    .into(),
+            );
+        }
+        if options.law.is_some() && !options.discover_laws {
+            return Err("cargo-runtime-gap --law requires --discover-laws".into());
+        }
+        if options.discover_laws && (options.kind.is_some() || !options.args.is_empty()) {
+            return Err("cargo-runtime-gap --discover-laws selects the target and exact test arguments from each law".into());
         }
         if options.list && !options.args.is_empty() {
             return Err("cargo-runtime-gap --list does not run a test command".into());
@@ -189,7 +207,7 @@ impl InstrumentedBuild<'_> {
     fn run(
         &self,
         mut selected: selection::Selection,
-    ) -> Result<(build::Built, selection::Selection), Failure> {
+    ) -> Result<Option<(build::Built, selection::Selection)>, Failure> {
         let manifest = self.checkout.join(self.member);
         let logs = self.output.join("instrumented-build");
         let mut attempts = Vec::new();
@@ -209,7 +227,7 @@ impl InstrumentedBuild<'_> {
             match result {
                 Ok(built) => {
                     self.save_rejections(&attempts)?;
-                    return Ok((built, selected));
+                    return Ok(Some((built, selected)));
                 }
                 Err(error) if self.automatic => {
                     let rejected =
@@ -229,10 +247,7 @@ impl InstrumentedBuild<'_> {
                     });
                     let Some(next) = next else {
                         self.save_rejections(&attempts)?;
-                        return Err(
-                            "no compilable runtime comparison remains; see rejected-sites.json"
-                                .into(),
-                        );
+                        return Ok(None);
                     };
                     for file in selected
                         .files
@@ -259,18 +274,55 @@ impl InstrumentedBuild<'_> {
     }
 }
 
+struct ArchivedWorkspace<'a> {
+    scratch: &'a Path,
+    archive: &'a Path,
+    revision: &'a str,
+    original: &'a Path,
+    member: &'a Path,
+    output: &'a Path,
+}
+
 pub fn run(args: &[String]) -> Result<u8, Failure> {
     let options = Options::parse(args)?;
     let package = options
         .package
         .ok_or("cargo-runtime-gap requires --package")?;
-    let kind = options
-        .kind
-        .ok_or("cargo-runtime-gap requires --bin or --example")?;
-    let (target_kind, target_name) = match &kind {
-        Kind::Bin(name) => ("bin", *name),
-        Kind::Example(name) => ("example", *name),
-    };
+    if !options.discover_laws && options.kind.is_none() {
+        return Err("cargo-runtime-gap requires --bin or --example".into());
+    }
+    let manifest = manifest_directory(options.manifest.as_deref())?;
+    let root = PathBuf::from(git_value(&manifest, "--show-toplevel")?).canonicalize()?;
+    let revision = git_value(&root, "HEAD")?;
+    let member = manifest.strip_prefix(&root)?;
+    let output = options
+        .output
+        .as_ref()
+        .ok_or("cargo-runtime-gap requires --output")?;
+    fs::create_dir(output)?;
+    let output = output.canonicalize()?;
+    let temporary = tempfile::tempdir()?;
+    let scratch = temporary.path().canonicalize()?;
+    let archive = scratch.join("source.tar");
+    let original = scratch.join("original");
+    authored::extract_at(Some(&root), &revision, &archive, &original)?;
+    if options.discover_laws {
+        return laws::run(
+            &options,
+            package,
+            &ArchivedWorkspace {
+                scratch: &scratch,
+                archive: &archive,
+                revision: &revision,
+                original: &original,
+                member,
+                output: &output,
+            },
+        );
+    }
+    let kind = options.kind.expect("manual target was validated");
+    let target_kind = kind.cargo_kind();
+    let target_name = kind.name().expect("the target is a bin or example");
     let target = Target {
         package,
         kind,
@@ -278,20 +330,6 @@ pub fn run(args: &[String]) -> Result<u8, Failure> {
         all_features: options.all_features,
         no_default_features: options.no_default_features,
     };
-    let manifest = manifest_directory(options.manifest.as_deref())?;
-    let root = PathBuf::from(git_value(&manifest, "--show-toplevel")?).canonicalize()?;
-    let revision = git_value(&root, "HEAD")?;
-    let member = manifest.strip_prefix(&root)?;
-    let output = options
-        .output
-        .ok_or("cargo-runtime-gap requires --output")?;
-    fs::create_dir(&output)?;
-    let output = output.canonicalize()?;
-    let temporary = tempfile::tempdir()?;
-    let scratch = temporary.path().canonicalize()?;
-    let archive = scratch.join("source.tar");
-    let original = scratch.join("original");
-    authored::extract_at(Some(&root), &revision, &archive, &original)?;
     let original_manifest = original.join(member);
     let logs = output.join("original-build");
     fs::create_dir(&logs)?;
@@ -332,7 +370,7 @@ pub fn run(args: &[String]) -> Result<u8, Failure> {
     )?;
     let instrumented = scratch.join("instrumented");
     authored::extract_at(Some(&root), &revision, &archive, &instrumented)?;
-    let (instrumented_build, selected) = InstrumentedBuild {
+    let Some((instrumented_build, selected)) = (InstrumentedBuild {
         target: &target,
         original: &original,
         checkout: &instrumented,
@@ -341,8 +379,11 @@ pub fn run(args: &[String]) -> Result<u8, Failure> {
         target_dir: &scratch.join("instrumented-target"),
         timeout: options.build_timeout,
         automatic: !options.sources.is_empty(),
-    }
-    .run(selected)?;
+    })
+    .run(selected)?
+    else {
+        return Err("no compilable runtime comparison remains; see rejected-sites.json".into());
+    };
     save_json(&output.join("sites.json"), &selected.sites)?;
     if let Some(file) = selected
         .files
@@ -361,6 +402,8 @@ pub fn run(args: &[String]) -> Result<u8, Failure> {
             args: options.args,
             sites: &sites,
             timeout: options.timeout,
+            law: None,
+            declared_sites: None,
         },
         || {
             let execution = tempfile::tempdir_in(&scratch)?;

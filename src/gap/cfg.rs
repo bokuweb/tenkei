@@ -1,8 +1,9 @@
 use std::{
     collections::BTreeSet,
     error::Error,
-    io,
-    process::{Command, Stdio},
+    io::{self, Read, Seek, SeekFrom},
+    process::{Command, Output, Stdio},
+    time::Duration,
 };
 
 use syn::{
@@ -13,9 +14,38 @@ use syn::{
     punctuated::Punctuated,
 };
 
-use super::Options;
+use super::Resolution;
+use tenkei::process::{self, Completion};
 
 type Failure = Box<dyn Error>;
+
+fn probe_output(command: &mut Command, timeout: Option<Duration>) -> io::Result<Output> {
+    let Some(timeout) = timeout else {
+        return command.output();
+    };
+    let mut stdout = tempfile::tempfile()?;
+    let mut stderr = tempfile::tempfile()?;
+    command
+        .stdout(Stdio::from(stdout.try_clone()?))
+        .stderr(Stdio::from(stderr.try_clone()?));
+    let Completion::Exited(status) = process::run(command, Some(timeout))? else {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "Cargo cfg probe timed out",
+        ));
+    };
+    let read = |file: &mut std::fs::File| {
+        file.seek(SeekFrom::Start(0))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok::<_, io::Error>(bytes)
+    };
+    Ok(Output {
+        status,
+        stdout: read(&mut stdout)?,
+        stderr: read(&mut stderr)?,
+    })
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum TargetKind<'a> {
@@ -115,7 +145,7 @@ impl TargetCfg {
         package: &str,
         kind: TargetKind<'_>,
         requires_features: bool,
-        options: &Options,
+        resolution: &Resolution<'_>,
     ) -> Result<Option<Self>, Failure> {
         let mut cargo = Command::new("cargo");
         cargo.args([
@@ -153,18 +183,26 @@ impl TargetCfg {
             }
         };
         let label = format!("{label} in package {package:?}");
-        options.features.apply(&mut cargo);
-        options.campaign_seed.apply(&mut cargo);
-        let output = cargo
-            .args(["--", "--print", "cfg"])
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!("probe Cargo cfg for {label}: {error}"),
-                )
-            })?;
+        if let Some(directory) = resolution.directory {
+            cargo.current_dir(directory);
+        }
+        if let Some(target) = resolution.target_directory {
+            cargo
+                .arg("--target-dir")
+                .arg(target)
+                .env("CARGO_BUILD_BUILD_DIR", target.join("intermediate"));
+        }
+        resolution.features.apply(&mut cargo);
+        if let Some(seed) = resolution.campaign_seed {
+            seed.apply(&mut cargo);
+        }
+        cargo.args(["--", "--print", "cfg"]).stdin(Stdio::null());
+        let output = probe_output(&mut cargo, resolution.probe_timeout).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("probe Cargo cfg for {label}: {error}"),
+            )
+        })?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             if let Some(name) = named
@@ -178,7 +216,7 @@ impl TargetCfg {
             {
                 return Ok(None);
             }
-            let hint = if options.package.is_none() && stderr.contains("this feature:") {
+            let hint = if resolution.package.is_none() && stderr.contains("this feature:") {
                 "\nuse --package <Cargo name> to select the package that supplies the feature"
             } else {
                 ""
@@ -257,5 +295,28 @@ impl TargetCfg {
             Predicate::Any(predicates) => predicates.iter().any(|item| self.matches(item)),
             Predicate::Not(inner) => !self.matches(inner),
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_probe_captures_both_streams_and_stops_on_deadline() {
+        let output = probe_output(
+            Command::new("sh").args(["-c", "printf cfg; printf detail >&2"]),
+            Some(Duration::from_secs(2)),
+        )
+        .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"cfg");
+        assert_eq!(output.stderr, b"detail");
+        let timed_out = probe_output(
+            Command::new("sh").args(["-c", "exec sleep 30"]),
+            Some(Duration::from_millis(20)),
+        )
+        .unwrap_err();
+        assert_eq!(timed_out.kind(), io::ErrorKind::TimedOut);
     }
 }

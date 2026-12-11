@@ -100,6 +100,7 @@ fn main() {
         std::process::exit(i32::from(RUNTIME_VIOLATION_EXIT_CODE));
     }
 }
+
 "#,
     );
     successful(
@@ -203,4 +204,178 @@ fn main() {
         serde_json::from_slice(&fs::read(report.join("mutant-1/runtime.ndjson")).unwrap()).unwrap();
     let short_circuited = sites[1]["site"].as_str().unwrap();
     assert_eq!(capture["sites"][short_circuited]["evaluations"], 0);
+}
+
+#[test]
+fn discovers_laws_and_runs_only_their_owned_comparisons_and_exact_named_tests() {
+    let fixture = tempfile::tempdir().unwrap();
+    let checkout = fixture.path().join("law workspace");
+    fs::create_dir(&checkout).unwrap();
+    let tenkei = json!(env!("CARGO_MANIFEST_DIR"));
+    write(
+        &checkout,
+        "Cargo.toml",
+        &format!(
+            "[package]\nname = \"law-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
+             [dependencies]\ntenkei = {{ path = {tenkei} }}\n"
+        ),
+    );
+    write(
+        &checkout,
+        "src/lib.rs",
+        r#"pub fn duplicate(value: i64) -> bool { let café = value; café == 7 }
+pub fn toggle(value: i64) -> bool { value != 0 }
+pub fn unchanged() -> bool { true }
+"#,
+    );
+    write(
+        &checkout,
+        "tests/registered.rs",
+        r#"
+mod routes {
+    use tenkei::{
+        evidence::{EvidenceKind, LawEvidence, ObservationEvidence, ObservationRoute, RoutedLawEvidence},
+        mutation::{MutationSwitch, with_mutation_switch},
+        registry::HistoryRoute,
+    };
+
+    fn check(law: &str, test: &str, expected: bool, observe: impl FnOnce() -> bool) {
+        let switch = MutationSwitch::from_environment().unwrap();
+        let (observed, switch) = with_mutation_switch(switch, observe);
+        let route = HistoryRoute::FixedHistory { id: "todo".into() };
+        let key = ObservationRoute { law: law.into(), test: test.into(), route: route.clone() };
+        switch.evidence(ObservationEvidence::new(key, &[observed.into()]).unwrap())
+            .append_to_capture().unwrap();
+        if observed != expected {
+            eprintln!("{}", RoutedLawEvidence {
+                test: test.into(), route, kind: EvidenceKind::Behavior,
+                witness: LawEvidence { law: law.into(), checkpoint: "command".into(), path: "/status".into() },
+            });
+            assert_eq!(observed, expected);
+        }
+    }
+
+    tenkei::oracle_test! {
+        id: "todo.duplicate",
+        statement: "Repeated IDs are recognized",
+        authority: "Todo ITF",
+        limits: "Fixed history",
+        owns: ["src/lib.rs#duplicate"],
+        fn checks_duplicate() {
+            check("todo.duplicate", "routes::checks_duplicate", true, || law_fixture::duplicate(7));
+        }
+    }
+    tenkei::oracle_test! {
+        id: "todo.toggle",
+        statement: "An existing ID can toggle",
+        authority: "Todo ITF",
+        limits: "Fixed history",
+        owns: ["src/lib.rs#toggle"],
+        fn checks_toggle() {
+            check("todo.toggle", "routes::checks_toggle", true, || law_fixture::toggle(2));
+        }
+    }
+    tenkei::oracle_test! {
+        id: "todo.failed_baseline",
+        statement: "This fixture deliberately has a failing original",
+        authority: "Todo ITF",
+        limits: "Fixed history",
+        owns: ["src/lib.rs#toggle"],
+        fn checks_failed_baseline() {
+            check("todo.failed_baseline", "routes::checks_failed_baseline", false, || law_fixture::toggle(2));
+        }
+    }
+    tenkei::oracle_test! {
+        id: "todo.unchanged",
+        statement: "No comparison sites are available",
+        authority: "Todo ITF",
+        limits: "Fixed history",
+        owns: ["src/lib.rs#unchanged"],
+        fn checks_unchanged() {
+            check("todo.unchanged", "routes::checks_unchanged", true, law_fixture::unchanged);
+        }
+    }
+}
+"#,
+    );
+    successful(
+        Command::new("cargo")
+            .current_dir(&checkout)
+            .args(["generate-lockfile", "--offline"]),
+    );
+    successful(
+        Command::new("git")
+            .current_dir(&checkout)
+            .args(["init", "--quiet"]),
+    );
+    successful(
+        Command::new("git")
+            .current_dir(&checkout)
+            .args(["add", "."]),
+    );
+    successful(
+        Command::new("git")
+            .current_dir(&checkout)
+            .args([
+                "-c",
+                "user.name=Tenkei",
+                "-c",
+                "user.email=tenkei@example.test",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(["commit", "--quiet", "-m", "registered laws"]),
+    );
+    let output_dir = fixture.path().join("laws");
+    let result = Command::new(env!("CARGO_BIN_EXE_tenkei"))
+        .current_dir(&checkout)
+        .args([
+            "cargo-runtime-gap",
+            "--package",
+            "law-fixture",
+            "--discover-laws",
+            "--output",
+        ])
+        .arg(&output_dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        result.status.code(),
+        Some(4),
+        "{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr),
+    );
+    let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&fs::read(output_dir.join("laws.json")).unwrap()).unwrap(),
+    );
+    let laws = report["laws"].as_array().unwrap();
+    assert_eq!(laws.len(), 4);
+    let law = |id: &str| laws.iter().find(|law| law["law"] == id).unwrap();
+    let reports = |law: &Value| {
+        let directory = output_dir.join(law["directory"].as_str().unwrap());
+        serde_json::from_slice::<Value>(&fs::read(directory.join("report.json")).unwrap()).unwrap()
+    };
+    for id in ["todo.duplicate", "todo.toggle"] {
+        let law = law(id);
+        let report = reports(law);
+        assert_eq!(law["sites"].as_array().unwrap().len(), 1);
+        assert_eq!(report["mutants"][0]["site"], law["sites"][0]);
+        assert_eq!(report["mutants"][0]["verdict"], "caught");
+        assert_eq!(report["mutants"][0]["evidence"][0]["witness"]["law"], id);
+        assert_eq!(report["original"]["test_completion"], "passed");
+    }
+    assert_ne!(law("todo.duplicate")["sites"], law("todo.toggle")["sites"]);
+    let failed = reports(law("todo.failed_baseline"));
+    assert_eq!(failed["verdict"], "baseline_failed");
+    assert!(failed["mutants"].as_array().unwrap().is_empty());
+    assert_eq!(law("todo.unchanged")["status"], "no_candidates");
+    assert!(
+        output_dir
+            .join("target-1/instrumented-build/stdout.jsonl")
+            .is_file()
+    );
+    assert!(!output_dir.join("target-2").exists());
 }

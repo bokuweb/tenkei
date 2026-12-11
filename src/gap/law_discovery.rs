@@ -15,7 +15,7 @@ use syn::{
 use tenkei::registry::{Law, Registry};
 
 use super::{
-    Options,
+    Resolution,
     cfg::{TargetCfg, TargetKind},
     law_baseline::{Binding, RegisteredLaw},
     ownership::{ModuleChild, TestTarget, WorkspaceInputs, module_child},
@@ -85,9 +85,9 @@ impl Parse for Registration {
 
 pub(super) fn discover(
     workspace: &mut WorkspaceInputs,
-    options: &Options,
+    resolution: &Resolution<'_>,
 ) -> Result<Vec<RegisteredLaw>, Failure> {
-    let package = options.package.as_deref();
+    let package = resolution.package;
     if let Some(package) = package
         && !workspace.has_package(package)
     {
@@ -104,7 +104,8 @@ pub(super) fn discover(
             .target
             .as_deref()
             .map_or(TargetKind::TestLibrary, TargetKind::IntegrationTest);
-        let Some(cfg) = TargetCfg::load(&target.package, kind, target.requires_features, options)?
+        let Some(cfg) =
+            TargetCfg::load(&target.package, kind, target.requires_features, resolution)?
         else {
             continue;
         };

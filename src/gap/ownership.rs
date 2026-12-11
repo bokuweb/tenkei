@@ -10,7 +10,7 @@ mod active_syntax;
 mod modules;
 mod references;
 
-use super::{Mutant, Options, Span};
+use super::{Mutant, Resolution, Span};
 
 type Failure = Box<dyn Error>;
 
@@ -54,7 +54,18 @@ impl Ownership {
         self.0.values().any(|scope| !scope.symbols.is_empty())
     }
 
-    pub(super) fn resolve(&self, options: &Options) -> Result<ResolvedOwnership, Failure> {
+    pub(super) fn resolve(
+        &self,
+        resolution: &Resolution<'_>,
+    ) -> Result<ResolvedOwnership, Failure> {
+        self.resolve_with_cfg(resolution, false)
+    }
+
+    pub(super) fn resolve_with_cfg(
+        &self,
+        resolution: &Resolution<'_>,
+        whole_file_cfg: bool,
+    ) -> Result<ResolvedOwnership, Failure> {
         let mut resolved = ResolvedOwnership {
             files: self
                 .0
@@ -64,8 +75,8 @@ impl Ownership {
                 .collect(),
             sources: BTreeMap::new(),
         };
-        if self.is_scoped() {
-            modules::resolve(self, &mut resolved, options)?;
+        if self.is_scoped() || whole_file_cfg {
+            modules::resolve(self, &mut resolved, resolution, whole_file_cfg)?;
         }
         Ok(resolved)
     }
@@ -165,14 +176,18 @@ impl ResolvedOwnership {
     }
 
     pub(super) fn owns(&self, mutant: &Mutant) -> bool {
-        match self.files.get(&mutant.file) {
+        self.owns_span(&mutant.file, &mutant.span)
+    }
+
+    pub(super) fn owns_span(&self, file: &str, span: &Span) -> bool {
+        match self.files.get(file) {
             Some(Scope::Whole) => true,
-            Some(Scope::Spans(spans)) => spans.iter().any(|span| {
-                contains(&span.bounds, &mutant.span)
-                    && !span
+            Some(Scope::Spans(spans)) => spans.iter().any(|owned| {
+                contains(&owned.bounds, span)
+                    && !owned
                         .inactive
                         .iter()
-                        .any(|inactive| contains(inactive, &mutant.span))
+                        .any(|inactive| contains(inactive, span))
             }),
             None => false,
         }
@@ -219,8 +234,8 @@ pub(super) struct WorkspaceInputs {
 }
 
 impl WorkspaceInputs {
-    pub(super) fn load() -> Result<Self, Failure> {
-        let mut workspace = modules::workspace_inputs()?;
+    pub(super) fn load(directory: Option<&Path>) -> Result<Self, Failure> {
+        let mut workspace = modules::workspace_inputs(directory)?;
         workspace.watch(Path::new("Cargo.toml"))?;
         for optional in ["Cargo.lock", ".cargo/config", ".cargo/config.toml"] {
             let path = Path::new(optional);
@@ -229,6 +244,10 @@ impl WorkspaceInputs {
             }
         }
         Ok(workspace)
+    }
+
+    pub(super) fn root(&self) -> &Path {
+        &self.root
     }
 
     pub(super) fn has_package(&self, package: &str) -> bool {

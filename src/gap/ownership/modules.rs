@@ -13,15 +13,15 @@ use syn::{
 };
 
 use super::{
-    Failure, Ownership, PackageInputs, ResolvedOwnership, SourceSnapshot, Span, TestSource,
-    WorkspaceInputs, active_syntax,
+    Failure, OwnedSpan, Ownership, PackageInputs, ResolvedOwnership, Scope, SourceSnapshot, Span,
+    TestSource, WorkspaceInputs, active_syntax,
     references::{
         Aliases, Import, Namespace, ReceiverMode, Reference, TypeFact, explicit_receiver, imports,
         lifetime_arguments, named_type, references,
     },
 };
 use crate::gap::{
-    Options, Position,
+    Position, Resolution,
     cfg::{TargetCfg, TargetKind},
 };
 
@@ -75,8 +75,12 @@ impl Target {
 }
 
 impl Metadata {
-    fn load() -> Result<Self, Failure> {
-        let output = Command::new("cargo")
+    fn load(directory: Option<&Path>) -> Result<Self, Failure> {
+        let mut command = Command::new("cargo");
+        if let Some(directory) = directory {
+            command.current_dir(directory);
+        }
+        let output = command
             .args(["metadata", "--no-deps", "--format-version", "1"])
             .stdin(Stdio::null())
             .stderr(Stdio::inherit())
@@ -88,8 +92,8 @@ impl Metadata {
     }
 }
 
-pub(super) fn workspace_inputs() -> Result<WorkspaceInputs, Failure> {
-    let metadata = Metadata::load()?;
+pub(super) fn workspace_inputs(directory: Option<&Path>) -> Result<WorkspaceInputs, Failure> {
+    let metadata = Metadata::load(directory)?;
     let packages = metadata
         .packages
         .into_iter()
@@ -140,9 +144,10 @@ pub(super) fn workspace_inputs() -> Result<WorkspaceInputs, Failure> {
 pub(super) fn resolve(
     owners: &Ownership,
     resolved: &mut ResolvedOwnership,
-    options: &Options,
+    resolution: &Resolution<'_>,
+    whole_file_cfg: bool,
 ) -> Result<(), Failure> {
-    let metadata = Metadata::load()?;
+    let metadata = Metadata::load(resolution.directory)?;
     let root = metadata.workspace_root.canonicalize()?;
     let packages: BTreeMap<_, _> = metadata
         .packages
@@ -158,7 +163,7 @@ pub(super) fn resolve(
 
     let mut crates = BTreeMap::new();
     for (file, scope) in &owners.0 {
-        if scope.symbols.is_empty() {
+        if scope.symbols.is_empty() && !(whole_file_cfg && scope.whole_file) {
             continue;
         }
         let selected = resolved.source(&root, file)?.canonical.clone();
@@ -189,7 +194,7 @@ pub(super) fn resolve(
                     package,
                     kind,
                     requires_features: !target.required_features.is_empty(),
-                    options,
+                    resolution,
                     cfg: None,
                     resolved,
                     graph: &mut graph,
@@ -199,6 +204,24 @@ pub(super) fn resolve(
             }
             graph.index_typed_methods();
             crates.insert(key, graph);
+        }
+
+        if whole_file_cfg && scope.whole_file {
+            let mut loaded = false;
+            let spans = crates
+                .values()
+                .filter_map(|graph| {
+                    let bounds = graph.loaded.get(file)?;
+                    loaded = true;
+                    Some(OwnedSpan {
+                        bounds: bounds.as_ref()?.clone(),
+                        inactive: graph.inactive.get(file).cloned().unwrap_or_default(),
+                    })
+                })
+                .collect();
+            if loaded {
+                resolved.files.insert(file.clone(), Scope::Spans(spans));
+            }
         }
 
         for symbol in &scope.symbols {
@@ -288,7 +311,7 @@ struct Loader<'a> {
     package: &'a Package,
     kind: TargetKind<'a>,
     requires_features: bool,
-    options: &'a Options,
+    resolution: &'a Resolution<'a>,
     cfg: Option<TargetCfg>,
     resolved: &'a mut ResolvedOwnership,
     graph: &'a mut Crate,
@@ -332,7 +355,7 @@ impl Loader<'_> {
             &self.package.name,
             self.kind,
             self.requires_features,
-            self.options,
+            self.resolution,
         )
     }
 
@@ -355,6 +378,7 @@ impl Loader<'_> {
             let inactive = active_syntax::prune(&mut ast, cfg)
                 .map_err(|error| format!("evaluate Rust cfg in {file}: {error}"))?;
             let Some(inactive) = inactive else {
+                self.graph.loaded.insert(file.to_owned(), None);
                 self.ancestors.remove(&canonical);
                 return Ok(());
             };
@@ -366,6 +390,9 @@ impl Loader<'_> {
                     .extend(inactive.into_iter().map(source_span));
             }
         }
+        self.graph
+            .loaded
+            .insert(file.to_owned(), Some(source_span(ast.span())));
         self.graph.record(file, name, &[], &ast.items);
         let source_dir = self
             .root
@@ -500,6 +527,7 @@ struct ResolvedType {
 
 #[derive(Default)]
 struct Crate {
+    loaded: BTreeMap<String, Option<Span>>,
     inactive: BTreeMap<String, BTreeSet<Span>>,
     modules: BTreeMap<Name, Vec<Aliases>>,
     members: BTreeMap<(Name, Namespace), Vec<Option<Name>>>,

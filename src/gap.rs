@@ -6,6 +6,7 @@ mod law_discovery;
 mod mutant_cache;
 mod ownership;
 mod rerun;
+mod runtime_laws;
 mod selection;
 
 use std::{
@@ -20,6 +21,7 @@ use std::{
 
 use cache::Cache;
 use ownership::{Ownership, ResolvedOwnership};
+pub(crate) use runtime_laws::{RuntimeLaw, runtime_laws};
 use serde::{Deserialize, Serialize};
 use tenkei::{
     config::Settings,
@@ -137,7 +139,27 @@ struct Options {
     audit_seed: u64,
 }
 
+struct Resolution<'a> {
+    package: Option<&'a str>,
+    features: &'a CargoFeatures,
+    campaign_seed: Option<&'a CampaignSeed>,
+    directory: Option<&'a Path>,
+    target_directory: Option<&'a Path>,
+    probe_timeout: Option<std::time::Duration>,
+}
+
 impl Options {
+    fn resolution(&self) -> Resolution<'_> {
+        Resolution {
+            package: self.package.as_deref(),
+            features: &self.features,
+            campaign_seed: Some(&self.campaign_seed),
+            directory: None,
+            target_directory: None,
+            probe_timeout: None,
+        }
+    }
+
     fn parse(args: &[String]) -> Result<Self, Box<dyn Error>> {
         let mut output = None;
         let mut ownership = Ownership::default();
@@ -795,7 +817,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     if let Some(inputs) = &options.law_baseline {
         return law_baseline::run(&options, inputs);
     }
-    let resolved = options.ownership.resolve(&options)?;
+    let resolved = options.ownership.resolve(&options.resolution())?;
     if options.mutant_cache {
         return mutant_cache::run(&options, &resolved);
     }

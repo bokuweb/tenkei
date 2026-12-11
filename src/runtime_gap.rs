@@ -102,6 +102,33 @@ struct RunReport {
     exit_code: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     capture_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    test_completion: Option<TestCompletion>,
+}
+
+impl RunReport {
+    fn passed(&self) -> bool {
+        self.status == ProcessStatus::Passed
+            && self
+                .test_completion
+                .is_none_or(|result| result == TestCompletion::Passed)
+    }
+
+    fn behavior_failed(&self) -> bool {
+        match self.test_completion {
+            None => self.exit_code == Some(i32::from(RUNTIME_VIOLATION_EXIT_CODE)),
+            Some(TestCompletion::Failed) => self.exit_code == Some(101),
+            Some(_) => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum TestCompletion {
+    Passed,
+    Failed,
+    Unavailable,
 }
 
 #[derive(Default)]
@@ -243,11 +270,80 @@ fn read_evidence(logs: &Path) -> Result<BTreeSet<RoutedLawEvidence>, Box<dyn Err
     Ok(evidence)
 }
 
+fn completed_test(stdout: impl BufRead, test: &str) -> io::Result<TestCompletion> {
+    use TestCompletion::*;
+
+    let named = format!("test {test} ... ");
+    let named_ok = format!("{named}ok");
+    let named_failed = format!("{named}FAILED");
+    let failed_list_entry = format!("    {test}");
+    let mut started = false;
+    let mut named_case = false;
+    let mut case = None;
+    let mut failed_list = false;
+    let mut summary = None;
+    for line in stdout.split(b'\n') {
+        let line = line?;
+        let line = line.strip_suffix(b"\r").unwrap_or(&line);
+        if line == b"running 1 test" {
+            if started {
+                return Ok(Unavailable);
+            }
+            started = true;
+        } else if line.ends_with(named_ok.as_bytes())
+            || line.ends_with(named_failed.as_bytes())
+            || line.starts_with(named.as_bytes())
+        {
+            if !started || named_case || summary.is_some() {
+                return Ok(Unavailable);
+            }
+            named_case = true;
+            if line.ends_with(named_ok.as_bytes()) || line.ends_with(b" ok") {
+                case = Some(Passed);
+            } else if line.ends_with(named_failed.as_bytes()) || line.ends_with(b" FAILED") {
+                case = Some(Failed);
+            }
+        } else if named_case && summary.is_none() && matches!(line, b"ok" | b"FAILED") {
+            // With --nocapture, older libtest output can put the case name
+            // before the callback's output and its terminal status after it.
+            // A standalone status takes precedence over the callback's suffix.
+            case = Some(if line == b"ok" { Passed } else { Failed });
+        } else if line == failed_list_entry.as_bytes() && case == Some(Failed) && summary.is_none()
+        {
+            if failed_list {
+                return Ok(Unavailable);
+            }
+            failed_list = true;
+        }
+        if let Some(result) = line.strip_prefix(b"test result: ") {
+            if !named_case || summary.is_some() {
+                return Ok(Unavailable);
+            }
+            summary = Some(
+                if result.starts_with(b"ok. 1 passed; 0 failed; 0 ignored; 0 measured;") {
+                    Passed
+                } else if result.starts_with(b"FAILED. 0 passed; 1 failed; 0 ignored; 0 measured;")
+                {
+                    Failed
+                } else {
+                    Unavailable
+                },
+            );
+        }
+    }
+    Ok(match (case, summary) {
+        (Some(Passed), Some(Passed)) => Passed,
+        (Some(Failed), Some(Failed)) if failed_list => Failed,
+        _ => Unavailable,
+    })
+}
+
 struct Runner<'a> {
     args: &'a [String],
     output: &'a Path,
     timeout: Duration,
     declared_sites: Option<&'a str>,
+    law: Option<NamedLaw<'a>>,
 }
 
 #[derive(Clone, Copy)]
@@ -266,7 +362,6 @@ fn execute(
     fs::create_dir(&logs)?;
     let mut command = Command::new(test.executable);
     command
-        .args(runner.args)
         .env("RUST_TEST_NOCAPTURE", "1")
         .env(RUNTIME_CAPTURE_ENV, logs.join(CAPTURE))
         .env_remove(ACTIVE_MUTATION_ENV)
@@ -274,6 +369,19 @@ fn execute(
         .stdin(Stdio::null())
         .stdout(File::create(logs.join(STDOUT))?)
         .stderr(File::create(logs.join(STDERR))?);
+    if let Some(law) = runner.law {
+        command.args([
+            "--exact",
+            law.test,
+            "--nocapture",
+            "--format",
+            "pretty",
+            "--color",
+            "never",
+        ]);
+    } else {
+        command.args(runner.args);
+    }
     if let Some(directory) = test.directory {
         command.current_dir(directory);
     }
@@ -296,12 +404,28 @@ fn execute(
         status,
         exit_code,
         capture_error: None,
+        test_completion: runner.law.map(|_| TestCompletion::Unavailable),
     };
-    let read = || {
-        Ok::<_, Box<dyn Error>>(Recorded {
+    let mut read = || {
+        if let Some(law) = runner.law {
+            report.test_completion = Some(completed_test(
+                read_snapshot(&logs.join(STDOUT))?,
+                law.test,
+            )?);
+        }
+        let mut recorded = Recorded {
             traces: read_capture(&logs.join(CAPTURE), active)?,
             evidence: read_evidence(&logs)?,
-        })
+        };
+        if let Some(law) = runner.law {
+            recorded
+                .traces
+                .retain(|key, _| law.matches(&key.law, &key.test));
+            recorded
+                .evidence
+                .retain(|record| law.matches(&record.witness.law, &record.test));
+        }
+        Ok::<_, Box<dyn Error>>(recorded)
     };
     let recorded = if matches!(status, ProcessStatus::Passed | ProcessStatus::Failed) {
         match read() {
@@ -320,7 +444,7 @@ fn execute(
 fn baseline_verdict(baseline: &[Run; 2]) -> Verdict {
     if baseline
         .iter()
-        .any(|run| run.report.status != ProcessStatus::Passed || !run.recorded.evidence.is_empty())
+        .any(|run| !run.report.passed() || !run.recorded.evidence.is_empty())
     {
         Verdict::BaselineFailed
     } else if baseline
@@ -334,7 +458,7 @@ fn baseline_verdict(baseline: &[Run; 2]) -> Verdict {
 }
 
 fn compare_original(original: &Run, clean: &Run) -> Option<OriginalCheckError> {
-    if original.report.status != ProcessStatus::Passed || !original.recorded.evidence.is_empty() {
+    if !original.report.passed() || !original.recorded.evidence.is_empty() {
         return Some(OriginalCheckError::OriginalFailed);
     }
     if original.report.capture_error.is_some() || clean.report.capture_error.is_some() {
@@ -367,14 +491,14 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
         ProcessStatus::Timeout => Verdict::Timeout,
         ProcessStatus::Terminated => Verdict::UnattributedFailure,
         _ if report.run.capture_error.is_some() => Verdict::InvalidCapture,
-        status => {
+        _ => {
             let diagnostic = classify_runtime(
                 &report.site,
                 &baseline[0].recorded.traces,
                 &baseline[1].recorded.traces,
                 &run.recorded.traces,
             );
-            let verdict = if status == ProcessStatus::Passed {
+            let verdict = if report.run.passed() {
                 if diagnostic
                     .routes
                     .iter()
@@ -389,9 +513,7 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
                     return report;
                 }
                 Verdict::Survived
-            } else if report.run.exit_code == Some(i32::from(RUNTIME_VIOLATION_EXIT_CODE))
-                && run.recorded.evidence.len() == 1
-            {
+            } else if report.run.behavior_failed() && run.recorded.evidence.len() == 1 {
                 report.evidence = run
                     .recorded
                     .evidence
@@ -431,12 +553,13 @@ pub fn run(args: &[String]) -> Result<u8, Box<dyn Error>> {
         output: &output,
         timeout: options.timeout,
         declared_sites: None,
+        law: None,
     };
     let test = TestCommand {
         executable: Path::new(&options.command[0]),
         directory: None,
     };
-    campaign(&output, None, options.sites, |directory, active| {
+    campaign(&output, None, options.sites, true, |directory, active| {
         execute(&runner, test, directory, active)
     })
 }
@@ -448,14 +571,31 @@ pub(crate) struct CargoRun<'a> {
     pub relative_directory: &'a Path,
     pub args: &'a [String],
     pub sites: &'a [String],
+    pub declared_sites: Option<&'a [String]>,
     pub timeout: Option<Duration>,
+    pub law: Option<NamedLaw<'a>>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct NamedLaw<'a> {
+    pub id: &'a str,
+    pub test: &'a str,
+}
+
+impl NamedLaw<'_> {
+    fn matches(self, law: &str, test: &str) -> bool {
+        self.id == law && self.test == test
+    }
 }
 
 pub(crate) fn run_cargo(
     config: CargoRun<'_>,
     mut prepare: impl FnMut() -> Result<tempfile::TempDir, Box<dyn Error>>,
 ) -> Result<u8, Box<dyn Error>> {
-    let declared_sites = config.sites.join("\n");
+    if config.law.is_some() && !config.args.is_empty() {
+        return Err("named Cargo law tests do not accept adapter arguments".into());
+    }
+    let declared_sites = config.declared_sites.unwrap_or(config.sites).join("\n");
     let runner = Runner {
         args: config.args,
         output: config.output,
@@ -463,6 +603,7 @@ pub(crate) fn run_cargo(
             .timeout
             .unwrap_or(Duration::from_millis(DEFAULT_TIMEOUT_MS)),
         declared_sites: Some(&declared_sites),
+        law: config.law,
     };
     let mut run_in_checkout = |executable, directory, active| {
         let checkout = prepare()?;
@@ -478,6 +619,7 @@ pub(crate) fn run_cargo(
         config.output,
         Some(original),
         config.sites.iter().map(String::as_str),
+        config.law.is_none(),
         |directory, active| run_in_checkout(config.instrumented, directory, active),
     )
 }
@@ -486,6 +628,7 @@ fn campaign<'a>(
     output: &Path,
     original: Option<Run>,
     sites: impl IntoIterator<Item = &'a str>,
+    print_report: bool,
     mut run: impl FnMut(String, Option<&'a str>) -> Result<Run, Box<dyn Error>>,
 ) -> Result<u8, Box<dyn Error>> {
     let baseline = [
@@ -527,7 +670,9 @@ fn campaign<'a>(
         .create_new(true)
         .open(output.join("report.json"))?;
     writeln!(saved, "{encoded}")?;
-    println!("{encoded}");
+    if print_report {
+        println!("{encoded}");
+    }
     Ok(verdict.exit())
 }
 
@@ -536,7 +681,11 @@ mod tests {
     use std::env;
 
     use serde_json::{Value, json};
-    use tenkei::{evidence::ObservationEvidence, mutation::MutationSwitch, registry::HistoryRoute};
+    use tenkei::{
+        evidence::{EvidenceKind, LawEvidence, ObservationEvidence},
+        mutation::MutationSwitch,
+        registry::HistoryRoute,
+    };
 
     use super::*;
 
@@ -597,7 +746,9 @@ mod tests {
                     relative_directory: Path::new("member"),
                     args: &args,
                     sites: &["comparison".into(), "downstream".into()],
+                    declared_sites: None,
                     timeout: None,
+                    law: None,
                 },
                 || {
                     let checkout = tempfile::tempdir_in(scratch.path())?;
@@ -629,6 +780,166 @@ mod tests {
                 assert_eq!(report["original_check_error"], "different_observations");
                 assert!(!output.join("mutant-1").exists());
             }
+        }
+    }
+
+    const NAMED_TEST: &str = "runtime_gap::tests::named_capture_fixture";
+
+    #[test]
+    fn named_capture_fixture() {
+        let Ok(mode) = fs::read_to_string("named-fixture.txt") else {
+            return;
+        };
+        File::create_new("write-from-named-run").expect("this execution gets a fresh directory");
+        assert_eq!(
+            env::var(RUNTIME_SITES_ENV).unwrap(),
+            "comparison\nunscheduled"
+        );
+        if mode == "bad-capture" {
+            fs::write(env::var_os(RUNTIME_CAPTURE_ENV).unwrap(), b"{}\n").unwrap();
+            return;
+        }
+        let mut switch = MutationSwitch::from_environment().unwrap();
+        let value = switch.choose("comparison", true, false);
+        let route = HistoryRoute::Constructed {
+            name: "fixed".into(),
+        };
+        let key = ObservationRoute {
+            law: if !value && mode == "wrong-trace" {
+                "other"
+            } else {
+                "named"
+            }
+            .into(),
+            test: NAMED_TEST.into(),
+            route: route.clone(),
+        };
+        switch
+            .evidence(ObservationEvidence::new(key, &[json!(value)]).unwrap())
+            .append_to_capture()
+            .unwrap();
+        print!("fixture output without a newline ");
+        if !value {
+            eprintln!(
+                "{}",
+                RoutedLawEvidence {
+                    test: if mode == "wrong-test" {
+                        "other"
+                    } else {
+                        NAMED_TEST
+                    }
+                    .into(),
+                    route,
+                    kind: EvidenceKind::Behavior,
+                    witness: LawEvidence {
+                        law: if mode == "wrong-law" {
+                            "other"
+                        } else {
+                            "named"
+                        }
+                        .into(),
+                        checkpoint: "result".into(),
+                        path: "value".into(),
+                    },
+                }
+            );
+            panic!("changed runtime observation");
+        }
+    }
+
+    #[test]
+    fn cargo_named_tests_require_exact_completion_and_selected_evidence() {
+        let scratch = tempfile::tempdir().unwrap();
+        let binary = env::current_exe().unwrap();
+        for (mode, test, exit, verdict) in [
+            ("attributed", NAMED_TEST, 0, "passed"),
+            ("wrong-law", NAMED_TEST, 2, "unattributed_failure"),
+            ("wrong-test", NAMED_TEST, 2, "unattributed_failure"),
+            ("wrong-trace", NAMED_TEST, 2, "unattributed_failure"),
+            ("bad-capture", NAMED_TEST, 4, "baseline_failed"),
+            (
+                "missing",
+                "runtime_gap::tests::absent_fixture",
+                4,
+                "baseline_failed",
+            ),
+        ] {
+            let output = scratch.path().join(mode);
+            fs::create_dir(&output).unwrap();
+            let code = run_cargo(
+                CargoRun {
+                    output: &output,
+                    original: &binary,
+                    instrumented: &binary,
+                    relative_directory: Path::new(""),
+                    args: &[],
+                    sites: &["comparison".into()],
+                    declared_sites: Some(&["comparison".into(), "unscheduled".into()]),
+                    timeout: None,
+                    law: Some(NamedLaw { id: "named", test }),
+                },
+                || {
+                    let checkout = tempfile::tempdir_in(scratch.path())?;
+                    fs::write(checkout.path().join("named-fixture.txt"), mode)?;
+                    Ok(checkout)
+                },
+            )
+            .unwrap();
+            let report: Value =
+                serde_json::from_slice(&fs::read(output.join("report.json")).unwrap()).unwrap();
+            assert_eq!(code, exit, "{report}");
+            assert_eq!(report["verdict"], verdict);
+            if exit == 4 {
+                assert_eq!(report["original"]["status"], "passed");
+                if mode == "missing" {
+                    assert_eq!(report["original"]["test_completion"], "unavailable");
+                    assert_eq!(report["original_check_error"], "original_failed");
+                } else {
+                    assert_eq!(report["original"]["test_completion"], "passed");
+                    assert_eq!(report["original_check_error"], "invalid_capture");
+                }
+                assert_eq!(report["mutants"], json!([]));
+            } else {
+                let mutant = &report["mutants"][0];
+                assert_eq!(mutant["run"]["exit_code"], 101);
+                assert_eq!(mutant["run"]["test_completion"], "failed");
+                if exit == 0 {
+                    assert_eq!(mutant["verdict"], "caught");
+                    assert_eq!(mutant["evidence"][0]["witness"]["law"], "named");
+                } else {
+                    assert_eq!(mutant["verdict"], verdict);
+                    assert!(mutant.get("evidence").is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn named_completion_rejects_ignored_cases_and_disagreeing_summaries() {
+        let pass = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;";
+        let failure = "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured;";
+        let ignored = "test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured;";
+        for text in [
+            format!("running 1 test\ntest selected ... ignored\n{ignored}\n"),
+            format!("running 1 test\ntest other ... ok\n{pass}\n"),
+            format!("running 1 test\ntest selected ... ok\n    selected\n{failure}\n"),
+            format!("running 1 test\ntest selected ... FAILED\n    other\n{failure}\n"),
+            format!("running 1 test\ntest selected ... ok\n{pass}\n{pass}\n"),
+            format!("test selected ... ok\nrunning 1 test\n{pass}\n"),
+        ] {
+            assert_eq!(
+                completed_test(text.as_bytes(), "selected").unwrap(),
+                TestCompletion::Unavailable
+            );
+        }
+        for output in ["callback output", "callback says ok"] {
+            let interleaved = format!(
+                "running 1 test\ntest selected ... {output}\nFAILED\nfailures:\n    selected\n{failure}\n"
+            );
+            assert_eq!(
+                completed_test(interleaved.as_bytes(), "selected").unwrap(),
+                TestCompletion::Failed
+            );
         }
     }
 }

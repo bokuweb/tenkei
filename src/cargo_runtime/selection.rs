@@ -7,7 +7,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{authored::source_file, instrument};
+use crate::{authored::source_file, gap::RuntimeLaw, instrument};
 
 #[derive(Default)]
 pub(super) struct Selection {
@@ -85,6 +85,76 @@ pub(super) fn inventory(
         );
     }
     Ok(inventory)
+}
+
+pub(super) struct OwnedSelection {
+    pub(super) selection: Selection,
+    pub(super) per_law: Vec<Vec<String>>,
+}
+
+pub(super) fn owned(
+    checkout: &Path,
+    compiled: &BTreeSet<PathBuf>,
+    workspace_prefix: &Path,
+    laws: &[&RuntimeLaw],
+) -> Result<OwnedSelection, Box<dyn Error>> {
+    let owned_files: BTreeMap<_, _> = laws
+        .iter()
+        .flat_map(|law| law.files())
+        .map(|file| (Path::new(file), file))
+        .collect();
+    let mut selection = Selection::default();
+    let mut per_law = vec![Vec::new(); laws.len()];
+    for file in compiled {
+        let Some(&relative) = file
+            .strip_prefix(workspace_prefix)
+            .ok()
+            .and_then(|relative| owned_files.get(relative))
+        else {
+            continue;
+        };
+        let source = read_source(checkout, file)?;
+        let mut plan = Vec::new();
+        for candidate in discover(file, &source)? {
+            let matching: Vec<_> = laws
+                .iter()
+                .enumerate()
+                .filter(|(_, law)| {
+                    law.owns(
+                        relative,
+                        &source,
+                        candidate.line,
+                        candidate.column,
+                        candidate.operator.len(),
+                    )
+                })
+                .map(|(index, _)| index)
+                .collect();
+            if matching.is_empty() {
+                continue;
+            }
+            let site = format!("{}:{}:{}", file.display(), candidate.line, candidate.column);
+            for index in matching {
+                per_law[index].push(site.clone());
+            }
+            plan.push(instrument::Selection {
+                line: candidate.line,
+                column: candidate.column,
+                site: site.clone(),
+            });
+            selection.sites.push(Site {
+                file: file.clone(),
+                line: candidate.line,
+                column: candidate.column,
+                operator: candidate.operator,
+                site,
+            });
+        }
+        if !plan.is_empty() {
+            selection.render_file(file.clone(), &source, &plan)?;
+        }
+    }
+    Ok(OwnedSelection { selection, per_law })
 }
 
 fn compiled_path(sources: &BTreeSet<PathBuf>, file: &Path) -> Result<PathBuf, Box<dyn Error>> {

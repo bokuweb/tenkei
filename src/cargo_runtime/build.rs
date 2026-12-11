@@ -25,13 +25,15 @@ struct BuildFailed {
     stdout: PathBuf,
     stderr: PathBuf,
     workspace: PathBuf,
+    operation: &'static str,
 }
 
 impl fmt::Display for BuildFailed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "cargo build failed (exit status 101); see {} and {}",
+            "{} failed (exit status 101); see {} and {}",
+            self.operation,
             self.stdout.display(),
             self.stderr.display(),
         )
@@ -61,20 +63,29 @@ pub(super) fn rejections(
 pub(super) enum Kind<'a> {
     Bin(&'a str),
     Example(&'a str),
+    LibTest,
+    IntegrationTest(&'a str),
 }
 
 impl<'a> Kind<'a> {
-    fn name(&self) -> &'a str {
+    pub(super) fn name(&self) -> Option<&'a str> {
         match self {
-            Self::Bin(name) | Self::Example(name) => name,
+            Self::Bin(name) | Self::Example(name) | Self::IntegrationTest(name) => Some(name),
+            Self::LibTest => None,
         }
     }
 
-    fn cargo_kind(&self) -> &'static str {
+    pub(super) fn cargo_kind(&self) -> &'static str {
         match self {
             Self::Bin(_) => "bin",
             Self::Example(_) => "example",
+            Self::LibTest => "lib",
+            Self::IntegrationTest(_) => "test",
         }
+    }
+
+    fn is_test(&self) -> bool {
+        matches!(self, Self::LibTest | Self::IntegrationTest(_))
     }
 }
 
@@ -89,6 +100,7 @@ pub(super) struct Target<'a> {
 pub(super) struct Built {
     pub(super) executable: PathBuf,
     pub(super) sources: BTreeSet<PathBuf>,
+    pub(super) package_directory: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -114,12 +126,35 @@ struct CargoTarget {
     src_path: PathBuf,
 }
 
+impl CargoTarget {
+    fn is_library(&self) -> bool {
+        self.kind.iter().any(|kind| {
+            matches!(
+                kind.as_str(),
+                "lib" | "rlib" | "dylib" | "staticlib" | "cdylib" | "proc-macro"
+            )
+        })
+    }
+}
+
 #[derive(Deserialize)]
 struct Artifact {
     package_id: String,
     manifest_path: PathBuf,
     target: CargoTarget,
     executable: Option<PathBuf>,
+    profile: Profile,
+    filenames: Vec<PathBuf>,
+}
+
+#[derive(Deserialize)]
+struct Profile {
+    test: bool,
+}
+
+struct Artifacts {
+    executable: PathBuf,
+    library_dep_info: BTreeSet<PathBuf>,
 }
 
 pub(super) fn build(
@@ -163,11 +198,11 @@ pub(super) fn build(
     let workspace = metadata.workspace_root.canonicalize()?;
     inside(&checkout, &workspace, "Cargo workspace")?;
     let package = select_package(&metadata, target.package)?;
-    inside(
-        &checkout,
-        &package.manifest_path.canonicalize()?,
-        "Cargo package manifest",
-    )?;
+    let package_manifest = package.manifest_path.canonicalize()?;
+    let package_directory = inside(&checkout, &package_manifest, "Cargo package manifest")?
+        .parent()
+        .ok_or("Cargo package manifest has no parent directory")?
+        .to_path_buf();
     let selected = select_target(package, &target.kind)?;
     let root_source = inside(
         &checkout,
@@ -177,19 +212,24 @@ pub(super) fn build(
     .to_path_buf();
 
     let mut cargo = Command::new("cargo");
+    let operation = if target.kind.is_test() {
+        cargo.args(["test", "--no-run"]);
+        "cargo test --no-run"
+    } else {
+        cargo.arg("build");
+        "cargo build"
+    };
     cargo
         .current_dir(&manifest_dir)
-        .args([
-            "build",
-            "--locked",
-            "--message-format=json",
-            "--manifest-path",
-        ])
+        .args(["--locked", "--message-format=json", "--manifest-path"])
         .arg(&manifest)
         .arg("--package")
         .arg(&package.id)
-        .arg(format!("--{}", target.kind.cargo_kind()))
-        .arg(target.kind.name())
+        .arg(format!("--{}", target.kind.cargo_kind()));
+    if let Some(name) = target.kind.name() {
+        cargo.arg(name);
+    }
+    cargo
         .arg("--target-dir")
         .arg(&target_dir)
         .env("CARGO_BUILD_BUILD_DIR", target_dir.join("intermediate"))
@@ -208,19 +248,33 @@ pub(super) fn build(
     let stdout = log_dir.join("stdout.jsonl");
     run_logged(
         &mut cargo,
-        Stage::Build(&workspace),
+        Stage::Build {
+            workspace: &workspace,
+            operation,
+        },
         &stdout,
         &log_dir.join("stderr.log"),
         timeout,
     )?;
 
-    let recorded = executable(BufReader::new(File::open(stdout)?), package, selected)?;
-    let executable = recorded.canonicalize()?;
+    let artifacts = artifacts(
+        BufReader::new(File::open(stdout)?),
+        package,
+        selected,
+        &target.kind,
+    )?;
+    let executable = artifacts.executable.canonicalize()?;
     inside(&target_dir, &executable, "Cargo executable")?;
     if !executable.is_file() {
         return Err("Cargo executable artifact is not a regular file".into());
     }
-    let sources = source_files(&recorded, &checkout, &target_dir)?;
+    let source_base = if target.kind.is_test() {
+        &workspace
+    } else {
+        &checkout
+    };
+    let executable_dep_info = artifacts.executable.with_extension("d");
+    let mut sources = source_files(&executable_dep_info, source_base, &checkout, &target_dir)?;
     if !sources.contains(&root_source) {
         return Err(format!(
             "Cargo dep-info does not include the selected target source {}",
@@ -228,9 +282,13 @@ pub(super) fn build(
         )
         .into());
     }
+    for dep_info in artifacts.library_dep_info {
+        sources.extend(source_files(&dep_info, &workspace, &checkout, &target_dir)?);
+    }
     Ok(Built {
         executable,
         sources,
+        package_directory,
     })
 }
 
@@ -252,15 +310,18 @@ fn select_package<'a>(metadata: &'a Metadata, name: &str) -> Result<&'a Package,
 }
 
 fn select_target<'a>(package: &'a Package, kind: &Kind<'_>) -> Result<&'a CargoTarget, Failure> {
-    let mut matching = package.targets.iter().filter(|target| {
-        target.name == kind.name() && target.kind.iter().any(|value| value == kind.cargo_kind())
+    let mut matching = package.targets.iter().filter(|target| match kind.name() {
+        Some(name) => target.name == name && target.kind.iter().any(|v| v == kind.cargo_kind()),
+        None => target.is_library(),
     });
     match (matching.next(), matching.next()) {
-        (Some(target), None) if target.crate_types.iter().any(|value| value == "bin") => Ok(target),
+        (Some(target), None) if kind.is_test() || target.crate_types.iter().any(|v| v == "bin") => {
+            Ok(target)
+        }
         _ => Err(format!(
             "expected one executable Cargo {} target {:?} in package {:?}",
             kind.cargo_kind(),
-            kind.name(),
+            kind.name().unwrap_or("lib"),
             package.name
         )
         .into()),
@@ -269,7 +330,10 @@ fn select_target<'a>(package: &'a Package, kind: &Kind<'_>) -> Result<&'a CargoT
 
 enum Stage<'a> {
     Metadata,
-    Build(&'a Path),
+    Build {
+        workspace: &'a Path,
+        operation: &'static str,
+    },
 }
 
 fn run_logged(
@@ -281,7 +345,7 @@ fn run_logged(
 ) -> Result<(), Failure> {
     let description = match stage {
         Stage::Metadata => "cargo metadata",
-        Stage::Build(_) => "cargo build",
+        Stage::Build { operation, .. } => operation,
     };
     command
         .stdin(Stdio::null())
@@ -290,13 +354,17 @@ fn run_logged(
     match process::run(command, timeout) {
         Ok(Completion::Exited(status)) if status.success() => Ok(()),
         Ok(Completion::Exited(status)) => {
-            if let Stage::Build(workspace) = stage
+            if let Stage::Build {
+                workspace,
+                operation,
+            } = stage
                 && status.code() == Some(101)
             {
                 return Err(Box::new(BuildFailed {
                     stdout: stdout.to_path_buf(),
                     stderr: stderr.to_path_buf(),
                     workspace: workspace.to_path_buf(),
+                    operation,
                 }));
             }
             Err(format!(
@@ -316,12 +384,14 @@ fn run_logged(
     }
 }
 
-fn executable(
+fn artifacts(
     output: impl BufRead,
     package: &Package,
     target: &CargoTarget,
-) -> Result<PathBuf, Failure> {
+    kind: &Kind<'_>,
+) -> Result<Artifacts, Failure> {
     let mut paths = BTreeSet::new();
+    let mut library_dep_info = BTreeSet::new();
     for line in output.split(b'\n') {
         let line = line?;
         // A proc macro or compiler wrapper may write user output between Cargo messages.
@@ -329,17 +399,28 @@ fn executable(
             && message["reason"] == "compiler-artifact"
         {
             let artifact: Artifact = serde_json::from_value(message)?;
-            if artifact.package_id == package.id
-                && artifact.manifest_path == package.manifest_path
-                && artifact.target == *target
-                && let Some(path) = artifact.executable
+            if artifact.package_id != package.id || artifact.manifest_path != package.manifest_path
             {
-                paths.insert(path);
+                continue;
+            }
+            if artifact.target == *target && artifact.profile.test == kind.is_test() {
+                if let Some(path) = artifact.executable {
+                    paths.insert(path);
+                }
+            } else if matches!(kind, Kind::IntegrationTest(_))
+                && !artifact.profile.test
+                && artifact.target.is_library()
+                && package.targets.contains(&artifact.target)
+            {
+                library_dep_info.insert(library_dep_file(&artifact)?);
             }
         }
     }
     if paths.len() == 1 {
-        return Ok(paths.pop_first().expect("one executable was found"));
+        return Ok(Artifacts {
+            executable: paths.pop_first().expect("one executable was found"),
+            library_dep_info,
+        });
     }
     Err(format!(
         "expected one executable compiler artifact for {} in package {}, found {}",
@@ -350,20 +431,58 @@ fn executable(
     .into())
 }
 
+fn library_dep_file(artifact: &Artifact) -> Result<PathBuf, Failure> {
+    let name = artifact.target.name.replace('-', "_");
+    let has_crate_name = |stem: &str| {
+        stem == name
+            || stem
+                .strip_prefix(&name)
+                .is_some_and(|rest| rest.starts_with('-'))
+    };
+    let mut candidates = BTreeSet::new();
+    for filename in &artifact.filenames {
+        let Some(stem) = filename.file_stem().and_then(|stem| stem.to_str()) else {
+            continue;
+        };
+        let crate_stem = stem
+            .strip_prefix("lib")
+            .filter(|stem| has_crate_name(stem))
+            .unwrap_or(stem);
+        if has_crate_name(crate_stem) {
+            candidates.insert(filename.with_file_name(format!("{crate_stem}.d")));
+        }
+    }
+    if candidates.len() == 1 {
+        return Ok(candidates
+            .pop_first()
+            .expect("one library dep-info was found"));
+    }
+    Err(format!(
+        "expected one dep-info location for Cargo library artifact {}, found {}",
+        artifact.target.name,
+        candidates.len()
+    )
+    .into())
+}
+
 fn source_files(
-    executable: &Path,
+    dep_info: &Path,
+    source_base: &Path,
     checkout: &Path,
     target_dir: &Path,
 ) -> Result<BTreeSet<PathBuf>, Failure> {
-    let dep_info = executable.with_extension("d");
-    let text = fs::read_to_string(&dep_info)
+    let canonical_dep_info = dep_info
+        .canonicalize()
+        .map_err(|error| format!("resolve Cargo dep-info {}: {error}", dep_info.display()))?;
+    inside(target_dir, &canonical_dep_info, "Cargo dep-info")?;
+    let text = fs::read_to_string(&canonical_dep_info)
         .map_err(|error| format!("read Cargo dep-info {}: {error}", dep_info.display()))?;
     let mut sources = BTreeSet::new();
     for path in dependencies(&text)? {
         if path.extension().is_none_or(|extension| extension != "rs") {
             continue;
         }
-        let path = checkout.join(path);
+        let path = source_base.join(path);
         // Cargo retains absolute paths for dependencies outside the supplied base.
         if !path.starts_with(checkout) || path.starts_with(target_dir) {
             continue;
@@ -451,5 +570,113 @@ mod tests {
             ["main.rs", "child: module.rs", "other.rs"].map(PathBuf::from)
         );
         assert!(dependencies("bad dep-info").is_err());
+    }
+
+    #[test]
+    fn cargo_profiles_keep_the_selected_harness_and_its_package_sources() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("nested workspace");
+        for dir in ["app/src", "app/tests", "helper/src", "helper/tests"] {
+            fs::create_dir_all(workspace.join(dir)).unwrap();
+        }
+        for (path, content) in [
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"app\", \"helper\"]\nresolver = \"3\"\n",
+            ),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
+                [dependencies]\nhelper = { path = \"../helper\" }\n",
+            ),
+            (
+                "helper/Cargo.toml",
+                "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            (
+                "app/src/lib.rs",
+                "mod production; pub use production::value;\n\
+                #[cfg(test)] mod unit_only;",
+            ),
+            (
+                "app/src/production.rs",
+                "pub fn value() -> u32 { helper::value() }",
+            ),
+            (
+                "app/src/unit_only.rs",
+                "#[test] fn only_unit() { assert_eq!(crate::value(), 7); }",
+            ),
+            (
+                "app/tests/check.rs",
+                "#[test] fn only_integration() { assert_eq!(app::value(), 7); }",
+            ),
+            ("helper/src/lib.rs", "pub fn value() -> u32 { 7 }"),
+            ("helper/tests/check.rs", "#[test] fn wrong_package() {}"),
+        ] {
+            fs::write(workspace.join(path), content).unwrap();
+        }
+        let lock = Command::new("cargo")
+            .current_dir(&workspace)
+            .args(["generate-lockfile", "--offline"])
+            .output()
+            .unwrap();
+        assert!(lock.status.success(), "{:?}", lock);
+
+        for (kind, name, expected) in [
+            (
+                Kind::LibTest,
+                "unit_only::only_unit",
+                vec![
+                    "app/src/lib.rs",
+                    "app/src/production.rs",
+                    "app/src/unit_only.rs",
+                ],
+            ),
+            (
+                Kind::IntegrationTest("check"),
+                "only_integration",
+                vec![
+                    "app/src/lib.rs",
+                    "app/src/production.rs",
+                    "app/tests/check.rs",
+                ],
+            ),
+        ] {
+            let logs = tempfile::tempdir_in(temp.path()).unwrap();
+            let target = Target {
+                package: "app",
+                kind,
+                features: &[],
+                all_features: false,
+                no_default_features: false,
+            };
+            let built = build(
+                &target,
+                temp.path(),
+                &workspace.join("app"),
+                &temp.path().join("target"),
+                logs.path(),
+                Some(Duration::from_secs(30)),
+            )
+            .unwrap();
+            assert_eq!(built.package_directory, Path::new("nested workspace/app"));
+            assert_eq!(
+                built.sources,
+                expected
+                    .into_iter()
+                    .map(|source| Path::new("nested workspace").join(source))
+                    .collect()
+            );
+            let result = Command::new(&built.executable)
+                .args(["--exact", name])
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success()
+                    && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+                "{:?}",
+                result,
+            );
+        }
     }
 }

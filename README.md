@@ -534,6 +534,20 @@ target/debug/tenkei cargo-runtime-gap --package tenkei --example todo \
 
 アダプターは `MutationSwitch::from_environment` で選ばれた箇所を取得し、前節と同じ形式で観測と違反を記録します。実行ファイルは現在のホストで直接実行できる Cargo ターゲットを指定します。各アダプターの作業ディレクトリは、その実行用のスナップショット内にある `Cargo.toml` のディレクトリです。スナップショット外の実行状態や外部データベースはアダプター側で初期化します。
 
+### 登録済みの法則から変異検査を実行する
+
+`cargo-runtime-gap --discover-laws` は Cargo のライブラリ単体テストと統合テストから `tenkei::oracle_test!` の宣言を検出します。`owns` に登録したファイルや関数を解決し、そのテストの Cargo ビルドに含まれたソース上の比較式を対象にします。同じ Cargo テストターゲットの法則は、計測済みの実行ファイルを共有します。変異ごとに、その箇所を担当する法則のテストを名前で指定して実行します。
+
+```sh
+cargo build --locked --bin tenkei
+target/debug/tenkei cargo-runtime-gap --package tenkei --discover-laws \
+  --law todo.lifecycle --output target/todo-law-gap
+```
+
+`--law` を省くと、指定パッケージの登録済み法則を対象にします。テストは `MutationSwitch::from_environment` を使い、観測と違反の証跡には宣言した法則 ID とモジュールを含むテスト名を指定します。仕様違反を検出したテストは、証跡を出力して通常どおり失敗させます。 [Todo の法則テスト](tests/todo_laws.rs) · [libtest の完全一致フィルター](https://doc.rust-lang.org/rustc/tests/index.html#--exact)
+
+`laws.json` に法則ごとの候補、実行した箇所、結果レポートの場所が残ります。`no_candidates` は実行可能な比較変異が見つからなかった法則です。元のテストが失敗した場合、その法則は `baseline_failed` となり、対象ターゲットの他の法則は引き続き検査されます。ライブラリの単体テストでは、本番向けの条件で所有候補に含まれる比較式が `cfg(test)` のために実行されず、`unreached` になる場合があります。
+
 ### Rust の法則とモデルを静的に検査する
 
 ```sh

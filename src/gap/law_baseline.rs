@@ -47,7 +47,7 @@ pub(super) struct Binding {
 }
 
 impl Binding {
-    fn valid_names(&self) -> bool {
+    pub(super) fn valid_names(&self) -> bool {
         let cargo_name = |name: &str| {
             name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
                 && name
@@ -135,7 +135,7 @@ fn plans(
     let mut laws = match inputs {
         Inputs::Explicit { manifest, bindings } => explicit_laws(manifest, bindings)?,
         Inputs::Discovered { id, file, test } => {
-            let mut laws = super::law_discovery::discover(workspace, options)?;
+            let mut laws = super::law_discovery::discover(workspace, &options.resolution())?;
             laws.retain(|law| {
                 id.as_ref().is_none_or(|id| &law.binding.law == id)
                     && file
@@ -185,7 +185,7 @@ fn plans(
                 ownership.insert_selector(selector)?;
             }
             workspace.include_test(&binding.package, binding.target.as_deref())?;
-            let resolved = ownership.resolve(options)?;
+            let resolved = ownership.resolve(&options.resolution())?;
             workspace.include_ownership(&resolved)?;
             let discovered = discover(options, &resolved)?;
             workspace.ensure_current()?;
@@ -451,7 +451,7 @@ struct ResultReport {
 }
 
 pub(super) fn run(options: &Options, inputs: &Inputs) -> Result<i32, Failure> {
-    let mut workspace = WorkspaceInputs::load()?;
+    let mut workspace = WorkspaceInputs::load(None)?;
     let plans = plans(options, inputs, &mut workspace)?;
     fs::create_dir(&options.output).map_err(|error| {
         format!(
