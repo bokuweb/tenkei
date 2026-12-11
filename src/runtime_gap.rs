@@ -142,7 +142,7 @@ enum TestCompletion {
 struct Recorded {
     traces: BTreeMap<ObservationRoute, RuntimeEvidence>,
     evidence: BTreeSet<RoutedLawEvidence>,
-    call_cut: Option<CallCut>,
+    call_cut: Option<ProcessCallCut>,
     progress_cut: Option<ProgressCut>,
 }
 
@@ -200,6 +200,8 @@ struct MutantReport {
     work_evidence: Vec<RuntimeRouteDiagnostic>,
     #[serde(skip_serializing_if = "Option::is_none")]
     call_cut: Option<CallCut>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    clocked_call_cut: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     progress_cut: Option<ProgressCut>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -524,7 +526,7 @@ fn execute(
                         && is_pending(&receipt.cut.key, &receipt.cut.active_site)
                         && validates_call_cut(&receipt.cut, &plans.calls)
                     {
-                        recorded.call_cut = Some(receipt.cut);
+                        recorded.call_cut = Some(receipt);
                     }
                 }
                 Some(code) if code == i32::from(PROGRESS_CUT_EXIT_CODE) => {
@@ -603,6 +605,7 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
         evidence: Vec::new(),
         work_evidence: Vec::new(),
         call_cut: None,
+        clocked_call_cut: false,
         progress_cut: None,
         aggregate_cut: None,
     };
@@ -610,9 +613,14 @@ fn examine(site: String, run: Run, baseline: &[Run; 2]) -> MutantReport {
         ProcessStatus::Timeout => Verdict::Timeout,
         ProcessStatus::Terminated => Verdict::UnattributedFailure,
         _ if report.run.capture_error.is_some() => Verdict::InvalidCapture,
-        _ if run.recorded.call_cut.is_some() => {
-            report.call_cut = run.recorded.call_cut;
-            Verdict::Caught
+        _ if let Some(receipt) = run.recorded.call_cut => {
+            if receipt.clocked {
+                report.clocked_call_cut = true;
+                Verdict::Survived
+            } else {
+                report.call_cut = Some(receipt.cut);
+                Verdict::Caught
+            }
         }
         _ if run.recorded.progress_cut.is_some() => {
             report.progress_cut = run.recorded.progress_cut;
@@ -976,7 +984,11 @@ impl PreparedCargo {
         )?;
         self.launched.insert(site.to_owned());
         let counted_work = if terminal_capture(&active.report)
-            || active.recorded.call_cut.is_some()
+            || active
+                .recorded
+                .call_cut
+                .as_ref()
+                .is_some_and(|receipt| !receipt.clocked)
             || active.recorded.progress_cut.is_some()
         {
             runtime_route_work(
@@ -1067,6 +1079,7 @@ impl MeasuredMutant {
         self.report.evidence.clear();
         self.report.work_evidence.clear();
         self.report.call_cut = None;
+        self.report.clocked_call_cut = false;
         self.report.progress_cut = None;
     }
 
@@ -1458,6 +1471,7 @@ mod tests {
                 std::process::id()
             },
             cut,
+            clocked: matches!(mode.as_str(), "clocked" | "wrong-process"),
         };
         match mode.as_str() {
             "malformed" => receipt.write_all(b"{}\n").unwrap(),
@@ -1478,6 +1492,7 @@ mod tests {
         let binary = env::current_exe().unwrap();
         for (mode, exit, verdict) in [
             ("actual", 0, "caught"),
+            ("clocked", 1, "survived"),
             ("absent", 2, "unattributed_failure"),
             ("wrong-route", 2, "unattributed_failure"),
             ("wrong-process", 2, "unattributed_failure"),
@@ -1530,6 +1545,10 @@ mod tests {
             } else {
                 assert!(mutant.get("call_cut").is_none());
             }
+            assert_eq!(
+                mutant.get("clocked_call_cut"),
+                (mode == "clocked").then_some(&Value::Bool(true)),
+            );
         }
     }
 

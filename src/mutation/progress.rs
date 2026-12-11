@@ -117,8 +117,10 @@ mod tests {
     #[test]
     fn eligibility_does_not_require_matching_call_counts_or_a_clock_free_route() {
         let key = route("stable");
-        let clean_once = clean(&key, true, 1);
-        let clean_twice = clean(&key, true, 2);
+        let mut clean_once = clean(&key, true, 1);
+        let mut clean_twice = clean(&key, true, 2);
+        clean_once.clocked = true;
+        clean_twice.clocked = true;
         let mut first = BTreeMap::from([(key.clone(), clean_once)]);
         let repeat = BTreeMap::from([(key.clone(), clean_twice)]);
         assert_eq!(

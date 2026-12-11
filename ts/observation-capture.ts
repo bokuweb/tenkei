@@ -5,6 +5,8 @@ import { isMainThread } from "node:worker_threads";
 import type { Json } from "./index.ts";
 import { createMutationSwitch, RUNTIME_CALL_CUT_EXIT_CODE, RuntimeCallCut } from "./mutation.ts";
 import type { MutationBindings, RuntimeCallBudget, RuntimeWorkPolicy } from "./mutation.ts";
+import { withNodeClockTracking } from "./node-clock.ts";
+import type { NodeClockState } from "./node-clock.ts";
 import { trackNodeProgress } from "./node-progress.ts";
 import { encodeObservationEvidence } from "./observation.ts";
 import type { ObservationBindings, ObservationRoute } from "./observation.ts";
@@ -21,13 +23,29 @@ export function captureObservations(
   appendFileSync(destination, record + "\n", "utf8");
 }
 
-export function createRuntimeMutationSwitch(bindings: MutationBindings) {
-  return createMutationSwitch(bindings, process.env.TENKEI_ORACLE_ACTIVE_MUTATION);
+const runtimeClock = Symbol("runtime clock");
+type RuntimeClockState = NodeClockState & { clockedAtCut?: boolean };
+type RuntimeMutationSwitch = ReturnType<typeof createMutationSwitch> & { [runtimeClock]: RuntimeClockState };
+
+export function createRuntimeMutationSwitch(bindings: MutationBindings): RuntimeMutationSwitch {
+  const state: RuntimeClockState = { clocked: false };
+  const runtime = createMutationSwitch(bindings, process.env.TENKEI_ORACLE_ACTIVE_MUTATION, () => {
+    state.clockedAtCut ??= state.clocked;
+  });
+  return { ...runtime, [runtimeClock]: state };
+}
+
+/**
+ * Track real clocks and I/O until the route returns or its native Promise settles.
+ * Use an async callback to await a custom thenable in the route.
+ */
+export function withRuntimeClockTracking<T>(runtime: RuntimeMutationSwitch, run: () => T): T {
+  return withNodeClockTracking(runtime[runtimeClock], run);
 }
 
 /** Run one synchronous route with the budget supplied by the native runner. */
 export function withRuntimeCallBudget<T>(
-  runtime: ReturnType<typeof createRuntimeMutationSwitch>,
+  runtime: RuntimeMutationSwitch,
   key: ObservationRoute,
   run: () => T,
 ): T {
@@ -37,11 +55,15 @@ export function withRuntimeCallBudget<T>(
   if (matching.length > 1) throw new Error("Duplicate call budget for the same observation route");
   runtime.enableCallBudget(key, matching[0]);
   try {
-    return run();
+    return withRuntimeClockTracking(runtime, run);
   } catch (error) {
     const path = process.env.TENKEI_ORACLE_CALL_CUT_FILE;
     if (!(error instanceof RuntimeCallCut) || path === undefined) throw error;
-    const receipt = { pid: process.pid, cut: error.receipt };
+    const receipt = {
+      pid: process.pid,
+      cut: error.receipt,
+      ...(runtime[runtimeClock].clockedAtCut ? { clocked: true } : {}),
+    };
     writeFileSync(path, JSON.stringify(receipt) + "\n", { flag: "wx", encoding: "utf8" });
     process.exit(RUNTIME_CALL_CUT_EXIT_CODE);
   }
@@ -50,7 +72,7 @@ export function withRuntimeCallBudget<T>(
 /** Append observation and runtime mutation telemetry for a single complete test route. */
 export function captureRuntimeEvidence(
   bindings: ObservationBindings,
-  runtime: ReturnType<typeof createRuntimeMutationSwitch>,
+  runtime: RuntimeMutationSwitch,
   key: ObservationRoute,
   observations: readonly Json[],
   work?: RuntimeWorkPolicy,
@@ -58,7 +80,8 @@ export function captureRuntimeEvidence(
   const destination = process.env.TENKEI_ORACLE_RUNTIME_FILE;
   if (destination === undefined) return;
   const observation = encodeObservationEvidence(bindings, key, observations);
-  appendFileSync(destination, runtime.evidence(observation, work) + "\n", "utf8");
+  const evidence = runtime.evidence(observation, work, runtime[runtimeClock].clocked);
+  appendFileSync(destination, evidence + "\n", "utf8");
 }
 
 type RuntimeProgressPlan = {
@@ -70,7 +93,7 @@ type RuntimeProgressPlan = {
 /** Capture a complete Node route that owns the asynchronous work it awaits. */
 export async function captureRuntimeProgress<T extends readonly Json[]>(
   bindings: ObservationBindings,
-  runtime: ReturnType<typeof createRuntimeMutationSwitch>,
+  runtime: RuntimeMutationSwitch,
   key: ObservationRoute,
   observe: () => T | PromiseLike<T>,
 ): Promise<T> {
@@ -83,8 +106,9 @@ export async function captureRuntimeProgress<T extends readonly Json[]>(
   const granted = plan !== undefined && receiptFile !== undefined && active !== undefined &&
     plan.active_site === active && Number.isSafeInteger(plan.horizon_ms) && plan.horizon_ms >= 500 &&
     plan.routes.filter((route) => isDeepStrictEqual(key, route)).length === 1;
+  const tracked = () => withRuntimeClockTracking(runtime, async () => observe());
   const observed = granted
-    ? await trackNodeProgress(observe, {
+    ? await trackNodeProgress(tracked, {
       idleMs: 500,
       horizonMs: plan.horizon_ms,
       onIdle(elapsedMs) {
@@ -100,7 +124,7 @@ export async function captureRuntimeProgress<T extends readonly Json[]>(
         process.exit(88);
       },
     })
-    : await observe();
+    : await tracked();
   captureRuntimeEvidence(bindings, runtime, key, observed);
   return observed;
 }

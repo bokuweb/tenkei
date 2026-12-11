@@ -490,7 +490,7 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/runti
 
 履歴から毎回同じ処理量を再現できる場合は、記録に処理量の検査を追加できます。Rust では `evidence.work = Some(RuntimeWorkPolicy { ratio_hundredths: Some(116) })`、Node.js では `captureRuntimeEvidence` の最後の引数に `{ ratio_hundredths: 116 }` を渡します。計測を入れた全箇所の評価回数を合計し、未変異実行2回で一致する値を基準にします。
 
-たとえば比率上限 `116`（1.16倍）で25回が29回に増えた場合、観測値が同じなら `extra_work` と報告します。30回に増えた場合は、実行が成功していても `caught` となり、`work_evidence` に計測値が残ります。上限を設定せず増加だけを報告するには Rust で `RuntimeWorkPolicy::default()`、Node.js で `{}` を渡します。タイマーや外部 I/O の実行順に回数が左右される履歴は、この検査の対象から外してください。
+たとえば比率上限 `116`（1.16倍）で25回が29回に増えた場合、観測値が同じなら `extra_work` と報告します。30回に増えた場合は、実行が成功していても `caught` となり、`work_evidence` に計測値が残ります。上限を設定せず増加だけを報告するには Rust で `RuntimeWorkPolicy::default()`、Node.js で `{}` を渡します。Node.js では処理を `withRuntimeClockTracking` で囲むと、実時間の参照や I/O を検知した実行を処理量の判定から外します。
 
 TypeScript の `classifyRuntimeEvidence` は、JavaScript の安全整数の範囲で計測値と合計を扱います。それを超える記録は、元の JSON を文字列で受け取る Wasm の低レベル関数か、Rust の診断器で確認できます。
 
@@ -570,6 +570,14 @@ cargo build --locked --bin tenkei
 target/debug/tenkei runtime-gap --site todo.replay.advance --output target/todo-wasm-cut -- \
   node examples/todo-call-budget.ts target/tenkei-wasm --runtime-gap
 ```
+
+Node.js の `withRuntimeCallBudget` と `captureRuntimeProgress` は、実時間の読み取り、実時間タイマーの作成、自分で開始した非同期 I/O のコールバックを経路ごとに追跡します。実行が完了すると、該当する証跡に `clocked: true` を記録します。これらの証跡は比較回数に基づく上限設定と処理量の判定から外れます。観測値の照合と、登録済み経路の無進捗判定には引き続き使えます。
+
+比較回数の計測だけを行う場合は、対象の処理を `withRuntimeClockTracking(runtime, run)` で実行してから `captureRuntimeEvidence` に結果を渡します。経路ごとに新しい変異スイッチを使います。独自の thenable を待つ場合は `async` コールバックを渡します。
+
+Todo の例に `--runtime-gap before-cut` を渡すと、変異がカーソルを止めたとき、打ち切り前に実時刻を読みます。この実行の `report.json` には `clocked_call_cut: true` が残り、判定は `survived`、CLI の終了コードは `1` です。`after-cut` は打ち切り後の `finally` で時刻を読みます。最初の打ち切り時点の証跡で `caught` と判定され、CLI は `0` で終了します。
+
+時計 API の参照をアプリが保存する前に Node.js のアダプターを読み込みます。低レベルの Wasm API やネイティブ Rust で比較回数上限を使う場合は、呼び出し側が時計や外部 I/O に依存しない経路を選びます。 [Todo の打ち切り例](examples/todo-call-budget.ts) · [Node.js の async hooks](https://nodejs.org/api/async_hooks.html)
 
 ### 複数の法則の比較回数を合算する
 

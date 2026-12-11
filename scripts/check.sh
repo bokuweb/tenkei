@@ -18,7 +18,7 @@ sh ./scripts/check-instrument.sh
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
-node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts
+node --test ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts
 
 replay_both() {
   "$binary" "$1"
@@ -47,6 +47,12 @@ campaign_driver="$CARGO_TARGET_DIR/debug/examples/campaign"
   node examples/todo-runtime.ts "$wasm_dir" > "$scratch/runtime-wasm.json"
 "$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-call-wasm" -- \
   node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap > "$scratch/runtime-call-wasm.json"
+"$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-clock-after" -- \
+  node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap after-cut > "$scratch/runtime-clock-after.json"
+clock_status=0
+"$replay_cli" runtime-gap --site todo.replay.advance --timeout-ms 5000 --output "$scratch/runtime-clock-before" -- \
+  node examples/todo-call-budget.ts "$wasm_dir" --runtime-gap before-cut > "$scratch/runtime-clock-before.json" || clock_status=$?
+test "$clock_status" -eq 1
 "$replay_cli" runtime-gap --site todo.toggle.deliver --timeout-ms 5000 --output "$scratch/runtime-progress" -- \
   node examples/todo-progress.ts "$wasm_dir" > "$scratch/runtime-progress.json"
 cmp "$scratch/runtime-rust/report.json" "$scratch/runtime-wasm/report.json"
@@ -55,7 +61,8 @@ for run in clean clean-repeat mutant-1; do
 done
 node --input-type=module - "$scratch/runtime-rust/report.json" \
   "$scratch/runtime-call-wasm/report.json" "$scratch/runtime-call-wasm-pure.json" \
-  "$scratch/runtime-progress/report.json" <<'JS'
+  "$scratch/runtime-progress/report.json" "$scratch/runtime-clock-before/report.json" \
+  "$scratch/runtime-clock-after/report.json" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -77,7 +84,15 @@ assert.equal(cutoffReport.verdict, "passed");
 assert.equal(cutoffReport.mutants[0].verdict, "caught");
 assert.equal(cutoffReport.mutants[0].run.exit_code, 87);
 assert.deepEqual(cutoffReport.mutants[0].call_cut, cutoff);
-console.log("The native runner and Wasm agree on the Todo replay cutoff.");
+const clockBefore = JSON.parse(readFileSync(process.argv[6], "utf8")).mutants[0];
+assert.equal(clockBefore.verdict, "survived");
+assert.equal(clockBefore.run.exit_code, 87);
+assert.equal(clockBefore.clocked_call_cut, true);
+assert.equal(clockBefore.call_cut, undefined);
+const clockAfter = JSON.parse(readFileSync(process.argv[7], "utf8")).mutants[0];
+assert.equal(clockAfter.verdict, "caught");
+assert.deepEqual(clockAfter.call_cut, cutoff);
+console.log("The native runner and Wasm agree on the Todo replay cutoff and its clock snapshot.");
 const progressReport = JSON.parse(readFileSync(process.argv[5], "utf8"));
 const progress = progressReport.mutants[0];
 assert.equal(progressReport.verdict, "passed");

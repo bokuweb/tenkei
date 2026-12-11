@@ -42,13 +42,19 @@ impl MutationSwitch {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
-    pub fn evidence(&self, observation: &str, work: Option<String>) -> Result<String, JsValue> {
+    pub fn evidence(
+        &self,
+        observation: &str,
+        work: Option<String>,
+        clocked: Option<bool>,
+    ) -> Result<String, JsValue> {
         if let Some(cut) = self.0.call_cut() {
             return throw_call_cut(cut);
         }
         let observation: ObservationEvidence =
             serde_json::from_str(observation).map_err(JsError::from)?;
         let mut evidence = self.0.evidence(observation);
+        evidence.clocked = clocked.unwrap_or_default();
         evidence.work = work
             .as_deref()
             .map(serde_json::from_str::<RuntimeWorkPolicy>)

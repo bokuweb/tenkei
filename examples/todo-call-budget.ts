@@ -27,15 +27,28 @@ const key: ObservationRoute = {
 };
 const site = "todo.replay.advance";
 
-function observeReplay(runtime: ReturnType<typeof createMutationSwitch>): Json[] {
+type ClockRead = "before-cut" | "after-cut";
+
+function observeReplay(
+  runtime: ReturnType<typeof createMutationSwitch>,
+  clockRead?: ClockRead,
+): Json[] {
   const app = new TodoApp();
   const actual: Json[] = [];
-  for (let index = 0; index < steps.length;) {
-    const observation = app.dispatch(steps[index].command);
-    if (runtime.choose(site, true, false)) {
-      actual.push(observation);
-      index++;
+  let stalled = false;
+  try {
+    for (let index = 0; index < steps.length;) {
+      const observation = app.dispatch(steps[index].command);
+      if (runtime.choose(site, true, false)) {
+        actual.push(observation);
+        index++;
+      } else if (!stalled) {
+        stalled = true;
+        if (clockRead === "before-cut") Date.now();
+      }
     }
+  } finally {
+    if (stalled && clockRead === "after-cut") Date.now();
   }
   const expected = steps.map((step) => step.expected);
   const mismatch = JSON.parse(wasm.compareObservations(JSON.stringify({ law: key.law, expected, actual })));
@@ -54,9 +67,13 @@ function replay(active?: string, budget?: RuntimeCallBudget): RuntimeEvidence {
 }
 
 if (process.argv[3] === "--runtime-gap") {
+  const clockRead = process.argv[4];
+  if (clockRead !== undefined && clockRead !== "before-cut" && clockRead !== "after-cut") {
+    throw new Error("Expected before-cut or after-cut");
+  }
   const runtime = createRuntimeMutationSwitch(wasm);
   try {
-    const actual = withRuntimeCallBudget(runtime, key, () => observeReplay(runtime));
+    const actual = withRuntimeCallBudget(runtime, key, () => observeReplay(runtime, clockRead));
     captureRuntimeEvidence(wasm, runtime, key, actual);
   } finally {
     runtime.free();

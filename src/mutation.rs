@@ -179,6 +179,7 @@ impl MutationSwitch {
             work: None,
             bounded_calls,
             progress_tracking,
+            clocked: false,
         }
     }
 
@@ -257,6 +258,7 @@ fn stop_on_call_cut(cut: CallCut) -> ! {
                 &ProcessCallCut {
                     pid: std::process::id(),
                     cut,
+                    clocked: false,
                 },
             )?;
             file.write_all(b"\n")

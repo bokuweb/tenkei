@@ -2,13 +2,15 @@ import { AsyncLocalStorage, createHook } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
 import { clearInterval, clearTimeout, setInterval, setTimeout } from "node:timers";
 
+import { isConsoleForwarding, stdioAsyncIds } from "./node-stdio.ts";
+import type { RequestOrigin } from "./node-stdio.ts";
+
 type NodeTimer = {
   _idleStart?: unknown;
   _idleTimeout?: unknown;
   _destroyed?: unknown;
 };
 
-type RequestOrigin = { stack?: string };
 
 type Resource =
   | { kind: "timer"; timer: NodeTimer }
@@ -43,31 +45,12 @@ function currentTimerTime(): number | undefined {
   return start === undefined ? undefined : start + 1;
 }
 
-function stdioAsyncIds(): Set<number> {
-  const ids = new Set<number>();
-  for (const stream of [process.stdout, process.stderr]) {
-    const handle = (stream as { _handle?: { getAsyncId?(): unknown } })._handle;
-    const id = handle?.getAsyncId?.();
-    if (typeof id === "number") ids.add(id);
-  }
-  return ids;
-}
-
 const oneShot = new Set([
   "Immediate", "TickObject", "Microtask",
   "FSREQCALLBACK", "FSREQPROMISE", "FILEHANDLECLOSEREQ",
   "GETADDRINFOREQWRAP", "GETNAMEINFOREQWRAP", "QUERYWRAP",
   "PIPECONNECTWRAP", "TCPCONNECTWRAP", "UDPSENDWRAP", "WRITEWRAP", "SHUTDOWNWRAP",
 ]);
-
-function isConsoleForwarding(origin: RequestOrigin | undefined): boolean {
-  try {
-    return typeof origin?.stack === "string"
-      && /\bnode:internal\/console\/constructor:\d+:\d+\)?\s*$/m.test(origin.stack);
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Track a Node test's timers and async effects until its result settles.

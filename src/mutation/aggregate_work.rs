@@ -52,6 +52,7 @@ pub fn runtime_route_work(
 
 fn route_calls(key: &ObservationRoute, row: &RuntimeEvidence, active: Option<&str>) -> Option<u64> {
     if row.bounded_calls
+        && !row.clocked
         && row.active.as_deref() == active
         && row.observation.key() == key
         && row.is_valid()
@@ -129,6 +130,7 @@ mod tests {
             work: None,
             bounded_calls: true,
             progress_tracking: false,
+            clocked: false,
         }
     }
 
@@ -183,6 +185,19 @@ mod tests {
                 calls: 11
             }],
         );
+    }
+
+    #[test]
+    fn ignores_clocked_routes_in_either_clean_run_or_the_mutant() {
+        let key = key("history");
+        let clean = BTreeMap::from([(key.clone(), row("history", None, 6))]);
+        let active = BTreeMap::from([(key.clone(), row("history", Some(SITE), 11))]);
+        for clocked_run in 0..3 {
+            let mut rows = [clean.clone(), clean.clone(), active.clone()];
+            rows[clocked_run].get_mut(&key).unwrap().clocked = true;
+            let [first, repeat, mutant] = rows;
+            assert!(runtime_route_work(SITE, &first, &repeat, &mutant).is_empty());
+        }
     }
 
     #[test]

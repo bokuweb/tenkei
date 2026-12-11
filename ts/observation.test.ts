@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { encodeOracleData } from "./data.ts";
 import type { Json } from "./index.ts";
+import { calibrateRuntimeCallBudgets } from "./mutation.ts";
+import type { RuntimeEvidence } from "./mutation.ts";
+import {
+  captureRuntimeEvidence, captureRuntimeProgress, createRuntimeMutationSwitch, withRuntimeCallBudget,
+} from "./observation-capture.ts";
 import { encodeObservationEvidence } from "./observation.ts";
 import type { ObservationRoute } from "./observation.ts";
 
@@ -36,4 +43,61 @@ test("Wasm produces a canonical digest without exposing the observations", () =>
   assert.throws(() => digest([NaN]), /cannot preserve/);
   assert.throws(() => digest([-0]), /negative zero/);
   assert.notEqual(digest([encodeOracleData(-0)]), digest([encodeOracleData(0)]));
+});
+
+test("Node route capture carries real clock use into Wasm without changing observations", async () => {
+  const output = mkdtempSync(join(tmpdir(), "tenkei-clock-evidence-"));
+  const destination = join(output, "capture.jsonl");
+  const captureEnv = "TENKEI_ORACLE_RUNTIME_FILE";
+  const previous = process.env[captureEnv];
+  process.env[captureEnv] = destination;
+  const site = "todo.duplicate.skip";
+
+  try {
+    for (const readClock of [false, true]) {
+      const runtime = createRuntimeMutationSwitch(wasm);
+      try {
+        const actual = withRuntimeCallBudget(runtime, route, () => {
+          if (readClock) Date.now();
+          runtime.choose(site, true, false);
+          return [{ status: "added" }];
+        });
+        Date.now();
+        captureRuntimeEvidence(wasm, runtime, route, actual);
+      } finally {
+        runtime.free();
+      }
+    }
+
+    const runtime = createRuntimeMutationSwitch(wasm);
+    try {
+      const observation: PromiseLike<Json[]> = {
+        then(resolve, reject) {
+          return setImmediate().then(() => {
+            Date.now();
+            runtime.choose(site, true, false);
+            return [{ status: "added" }];
+          }).then(resolve, reject);
+        },
+      };
+      await captureRuntimeProgress(wasm, runtime, route, () => observation);
+    } finally {
+      runtime.free();
+    }
+
+    const rows: RuntimeEvidence[] = readFileSync(destination, "utf8").trimEnd()
+      .split("\n").map((row) => JSON.parse(row));
+    assert.equal(rows.length, 3);
+    const [clean, clockedSync, clockedAsync] = rows;
+    assert.equal(clean.clocked, undefined);
+    assert.equal(clockedSync.clocked, true);
+    assert.equal(clockedAsync.clocked, true);
+    assert.ok(rows.every((row) => row.observation.digest === clean.observation.digest));
+    assert.equal(calibrateRuntimeCallBudgets(wasm, site, [clean], [clean]).length, 1);
+    assert.deepEqual(calibrateRuntimeCallBudgets(wasm, site, [clockedSync], [clockedSync]), []);
+  } finally {
+    if (previous === undefined) delete process.env[captureEnv];
+    else process.env[captureEnv] = previous;
+    rmSync(output, { recursive: true, force: true });
+  }
 });

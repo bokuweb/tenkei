@@ -41,6 +41,8 @@ pub struct CallCut {
 pub struct ProcessCallCut {
     pub pid: u32,
     pub cut: CallCut,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clocked: bool,
 }
 
 pub(super) fn valid_route(key: &ObservationRoute) -> bool {
@@ -60,6 +62,7 @@ pub fn call_budgets(
         .iter()
         .filter_map(|(key, clean)| {
             if !clean.bounded_calls
+                || clean.clocked
                 || clean.active.is_some()
                 || !clean.is_valid()
                 || clean.observation.key() != key
@@ -224,6 +227,19 @@ mod tests {
         assert!(call_budgets(SITE, &ordinary, &ordinary).is_empty());
         let aliased = BTreeMap::from([(key("two"), record)]);
         assert!(call_budgets(SITE, &aliased, &aliased).is_empty());
+    }
+
+    #[test]
+    fn either_clocked_clean_route_disqualifies_the_live_budget() {
+        let clean = clean(10);
+        let stable = manifest(clean.clone());
+        let clocked = manifest(RuntimeEvidence {
+            clocked: true,
+            ..clean
+        });
+        assert!(call_budgets(SITE, &stable, &clocked).is_empty());
+        assert!(call_budgets(SITE, &clocked, &stable).is_empty());
+        assert!(call_budgets(SITE, &clocked, &clocked).is_empty());
     }
 
     #[test]

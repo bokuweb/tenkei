@@ -29,6 +29,8 @@ pub struct RuntimeEvidence {
     pub bounded_calls: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub progress_tracking: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clocked: bool,
 }
 
 impl RuntimeEvidence {
@@ -242,7 +244,12 @@ fn increased_work(
     active: &RuntimeEvidence,
 ) -> Option<RuntimeWorkDiagnostic> {
     let policy = clean.work?;
-    if repeat.work != Some(policy) || active.work != Some(policy) {
+    if clean.clocked
+        || repeat.clocked
+        || active.clocked
+        || repeat.work != Some(policy)
+        || active.work != Some(policy)
+    {
         return None;
     }
     let baseline = clean.evaluation_count()?;
@@ -288,6 +295,7 @@ mod tests {
             work: None,
             bounded_calls: false,
             progress_tracking: false,
+            clocked: false,
         }
     }
 
@@ -550,6 +558,44 @@ mod tests {
             assert!(diagnostic.routes.iter().all(|route| route.work.is_none()));
             assert_ne!(diagnostic.classification, RuntimeClassification::ExtraWork);
         }
+    }
+
+    #[test]
+    fn clocked_runs_disqualify_work_but_still_compare_observations() {
+        let clean = work_evidence(None, 16, Some(116), 1);
+        for (observation, expected) in [
+            (1, RuntimeClassification::NotObserved),
+            (2, RuntimeClassification::NotJudged),
+        ] {
+            let active = work_evidence(Some(SITE), 21, Some(116), observation);
+            for clocked_run in 0..3 {
+                let mut rows = [clean.clone(), clean.clone(), active.clone()];
+                rows[clocked_run].clocked = true;
+                let [first, repeat, mutant] = rows;
+                let result = compare_routes(first, repeat, mutant);
+                assert_eq!(result.classification, expected);
+                assert!(result.routes[0].work.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn clocked_metadata_is_optional_and_roundtrips() {
+        let mut row = work_evidence(None, 16, Some(116), 1);
+        let encoded = serde_json::to_value(&row).unwrap();
+        assert!(encoded.get("clocked").is_none());
+        assert_eq!(
+            serde_json::from_value::<RuntimeEvidence>(encoded).unwrap(),
+            row
+        );
+
+        row.clocked = true;
+        let encoded = serde_json::to_value(&row).unwrap();
+        assert_eq!(encoded["clocked"], true);
+        assert_eq!(
+            serde_json::from_value::<RuntimeEvidence>(encoded).unwrap(),
+            row
+        );
     }
 
     #[test]

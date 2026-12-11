@@ -15,7 +15,7 @@ export type MutationBindings = {
     declare(site: string): void;
     enableCallBudget(key: string, budget?: string): void;
     enableProgressTracking(key: string): void;
-    evidence(observation: string, work?: string): string;
+    evidence(observation: string, work?: string, clocked?: boolean): string;
     choose(site: string, original: boolean, replacement: boolean): boolean;
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean;
     count(site: string): string;
@@ -66,10 +66,11 @@ function checkCutNumbers(cut: RuntimeCallCutReceipt): void {
   }
 }
 
-function rethrowRuntimeCallCut(error: unknown): never {
+function rethrowRuntimeCallCut(error: unknown, onCallCut?: () => void): never {
   if (typeof error === "object" && error !== null &&
     "name" in error && error.name === "RuntimeCallCut" &&
     "receiptJson" in error && typeof error.receiptJson === "string") {
+    onCallCut?.();
     const receipt: RuntimeCallCutReceipt = JSON.parse(error.receiptJson);
     checkCutNumbers(receipt);
     throw new RuntimeCallCut(receipt);
@@ -78,7 +79,11 @@ function rethrowRuntimeCallCut(error: unknown): never {
 }
 
 /** Measure the clean decision and execute the named mutation, when selected. */
-export function createMutationSwitch(bindings: MutationBindings, active?: string) {
+export function createMutationSwitch(
+  bindings: MutationBindings,
+  active?: string,
+  onCallCut?: () => void,
+) {
   const core = new bindings.MutationSwitch(active);
   return {
     declare(site: string): void {
@@ -93,25 +98,25 @@ export function createMutationSwitch(bindings: MutationBindings, active?: string
       checkRouteNumbers(key);
       core.enableProgressTracking(JSON.stringify(key));
     },
-    evidence(observation: string, work?: RuntimeWorkPolicy): string {
+    evidence(observation: string, work?: RuntimeWorkPolicy, clocked?: boolean): string {
       try {
-        return core.evidence(observation, work === undefined ? undefined : JSON.stringify(work));
+        return core.evidence(observation, work === undefined ? undefined : JSON.stringify(work), clocked);
       } catch (error) {
-        rethrowRuntimeCallCut(error);
+        rethrowRuntimeCallCut(error, onCallCut);
       }
     },
     choose(site: string, original: boolean, replacement: boolean): boolean {
       try {
         return core.choose(site, original, replacement);
       } catch (error) {
-        rethrowRuntimeCallCut(error);
+        rethrowRuntimeCallCut(error, onCallCut);
       }
     },
     compareNumbers(site: string, operator: Comparison, left: number, right: number): boolean {
       try {
         return core.compareNumbers(site, operator, left, right);
       } catch (error) {
-        rethrowRuntimeCallCut(error);
+        rethrowRuntimeCallCut(error, onCallCut);
       }
     },
     count(site: string): SiteCount | null {
@@ -132,6 +137,7 @@ export type RuntimeEvidence = {
   work?: RuntimeWorkPolicy;
   bounded_calls?: boolean;
   progress_tracking?: boolean;
+  clocked?: boolean;
 };
 
 export type RuntimeClassification =
