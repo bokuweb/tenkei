@@ -349,6 +349,7 @@ mod tests {
             "via_record",
             "via_count",
             "cart_owned",
+            "cart_route",
             "cart_shared",
             "cart_update",
             "stock_option",
@@ -380,7 +381,13 @@ mod tests {
                 "via_count" => &["checkout::reservation_count"],
                 "optional" => &["checkout::<Warehouse as StockCheck>::permit"],
                 "checked" => &["checkout::<Warehouse as StockCheck>::check"],
-                "twice" | "observe" => &["checkout::<Cart as Book>::take"],
+                "cart_route" => &[
+                    "checkout::<Cart as Book>::pending",
+                    "checkout::Cart::decide",
+                    "checkout::Cart::reject",
+                ],
+                "cart_shared" => &["checkout::<Cart as Book>::pending"],
+                "twice" | "observe" | "cart_update" => &["checkout::<Cart as Book>::take"],
                 "after" => &[
                     "checkout::<Cart as Book>::pending",
                     "checkout::<Cart as Book>::take",
@@ -489,6 +496,10 @@ mod tests {
                     "cart.stock.ready && !cart.duplicate",
                     "cart.stock.ready && cart.duplicate",
                 )
+                .replace(
+                    "fn reject(&self) -> bool {\n        false",
+                    "fn reject(&self) -> bool {\n        true",
+                )
                 .replace("destination.ready = true;", "")
                 .replace("stock.unwrap_or(false)", "stock.unwrap_or(true)")
                 .replace("self.stock.ready = false;", "self.stock.ready = true;")
@@ -541,6 +552,7 @@ mod tests {
             "inventory",
             "reserve_online",
             "cart_owned",
+            "cart_route",
             "stock_option",
             "stock_result",
         ] {

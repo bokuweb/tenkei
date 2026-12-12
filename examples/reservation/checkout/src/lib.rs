@@ -154,6 +154,7 @@ trait Book {
 }
 
 impl Book for Cart {
+    #[inline(never)]
     fn take(&mut self) -> bool {
         if self.duplicate || !self.stock.ready {
             return false;
@@ -163,6 +164,7 @@ impl Book for Cart {
         true
     }
 
+    #[inline(never)]
     fn pending(&self) -> bool {
         self.stock.ready && !self.duplicate
     }
@@ -285,6 +287,27 @@ fn reservation_count(duplicate: bool) -> u8 {
 
 pub fn via_count(ready: bool, duplicate: bool) -> bool {
     ready && reservation_count(duplicate) == 0
+}
+
+impl Cart {
+    #[inline(never)]
+    fn reject(&self) -> bool {
+        false
+    }
+
+    #[inline(never)]
+    fn decide(self) -> bool {
+        let rule: fn(&Cart) -> bool = if self.duplicate {
+            Cart::reject
+        } else {
+            Cart::pending
+        };
+        rule(&self)
+    }
+}
+
+pub fn cart_route(cart: Cart) -> bool {
+    cart.decide()
 }
 
 pub fn cart_owned(cart: Cart) -> bool {

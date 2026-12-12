@@ -136,42 +136,41 @@ impl Libraries {
         Some((ty.into(), init.into()))
     }
 
-    pub fn method(
+    fn method<'a>(
         &self,
-        current: &str,
+        mir: &'a str,
         ty: &str,
-        interface: &str,
+        interface: Option<&str>,
         method: &str,
-    ) -> Option<(String, String)> {
-        if current != self.root {
-            return None;
-        }
-        let mir = self.read(current)?;
+    ) -> Option<&'a str> {
+        self.structure(ty)?;
         let implemented = self.items.iter().any(|item| {
             let syn::Item::Impl(i) = item else {
-                return false;
-            };
-            let Some((_, path, _)) = &i.trait_ else {
                 return false;
             };
             let syn::Type::Path(receiver) = &*i.self_ty else {
                 return false;
             };
-            path.is_ident(interface)
-                && receiver.path.is_ident(ty)
-                && i.items
-                    .iter()
-                    .any(|m| matches!(m, syn::ImplItem::Fn(f) if f.sig.ident == method))
+            let matches_trait = match (&i.trait_, interface) {
+                (None, None) => true,
+                (Some((None, path, _)), Some(name)) => path.is_ident(name),
+                _ => false,
+            };
+            matches_trait && receiver.path.is_ident(ty)
+                && i.generics.params.is_empty()
+                && i.items.iter().any(|m| matches!(m, syn::ImplItem::Fn(f)
+                    if f.sig.ident == method && f.sig.receiver().is_some() && f.sig.generics.params.is_empty()))
         });
         if !implemented {
             return None;
         }
-        let signature = format!(">::{method}(_1: &");
+        let signature = format!(">::{method}(_1: ");
         let mut matches = mir.lines().filter(|line| {
             line.starts_with("fn <impl at ")
                 && line.split_once(&signature).is_some_and(|(_, param)| {
                     param
-                        .strip_prefix("mut ")
+                        .strip_prefix("&mut ")
+                        .or_else(|| param.strip_prefix('&'))
                         .unwrap_or(param)
                         .strip_prefix(ty)
                         .is_some_and(|rest| rest.starts_with(", ") || rest.starts_with(") ->"))
@@ -181,18 +180,34 @@ impl Libraries {
         if matches.next().is_some() {
             return None;
         }
-        let source = body(&mir, name).ok()?;
-        Some((format!("<{ty} as {interface}>::{method}"), source.into()))
+        body(mir, name).ok()
     }
 
     pub fn resolve(&self, current: &str, path: &str) -> Option<(String, String, String)> {
+        let local = self.read(current)?;
+        if current == self.root
+            && let Some((receiver, method)) = path.rsplit_once("::")
+        {
+            let qualified = receiver
+                .strip_prefix('<')
+                .and_then(|s| s.strip_suffix('>'))
+                .and_then(|s| s.split_once(" as "));
+            if qualified.is_some() || self.structure(receiver).is_some() {
+                let (ty, interface) =
+                    qualified.map_or((receiver, None), |(ty, name)| (ty, Some(name)));
+                if self.paths.contains_key(ty) || body(&local, path).is_ok() {
+                    return None;
+                }
+                let source = self.method(&local, ty, interface, method)?;
+                return Some((current.into(), path.into(), source.into()));
+            }
+        }
         if path
             .split("::")
             .any(|s| !syn::parse_str::<syn::Ident>(s).is_ok_and(|id| id == s))
         {
             return None;
         }
-        let local = self.read(current)?;
         let mut found = body(&local, path)
             .ok()
             .map(|source| (current.to_owned(), path.to_owned(), source.to_owned()));
@@ -214,6 +229,37 @@ impl Libraries {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn match_methods_by_receiver_and_declared_impl() -> Result<(), Failure> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("store.mir");
+        let implementation = "fn <impl at src/lib.rs:4:1: 4:20>::accept(_1: &Cart) -> bool {\n}\n";
+        fs::write(&file, implementation)?;
+        let libraries = Libraries {
+            root: "store".into(),
+            paths: BTreeMap::from([("store".into(), vec![file.clone()])]),
+            items: syn::parse_file(
+                "struct Cart; impl Book for Cart { fn accept(&self) -> bool { true } }",
+            )?
+            .items,
+        };
+        let target = "<Cart as Book>::accept";
+        assert!(libraries.resolve("store", target).is_some());
+        for unknown in [
+            "Cart::accept",
+            "<Cart as Other>::accept",
+            "<Bag as Book>::accept",
+        ] {
+            assert!(libraries.resolve("store", unknown).is_none());
+        }
+        fs::write(&file, implementation.replace("_1: &Cart", "_1: &Carton"))?;
+        assert!(libraries.resolve("store", target).is_none());
+        let other = implementation.replace("4:1", "7:1");
+        fs::write(&file, format!("{implementation}{other}"))?;
+        assert!(libraries.resolve("store", target).is_none());
+        Ok(())
+    }
 
     #[test]
     fn do_not_guess_between_an_external_function_and_a_local_module() -> Result<(), Failure> {

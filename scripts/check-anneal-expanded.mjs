@@ -140,6 +140,17 @@ try {
     await assert.rejects(proveExpanded(request), failed);
     writeFileSync(caller, source);
   }
+  const route = { ...checkout, function: "cart_route" };
+  const method = await proveExpanded(route);
+  assert.deepEqual(method.receipt.scope.roots, ["cart_route"]);
+  assert.deepEqual(Object.keys(method.callees), [
+    "checkout::<Cart as Book>::pending", "checkout::Cart::decide", "checkout::Cart::reject",
+  ]);
+  assert.match(method.callees["checkout::Cart::decide"], /ReifyFnPointer/);
+  writeFileSync(caller, source.replace("fn reject(&self) -> bool {\n        false", "fn reject(&self) -> bool {\n        true"));
+  await assert.rejects(proveExpanded(route), failed);
+  writeFileSync(caller, source);
+  console.log("Anneal verified dispatch through owned and borrowed methods and rejected accepting a duplicate.");
   const update = { ...checkout, function: "cart_update" };
   for (const [changed, write] of [
     ["0.stock.ready", "self.stock.ready = false;"],

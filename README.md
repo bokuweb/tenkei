@@ -233,10 +233,13 @@ target/debug/tenkei prove-expanded \
 
 Pass `inlineScalar: true` to `proveExpanded` in TypeScript. Choose a public function returning a Boolean. Tenkei supports a subset of decisions over booleans and fixed-width integers up to 64 bits. Direct calls can cross crates, including functions marked `#[inline(never)]`. For a runtime choice between named functions, use `--function dispatch` in the example above. The two branches assign different targets to a safe Rust function pointer. Tenkei follows the target selected by each branch.
 
-The [checkout examples](examples/reservation/checkout/src/lib.rs) also use trait objects. Choose a function with `--function`. Tenkei matches the concrete receiver to a unique method in the expanded crate. The struct and its implementation must be at the crate root. The method can read named Boolean and integer fields through `&self` and update them through `&mut self`, including fields in nested structs.
+The [checkout examples](examples/reservation/checkout/src/lib.rs) use inherent methods, trait methods and trait objects. Tenkei follows calls that survive optimization, including safe function pointers to methods. It checks the expanded implementation and requires a unique MIR body for the receiver type and method name. The struct and implementation must be non-generic and defined at the crate root. A method can consume `self`, read fields through `&self` or update nested fields through `&mut self`.
+
+Try `--function cart_route --inline-scalar` with the checkout manifest above. The `callees` report lists `Cart::decide` and both targets of its `fn(&Cart) -> bool` pointer. A duplicate selects `Cart::reject`. A new order selects `<Cart as Book>::pending`, which reads the stock flag and checks the duplicate flag again. The result must agree with the original Rust call in Kani and the reservation rule in Lean.
 
 | Function | What the check exercises |
 | --- | --- |
+| `cart_shared` and `cart_update` | Direct calls to the `Book` implementation borrow the cart for reading and updating respectively. |
 | `policy` | Each branch selects a different unit struct through `&dyn Policy`. |
 | `order` | A method reads two flags stored in a different order from the function arguments. |
 | `gate` | One branch borrows a constant gate and the other borrows a gate initialized from the input. |

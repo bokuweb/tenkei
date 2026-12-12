@@ -13,6 +13,16 @@ enum Field {
 }
 
 impl Record {
+    pub(super) fn assume(&mut self, test: &str, value: bool) {
+        for (ty, field) in &mut self.fields {
+            match field {
+                Field::Nested(child) => child.assume(test, value),
+                Field::Scalar(expr) if ty == "bool" && expr == test => *expr = value.to_string(),
+                _ => {}
+            }
+        }
+    }
+
     pub(super) fn scalar_field(&self, libraries: &Libraries, path: &str) -> Option<&str> {
         let (name, rest) = path
             .split_once('.')

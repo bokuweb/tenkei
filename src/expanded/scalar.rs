@@ -183,13 +183,16 @@ fn assignment(rhs: &str, locals: &Locals, libraries: &Libraries) -> Option<Local
     if let Some(value) = Variant::parse(rhs, locals) {
         return Some(Local::Variant(Box::new(value)));
     }
-    if let Some((path, cast)) = rhs.split_once(" as fn(") {
-        if cast.ends_with(" (PointerCoercion(ReifyFnPointer(Safe), Implicit))")
-            || cast.ends_with(" (PointerCoercion(ReifyFnPointer(Safe), AsCast))")
-        {
-            return Some(Local::Function(path.to_owned()));
+    if let Some((path, cast)) = rhs.rsplit_once(" as ")
+        && let Some(signature) = cast
+            .strip_suffix(" (PointerCoercion(ReifyFnPointer(Safe), Implicit))")
+            .or_else(|| cast.strip_suffix(" (PointerCoercion(ReifyFnPointer(Safe), AsCast))"))
+    {
+        let ty = syn::parse_str::<syn::TypeBareFn>(signature).ok()?;
+        if ty.unsafety.is_some() || ty.abi.is_some() {
+            return None;
         }
-        return None;
+        return Some(Local::Function(path.to_owned()));
     }
     if let Some((input, cast)) = rhs.split_once(" as &") {
         let (mutable, cast) = match cast.strip_prefix("mut ") {
@@ -417,37 +420,32 @@ impl Projection<'_> {
             let (slot, invocation) = call.split_once(" = ")?;
             let (path, inputs) = invocation.strip_suffix(')')?.split_once('(')?;
             let mut inputs = arguments(inputs);
-            let (library, item, mir, receiver) = if path.starts_with("<dyn ") {
+            let mut receiver = None;
+            let target;
+            let path = if path.starts_with("<dyn ") {
                 let Local::Object {
-                    receiver,
+                    receiver: object,
                     interface,
                 } = locals.get(place(inputs.next()?)?)?
                 else {
                     return None;
                 };
                 let method = path.strip_prefix(&format!("<dyn {interface} as {interface}>::"))?;
-                let (item, mir) = self.libraries.method(
-                    current,
-                    &receiver.record(&locals)?.ty,
-                    interface,
-                    method,
-                )?;
-                (current.to_owned(), item, mir, Some(receiver))
-            } else {
-                let target = if let Some(slot) = place(path) {
-                    let Local::Function(target) = locals.get(slot)? else {
-                        return None;
-                    };
-                    target
-                } else {
-                    path
+                let ty = &object.record(&locals)?.ty;
+                target = format!("<{ty} as {interface}>::{method}");
+                receiver = Some(Local::Reference(object.clone()));
+                &target
+            } else if let Some(slot) = place(path) {
+                let Local::Function(target) = locals.get(slot)? else {
+                    return None;
                 };
-                let (library, item, mir) = self.libraries.resolve(current, target)?;
-                (library, item, mir, None)
+                target
+            } else {
+                path
             };
+            let (library, item, mir) = self.libraries.resolve(current, path)?;
             let mut args = Vec::new();
             let mut owners = BTreeMap::new();
-            let receiver = receiver.cloned().map(Local::Reference);
             for arg in receiver
                 .into_iter()
                 .map(Some)
@@ -533,11 +531,20 @@ impl Projection<'_> {
                 format!("({test}) != ({literal})")
             }
             None if case == 0 => {
-                if let Some(slot) = place(condition)
-                    && matches!(locals.get(slot), Some(Local::Scalar(_)))
-                {
-                    positive.insert(slot, Local::Scalar("true".into()));
-                    locals.insert(slot, Local::Scalar("false".into()));
+                for (branch, value) in [(&mut positive, true), (&mut locals, false)] {
+                    for local in branch.values_mut() {
+                        match local {
+                            Local::Scalar(expr) if expr == &test => *expr = value.to_string(),
+                            Local::Record(record)
+                            | Local::BorrowedRecord { record, .. }
+                            | Local::Reference(Borrow::Shared(record))
+                            | Local::Object {
+                                receiver: Borrow::Shared(record),
+                                ..
+                            } => record.assume(&test, value),
+                            _ => {}
+                        }
+                    }
                 }
                 test
             }
@@ -639,8 +646,7 @@ impl Projection<'_> {
         {
             result.simplify_change(&change.before);
         }
-        let trace_changes = matches!(self.observation, Observation::Changed(_));
-        result.finish(output, self.depth == 0 || !trace_changes)
+        result.finish(output, self.depth == 0)
     }
 }
 
