@@ -1,7 +1,7 @@
 use super::{Failure, TARGET, body, compile, modules::Scope};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -236,33 +236,39 @@ impl Libraries {
         item: &'a str,
         mir: &'a str,
     ) -> Option<(&'a str, &'a str)> {
-        if let Ok(source) = body(mir, item) {
-            return Some((item, source));
-        }
-        if current != self.root {
+        let suffix = format!("::{item}");
+        let mut candidates: Vec<_> = mir
+            .lines()
+            .filter_map(|line| {
+                let (path, _) = line.strip_prefix("fn ")?.split_once('(')?;
+                (path == item || path.ends_with(&suffix)).then_some(path)
+            })
+            .collect();
+        if candidates.is_empty() {
             return None;
         }
-        let leaf = item.rsplit("::").next()?;
-        let mut candidates = mir.lines().filter_map(|line| {
-            let (path, _) = line.strip_prefix("fn ")?.split_once('(')?;
-            (path.rsplit("::").next()? == leaf).then_some(path)
-        });
-        let target = candidates.next()?;
-        if candidates.next().is_some() || !target.ends_with(&format!("::{item}")) {
-            return None;
+        if candidates.as_slice() != [item] {
+            if current != self.root {
+                return None;
+            }
+            let [caller] = self.paths.get(current)?.as_slice() else {
+                return None;
+            };
+            let llvm = fs::read_to_string(caller.with_extension("ll")).ok()?;
+            let prefix = format!("{library}::");
+            let calls: BTreeSet<_> = llvm
+                .lines()
+                .filter_map(|line| {
+                    line.strip_prefix("; call ")
+                        .or_else(|| line.strip_prefix("; invoke "))?
+                        .strip_prefix(&prefix)
+                })
+                .collect();
+            candidates.retain(|path| calls.contains(path));
         }
-        let [caller] = self.paths.get(current)?.as_slice() else {
+        let [target] = candidates.as_slice() else {
             return None;
         };
-        let llvm = fs::read_to_string(caller.with_extension("ll")).ok()?;
-        let symbol = format!("{library}::{target}");
-        if !llvm.lines().any(|line| {
-            line.strip_prefix("; call ")
-                .or_else(|| line.strip_prefix("; invoke "))
-                == Some(symbol.as_str())
-        }) {
-            return None;
-        }
         Some((target, body(mir, target).ok()?))
     }
 
@@ -463,8 +469,17 @@ mod tests {
         assert!(libraries.resolve("shop", "stock::wrong::claim").is_none());
         fs::write(
             dependency,
-            format!("{source}fn other::claim(_1: bool) -> bool {{\n}}\n"),
+            format!("{source}fn claim(_1: bool) -> bool {{\n}}\n"),
         )?;
+        assert_eq!(resolve().unwrap().1, "orders::claim");
+        fs::write(
+            &llvm,
+            "; call stock::orders::claim\n; invoke stock::claim\n",
+        )?;
+        assert!(resolve().is_none());
+        fs::write(&llvm, "; call stock::claim\n")?;
+        assert_eq!(resolve().unwrap().1, "claim");
+        fs::write(&llvm, "")?;
         assert!(resolve().is_none());
         Ok(())
     }
