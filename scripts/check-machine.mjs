@@ -6,7 +6,7 @@ import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { promisify } from "node:util";
 
-const [cli] = process.argv.slice(2);
+const [cli, record] = process.argv.slice(2);
 const run = (...args) => promisify(execFile)(cli, ["io", ...args], {timeout: 240000});
 const { states } = JSON.parse(await readFile("trace.json", "utf8"));
 const commands = states.map(({ command }) => {
@@ -14,7 +14,7 @@ const commands = states.map(({ command }) => {
   assert.equal(command.kind, "order");
   return command.id;
 });
-await writeFile("overlay/commands", commands.join("\n"));
+await writeFile("inputs/commands", commands.join("\n"));
 const expected = states.map(({ observation }) => observation.remaining["#bigint"] + " " + observation.status);
 const nonce = randomBytes(32);
 let requests = "";
@@ -27,15 +27,17 @@ const server = createServer(socket => {
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 try {
-  await writeFile("overlay/server", "10.0.2.2:" + server.address().port);
-  await promisify(execFile)("sh", ["-ec", "cd overlay; printf '%s\\n' tenkei guest server commands | cpio -o -H newc >../overlay.cpio"]);
-  await writeFile("initrd", Buffer.concat([await readFile("initramfs-virt"), await readFile("overlay.cpio")]));
+  await writeFile("inputs/server", "10.0.2.2:" + server.address().port);
   await writeFile("stock.raw", Buffer.alloc(2097152));
-  await run("record", "bundle", "--kernel", "vmlinuz-virt", "--initrd", "initrd",
-    "--disk", "stock.raw", "--network", "--append", "console=ttyS0 quiet nokaslr panic=1 rdinit=/tenkei");
+  await promisify(execFile)(record, ["bundle", "guest", "--disk", "stock.raw", "--network"], {
+    env: { ...process.env, TENKEI_BIN: cli, TENKEI_INPUTS: "inputs" },
+    timeout: 360000,
+  });
   assert.equal(requests, ["order", ...expected, ""].join("\n"));
   assert.equal(connections, 1);
   const transcript = await readFile("bundle/console.bin", "utf8");
+  const observations = transcript.split(/\r?\n/).filter(line => line.startsWith("order "));
+  assert.deepEqual(observations, expected.map(line => "order " + line));
   assert.ok(transcript.includes(createHash("sha256").update(nonce).digest("hex")));
   assert.deepEqual(await readFile("stock.raw"), Buffer.alloc(2097152));
   await run("replay", "bundle");
@@ -45,7 +47,7 @@ try {
   server.closeAllConnections?.();
 }
 await run("replay", "bundle");
-await assert.rejects(run("record", "bundle", "--kernel", "vmlinuz-virt", "--initrd", "initrd"));
+await assert.rejects(run("record", "bundle", "--kernel", "bundle/kernel", "--initrd", "bundle/initrd"));
 await appendFile("bundle/events.bin", Buffer.from([0]));
 await assert.rejects(run("replay", "bundle"), /recording digest mismatch/);
 console.log("VM replay matched disk, clock, child and network observations, with no live server or duplicate requests.");

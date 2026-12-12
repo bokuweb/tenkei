@@ -82,12 +82,22 @@ node npm/cli.js offline stock.json npm/template/driver.js
 
 ## 仮想マシン単位で記録する
 
-ドライバーを変更できない場合や、子プロセス、ファイル、時計、TCP 通信をまとめて再現する場合は、Linux x86-64 ゲストで実行する。ホストには `qemu-system-x86_64` が必要。ゲストがシリアルポートに成功時だけ `TENKEI_EXIT=0` と一行出力して電源を切るようにする。
+ドライバーを変更できない場合や、子プロセス、ファイル、時計、TCP 通信をまとめて再現する場合は、Linux x86-64 ゲストで実行する。ホストには `qemu-system-x86_64` が必要。静的リンクした Linux x86-64 バイナリか BusyBox のシェルスクリプトを直接指定する場合は次のように実行する。
 
 ```sh
 cargo build --locked --bin tenkei
-target/debug/tenkei io record session --kernel vmlinuz --initrd initrd --disk data.raw --network
+./scripts/record-linux.sh session ./my-program
 target/debug/tenkei io replay session
+```
+
+初回の記録には Alpine Linux のダウンロードとハッシュ検証が含まれる。入力ファイルは `TENKEI_INPUTS=./test-data` を指定するとゲストの `/inputs` にコピーされる。プログラムは引数なしで実行する。必要な引数や起動設定はシェルスクリプトに書ける。終了コード 0 で成功する。標準出力と標準エラーは `session/console.bin` に保存される。
+
+独自のカーネルと initramfs を用意する場合はゲストがシリアルポートに成功時だけ `TENKEI_EXIT=0` と一行出力して電源を切るようにする。
+
+```sh
+cargo build --locked --bin tenkei
+target/debug/tenkei io record custom-session --kernel vmlinuz --initrd initrd --disk data.raw --network
+target/debug/tenkei io replay custom-session
 ```
 
 - ゲストは 1 CPU、256 MiB。必要に応じて `--append` でカーネル引数全体、`--expect` で成功行、`--timeout-ms` で制限時間（既定 300000 ミリ秒）を指定する。

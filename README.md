@@ -183,11 +183,19 @@ node npm/cli.js capture stock.no_oversell npm/template/stock.itf.json npm/templa
 node npm/cli.js offline stock.json npm/template/driver.js
 ```
 
-Use [a recording in Vitest](examples/oracles/recording.test.ts) or import `recordIO` and `replayIO` from `tenkei/io` in Node and browsers. For unmodified programs in a Linux guest, use the native CLI with QEMU. Recording can contact live services. Use test data and keep the recording private.
+Use [a recording in Vitest](examples/oracles/recording.test.ts) or import `recordIO` and `replayIO` from `tenkei/io` in Node and browsers. For an unmodified static Linux x86-64 executable or a BusyBox shell script, run the helper below. It downloads a checksum-verified Alpine kernel and initramfs. Install `qemu-system-x86_64`, `cpio`, `curl` and `sha256sum` on the host. The guest has no network by default. Pass `--network` to allow real requests during recording. Use test data and keep the recording private.
 
 ```sh
-target/debug/tenkei io record session --kernel vmlinuz --initrd initrd --network --disk data.raw
+cargo build --locked --bin tenkei
+./scripts/record-linux.sh session ./my-program
 target/debug/tenkei io replay session
+```
+
+For a custom guest image, supply the kernel and initramfs directly.
+
+```sh
+target/debug/tenkei io record custom-session --kernel vmlinuz --initrd initrd --network --disk data.raw
+target/debug/tenkei io replay custom-session
 ```
 
 The guest must print `TENKEI_EXIT=0` on the serial console and power off. Replay checks the full serial output using the same QEMU version. The [working example](scripts/check-machine.sh) sends commands from [Quint](examples/apps/inventory.qnt) to the same Rust inventory checked by Kani. It calls the reservation function verified by Anneal. The host checks every reply, then replays the guest after stopping the server. See the [I/O guide in Japanese](docs/io.md).

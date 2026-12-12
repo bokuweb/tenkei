@@ -20,14 +20,14 @@ fn order_id(id: &str) -> OrderId {
 }
 
 fn main() {
-    let address = fs::read_to_string("/server").unwrap();
+    let address = fs::read_to_string("/inputs/server").unwrap();
     let mut stream = TcpStream::connect(address.trim()).unwrap();
     stream.write_all(b"order\n").unwrap();
     let mut bytes = [0; 32];
     stream.read_exact(&mut bytes).unwrap();
     let mut store = Inventory::default();
     fs::write("/accepted", "").unwrap();
-    for command in fs::read_to_string("/commands").unwrap().lines() {
+    for command in fs::read_to_string("/inputs/commands").unwrap().lines() {
         let reply = if command == "open" {
             store = Inventory::default();
             for id in fs::read_to_string("/accepted").unwrap().lines() {
@@ -45,7 +45,9 @@ fn main() {
                 Status::SoldOut => "soldOut",
             }
         };
-        writeln!(stream, "{} {reply}", store.remaining()).unwrap();
+        let observation = format!("{} {reply}", store.remaining());
+        writeln!(stream, "{observation}").unwrap();
+        println!("order {observation}");
     }
     drop(stream);
     let mut file = OpenOptions::new()
