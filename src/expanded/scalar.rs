@@ -1,9 +1,9 @@
-use super::calls::Libraries;
+use super::calls::{Callee, Libraries};
 use std::collections::BTreeMap;
 
 struct Projection<'a> {
     libraries: &'a Libraries,
-    callees: &'a mut BTreeMap<String, String>,
+    callees: &'a mut BTreeMap<String, Callee>,
     budget: usize,
     depth: usize,
     observation: Observation<'a>,
@@ -245,9 +245,7 @@ fn assignment(rhs: &str, locals: &Locals, libraries: &Libraries) -> Option<Local
         return Some(Local::Reference(Borrow::Mutable(slot.into())));
     }
     if let Some(slot) = rhs.strip_prefix('&') {
-        let Local::Record(record) = locals.get(slot)? else {
-            return None;
-        };
+        let record = FieldPath::parse(slot)?.borrow(locals)?;
         return Some(Local::Reference(Borrow::Shared(record.clone())));
     }
     if rhs.contains(" { ") {
@@ -472,7 +470,7 @@ impl Projection<'_> {
                 return None;
             }
             self.depth += 1;
-            let result = self.function(&library, &mir, Some(args))?;
+            let result = self.function(&library, mir.decision(), Some(args))?;
             self.depth -= 1;
             self.callees.insert(key, mir);
             return result.resume(&mut |value, mut state| {
@@ -666,7 +664,7 @@ pub(super) fn project(
     mir: &str,
     name: &str,
     libraries: &Libraries,
-    callees: &mut BTreeMap<String, String>,
+    callees: &mut BTreeMap<String, Callee>,
     observation: Observation<'_>,
 ) -> Result<(String, Inputs), &'static str> {
     let mut projection = Projection {

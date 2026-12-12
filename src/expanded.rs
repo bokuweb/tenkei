@@ -217,7 +217,18 @@ fn prepare(
             }
         }
         report["inline_scalar"] = true.into();
-        report["callees"] = json!(callees);
+        let mut originals = serde_json::Map::new();
+        let mut specializations = serde_json::Map::new();
+        for (name, callee) in callees {
+            if let Some(specialized) = callee.specialized {
+                specializations.insert(name.clone(), specialized.into());
+            }
+            originals.insert(name, callee.mir.into());
+        }
+        report["callees"] = originals.into();
+        if !specializations.is_empty() {
+            report["specializations"] = specializations.into();
+        }
         report["expanded_source"] = expanded_source.into();
         report["isolated_mir"] = actual.into();
     }
@@ -398,11 +409,19 @@ mod tests {
                 .map(String::as_str)
                 .collect();
             let expected: &[&str] = match function {
-                "warehouse::orders::preview" => {
-                    &["checkout::<warehouse::orders::Cart as warehouse::orders::Book>::eligible"]
-                }
-                "warehouse::orders::claim" => &[
+                "warehouse::orders::preview" => &[
+                    "checkout::<bool as warehouse::inventory::FlagValue>::enabled",
                     "checkout::<warehouse::orders::Cart as warehouse::orders::Book>::eligible",
+                    "checkout::warehouse::inventory::Stock::<bool>::can_take::<bool>",
+                    "checkout::warehouse::inventory::matches::<bool, false>",
+                    "checkout::warehouse::inventory::matches::<bool, true>",
+                ],
+                "warehouse::orders::claim" => &[
+                    "checkout::<bool as warehouse::inventory::FlagValue>::enabled",
+                    "checkout::<warehouse::orders::Cart as warehouse::orders::Book>::eligible",
+                    "checkout::warehouse::inventory::Stock::<bool>::can_take::<bool>",
+                    "checkout::warehouse::inventory::matches::<bool, false>",
+                    "checkout::warehouse::inventory::matches::<bool, true>",
                     "checkout::warehouse::rules::<impl warehouse::orders::Cart>::take",
                 ],
                 "all_rules" => &["checkout::passes"],
@@ -436,6 +455,23 @@ mod tests {
                 _ => &[],
             };
             assert_eq!(calls, expected);
+            if function.starts_with("warehouse::") {
+                for value in ["false", "true"] {
+                    let key = format!("checkout::warehouse::inventory::matches::<bool, {value}>");
+                    assert!(
+                        report["callees"][&key]
+                            .as_str()
+                            .unwrap()
+                            .contains("const EXPECTED")
+                    );
+                    assert!(
+                        report["specializations"][&key]
+                            .as_str()
+                            .unwrap()
+                            .contains(&format!("const {value})"))
+                    );
+                }
+            }
             eprintln!("{} {}", report["source"], report["callees"]);
             let check = equivalence::check(&path, &manifest, &features, function, &inputs)?;
             let harness = check["harness"].as_str().unwrap();

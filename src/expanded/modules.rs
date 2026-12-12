@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, VecDeque};
 use syn::{Item, UseTree, Visibility};
 
 mod types;
-pub(super) use types::Record;
+pub(super) use types::{CallArgument, Record};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {

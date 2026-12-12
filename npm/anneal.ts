@@ -109,6 +109,7 @@ export type ExpandedProof = {
   delta?: string;
   nonzero?: true;
   callees?: Record<string, string>;
+  specializations?: Record<string, string>;
   expanded_source?: string;
   isolated_mir?: string;
   equivalence?: { backend: "kani"; status: "verified"; harness: string };

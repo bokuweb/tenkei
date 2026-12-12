@@ -13,6 +13,11 @@ pub(super) enum Argument {
 
 type Bindings = BTreeMap<String, Argument>;
 
+pub(in crate::expanded) enum CallArgument {
+    Type(String),
+    Constant { value: String, operand: String },
+}
+
 fn arguments(args: &PathArguments) -> Option<Vec<&GenericArgument>> {
     match args {
         PathArguments::None => Some(vec![]),
@@ -188,6 +193,7 @@ impl<'a> Scope<'a> {
         self.named(path, &Bindings::new(), &mut Search::new())
     }
 
+    #[cfg(test)]
     pub fn type_name(&self, ty: &syn::Type) -> Option<String> {
         self.concrete(ty, &Bindings::new(), &mut Search::new())
     }
@@ -396,6 +402,87 @@ impl<'a> Scope<'a> {
             .associated(&associated.ident, &args, search)
     }
 
+    pub fn call_types(
+        &self,
+        owner: Option<(&syn::ItemImpl, &str)>,
+        signature: &syn::Signature,
+        supplied: &PathArguments,
+    ) -> Option<BTreeMap<String, CallArgument>> {
+        let mut search = Search::new();
+        let root = Self::find(self.root, "")?;
+        let mut bindings = Bindings::new();
+        if let Some((item, ty)) = owner {
+            bindings.insert("Self".into(), Argument::Type(ty.into()));
+            if !item.generics.params.is_empty() {
+                let Type::Path(pattern) = &*item.self_ty else {
+                    return None;
+                };
+                let concrete = syn::parse_str::<Path>(ty).ok()?;
+                let patterns = arguments(&pattern.path.segments.last()?.arguments)?;
+                let values = root.values(
+                    &concrete.segments.last()?.arguments,
+                    &Bindings::new(),
+                    &mut search,
+                )?;
+                for param in &item.generics.params {
+                    let name = match param {
+                        GenericParam::Type(t) => t.ident.to_string(),
+                        GenericParam::Const(c) => c.ident.to_string(),
+                        _ => return None,
+                    };
+                    let value = if pattern.path.is_ident(name.as_str()) {
+                        Argument::Type(ty.into())
+                    } else {
+                        let (index, _) = patterns.iter().enumerate().find(|(_, arg)|
+                            matches!(arg, GenericArgument::Type(p) if ident(p).as_ref() == Some(&name)))?;
+                        values.get(index)?.clone()
+                    };
+                    bindings.insert(parameter(param, &value)?, value);
+                }
+            }
+            if self.concrete(&item.self_ty, &bindings, &mut search)? != ty {
+                return None;
+            }
+            self.check_bounds(&item.generics, &bindings, &mut search)?;
+        }
+        let args = root.values(supplied, &Bindings::new(), &mut search)?;
+        let mut bindings = self.bind(&signature.generics, &args, bindings, &mut search)?;
+        self.check_bounds(&signature.generics, &bindings, &mut search)?;
+        let mut result = BTreeMap::new();
+        let params = owner
+            .into_iter()
+            .flat_map(|(i, _)| &i.generics.params)
+            .chain(&signature.generics.params);
+        for param in params {
+            let (name, arg) = match param {
+                GenericParam::Type(t) => {
+                    let name = t.ident.to_string();
+                    let Argument::Type(ty) = bindings.remove(&name)? else {
+                        return None;
+                    };
+                    (name, CallArgument::Type(ty))
+                }
+                GenericParam::Const(c) => {
+                    let name = c.ident.to_string();
+                    let kind = ident(&c.ty)?;
+                    let (value, operand) = match bindings.remove(&name)? {
+                        Argument::Bool(b) if kind == "bool" => (b.to_string(), b.to_string()),
+                        Argument::Integer(n)
+                            if kind == "usize" || (kind != "bool" && scalar_type(&kind)) =>
+                        {
+                            (n.to_string(), format!("{n}_{kind}"))
+                        }
+                        _ => return None,
+                    };
+                    (name, CallArgument::Constant { value, operand })
+                }
+                _ => return None,
+            };
+            result.insert(name, arg);
+        }
+        Some(result)
+    }
+
     fn check_bounds(
         &self,
         generics: &syn::Generics,
@@ -440,8 +527,12 @@ impl<'a> Scope<'a> {
         if bound.lifetimes.is_some() || !matches!(bound.modifier, syn::TraitBoundModifier::None) {
             return None;
         }
+        let contract = self.path_target(&bound.path, search);
+        if contract.is_none() && bound.path.is_ident("Copy") && scalar_type(receiver) {
+            return Some(());
+        }
         let mut query = Projection {
-            contract: self.path_target(&bound.path, search)?,
+            contract: contract?,
             receiver: receiver.to_owned(),
             arguments: Vec::new(),
         };

@@ -150,11 +150,31 @@ impl<'a> FieldPath<'a> {
         })
     }
 
+    fn base_record<'b>(&self, locals: &'b Locals) -> Option<&'b Record> {
+        match (self.deref, locals.get(self.base)?) {
+            (false, Local::Record(record)) | (true, Local::BorrowedRecord { record, .. }) => {
+                Some(record)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn borrow<'b>(&self, locals: &'b Locals) -> Option<&'b Record> {
+        let mut record = self.base_record(locals)?;
+        for &(index, ty) in &self.fields {
+            let (kind, Field::Nested(child)) = record.fields.get(index)? else {
+                return None;
+            };
+            if kind != ty {
+                return None;
+            }
+            record = child;
+        }
+        Some(record)
+    }
+
     pub fn read(&self, locals: &Locals) -> Option<String> {
-        let mut record = match (self.deref, locals.get(self.base)?) {
-            (false, Local::Record(record)) | (true, Local::BorrowedRecord { record, .. }) => record,
-            _ => return None,
-        };
+        let mut record = self.base_record(locals)?;
         let mut iter = self.fields.iter().peekable();
         while let Some(&(index, ty)) = iter.next() {
             let (kind, value) = record.fields.get(index)?;

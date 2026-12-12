@@ -1,3 +1,4 @@
+use super::modules::CallArgument;
 use super::{Failure, TARGET, body, compile, modules::Scope};
 use serde_json::Value;
 use std::{
@@ -6,6 +7,75 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+
+fn applied(path: &str) -> Option<(&str, syn::PathArguments)> {
+    if path.ends_with('>')
+        && let Some((name, args)) = path.rsplit_once("::<")
+    {
+        let mut parsed = syn::parse_str::<syn::Path>(&format!("call::<{args}")).ok()?;
+        return Some((name, parsed.segments.pop()?.into_value().arguments));
+    }
+    Some((path, syn::PathArguments::None))
+}
+
+fn substitute(source: &str, types: &BTreeMap<String, CallArgument>) -> String {
+    if types.is_empty() {
+        return source.to_owned();
+    }
+    let mut text = String::with_capacity(source.len());
+    let mut offset = 0;
+    for word in source.split_inclusive(|c: char| !c.is_alphanumeric() && c != '_') {
+        let token = word.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_');
+        let before = &source[..offset];
+        let after = &source[offset + token.len()..];
+        let replacement = match types.get(token) {
+            Some(CallArgument::Constant { operand, .. })
+                if before.ends_with("const ") && after.starts_with([',', ')', ';', ']']) =>
+            {
+                operand
+            }
+            Some(CallArgument::Constant { value, .. })
+                if (before.ends_with('<') || before.ends_with(", "))
+                    && after.starts_with(['>', ',']) =>
+            {
+                value
+            }
+            Some(CallArgument::Type(ty))
+                if [": ", "-> ", "<", ", ", "&", "&mut "]
+                    .iter()
+                    .any(|marker| before.ends_with(marker))
+                    && (after.starts_with(['>', ',', ')', ';'])
+                        || after.starts_with(" as ")
+                        || after.starts_with(" {")) =>
+            {
+                ty
+            }
+            _ => token,
+        };
+        text.push_str(replacement);
+        text.push_str(&word[token.len()..]);
+        offset += word.len();
+    }
+    text
+}
+
+pub(super) struct Callee {
+    pub mir: String,
+    pub specialized: Option<String>,
+}
+
+impl Callee {
+    fn new(mir: &str, types: &BTreeMap<String, CallArgument>) -> Self {
+        Self {
+            mir: mir.into(),
+            specialized: (!types.is_empty()).then(|| substitute(mir, types)),
+        }
+    }
+
+    pub fn decision(&self) -> &str {
+        self.specialized.as_deref().unwrap_or(&self.mir)
+    }
+}
 
 enum Dispatch<'a> {
     Inherent,
@@ -156,61 +226,75 @@ impl Libraries {
         Some((ty.into(), init.into()))
     }
 
-    fn method<'a>(
+    fn method(
         &self,
-        mir: &'a str,
+        mir: &str,
         ty: &str,
         dispatch: Dispatch,
         method: &str,
-    ) -> Option<&'a str> {
-        self.structure(ty)?;
+        supplied: &syn::PathArguments,
+    ) -> Option<Callee> {
+        if !super::scalar::scalar_type(ty) {
+            self.structure(ty)?;
+        }
         let signature = format!(">::{method}(_1: ");
-        let mut matches = mir.lines().filter(|line| {
-            line.starts_with("fn ")
-                && line.contains("<impl at ")
-                && line.split_once(&signature).is_some_and(|(_, param)| {
-                    param
+        let mut found = None;
+        for line in mir
+            .lines()
+            .filter(|line| line.starts_with("fn ") && line.contains(&signature))
+        {
+            let (name, _) = line.strip_prefix("fn ")?.rsplit_once("(_1: ")?;
+            let Some((prefix, _)) = name.split_once("<impl at ") else {
+                continue;
+            };
+            if let Dispatch::Scoped(expected) = dispatch
+                && prefix != expected
+            {
+                continue;
+            }
+            let module = prefix.strip_suffix("::").unwrap_or(prefix);
+            let scope = Scope::find(&self.items, module)?;
+            for item in scope.items {
+                let syn::Item::Impl(i) = item else { continue };
+                let matches_trait = match (&i.trait_, &dispatch) {
+                    (None, Dispatch::Inherent | Dispatch::Scoped(_)) => true,
+                    (Some((None, path, _)), Dispatch::Trait(name)) => {
+                        scope.qualify(path).as_deref() == Some(*name)
+                    }
+                    _ => false,
+                };
+                if !matches_trait {
+                    continue;
+                }
+                for member in &i.items {
+                    let syn::ImplItem::Fn(f) = member else {
+                        continue;
+                    };
+                    if f.sig.ident != method || f.sig.receiver().is_none() {
+                        continue;
+                    }
+                    let Some(types) = scope.call_types(Some((i, ty)), &f.sig, supplied) else {
+                        continue;
+                    };
+                    let header = substitute(line, &types);
+                    let (_, param) = header.split_once(&signature)?;
+                    if !param
                         .strip_prefix("&mut ")
                         .or_else(|| param.strip_prefix('&'))
                         .unwrap_or(param)
                         .strip_prefix(ty)
                         .is_some_and(|rest| rest.starts_with(", ") || rest.starts_with(") ->"))
-                })
-        });
-        let (name, _) = matches.next()?.strip_prefix("fn ")?.rsplit_once("(_1: ")?;
-        if matches.next().is_some() {
-            return None;
+                    {
+                        continue;
+                    }
+                    if found.is_some() {
+                        return None;
+                    }
+                    found = Some(Callee::new(body(mir, name).ok()?, &types));
+                }
+            }
         }
-        let (prefix, _) = name.split_once("<impl at ")?;
-        if let Dispatch::Scoped(expected) = dispatch
-            && prefix != expected
-        {
-            return None;
-        }
-        let module = if prefix.is_empty() {
-            ""
-        } else {
-            prefix.strip_suffix("::")?
-        };
-        let scope = Scope::find(&self.items, module)?;
-        let implemented = scope.items.iter().any(|item| {
-            let syn::Item::Impl(i) = item else {
-                return false;
-            };
-            let matches_trait = match (&i.trait_, &dispatch) {
-                (None, Dispatch::Inherent | Dispatch::Scoped(_)) => true,
-                (Some((None, path, _)), Dispatch::Trait(name)) => scope.qualify(path).as_deref() == Some(*name),
-                _ => false,
-            };
-            matches_trait && scope.type_name(&i.self_ty).as_deref() == Some(ty)
-                && i.generics.params.is_empty()
-                && i.items.iter().any(|m| matches!(m, syn::ImplItem::Fn(f)
-                    if f.sig.ident == method && f.sig.receiver().is_some() && f.sig.generics.params.is_empty()))
-        });
-        if !implemented {
-            return None;
-        }
-        body(mir, name).ok()
+        found
     }
 
     fn dependency_body<'a>(
@@ -256,10 +340,11 @@ impl Libraries {
         Some((target, body(mir, target).ok()?))
     }
 
-    pub fn resolve(&self, current: &str, path: &str) -> Option<(String, String, String)> {
+    pub fn resolve(&self, current: &str, path: &str) -> Option<(String, String, Callee)> {
         let local = self.read(current)?;
+        let (callee, supplied) = applied(path)?;
         if current == self.root
-            && let Some((receiver, method)) = path.rsplit_once("::")
+            && let Some((receiver, method)) = callee.rsplit_once("::")
         {
             let canonical;
             let target = if let Some((base, args)) = receiver.split_once("::<")
@@ -284,9 +369,26 @@ impl Libraries {
                 if self.paths.contains_key(ty.split("::").next()?) || body(&local, path).is_ok() {
                     return None;
                 }
-                let source = self.method(&local, ty, dispatch, method)?;
-                return Some((current.into(), path.into(), source.into()));
+                let source = self.method(&local, ty, dispatch, method, &supplied)?;
+                return Some((current.into(), path.into(), source));
             }
+        }
+        if !supplied.is_none() {
+            if current != self.root || self.paths.contains_key(callee.split("::").next()?) {
+                return None;
+            }
+            let (module, name) = callee.rsplit_once("::").unwrap_or(("", callee));
+            let scope = Scope::find(&self.items, module)?;
+            let function = scope.items.iter().find_map(|item| match item {
+                syn::Item::Fn(f) if f.sig.ident == name => Some(f),
+                _ => None,
+            })?;
+            let types = scope.call_types(None, &function.sig, &supplied)?;
+            return Some((
+                current.into(),
+                path.into(),
+                Callee::new(body(&local, callee).ok()?, &types),
+            ));
         }
         if path
             .split("::")
@@ -294,9 +396,13 @@ impl Libraries {
         {
             return None;
         }
-        let mut found = body(&local, path)
-            .ok()
-            .map(|source| (current.to_owned(), path.to_owned(), source.to_owned()));
+        let mut found = body(&local, path).ok().map(|source| {
+            (
+                current.to_owned(),
+                path.to_owned(),
+                Callee::new(source, &BTreeMap::new()),
+            )
+        });
         if let Some((library, item)) = path.split_once("::")
             && self.paths.contains_key(library)
         {
@@ -306,7 +412,11 @@ impl Libraries {
                 if found.is_some() {
                     return None;
                 }
-                found = Some((library.to_owned(), target.to_owned(), source.to_owned()));
+                found = Some((
+                    library.to_owned(),
+                    target.to_owned(),
+                    Callee::new(source, &BTreeMap::new()),
+                ));
             }
         }
         found
@@ -479,6 +589,81 @@ mod tests {
         ] {
             assert!(libraries.resolve("store", invalid).is_none(), "{invalid}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn specialize_type_and_const_arguments_per_call() -> Result<(), Failure> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("store.mir");
+        fs::write(
+            &file,
+            "fn policy::check(_1: T) -> bool {\n    _0 = Eq(copy _1, const EXPECTED);\n}\n",
+        )?;
+        let libraries = Libraries {
+            root: "store".into(),
+            paths: BTreeMap::from([("store".into(), vec![file])]),
+            items: syn::parse_file(
+                "mod policy {
+                    trait Flag {}
+                    impl Flag for bool {}
+                    pub fn check<T: Copy, const EXPECTED: bool>(value: T) -> bool where T: Flag { true }
+                }",
+            )?.items,
+        };
+        for expected in ["true", "false"] {
+            let name = format!("policy::check::<bool, {expected}>");
+            let (_, key, mir) = libraries.resolve("store", &name).unwrap();
+            assert_eq!(key, name);
+            assert!(mir.mir.contains("const EXPECTED"));
+            assert!(mir.decision().contains("check(_1: bool)"));
+            assert!(mir.decision().contains(&format!("const {expected})")));
+        }
+        for wrong in [
+            "policy::check::<u8, true>",
+            "policy::check::<bool>",
+            "policy::check::<bool, 1>",
+            "policy::check::<bool, false, true>",
+        ] {
+            assert!(libraries.resolve("store", wrong).is_none(), "{wrong}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn keep_generic_method_arguments_distinct_from_receiver_parameters() -> Result<(), Failure> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("store.mir");
+        let definition = "fn <impl at src/lib.rs:2:1: 2:45>::accept(_1: &Stock<F>, _2: Flag) -> bool {\n    _3 = copy ((*_1).0: F);\n    _0 = Eq(copy _2, const LIMIT);\n}\n";
+        fs::write(&file, definition)?;
+        let libraries = Libraries {
+            root: "store".into(),
+            paths: BTreeMap::from([("store".into(), vec![file.clone()])]),
+            items: syn::parse_file(
+                "struct Stock<F> { field: F }
+                 impl<F: Copy> Stock<F> {
+                     fn accept<Flag: Copy, const LIMIT: u8>(&self, value: Flag) -> bool { true }
+                 }",
+            )?
+            .items,
+        };
+        let name = "Stock::<bool>::accept::<u8, 7>";
+        let (_, _, mir) = libraries.resolve("store", name).unwrap();
+        assert!(mir.decision().contains("accept(_1: &Stock<bool>, _2: u8)"));
+        assert!(mir.decision().contains(".0: bool)"));
+        assert!(mir.decision().contains("const 7_u8)"));
+        for wrong in [
+            "Stock::<bool>::accept::<u8, true>",
+            "Stock::<bool>::accept",
+            "Stock::accept::<u8, 7>",
+        ] {
+            assert!(libraries.resolve("store", wrong).is_none(), "{wrong}");
+        }
+        fs::write(
+            &file,
+            format!("{definition}{}", definition.replace("2:1", "4:1")),
+        )?;
+        assert!(libraries.resolve("store", name).is_none());
         Ok(())
     }
 

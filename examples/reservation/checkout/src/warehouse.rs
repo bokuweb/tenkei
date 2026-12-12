@@ -17,8 +17,31 @@ mod inventory {
 
     pub type Available = <Warehouse as Supply<0>>::Flag;
 
+    pub trait FlagValue {
+        fn enabled(self) -> bool;
+    }
+
+    impl FlagValue for bool {
+        #[inline(never)]
+        fn enabled(self) -> bool {
+            self
+        }
+    }
+
+    #[inline(never)]
+    fn matches<T: Copy + FlagValue, const EXPECTED: bool>(value: T) -> bool {
+        value.enabled() == EXPECTED
+    }
+
     pub struct Stock<Flag> {
         pub available: Flag,
+    }
+
+    impl<Flag: Copy + FlagValue> Stock<Flag> {
+        #[inline(never)]
+        pub fn can_take<D: Copy + FlagValue>(&self, duplicate: D) -> bool {
+            matches::<Flag, true>(self.available) && matches::<D, false>(duplicate)
+        }
     }
 }
 
@@ -83,7 +106,7 @@ mod rules {
     impl Book for Reservation {
         #[inline(never)]
         fn eligible(&self) -> bool {
-            self.allocation.available && !self.duplicate
+            self.allocation.can_take(self.duplicate)
         }
     }
 

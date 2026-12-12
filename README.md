@@ -305,7 +305,18 @@ Kani builds `original::warehouse::orders::Cart` with `original::warehouse::prelu
 
 Tenkei follows `crate`, `self`, `super`, renamed imports, glob imports and chained re-exports within the expanded crate. A `type` alias can name a supported scalar or record, including a method receiver. To resolve `<Warehouse as Supply<0>>::Item<Stock<Available>>`, Tenkei binds `W` to `Warehouse` and checks both `W: Registered` and `where W: Tracking<0, State = bool>`. It finds both implementations in the inventory module. The alias `Available` resolves to `bool`, so the field `Stock<Flag>::available` becomes a Boolean input to Kani.
 
-Tenkei can resolve aliases and generic associated types with concrete types, lifetime arguments and integer or Boolean literals. An implementation parameter must appear directly as the receiver or a trait argument. Each bound needs a unique local implementation. Tenkei follows nested trait bounds and associated type equalities, including those in `where` clauses. It can flatten nested, named records with concrete type and const arguments and follow methods defined on a concrete specialization. Higher-ranked bounds, external trait implementations, arbitrary const expressions and generic method bodies remain unsupported. Rust checks lifetimes before extraction. The Lean proof covers the resulting decision.
+Tenkei can resolve aliases and generic associated types with concrete types, lifetime arguments and integer or Boolean literals. An implementation parameter must appear directly as the receiver, a receiver type argument or a trait argument. Tenkei recognizes `Copy` for supported primitive scalars. Other bounds need a unique local implementation. Tenkei follows nested trait bounds and associated type equalities, including those in `where` clauses. It can flatten nested, named records with concrete type and const arguments and follow methods defined on a concrete specialization. Rust checks lifetimes before extraction.
+
+#### Check a generic method at its call sites
+
+In the warehouse example, `Stock::<bool>::can_take::<bool>` borrows the stock field and checks two flags. The receiver fixes `Flag`, and the method argument fixes `D`. Both implement the local `FlagValue` trait. The helper `matches` expects availability to be true and the duplicate flag to be false.
+
+| Call in the report | Operand in `callees` | Operand in `specializations` |
+| --- | --- | --- |
+| `checkout::warehouse::inventory::matches::<bool, true>` | `const EXPECTED` | `const true` |
+| `checkout::warehouse::inventory::matches::<bool, false>` | `const EXPECTED` | `const false` |
+
+The public entry point must have a concrete signature. Tenkei can follow local generic methods and helpers when the call supplies concrete types and supported integer or Boolean constants. Higher-ranked bounds, external trait implementations, arbitrary const expressions and destructor cleanup paths remain unsupported. The Lean proof covers the reconstructed decision for the selected calls. Other instantiations need their own check.
 
 A named import takes precedence over glob imports. If two globs supply distinct declarations for the same name, use an explicit import. A restricted export such as `pub(crate) use` cannot supply a constructor for Kani.
 
@@ -344,7 +355,7 @@ Use `--nonzero` only with `--delta` and a decision that treats every nonzero qua
 
 #### Verification steps
 
-When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the compiler output used for that function. Tenkei rejects ambiguous or unavailable targets.
+When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the original compiler MIR. For generic calls, `specializations` shows the MIR after Tenkei substitutes the arguments for that call. Tenkei rejects ambiguous or unavailable targets.
 
 For a mutable trait object borrowed from a local struct, Tenkei tracks field updates separately on each branch. The proof covers the Boolean result. To check an update, include it in the result as `observe` does. This support does not extend to arbitrary aliases or heap graphs.
 

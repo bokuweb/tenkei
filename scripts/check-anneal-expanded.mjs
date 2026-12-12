@@ -185,9 +185,20 @@ try {
   assert.ok(claimed.equivalence.harness.includes("original::warehouse::prelude::reserve(&mut state)"));
   assert.deepEqual(claimed.receipt.scope.roots, ["reserve"]);
   assert.deepEqual(Object.keys(claimed.callees), [
+    "checkout::<bool as warehouse::inventory::FlagValue>::enabled",
     "checkout::<warehouse::orders::Cart as warehouse::orders::Book>::eligible",
+    "checkout::warehouse::inventory::Stock::<bool>::can_take::<bool>",
+    "checkout::warehouse::inventory::matches::<bool, false>",
+    "checkout::warehouse::inventory::matches::<bool, true>",
     "checkout::warehouse::rules::<impl warehouse::orders::Cart>::take",
   ]);
+  for (const expected of [true, false]) {
+    const key = `checkout::warehouse::inventory::matches::<bool, ${expected}>`;
+    assert.ok(claimed.callees[key].includes("const EXPECTED"));
+    const helper = claimed.specializations[key];
+    assert.ok(helper.includes(`const ${expected})`));
+    assert.ok(helper.includes("<bool as warehouse::inventory::FlagValue>::enabled"));
+  }
   assert.ok(claimed.equivalence.harness.includes("original::warehouse::prelude::Allocation { available: arg0 }"));
   const take = claimed.callees["checkout::warehouse::rules::<impl warehouse::orders::Cart>::take"];
   assert.ok(take.includes("warehouse::inventory::Stock<bool>"));
@@ -196,7 +207,7 @@ try {
   assert.ok(previewed.mir.includes("warehouse::inventory::Stock::<bool>"));
   writeFileSync(warehouse, inventory.replace("self.allocation.available = false;", ""));
   await assert.rejects(proveExpanded(claim), failed);
-  writeFileSync(warehouse, inventory.replace("&& !self.duplicate", "&& self.duplicate"));
+  writeFileSync(warehouse, inventory.replace("matches::<D, false>", "matches::<D, true>"));
   await assert.rejects(proveExpanded(preview), failed);
   writeFileSync(warehouse, inventory);
   console.log("Anneal verified nested warehouse methods and rejected a missing write and an inverted duplicate check.");
