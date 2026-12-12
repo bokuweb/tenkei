@@ -78,13 +78,13 @@ assert.equal(cli("offline", "recording.json", "external.js").status, 2);
 writeFileSync("automatic.cjs", `
 const { readFileSync } = require("node:fs");
 const { appendFile } = require("node:fs/promises");
-const { execFileSync } = require("node:child_process");
+const run = require("node:util").promisify(require("node:child_process").execFile);
 const base = readFileSync("origin", "utf8");
 let cursor = 0;
 module.exports = async command => {
   const response = await fetch(base + "/" + cursor++, { method: "POST", body: command });
   await appendFile("audit.txt", command);
-  const reply = execFileSync(process.execPath, ["worker.cjs", await response.text()]);
+  const { stdout: reply } = await run(process.execPath, ["worker.cjs", await response.text()]);
   return JSON.parse(reply);
 };`);
 writeFileSync("worker.cjs", `

@@ -41,7 +41,7 @@ function base64(bytes: Uint8Array): string {
   return btoa(text);
 }
 
-const errorFields = ["errno", "syscall", "path", "dest", "status", "signal", "output", "pid", "stdout", "stderr"];
+const errorFields = ["errno", "syscall", "path", "dest", "address", "port", "hostname", "killed", "cmd", "status", "signal", "output", "pid", "stdout", "stderr"];
 
 function tagValue(value: unknown): unknown {
   if (value === undefined) return ["undefined"];
@@ -108,8 +108,9 @@ function unpack(data: unknown): unknown {
       if (data.length > 5) {
         const fields = unpack(data[5]);
         if (!fields || typeof fields !== "object") invalid();
-        for (const key of errorFields) {
-          if (Object.hasOwn(fields, key)) Object.assign(error, { [key]: Reflect.get(fields, key) });
+        for (const key of Object.keys(fields)) {
+          if (!errorFields.includes(key)) invalid();
+          Object.assign(error, { [key]: Reflect.get(fields, key) });
         }
       }
       return error;
@@ -199,6 +200,7 @@ let active = false;
 async function scope<T>(
   mode: { record: Entry[] } | { replay: Entry[] },
   driver: (io: Session) => T | PromiseLike<T>,
+  deliveryTurn?: () => Promise<void>,
 ): Promise<T> {
   if (active) throw new IOReplayError("busy", "An I/O scope is already active");
   const original = Object.getOwnPropertyDescriptor(globalThis, "fetch");
@@ -277,6 +279,7 @@ async function scope<T>(
     try {
       if ("record" in mode) {
         const [key, observed] = await Promise.all([identify(), invoke(live)]);
+        if (deliveryTurn) await deliveryTurn();
         result = observed;
         save(mode.record, index, key, result, codec);
       } else {
@@ -291,6 +294,7 @@ async function scope<T>(
           });
           waiting.delete(entry.finish);
         }
+        if (deliveryTurn) await deliveryTurn();
         result = consume(entry, codec);
       }
     } catch (error) {
@@ -349,12 +353,12 @@ async function scope<T>(
   }
 }
 
-export async function recordSession<T>(driver: (io: Session) => T | PromiseLike<T>): Promise<{ value: T; tape: IOTape }> {
+export async function recordSession<T>(driver: (io: Session) => T | PromiseLike<T>, deliveryTurn?: () => Promise<void>): Promise<{ value: T; tape: IOTape }> {
   const tape: IOTape = { version: 1, calls: [] };
-  const value = await scope({ record: tape.calls }, driver);
+  const value = await scope({ record: tape.calls }, driver, deliveryTurn);
   return { value, tape };
 }
 
-export async function replaySession<T>(tape: unknown, driver: (io: Session) => T | PromiseLike<T>): Promise<T> {
-  return scope({ replay: parse(tape) }, driver);
+export async function replaySession<T>(tape: unknown, driver: (io: Session) => T | PromiseLike<T>, deliveryTurn?: () => Promise<void>): Promise<T> {
+  return scope({ replay: parse(tape) }, driver, deliveryTurn);
 }

@@ -6,7 +6,7 @@ export PATH="$PWD/node_modules/.bin:$PATH"
 fixture=fixtures/todo-lifecycle.itf.json
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$PWD/target"}
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 
 ./scripts/generate-fixture.sh "$scratch/regenerated.itf.json"
 cmp "$fixture" "$scratch/regenerated.itf.json"
@@ -19,7 +19,7 @@ sh ./scripts/check-instrument.sh
 ./scripts/build-wasm.sh
 binary="$CARGO_TARGET_DIR/debug/examples/todo"
 wasm_dir="$CARGO_TARGET_DIR/tenkei-wasm"
-node --test ts/io.test.ts ts/node-io.test.ts ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts ts/node-input-preload.test.ts ts/node-runtime-cache.test.ts
+node --test ts/io.test.ts ts/node-io.test.ts ts/node-channel.test.ts ts/replay.test.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts ts/node-input-preload.test.ts ts/node-runtime-cache.test.ts
 
 replay_both() {
   "$binary" "$1"

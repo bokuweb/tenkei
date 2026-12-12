@@ -1,9 +1,16 @@
+import net from "node:net";
+import dgram from "node:dgram";
+import { createDatagram } from "./node-datagram.ts";
+import { connectSocket, listenServer } from "./node-socket.ts";
+import { Channels } from "./node-channel.ts";
+import { launchChild, supportPromisify } from "./node-child.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import childProcess from "node:child_process";
 import { hash } from "node:crypto";
 import fs from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
+import { setImmediate } from "node:timers/promises";
 import { getCallSites } from "node:util";
 import { IOReplayError, recordSession, replaySession, type IOContext, type IOCodec, type IOTape, type Session } from "./io-session.ts";
 
@@ -50,7 +57,7 @@ function fileCodec(name: string, args: unknown[]): IOCodec<unknown> | undefined 
 }
 
 type Handles = Set<() => Promise<void>>;
-const active = new AsyncLocalStorage<{ session: Session; handles: Handles }>();
+const active = new AsyncLocalStorage<{ session: Session; handles: Handles; channels: Channels }>();
 
 type Done<T> = (error: NodeJS.ErrnoException | null, result?: T) => void;
 
@@ -139,6 +146,7 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
 
 async function withNodeIO<T>(io: Session, driver: Driver<T>) {
   const undo: (() => void)[] = [];
+  const channels = new Channels();
   const handles = new Set<() => Promise<void>>();
   const hooks = registerHooks({
     resolve: (id, context, next) => active.exit(() => next(id, context)),
@@ -153,6 +161,18 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
       const context = active.getStore();
       if (!context) return invoke();
       const { session } = context;
+      if (owner === dgram) {
+        return createDatagram(session, context.channels, args,
+          options => active.exit(() => Reflect.apply(original, this, [options]) as dgram.Socket));
+      }
+      if (owner === net.Server.prototype) {
+        return listenServer(session, context.channels, this as net.Server, args,
+          (listener, params) => active.exit(() => Reflect.apply(original, listener, params)));
+      }
+      if (owner === net.Socket.prototype) {
+        return connectSocket(session, context.channels, this as net.Socket, args,
+          (peer, params) => active.exit(() => Reflect.apply(original, peer, params)));
+      }
       if (key === "realpathSync" && getCallSites(2)[1]?.scriptName.startsWith("node:internal/modules/")) {
         return active.exit(invoke);
       }
@@ -164,6 +184,10 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
       }
       const live = () => active.exit(invoke);
       if (name === "fs.promises.open") return openFile(session, args, () => live() as Promise<FileHandle>, context.handles);
+      if (owner === childProcess && !key.endsWith("Sync")) {
+        return launchChild(session, context.channels, key, args,
+          params => active.exit(() => Reflect.apply(original, this, params) as childProcess.ChildProcess));
+      }
       if (!supported) return session.unsupported(name);
       const codec = fileCodec(key.replace(/Sync$/, ""), args);
       if (style === "sync") return session.sync(name, args, live, text => hash("sha256", text, "base64"), codec);
@@ -180,6 +204,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         error => callback(error),
       );
     };
+    if (owner === childProcess && (key === "execFile" || key === "exec")) supportPromisify(wrapped);
     if (typeof original.native === "function") {
       Object.assign(wrapped, { native: original.native });
       install(wrapped, "native", style, name + ".native", supported);
@@ -189,6 +214,12 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
   }
 
   try {
+    const fetch = globalThis.fetch;
+    globalThis.fetch = (...args) => active.exit(() => fetch(...args));
+    undo.push(() => { globalThis.fetch = fetch; });
+    install(dgram, "createSocket", "sync", "dgram.createSocket", true);
+    install(net.Server.prototype, "listen", "sync", "net.listen", true);
+    install(net.Socket.prototype, "connect", "sync", "net.connect", true);
     for (const key of Object.keys(fs)) {
       if (!/^[a-z]/.test(key) || key === "promises") continue;
       const op = key.replace(/Sync$/, "");
@@ -201,9 +232,9 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
       install(childProcess, key, "sync", "child_process." + key, key.endsWith("Sync"));
     }
     syncBuiltinESMExports();
-    const value = await active.run({ session: io, handles }, () => driver({
+    const value = await active.run({ session: io, handles, channels }, () => channels.run(() => driver({
       call: (name, input, live, codec) => io.call(name, input, () => active.exit(live), codec),
-    }));
+    })));
     if (handles.size) return io.unsupported("unclosed FileHandle");
     return value;
   } finally {
@@ -217,7 +248,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
 export type NodeIOTape = { version: 2; calls: IOTape["calls"] };
 
 export async function recordNodeIO<T>(driver: Driver<T>): Promise<{ value: T; tape: NodeIOTape }> {
-  const { value, tape } = await recordSession(io => withNodeIO(io, driver));
+  const { value, tape } = await recordSession(io => withNodeIO(io, driver), () => setImmediate());
   return { value, tape: { version: 2, calls: tape.calls } };
 }
 
@@ -225,5 +256,5 @@ export async function replayNodeIO<T>(tape: unknown, driver: Driver<T>): Promise
   if (!tape || typeof tape !== "object" || !("version" in tape) || tape.version !== 2 || !("calls" in tape)) {
     throw new IOReplayError("invalid", "Expected a Node I/O recording");
   }
-  return replaySession({ version: 1, calls: tape.calls }, io => withNodeIO(io, driver));
+  return replaySession({ version: 1, calls: tape.calls }, io => withNodeIO(io, driver), () => setImmediate());
 }

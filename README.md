@@ -133,6 +133,15 @@ For a whole-crate example, run `./scripts/check-anneal-crate.sh`. The [reservati
 
 To verify one named Rust function, pass `--select read_remaining` in place of `--crate`, or set `proof.request.select` in TypeScript. Tenkei checks the selected root in the receipt. The [memory example](scripts/check-anneal-memory.sh) uses Anneal’s experimental MIR Profile v2 to prove that a pointer load returns the stored value. The caller must supply a live, aligned, initialized allocation with four readable bytes. The script checks that flipping one bit breaks the proof. Other functions in the package remain outside that claim.
 
+For a generic function, supply concrete arguments. The [generic example](scripts/check-anneal-generic.sh) proves the reservation rule with duplicate prevention enabled. The same proof fails for `can_reserve::<false>`.
+
+```sh
+tenkei prove --manifest-path Cargo.toml --proof-dir proof \
+  --instantiate '{"path":"can_reserve","args":["true"]}'
+```
+
+In TypeScript, set `proof.request.instantiate` to `{ path: "can_reserve", args: ["true"] }`. Repeat `--select` and `--instantiate` or pass arrays in TypeScript to request several roots. Tenkei checks the exact selection in the receipt. The proof covers only those instances.
+
 For heap-backed Rust, install Kani 0.68.0 and run `./scripts/check-kani.sh`. The [inventory harnesses](examples/kani/inventory.rs) check four consecutive orders and each valid transition for two units and three order IDs. Use `tenkei kani path/to/Cargo.toml --harness module::name` or pass `kani: { tenkei, source, harness }` to `quintChecks`. Kani checks the specified bounds independently of Anneal.
 
 For a project using Vitest, install `@tanstack/oracles@0.0.7`, `vitest@4`, `fast-check@4` and `@informalsystems/quint@0.33.1` alongside Tenkei. Keep a literal `owns` list in the test for `oracle-gaps`. The driver must reset its state for every history. Omit `proof` to run without Anneal.
@@ -187,7 +196,11 @@ node npm/cli.js offline stock.json npm/template/driver.js
 
 Use [a recording in Vitest](examples/oracles/recording.test.ts) or import `recordIO` and `replayIO` from `tenkei/io` in Node and browsers.
 
-For Node.js drivers that call the filesystem directly, replace `capture` with `capture-node`. The same `offline` command detects the format. The Node adapter records common file operations, file streams, positional reads and writes on promise-based file handles, and synchronous child processes. It loads the current driver code on replay.
+For Node.js drivers, replace `capture` with `capture-node`. The same `offline` command detects the format and runs the current driver code. The [Node adapter](ts/node-io.ts) records these operations.
+
+- Common file operations, streams and positional reads and writes on promise-based file handles.
+- Synchronous child processes, plus `spawn`, `exec`, `execFile` and `fork`. Replay delivers recorded output, IPC messages and exit events without starting a child.
+- Plain TCP clients and servers via `node:net` and UDP via `node:dgram`. Replay checks outgoing bytes and delivers incoming data without binding a port or contacting the peer. See the [offline tests](ts/node-channel.test.ts).
 
 ```ts
 import { readFile } from "node:fs/promises";
@@ -198,7 +211,7 @@ const { tape } = await recordNodeIO(read);
 const text = await replayNodeIO(tape, read);
 ```
 
-Use a dedicated process and await all operations. Raw file descriptors and asynchronous child processes are rejected. Cached functions, direct sockets, and native extensions can bypass interception. Recordings may contain sensitive file contents and process output.
+Use a dedicated process, await child exits and close sockets before returning. Raw file descriptors, detached children and IPC handle transfers are unsupported. Cached functions, workers and native extensions can bypass interception. Direct TLS and custom socket classes are outside this adapter’s scope. Keep recordings private. They can include file contents, process arguments, IPC messages and network traffic.
 
 For an unmodified static Linux x86-64 executable or a BusyBox shell script, run the helper below. It downloads a checksum-verified Alpine kernel and initramfs. Install `qemu-system-x86_64`, `cpio`, `curl` and `sha256sum` on the host. The guest has no network by default. Pass `--network` to allow real requests during recording. Use test data and keep the recording private.
 
