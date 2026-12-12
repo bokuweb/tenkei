@@ -34,7 +34,7 @@ For a transfer between two mutable records, run `--function transfer --inline-sc
 
 To verify a runtime choice of methods, run `--function cart_route --inline-scalar` with the checkout manifest. Check `callees` for `Cart::decide`, `Cart::reject` and `<Cart as Book>::pending`. In a scratch copy, make `reject` return true. Kani should still match the modified source to its reconstruction. The unchanged Lean specification should reject it. If several MIR bodies match one receiver and method name, extraction stops before either check.
 
-For a re-exported rule, compare `function`, `definition`, the MIR header and `receipt.scope.roots`. A direct extraction of `confirm` from the generated example keeps `orders::can_reserve` as its definition and `can_reserve` as its proof root. When `definition` is absent, use `function` as the MIR path.
+For a re-exported rule, compare `function`, `definition`, the MIR header and `receipt.scope.roots`. A direct extraction of `confirm` from the generated example keeps `orders::can_reserve` as its definition and `can_reserve` as its proof root. When `definition` is absent, use `function` as the MIR path. For a shortened external call in MIR, check the full name in `callees`. The root crate’s LLVM IR must identify the unique matching dependency function.
 
 For a rule split across modules, use `--function warehouse::prelude::reserve --inline-scalar --changed 0.allocation.available`. Check that Kani calls `original::warehouse::prelude::reserve`, MIR starts at `warehouse::orders::claim` and the receipt selects the reconstructed `reserve`.
 

@@ -73,7 +73,7 @@ try {
   });
   writeFileSync(caller, source);
   assert.match(linked.expanded_source, /generated::orders::can_reserve/);
-  assert.match(linked.mir, /inlined generated::orders::can_reserve/);
+  assert.match(linked.mir, /inlined generated::can_reserve/);
   assert.deepEqual(linked.receipt.scope.roots, ["accept"]);
   assert.doesNotMatch(linked.source, /generated/);
   assert.match(linked.isolated_mir, /^fn accept/);
@@ -315,7 +315,7 @@ try {
     `#[inline(never)] pub fn can_reserve(x: bool, y: bool) -> bool { ${expression} }`);
   writeFileSync(lib, externalRule("x && !y"));
   const direct = await proveExpanded(checkout);
-  assert.match(direct.mir, / = generated::orders::can_reserve\(/);
+  assert.match(direct.mir, / = generated::can_reserve\(/);
   assert.deepEqual(Object.keys(direct.callees), ["generated::orders::can_reserve"]);
   assert.match(direct.callees["generated::orders::can_reserve"], /^fn orders::can_reserve\(/);
   assert.equal(direct.source, linked.source);

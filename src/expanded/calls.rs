@@ -69,7 +69,7 @@ impl Libraries {
                 .arg(format!(
                     r#"target.{TARGET}.rustflags=["--emit=mir,link","-Ztrim-diagnostic-paths=no"]"#
                 ))
-                .args(["--", "-Ztrim-diagnostic-paths=no", "--emit=mir"])
+                .args(["--", "-Ztrim-diagnostic-paths=no", "--emit=mir,llvm-ir"])
                 .stdout(fs::File::create(&messages)?),
         )?;
         for line in fs::read_to_string(messages)?.lines() {
@@ -229,6 +229,43 @@ impl Libraries {
         body(mir, name).ok()
     }
 
+    fn dependency_body<'a>(
+        &self,
+        current: &str,
+        library: &str,
+        item: &'a str,
+        mir: &'a str,
+    ) -> Option<(&'a str, &'a str)> {
+        if let Ok(source) = body(mir, item) {
+            return Some((item, source));
+        }
+        if current != self.root {
+            return None;
+        }
+        let leaf = item.rsplit("::").next()?;
+        let mut candidates = mir.lines().filter_map(|line| {
+            let (path, _) = line.strip_prefix("fn ")?.split_once('(')?;
+            (path.rsplit("::").next()? == leaf).then_some(path)
+        });
+        let target = candidates.next()?;
+        if candidates.next().is_some() || !target.ends_with(&format!("::{item}")) {
+            return None;
+        }
+        let [caller] = self.paths.get(current)?.as_slice() else {
+            return None;
+        };
+        let llvm = fs::read_to_string(caller.with_extension("ll")).ok()?;
+        let symbol = format!("{library}::{target}");
+        if !llvm.lines().any(|line| {
+            line.strip_prefix("; call ")
+                .or_else(|| line.strip_prefix("; invoke "))
+                == Some(symbol.as_str())
+        }) {
+            return None;
+        }
+        Some((target, body(mir, target).ok()?))
+    }
+
     pub fn resolve(&self, current: &str, path: &str) -> Option<(String, String, String)> {
         let local = self.read(current)?;
         if current == self.root
@@ -266,11 +303,12 @@ impl Libraries {
             && self.paths.contains_key(library)
         {
             let external = self.read(library)?;
-            if let Ok(source) = body(&external, item) {
+            if let Some((target, source)) = self.dependency_body(current, library, item, &external)
+            {
                 if found.is_some() {
                     return None;
                 }
-                found = Some((library.to_owned(), item.to_owned(), source.to_owned()));
+                found = Some((library.to_owned(), target.to_owned(), source.to_owned()));
             }
         }
         found
@@ -393,6 +431,41 @@ mod tests {
         let other = implementation.replace("4:1", "7:1");
         fs::write(&file, format!("{implementation}{other}"))?;
         assert!(libraries.resolve("store", target).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn require_a_unique_dependency_definition_and_a_compiled_call() -> Result<(), Failure> {
+        let dir = tempfile::tempdir()?;
+        let caller = dir.path().join("shop.mir");
+        let dependency = dir.path().join("stock.mir");
+        fs::write(&caller, "fn accept() {\n}\n")?;
+        let source = "fn orders::claim(_1: bool) -> bool {\n}\n";
+        fs::write(&dependency, source)?;
+        let libraries = Libraries {
+            root: "shop".into(),
+            paths: BTreeMap::from([
+                ("shop".into(), vec![caller.clone()]),
+                ("stock".into(), vec![dependency.clone()]),
+            ]),
+            ..Libraries::default()
+        };
+        let resolve = || libraries.resolve("shop", "stock::claim");
+        assert!(resolve().is_none());
+        let llvm = caller.with_extension("ll");
+        fs::write(
+            &llvm,
+            "; stock::orders::claim\n; call other::orders::claim\n",
+        )?;
+        assert!(resolve().is_none());
+        fs::write(&llvm, "; call stock::orders::claim\n")?;
+        assert_eq!(resolve().unwrap().1, "orders::claim");
+        assert!(libraries.resolve("shop", "stock::wrong::claim").is_none());
+        fs::write(
+            dependency,
+            format!("{source}fn other::claim(_1: bool) -> bool {{\n}}\n"),
+        )?;
+        assert!(resolve().is_none());
         Ok(())
     }
 
