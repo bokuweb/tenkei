@@ -11,7 +11,7 @@ use std::{
 pub(super) struct Libraries {
     pub root: String,
     paths: BTreeMap<String, Vec<PathBuf>>,
-    expanded: PathBuf,
+    items: Vec<syn::Item>,
 }
 
 impl Libraries {
@@ -33,7 +33,7 @@ impl Libraries {
                 .stdout(fs::File::create(&messages)?),
         )?;
         let mut libraries = Self {
-            expanded: root.join("expanded.rs"),
+            items: syn::parse_file(&fs::read_to_string(root.join("expanded.rs"))?)?.items,
             ..Self::default()
         };
         for line in fs::read_to_string(messages)?.lines() {
@@ -85,33 +85,49 @@ impl Libraries {
         fs::read_to_string(path).ok()
     }
 
+    pub fn fields(&self, ty: &str) -> Option<&syn::Fields> {
+        self.items.iter().find_map(|item| match item {
+            syn::Item::Struct(s) if s.ident == ty && s.generics.params.is_empty() => {
+                Some(&s.fields)
+            }
+            _ => None,
+        })
+    }
+
+    pub fn promoted(&self, name: &str) -> Option<(String, String)> {
+        let mir = self.read(&self.root)?;
+        let prefix = format!("const {name}: &");
+        let mut parts = mir.split(&prefix);
+        parts.next()?;
+        let (ty, body) = parts.next()?.split_once(" = {\n")?;
+        if parts.next().is_some() {
+            return None;
+        }
+        let (_, block) = body.split_once("\n}\n")?.0.split_once("bb0: {\n")?;
+        let mut lines = block.lines().map(str::trim);
+        let (slot, init) = lines.next()?.strip_suffix(';')?.split_once(" = ")?;
+        if lines.next()? != format!("_0 = &{slot};")
+            || lines.next()? != "return;"
+            || lines.next()? != "}"
+            || lines.next().is_some()
+        {
+            return None;
+        }
+        Some((ty.into(), init.into()))
+    }
+
     pub fn method(
         &self,
         current: &str,
-        promoted: &str,
+        ty: &str,
         interface: &str,
         method: &str,
-    ) -> Option<(String, String, String)> {
+    ) -> Option<(String, String)> {
         if current != self.root {
             return None;
         }
         let mir = self.read(current)?;
-        let prefix = format!("const {promoted}: &");
-        let mut receivers = mir
-            .lines()
-            .filter_map(|line| line.strip_prefix(&prefix)?.strip_suffix(" = {"));
-        let ty = receivers.next()?;
-        if receivers.next().is_some() {
-            return None;
-        }
-        let source = syn::parse_file(&fs::read_to_string(&self.expanded).ok()?).ok()?;
-        let unit = source.items.iter().any(|item| {
-            matches!(item, syn::Item::Struct(s) if s.ident == ty && matches!(s.fields, syn::Fields::Unit))
-        });
-        if !unit {
-            return None;
-        }
-        let implemented = source.items.iter().any(|item| {
+        let implemented = self.items.iter().any(|item| {
             let syn::Item::Impl(i) = item else {
                 return false;
             };
@@ -130,20 +146,19 @@ impl Libraries {
         if !implemented {
             return None;
         }
-        let signature = format!(">::{method}(_1: &{ty}, ");
-        let mut matches = mir
-            .lines()
-            .filter(|line| line.starts_with("fn <impl at ") && line.contains(&signature));
+        let signature = format!(">::{method}(_1: &{ty}");
+        let mut matches = mir.lines().filter(|line| {
+            line.starts_with("fn <impl at ")
+                && line
+                    .split_once(&signature)
+                    .is_some_and(|(_, rest)| rest.starts_with(", ") || rest.starts_with(") ->"))
+        });
         let (name, _) = matches.next()?.strip_prefix("fn ")?.rsplit_once("(_1: ")?;
         if matches.next().is_some() {
             return None;
         }
         let source = body(&mir, name).ok()?;
-        Some((
-            format!("<{ty} as {interface}>::{method}"),
-            format!("&{ty}"),
-            source.into(),
-        ))
+        Some((format!("<{ty} as {interface}>::{method}"), source.into()))
     }
 
     pub fn resolve(&self, current: &str, path: &str) -> Option<(String, String, String)> {

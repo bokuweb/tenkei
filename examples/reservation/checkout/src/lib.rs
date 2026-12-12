@@ -44,3 +44,64 @@ pub fn policy(in_stock: bool, duplicate: bool) -> bool {
     let rule: &dyn Policy = if duplicate { &Reject } else { &Available };
     rule.accept(in_stock)
 }
+
+struct Order {
+    duplicate: bool,
+    in_stock: bool,
+}
+
+trait Decision {
+    fn allowed(&self) -> bool;
+}
+
+impl Decision for Order {
+    fn allowed(&self) -> bool {
+        self.in_stock && !self.duplicate
+    }
+}
+
+pub fn order(in_stock: bool, duplicate: bool) -> bool {
+    let pending = Order {
+        in_stock,
+        duplicate,
+    };
+    let decision: &dyn Decision = &pending;
+    decision.allowed()
+}
+
+struct Inventory {
+    reserved: u32,
+    total: u32,
+}
+
+impl Policy for Inventory {
+    fn accept(&self, duplicate: bool) -> bool {
+        self.total > self.reserved && !duplicate
+    }
+}
+
+pub fn inventory(total: u32, reserved: u32, duplicate: bool) -> bool {
+    let snapshot = Inventory { total, reserved };
+    let policy: &dyn Policy = &snapshot;
+    policy.accept(duplicate)
+}
+
+struct Gate {
+    open: bool,
+}
+
+impl Policy for Gate {
+    fn accept(&self, duplicate: bool) -> bool {
+        self.open && !duplicate
+    }
+}
+
+pub fn gate(in_stock: bool, duplicate: bool) -> bool {
+    let current = Gate { open: in_stock };
+    let policy: &dyn Policy = if duplicate {
+        &Gate { open: false }
+    } else {
+        &current
+    };
+    policy.accept(duplicate)
+}

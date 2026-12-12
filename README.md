@@ -210,9 +210,17 @@ target/debug/tenkei prove-expanded \
 
 Pass `inlineScalar: true` to `proveExpanded` in TypeScript. Choose a public function returning a Boolean. Tenkei supports a subset of decisions over booleans and fixed-width integers up to 64 bits. Direct calls can cross crates, including functions marked `#[inline(never)]`. For a runtime choice between named functions, use `--function dispatch` in the example above. The two branches assign different targets to a safe Rust function pointer. Tenkei follows the target selected by each branch.
 
-Use `--function policy` to check the same decision through `&dyn Policy`. Each branch selects a reference to a unit struct. Tenkei checks the concrete receiver against the expanded trait implementation and requires a unique method body. This works for root-level unit structs and implementations in the checked crate when the method uses only scalar arguments.
+The [checkout examples](examples/reservation/checkout/src/lib.rs) also use shared trait objects. Choose a function with `--function`. Tenkei matches the concrete receiver to a unique method in the expanded crate. The struct and its implementation must be at the crate root. The method can read named Boolean and integer fields through `&self`.
 
-When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the compiler output used for that function. Ambiguous or unavailable targets, stateful trait objects, recursion and loops are unsupported. The current limits are 24 nested calls and 128 block visits per reconstruction.
+| Function | What the check exercises |
+| --- | --- |
+| `policy` | Each branch selects a different unit struct through `&dyn Policy`. |
+| `order` | A method reads two flags stored in a different order from the function arguments. |
+| `gate` | One branch borrows a constant gate and the other borrows a gate initialized from the input. |
+
+The [Kani test](src/expanded.rs) also checks `inventory` with two `u32` fields. The bundled Lean specification takes two Boolean inputs. Supply a matching specification and proof for other signatures.
+
+When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the compiler output used for that function. Ambiguous or unavailable targets, mutable receivers, nested records, recursion and loops are unsupported. The current limits are 24 nested calls and 128 block visits per reconstruction.
 
 1. Tenkei recompiles the reconstructed function and requires both MIR bodies to yield the same decision. Compare `expanded_source` and `mir` with `source` and `isolated_mir`.
 2. Kani checks that the original public function and the reconstruction return the same value for symbolic inputs. Inspect `equivalence.harness`. A mismatch stops the command before Anneal runs.

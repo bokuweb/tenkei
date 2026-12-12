@@ -100,6 +100,23 @@ try {
     error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
   writeFileSync(caller, source);
   console.log("Anneal proved a trait object selection, rejected swapped implementations and refused an ambiguous method.");
+  const order = { ...checkout, function: "order" };
+  const saved = await proveExpanded(order);
+  assert.deepEqual(saved.receipt.scope.roots, ["order"]);
+  assert.match(saved.mir, /Order \{ duplicate: copy _2, in_stock: copy _1 \}/);
+  assert.match(saved.callees["checkout::<Order as Decision>::allowed"], /\(\*_1\)\.1: bool/);
+  const gate = await proveExpanded({ ...checkout, function: "gate" });
+  assert.deepEqual(gate.receipt.scope.roots, ["gate"]);
+  assert.deepEqual(Object.keys(gate.callees), ["checkout::<Gate as Policy>::accept"]);
+  writeFileSync(caller, source.replace("self.in_stock && !self.duplicate", "self.duplicate && !self.in_stock"));
+  await assert.rejects(proveExpanded(order), failed);
+  writeFileSync(caller, source.replaceAll("allowed(&self)", "allowed(&mut self)")
+    .replace("let pending =", "let mut pending =")
+    .replace("&dyn Decision = &pending", "&mut dyn Decision = &mut pending"));
+  await assert.rejects(proveExpanded(order),
+    error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
+  writeFileSync(caller, source);
+  console.log("Anneal proved stored order and gate decisions and rejected reversed field reads. Mutable receivers were refused.");
   const original = readFileSync(lib, "utf8");
   const externalRule = expression => original.replace("policy::reservation_rule!();",
     `#[inline(never)] pub fn can_reserve(x: bool, y: bool) -> bool { ${expression} }`);

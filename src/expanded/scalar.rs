@@ -9,10 +9,65 @@ struct Projection<'a> {
 }
 
 #[derive(Clone)]
+struct Record {
+    ty: String,
+    fields: Vec<(String, String)>,
+}
+
+fn scalar_type(ty: &str) -> bool {
+    matches!(
+        ty,
+        "bool" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
+    )
+}
+
+impl Record {
+    fn new(input: &str, locals: &Locals, libraries: &Libraries) -> Option<Self> {
+        let Some((ty, values)) = input.strip_suffix(" }").and_then(|s| s.split_once(" { ")) else {
+            return matches!(libraries.fields(input)?, syn::Fields::Unit).then(|| Self {
+                ty: input.into(),
+                fields: Vec::new(),
+            });
+        };
+        let syn::Fields::Named(declared) = libraries.fields(ty)? else {
+            return None;
+        };
+        let mut initializers = values.split(", ");
+        let mut fields = Vec::new();
+        for field in &declared.named {
+            let (name, expr) = initializers.next()?.split_once(": ")?;
+            let syn::Type::Path(path) = &field.ty else {
+                return None;
+            };
+            let kind = path.path.get_ident()?.to_string();
+            if field.ident.as_ref()? != name || !scalar_type(&kind) {
+                return None;
+            }
+            fields.push((kind, operand(expr, locals)?));
+        }
+        if initializers.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            ty: ty.into(),
+            fields,
+        })
+    }
+
+    fn field(&self, projection: &str) -> Option<String> {
+        let (index, ty) = projection.split_once(": ")?;
+        let (kind, expr) = self.fields.get(index.parse::<usize>().ok()?)?;
+        (kind == ty).then(|| expr.clone())
+    }
+}
+
+#[derive(Clone)]
 enum Local {
     Scalar(String),
     Function(String),
-    Object { promoted: String, interface: String },
+    Record(Record),
+    Shared(Record),
+    Object { receiver: Record, interface: String },
 }
 
 type Locals<'a> = BTreeMap<&'a str, Local>;
@@ -23,21 +78,49 @@ fn place(text: &str) -> Option<&str> {
         .or_else(|| text.strip_prefix("move "))
 }
 
+fn integer(literal: &str) -> Option<(i128, &str)> {
+    let (digits, ty) = literal.split_once('_')?;
+    if !scalar_type(ty) || ty == "bool" {
+        return None;
+    }
+    let n = digits.parse::<i128>().ok()?;
+    let width = ty[1..].parse::<u32>().ok()?;
+    let bound = 1_i128 << width;
+    let range = if ty.starts_with('i') {
+        -bound / 2..bound / 2
+    } else {
+        0..bound
+    };
+    range.contains(&n).then_some((n, ty))
+}
+
 fn operand(text: &str, locals: &Locals) -> Option<String> {
     match text {
         "const true" => Some("true".into()),
         "const false" => Some("false".into()),
-        _ => match locals.get(place(text)?)? {
-            Local::Scalar(expr) => Some(expr.clone()),
-            Local::Function(_) | Local::Object { .. } => None,
-        },
+        _ if text.starts_with("const ") => {
+            let literal = text.strip_prefix("const ")?;
+            integer(literal)?;
+            Some(literal.to_owned())
+        }
+        _ => {
+            let slot = place(text)?;
+            if let Some(field) = slot.strip_prefix("((*").and_then(|s| s.strip_suffix(')')) {
+                let (base, index) = field.split_once(").")?;
+                let Local::Shared(record) = locals.get(base)? else {
+                    return None;
+                };
+                return record.field(index);
+            }
+            let Local::Scalar(value) = locals.get(slot)? else {
+                return None;
+            };
+            Some(value.clone())
+        }
     }
 }
 
-fn assignment(rhs: &str, locals: &Locals) -> Option<Local> {
-    if let Some(slot) = place(rhs) {
-        return locals.get(slot).cloned();
-    }
+fn assignment(rhs: &str, locals: &Locals, libraries: &Libraries) -> Option<Local> {
     if let Some((path, cast)) = rhs.split_once(" as fn(") {
         if cast.ends_with(" (PointerCoercion(ReifyFnPointer(Safe), Implicit))")
             || cast.ends_with(" (PointerCoercion(ReifyFnPointer(Safe), AsCast))")
@@ -46,13 +129,41 @@ fn assignment(rhs: &str, locals: &Locals) -> Option<Local> {
         }
         return None;
     }
-    if let Some((promoted, cast)) = rhs.split_once(" as &dyn ") {
+    if let Some((input, cast)) = rhs.split_once(" as &dyn ") {
+        let receiver = if let Some(name) = input.strip_prefix("const ") {
+            let (ty, init) = libraries.promoted(name)?;
+            let record = Record::new(&init, &Locals::new(), libraries)?;
+            if record.ty != ty {
+                return None;
+            }
+            record
+        } else {
+            let Local::Shared(record) = locals.get(place(input)?)? else {
+                return None;
+            };
+            record.clone()
+        };
         return Some(Local::Object {
-            promoted: promoted.strip_prefix("const ")?.to_owned(),
+            receiver,
             interface: cast
                 .strip_suffix(" (PointerCoercion(Unsize, Implicit))")?
                 .to_owned(),
         });
+    }
+    if let Some(slot) = rhs.strip_prefix('&') {
+        let Local::Record(record) = locals.get(slot)? else {
+            return None;
+        };
+        return Some(Local::Shared(record.clone()));
+    }
+    if rhs.contains(" { ") {
+        return Record::new(rhs, locals, libraries).map(Local::Record);
+    }
+    if let Some(slot) = place(rhs) {
+        if let Some(local) = locals.get(slot) {
+            return Some(local.clone());
+        }
+        return operand(rhs, locals).map(Local::Scalar);
     }
     let result = value(rhs, locals)?;
     (result.len() <= 8192).then_some(Local::Scalar(result))
@@ -60,7 +171,12 @@ fn assignment(rhs: &str, locals: &Locals) -> Option<Local> {
 
 fn value(text: &str, locals: &Locals) -> Option<String> {
     if let Some(arg) = text.strip_prefix("Not(").and_then(|s| s.strip_suffix(')')) {
-        return Some(format!("!({})", operand(arg, locals)?));
+        let inner = operand(arg, locals)?;
+        return Some(match inner.as_str() {
+            "true" => "false".into(),
+            "false" => "true".into(),
+            _ => format!("!({inner})"),
+        });
     }
     if let Some((op, args)) = text.split_once('(') {
         let symbol = match op {
@@ -78,6 +194,23 @@ fn value(text: &str, locals: &Locals) -> Option<String> {
         let (lhs, rhs) = args.strip_suffix(')')?.split_once(", ")?;
         let left = operand(lhs, locals)?;
         let right = operand(rhs, locals)?;
+        if let (Some((a, ty)), Some((b, other))) = (integer(&left), integer(&right)) {
+            if ty != other {
+                return None;
+            }
+            return Some(
+                match op {
+                    "Gt" => a > b,
+                    "Ge" => a >= b,
+                    "Lt" => a < b,
+                    "Le" => a <= b,
+                    "Eq" => a == b,
+                    "Ne" => a != b,
+                    _ => return None,
+                }
+                .to_string(),
+            );
+        }
         return Some(match (symbol, left.as_str(), right.as_str()) {
             ("!=", _, "false") | ("==", _, "true") => left,
             ("!=", "false", _) | ("==", "true", _) => right,
@@ -108,7 +241,7 @@ impl Projection<'_> {
                 continue;
             }
             let (slot, rhs) = line.strip_suffix(';')?.split_once(" = ")?;
-            let result = assignment(rhs, &locals)?;
+            let result = assignment(rhs, &locals, self.libraries)?;
             if !slot.starts_with('_') {
                 return None;
             }
@@ -117,7 +250,7 @@ impl Projection<'_> {
         if *end == "return;" {
             return match locals.remove("_0")? {
                 Local::Scalar(expr) => Some(expr),
-                Local::Function(_) | Local::Object { .. } => None,
+                _ => None,
             };
         }
         if let Some(target) = end.strip_prefix("goto -> ") {
@@ -130,16 +263,16 @@ impl Projection<'_> {
             let mut inputs = inputs.split(", ");
             let (library, item, mir, receiver) = if path.starts_with("<dyn ") {
                 let Local::Object {
-                    promoted,
+                    receiver,
                     interface,
                 } = locals.get(place(inputs.next()?)?)?
                 else {
                     return None;
                 };
                 let method = path.strip_prefix(&format!("<dyn {interface} as {interface}>::"))?;
-                let (item, receiver, mir) = self
-                    .libraries
-                    .method(current, promoted, interface, method)?;
+                let (item, mir) =
+                    self.libraries
+                        .method(current, &receiver.ty, interface, method)?;
                 (current.to_owned(), item, mir, Some(receiver))
             } else {
                 let target = if let Some(slot) = place(path) {
@@ -161,7 +294,7 @@ impl Projection<'_> {
                 return None;
             }
             self.active.push(key.clone());
-            let (_, result) = self.function(&library, &mir, Some(args), receiver.as_deref())?;
+            let (_, result) = self.function(&library, &mir, Some(args), receiver)?;
             self.active.pop();
             self.callees.insert(key, mir);
             if result.len() > 8192 {
@@ -173,8 +306,26 @@ impl Projection<'_> {
         let (condition, targets) = end.strip_prefix("switchInt(")?.split_once(") -> [0: ")?;
         let (no, yes) = targets.strip_suffix("];")?.split_once(", otherwise: ")?;
         let test = operand(condition, &locals)?;
-        let yes = self.expression(current, blocks, yes, locals.clone())?;
+        if test == "true" || test == "false" {
+            return self.expression(
+                current,
+                blocks,
+                if test == "true" { yes } else { no },
+                locals,
+            );
+        }
+        let mut positive = locals.clone();
+        if let Some(slot) = place(condition)
+            && matches!(locals.get(slot), Some(Local::Scalar(_)))
+        {
+            positive.insert(slot, Local::Scalar("true".into()));
+            locals.insert(slot, Local::Scalar("false".into()));
+        }
+        let yes = self.expression(current, blocks, yes, positive)?;
         let no = self.expression(current, blocks, no, locals)?;
+        if yes == "true" && no == "false" {
+            return Some(test);
+        }
         Some(format!("if {test} {{ {yes} }} else {{ {no} }}"))
     }
 
@@ -183,7 +334,7 @@ impl Projection<'_> {
         current: &str,
         mir: &str,
         inputs: Option<Vec<String>>,
-        receiver: Option<&str>,
+        receiver: Option<&Record>,
     ) -> Option<(Vec<String>, String)> {
         let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
         let (_, signature) = lines.next()?.split_once('(')?;
@@ -192,15 +343,19 @@ impl Projection<'_> {
         let mut args = Vec::new();
         for (i, param) in params.split(", ").enumerate() {
             let (slot, ty) = param.split_once(": ")?;
-            if i == 0 && receiver == Some(ty) && slot == "_1" {
+            if slot != format!("_{}", i + 1) {
+                return None;
+            }
+            if i == 0
+                && let Some(record) = receiver
+            {
+                if ty.strip_prefix('&')? != record.ty {
+                    return None;
+                }
+                locals.insert(slot, Local::Shared(record.clone()));
                 continue;
             }
-            if slot != format!("_{}", i + 1)
-                || !matches!(
-                    ty,
-                    "bool" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
-                )
-            {
+            if !scalar_type(ty) {
                 return None;
             }
             let arg = match &inputs {
@@ -262,6 +417,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn constant_fields_preserve_their_integer_types() {
+        let locals = Locals::new();
+        assert_eq!(
+            value("Gt(const 42_u32, const 0_u32)", &locals).as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            value("Lt(const -128_i8, const 127_i8)", &locals).as_deref(),
+            Some("true")
+        );
+        for pair in [
+            "256_u8, const 0_u8",
+            "-1_u16, const 0_u16",
+            "1_u64, const 1_i64",
+        ] {
+            assert!(value(&format!("Eq(const {pair})"), &locals).is_none());
+        }
+    }
+
+    #[test]
     fn boolean_comparisons_match_the_simplified_compiler_output() {
         let locals = Locals::from([("_1", Local::Scalar("arg0".to_owned()))]);
         for (op, constant, result) in [
@@ -312,7 +487,7 @@ mod tests {
             }
         }";
         let original = lower(mir, "rule").unwrap();
-        assert!(original.contains("if (arg0) > (arg1) { true } else { false }"));
+        assert!(original.contains("(arg0) > (arg1)"));
         for modified in [
             mir.replace("0: bb2, otherwise: bb1", "0: bb1, otherwise: bb2"),
             mir.replace("Gt(", "Ge("),

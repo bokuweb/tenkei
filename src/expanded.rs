@@ -283,7 +283,15 @@ mod tests {
         let features = Features::default();
         let proofs = dir.join("proofs");
         fs::create_dir(&proofs)?;
-        for function in ["accept", "reserve_online", "dispatch", "policy"] {
+        for function in [
+            "accept",
+            "reserve_online",
+            "dispatch",
+            "policy",
+            "order",
+            "inventory",
+            "gate",
+        ] {
             let path = proofs.join(function);
             fs::create_dir(&path)?;
             let report = prepare(&path, &manifest, &features, function, true)?;
@@ -294,6 +302,9 @@ mod tests {
                 .map(String::as_str)
                 .collect();
             let expected: &[&str] = match function {
+                "order" => &["checkout::<Order as Decision>::allowed"],
+                "inventory" => &["checkout::<Inventory as Policy>::accept"],
+                "gate" => &["checkout::<Gate as Policy>::accept"],
                 "policy" => &[
                     "checkout::<Available as Policy>::accept",
                     "checkout::<Reject as Policy>::accept",
@@ -311,6 +322,15 @@ mod tests {
             &adapter,
             fs::read_to_string(&adapter)?.replace("total > reserved", "total >= reserved"),
         )?;
+        let caller = dir.join("checkout/src/lib.rs");
+        fs::write(
+            &caller,
+            fs::read_to_string(&caller)?
+                .replace("self.total > self.reserved", "self.total >= self.reserved"),
+        )?;
+        let changed =
+            equivalence::check(&proofs.join("inventory"), &manifest, &features, "inventory")?;
+        assert_eq!(changed["status"], "failed");
         let changed = equivalence::check(
             &proofs.join("reserve_online"),
             &manifest,
