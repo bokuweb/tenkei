@@ -658,3 +658,99 @@ test("two transferred MessagePorts keep separate reply streams", { timeout: 1000
   assert.deepEqual(value, [["a:one"], ["b:two"], [0]]);
   assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), driver), value);
 });
+
+test("worker-created ports retain aliases and check replies after the worker file is gone",
+  { timeout: 10000 }, async t => {
+    const { file, log } = await fixture(t, `
+      const { parentPort, MessageChannel } = require("node:worker_threads");
+      const { port1, port2 } = new MessageChannel();
+      const message = { peer: port1, lookup: new Map([[port1, port1]]), ordinary: { index: 0 } };
+      message.self = message;
+      parentPort.postMessage(message, [port1]);
+      port2.once("message", request => {
+        port2.postMessage(request + 1);
+        port2.close();
+      });
+    `);
+    async function driver(request = 5) {
+      const worker = new Worker(file);
+      const exit = once(worker, "exit");
+      const [message] = await once(worker, "message");
+      assert.equal(message.self, message);
+      assert.equal(message.lookup.get(message.peer), message.peer);
+      assert.deepEqual(message.ordinary, { index: 0 });
+      const closed = once(message.peer, "close");
+      message.peer.postMessage(request);
+      const [response] = await once(message.peer, "message");
+      await closed;
+      return [response, ...await exit];
+    }
+    const { tape, value } = await recordNodeIO(() => driver());
+    assert.deepEqual(value, [6, 0]);
+    await rm(file);
+    assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), value);
+    await assert.rejects(replayNodeIO(tape, () => driver(6)), { kind: "drift" });
+    assert.equal(await readFile(log, "utf8"), "ran");
+  });
+
+test("ports can transfer new reply channels in both directions", { timeout: 10000 }, async t => {
+  const { file, log } = await fixture(t, `
+    const { workerData, MessageChannel } = require("node:worker_threads");
+    workerData.once("message", ({ reply }) => {
+      const { port1, port2 } = new MessageChannel();
+      reply.postMessage(new Map([["next", port1]]), [port1]);
+      reply.close();
+      workerData.close();
+      port2.once("message", n => {
+        port2.postMessage(n * 2);
+        port2.close();
+      });
+    });
+  `);
+  async function driver(value = 8) {
+    const outer = new MessageChannel();
+    const reply = new MessageChannel();
+    const worker = new Worker(file, { workerData: outer.port2, transferList: [outer.port2] });
+    const exit = once(worker, "exit");
+    const closing = Promise.all([once(outer.port1, "close"), once(reply.port1, "close")]);
+    outer.port1.postMessage({ reply: reply.port2 }, [reply.port2]);
+    const [message] = await once(reply.port1, "message");
+    const port = message.get("next");
+    const closed = once(port, "close");
+    port.postMessage(value);
+    const [result] = await once(port, "message");
+    await closing;
+    await closed;
+    return [result, ...await exit];
+  }
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, [16, 0]);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver(9)), { kind: "drift" });
+  assert.equal(await readFile(log, "utf8"), "ran");
+});
+
+test("ports queued in separate worker messages keep their own early replies", { timeout: 10000 }, async () => {
+  async function driver() {
+    const worker = new Worker(`
+      const { parentPort, MessageChannel } = require("node:worker_threads");
+      for (const label of ["one", "two"]) {
+        const { port1, port2 } = new MessageChannel();
+        port2.postMessage(label);
+        parentPort.postMessage(new Set([port1]), [port1]);
+        port2.close();
+      }
+    `, { eval: true });
+    const replies: Promise<unknown>[] = [];
+    worker.on("message", ports => {
+      const [port] = ports;
+      replies.push(once(port, "message"));
+    });
+    await once(worker, "exit");
+    return Promise.all(replies);
+  }
+  const { tape, value } = await recordNodeIO(driver);
+  assert.deepEqual(value, [["one"], ["two"]]);
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+});
