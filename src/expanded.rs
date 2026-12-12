@@ -447,19 +447,33 @@ mod tests {
             }
             bindings.insert(name, inputs);
         }
-        for field in ["0.stock.ready", "0.duplicate"] {
+        for (function, field) in [
+            ("cart_update", "0.stock.ready"),
+            ("cart_update", "0.duplicate"),
+            ("transfer", "0.ready"),
+            ("transfer", "1.ready"),
+        ] {
             let path = proofs.join(field);
             fs::create_dir(&path)?;
             let (report, inputs) = prepare(
                 &path,
                 &manifest,
                 &features,
-                "cart_update",
+                function,
                 true,
                 Observation::Changed(field),
             )?;
             assert_eq!(report["changed"], field);
-            let check = equivalence::check(&path, &manifest, &features, "cart_update", &inputs)?;
+            if function == "transfer" {
+                for name in [
+                    "<Stock as Relocate>::relocate",
+                    "move_stock",
+                    "can_transfer",
+                ] {
+                    assert!(report["callees"][format!("checkout::{name}")].is_string());
+                }
+            }
+            let check = equivalence::check(&path, &manifest, &features, function, &inputs)?;
             assert_eq!(check["status"], "verified");
             bindings.insert(field, inputs);
         }
@@ -475,6 +489,7 @@ mod tests {
                     "cart.stock.ready && !cart.duplicate",
                     "cart.stock.ready && cart.duplicate",
                 )
+                .replace("destination.ready = true;", "")
                 .replace("stock.unwrap_or(false)", "stock.unwrap_or(true)")
                 .replace("self.stock.ready = false;", "self.stock.ready = true;")
                 .replace(
@@ -496,6 +511,16 @@ mod tests {
                 &bindings[key],
             )?;
             assert_eq!(check["status"], expected, "{key}");
+        }
+        for (field, expected) in [("0.ready", "verified"), ("1.ready", "failed")] {
+            let check = equivalence::check(
+                &proofs.join(field),
+                &manifest,
+                &features,
+                "transfer",
+                &bindings[field],
+            )?;
+            assert_eq!(check["status"], expected, "{field}");
         }
         for (key, expected) in [
             ("cart_update", "verified"),

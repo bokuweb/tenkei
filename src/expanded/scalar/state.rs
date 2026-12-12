@@ -193,8 +193,10 @@ impl<'a> FieldPath<'a> {
     }
 }
 
+pub(super) type Updates = std::collections::BTreeMap<String, Record>;
+
 pub(super) enum Outcome {
-    Return(Local, Option<Record>),
+    Return(Local, Updates),
     Split(String, Box<Outcome>, Box<Outcome>),
 }
 
@@ -232,15 +234,15 @@ impl Outcome {
         visit(self, before, &super::negate(before), None);
     }
 
-    pub fn finish(self, ty: &str) -> Option<Self> {
+    pub fn finish(self, ty: &str, merge: bool) -> Option<Self> {
         match self {
             Self::Return(value, state) => value.matches(ty).then_some(Self::Return(value, state)),
             Self::Split(test, yes, no) => {
-                let yes = yes.finish(ty)?;
-                let no = no.finish(ty)?;
+                let yes = yes.finish(ty, merge)?;
+                let no = no.finish(ty, merge)?;
                 Some(match (yes, no) {
                     (Self::Return(Local::Scalar(a), sa), Self::Return(Local::Scalar(b), sb))
-                        if ty == "bool" && sa == sb =>
+                        if merge && ty == "bool" && sa == sb =>
                     {
                         let value = select(test, a, b);
                         if value.len() > 8192 {
@@ -254,10 +256,7 @@ impl Outcome {
         }
     }
 
-    pub fn resume(
-        self,
-        next: &mut impl FnMut(Local, Option<Record>) -> Option<Self>,
-    ) -> Option<Self> {
+    pub fn resume(self, next: &mut impl FnMut(Local, Updates) -> Option<Self>) -> Option<Self> {
         match self {
             Self::Return(value, state) => next(value, state),
             Self::Split(test, yes, no) => {

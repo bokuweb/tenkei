@@ -160,6 +160,22 @@ try {
       error => error.code === 2 && error.stderr.includes("--changed requires") && !error.stdout);
   }
   console.log("Anneal rejected missing stock and duplicate updates even when the return value passed.");
+  const transfer = { ...checkout, function: "transfer" };
+  for (const [changed, write] of [
+    ["0.ready", "source.ready = false;"],
+    ["1.ready", "destination.ready = true;"],
+  ]) {
+    const request = { ...transfer, changed };
+    const result = await proveExpanded(request);
+    assert.deepEqual(result.receipt.scope.roots, ["transfer"]);
+    assert.deepEqual(Object.keys(result.callees), [
+      "checkout::<Stock as Relocate>::relocate", "checkout::can_transfer", "checkout::move_stock",
+    ]);
+    writeFileSync(caller, source.replace(write, ""));
+    await assert.rejects(proveExpanded(request), failed);
+    writeFileSync(caller, source);
+  }
+  console.log("Anneal checked both sides of a stock transfer and rejected each missing write.");
   const shipment = { ...checkout, function: "ship", delta: "0.units=-1", nonzero: true };
   const shipped = await proveExpanded(shipment);
   assert.equal(shipped.delta, shipment.delta);

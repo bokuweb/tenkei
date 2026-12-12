@@ -36,7 +36,11 @@ impl Borrow {
         match self {
             Self::Shared(record) => Some(record),
             Self::Mutable(slot) => match locals.get(slot.as_str())? {
-                Local::Record(record) => Some(record),
+                Local::Record(record)
+                | Local::BorrowedRecord {
+                    record,
+                    mutable: true,
+                } => Some(record),
                 _ => None,
             },
         }
@@ -56,6 +60,19 @@ enum Local {
 }
 
 impl Local {
+    fn argument(locals: &Locals, slot: &str) -> Option<Self> {
+        Some(match locals.get(slot)? {
+            Self::BorrowedRecord { mutable: true, .. } => {
+                Self::Reference(Borrow::Mutable(slot.into()))
+            }
+            Self::BorrowedRecord {
+                record,
+                mutable: false,
+            } => Self::Reference(Borrow::Shared(record.clone())),
+            local => local.clone(),
+        })
+    }
+
     fn matches(&self, ty: &str) -> bool {
         match self {
             Self::Scalar(value) => {
@@ -68,6 +85,9 @@ impl Local {
             }
             Self::Variant(value) => value.ty == ty,
             Self::Record(value) => value.ty == ty,
+            Self::BorrowedRecord { record, mutable } => {
+                ty.strip_prefix(if *mutable { "&mut " } else { "&" }) == Some(&record.ty)
+            }
             _ => false,
         }
     }
@@ -187,10 +207,10 @@ fn assignment(rhs: &str, locals: &Locals, libraries: &Libraries) -> Option<Local
             }
             Borrow::Shared(record)
         } else {
-            let Local::Reference(reference) = locals.get(place(input)?)? else {
+            let Local::Reference(reference) = Local::argument(locals, place(input)?)? else {
                 return None;
             };
-            reference.clone()
+            reference
         };
         if mutable != matches!(receiver, Borrow::Mutable(_)) {
             return None;
@@ -201,17 +221,19 @@ fn assignment(rhs: &str, locals: &Locals, libraries: &Libraries) -> Option<Local
         });
     }
     if let Some(slot) = rhs.strip_prefix("&(*").and_then(|s| s.strip_suffix(')')) {
-        let Local::Object {
-            receiver,
-            interface,
-        } = locals.get(slot)?
-        else {
-            return None;
+        return match locals.get(slot)? {
+            Local::Object {
+                receiver,
+                interface,
+            } => Some(Local::Object {
+                receiver: Borrow::Shared(receiver.record(locals)?.clone()),
+                interface: interface.clone(),
+            }),
+            Local::BorrowedRecord { record, .. } => {
+                Some(Local::Reference(Borrow::Shared(record.clone())))
+            }
+            _ => None,
         };
-        return Some(Local::Object {
-            receiver: Borrow::Shared(receiver.record(locals)?.clone()),
-            interface: interface.clone(),
-        });
     }
     if let Some(slot) = rhs.strip_prefix("&mut ") {
         let Local::Record(_) = locals.get(slot)? else {
@@ -232,8 +254,8 @@ fn assignment(rhs: &str, locals: &Locals, libraries: &Libraries) -> Option<Local
         if slot.contains(" as ") {
             return Variant::read(slot, locals);
         }
-        if let Some(local) = locals.get(slot) {
-            return Some(local.clone());
+        if let Some(local) = Local::argument(locals, slot) {
+            return Some(local);
         }
         return operand(rhs, locals).map(Local::Scalar);
     }
@@ -373,13 +395,18 @@ impl Projection<'_> {
                 }
                 _ => locals.remove("_0")?,
             };
-            let state = match locals.remove("_1") {
-                Some(Local::BorrowedRecord {
-                    record,
-                    mutable: true,
-                }) if self.depth > 0 => Some(record),
-                _ => None,
-            };
+            let mut state = state::Updates::new();
+            if self.depth > 0 {
+                for (slot, local) in locals {
+                    if let Local::BorrowedRecord {
+                        record,
+                        mutable: true,
+                    } = local
+                    {
+                        state.insert(slot.into(), record);
+                    }
+                }
+            }
             return Some(Outcome::Return(value, state));
         }
         if let Some(target) = end.strip_prefix("goto -> ") {
@@ -418,39 +445,53 @@ impl Projection<'_> {
                 let (library, item, mir) = self.libraries.resolve(current, target)?;
                 (library, item, mir, None)
             };
-            let args = inputs
-                .map(|input| assignment(input, &locals, self.libraries))
-                .collect::<Option<Vec<_>>>()?;
+            let mut args = Vec::new();
+            let mut owners = BTreeMap::new();
+            let receiver = receiver.cloned().map(Local::Reference);
+            for arg in receiver
+                .into_iter()
+                .map(Some)
+                .chain(inputs.map(|input| assignment(input, &locals, self.libraries)))
+            {
+                let mut arg = arg?;
+                if let Local::Reference(reference) = arg {
+                    let record = reference.record(&locals)?.clone();
+                    let mutable = matches!(reference, Borrow::Mutable(_));
+                    if let Borrow::Mutable(owner) = reference
+                        && owners
+                            .insert(owner, format!("_{}", args.len() + 1))
+                            .is_some()
+                    {
+                        return None;
+                    }
+                    arg = Local::BorrowedRecord { record, mutable };
+                }
+                args.push(arg);
+            }
             let key = format!("{library}::{item}");
             if self.depth >= 24 {
                 self.failure = "scalar reconstruction exceeded 24 nested calls";
                 return None;
             }
             self.depth += 1;
-            let (record, owner) = match receiver {
-                Some(reference) => {
-                    let owner = match reference {
-                        Borrow::Mutable(slot) => Some(slot.clone()),
-                        Borrow::Shared(_) => None,
-                    };
-                    (Some((reference.record(&locals)?, owner.is_some())), owner)
-                }
-                None => (None, None),
-            };
-            let result = self.function(&library, &mir, Some(args), record)?;
+            let result = self.function(&library, &mir, Some(args))?;
             self.depth -= 1;
             self.callees.insert(key, mir);
-            return result.resume(&mut |value, state| {
+            return result.resume(&mut |value, mut state| {
                 let mut branch = locals.clone();
-                match (owner.as_deref(), state) {
-                    (Some(owner), Some(updated)) => {
-                        let Local::Record(record) = branch.get_mut(owner)? else {
-                            return None;
-                        };
-                        *record = updated;
-                    }
-                    (None, None) => {}
-                    _ => return None,
+                for (owner, parameter) in &owners {
+                    let (Local::Record(record)
+                    | Local::BorrowedRecord {
+                        record,
+                        mutable: true,
+                    }) = branch.get_mut(owner.as_str())?
+                    else {
+                        return None;
+                    };
+                    *record = state.remove(parameter)?;
+                }
+                if !state.is_empty() {
+                    return None;
                 }
                 branch.insert(slot, value);
                 self.expression(current, blocks, next, branch)
@@ -529,7 +570,6 @@ impl Projection<'_> {
         current: &str,
         mir: &str,
         inputs: Option<Vec<Local>>,
-        receiver: Option<(&Record, bool)>,
     ) -> Option<Outcome> {
         let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
         let (_, signature) = lines.next()?.split_once('(')?;
@@ -545,21 +585,6 @@ impl Projection<'_> {
             let (slot, ty) = param.split_once(": ")?;
             if slot != format!("_{}", i + 1) {
                 return None;
-            }
-            if i == 0
-                && let Some((record, mutable)) = receiver
-            {
-                if ty.strip_prefix(if mutable { "&mut " } else { "&" })? != record.ty {
-                    return None;
-                }
-                locals.insert(
-                    slot,
-                    Local::BorrowedRecord {
-                        record: record.clone(),
-                        mutable,
-                    },
-                );
-                continue;
             }
             if let Some(values) = &mut supplied {
                 locals.insert(slot, values.next().filter(|v| v.matches(ty))?.clone());
@@ -614,7 +639,8 @@ impl Projection<'_> {
         {
             result.simplify_change(&change.before);
         }
-        result.finish(output)
+        let trace_changes = matches!(self.observation, Observation::Changed(_));
+        result.finish(output, self.depth == 0 || !trace_changes)
     }
 }
 
@@ -647,10 +673,10 @@ pub(super) fn project(
         failure: "unsupported scalar MIR after inlining",
     };
     let result = projection
-        .function(&libraries.root, mir, None, None)
+        .function(&libraries.root, mir, None)
         .ok_or(projection.failure)?;
     let args = projection.inputs;
-    let Outcome::Return(Local::Scalar(result), None) = result else {
+    let Outcome::Return(Local::Scalar(result), _) = result else {
         return Err("unresolved mutable state");
     };
     let parameters = args

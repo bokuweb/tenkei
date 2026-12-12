@@ -84,6 +84,8 @@ Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿
 
 `--function cart_update --inline-scalar --changed 0.stock.ready` を指定すると、最初の可変参照引数の在庫フラグが呼び出し前後で変化したかを検証する。先頭の番号は展開前の引数を 0 から数える。TypeScript では `inlineScalar: true` と `changed: "0.stock.ready"` を指定する。付属の仕様では、在庫があり重複予約でない場合に限りフラグが変化する。`0.duplicate` も同様に検証できる。戻り値と各フィールドは別々に検証する。`--changed` は整数の変化量や増減の方向を区別しない。
 
+`--function transfer --inline-scalar` は移動元と移動先の在庫を別々の可変参照で受け取る。`--changed 0.ready` と `--changed 1.ready` で、移動元に在庫があり移動先が空のときだけ両方のフラグが変わることを個別に確かめる。`&mut dyn Relocate` の実装が引数の順序を入れ替えてヘルパーに渡しても、更新を元の引数まで追跡する。`callees` で実装と2つのヘルパーを確認できる。呼び出し先を特定でき、各可変参照が別の構造体を指す場合が対象。
+
 `--function ship --inline-scalar --delta 0.units=-1 --nonzero` では、成功時に在庫が 1 個減り、拒否時に在庫が変わらないことを Kani で検証する。更新前後の値をそれぞれ `i128` に拡張してから差を求めるため、0 個から 255 個への折り返しも検出できる。`--nonzero` を指定すると、Kani は元の `u8` 全域で戻り値を照合し、Anneal は `units != 0` と重複フラグを受け取る判定式を証明する。増減量の検証は Kani が担当する。数量の大小によって判定が変わる場合は `--nonzero` を外し、整数を受け取る Lean の仕様と証明を用意する。
 
 `stock_option` は値と `None` を選ぶ真偽値、`stock_result` は共通の値と `Err` を選ぶ真偽値を受け取る形に展開する。`stock_code` のように成功値とエラー値の型が異なるときはエラー値を3番目に渡す。対応は `equivalence.harness` で確認できる。各 `Option` または `Result` 引数につき経路数は2倍になり、全経路で128ブロックの上限を共有する。

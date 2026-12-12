@@ -283,6 +283,21 @@ The first number selects a zero-based Rust argument before flattening. The path 
 
 Kani compares the field before and after the call. Anneal proves that the reconstructed change predicate matches your specification. Here each flag must change exactly when stock was ready and the order was new. Run without `--changed` to check the return value separately.
 
+#### Check both sides of a transfer
+
+The [transfer example](examples/reservation/checkout/src/lib.rs) takes two mutable stock records. Both flags must change exactly when the source is full and the destination is empty. Run the field check once per argument.
+
+```sh
+for field in 0.ready 1.ready; do
+  target/debug/tenkei prove-expanded \
+    --manifest-path examples/reservation/checkout/Cargo.toml \
+    --proof-dir examples/anneal --function transfer \
+    --inline-scalar --changed "$field" || exit 1
+done
+```
+
+The caller dispatches through `&mut dyn Relocate`. The implementation passes the records to `move_stock` in reverse order. A second helper borrows both records for reading. Tenkei tracks each write back to the original argument on each return path. Inspect `callees` for the resolved implementation and both helpers. This requires distinct tracked records and a resolvable call target. Arbitrary aliases and heap graphs remain outside this check.
+
 #### Check an exact inventory adjustment
 
 Use `--delta` when the amount matters. The [shipping example](examples/reservation/checkout/src/lib.rs) must subtract one unit on success and leave the quantity unchanged on rejection.

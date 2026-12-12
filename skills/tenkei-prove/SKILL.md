@@ -30,4 +30,6 @@ The field path starts with the zero-based argument index before flattening. Kani
 
 For a Boolean update, use `--function cart_update --inline-scalar --changed 0.stock.ready` with the same manifest and proof directory. This verifies when the flag changes. Verify the return separately without `--changed`. Use one selector per run.
 
+For a transfer between two mutable records, run `--function transfer --inline-scalar --changed 0.ready` and repeat with `1.ready`. Inspect `callees` for the resolved `Relocate` implementation, `move_stock` and `can_transfer`. The helper takes the destination first. The selectors still follow the public signature. Delete the destination write in a scratch copy and check that the destination proof fails even if the source check passes.
+
 Inspect `equivalence.harness`, status, selected roots, features, exclusions and taint reasons. A failed Kani comparison stops before a Lean receipt. A rejected MIR extraction is an unsupported case. A Lean failure may indicate a broken proof or a broken rule. In a scratch copy, remove one stock write and verify the expected failure stage. Keep the original spec unchanged. Report precisely which functions, inputs and side effects were covered.

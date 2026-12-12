@@ -326,3 +326,33 @@ pub fn ship(batch: &mut Batch) -> bool {
     batch.units -= 1;
     true
 }
+
+#[inline(never)]
+fn can_transfer(source: &Stock, destination: &Stock) -> bool {
+    source.ready && !destination.ready
+}
+
+#[inline(never)]
+fn move_stock(destination: &mut Stock, source: &mut Stock) -> bool {
+    if !can_transfer(source, destination) {
+        return false;
+    }
+    source.ready = false;
+    destination.ready = true;
+    true
+}
+
+trait Relocate {
+    fn relocate(&mut self, destination: &mut Stock) -> bool;
+}
+
+impl Relocate for Stock {
+    fn relocate(&mut self, destination: &mut Stock) -> bool {
+        move_stock(destination, self)
+    }
+}
+
+pub fn transfer(source: &mut Stock, destination: &mut Stock) -> bool {
+    let rule: &mut dyn Relocate = source;
+    rule.relocate(destination)
+}
