@@ -46,6 +46,10 @@ try {
   server.close();
   server.closeAllConnections?.();
 }
+const legacy = JSON.parse(await readFile("bundle/manifest.json", "utf8"));
+assert.equal(legacy.memory_mib, 256);
+delete legacy.memory_mib;
+await writeFile("bundle/manifest.json", JSON.stringify(legacy));
 await run("replay", "bundle");
 await assert.rejects(run("record", "bundle", "--kernel", "bundle/kernel", "--initrd", "bundle/initrd"));
 await appendFile("bundle/events.bin", Buffer.from([0]));

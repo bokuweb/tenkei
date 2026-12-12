@@ -15,5 +15,7 @@ if [ -d /sys/class/net/eth0 ]; then
     ip route add default via 10.0.2.2
     echo nameserver 10.0.2.3 >/etc/resolv.conf
 fi
-/guest
-echo TENKEI_EXIT=0
+code=0
+/guest || code=$?
+printf '\nTENKEI_EXIT=%s\n' "$code"
+exit "$code"

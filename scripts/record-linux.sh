@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 if [ "$#" -lt 2 ]; then
-  echo 'usage: record-linux.sh NEW-DIR PROGRAM [--network] [--disk RAW] [--timeout-ms N]' >&2
+  echo 'usage: record-linux.sh NEW-DIR PROGRAM [--memory-mib N] [--network] [--disk RAW] [--timeout-ms N]' >&2
   exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)

@@ -134,6 +134,21 @@ target/debug/tenkei io replay session
 
 初回の記録には Alpine Linux のダウンロードとハッシュ検証が含まれる。入力ファイルは `TENKEI_INPUTS=./test-data` を指定するとゲストの `/inputs` にコピーされる。プログラムは引数なしで実行する。必要な引数や起動設定はシェルスクリプトに書ける。終了コード 0 で成功する。標準出力と標準エラーは `session/console.bin` に保存される。
 
+### 共有メモリーとネイティブ拡張を使う Node.js アプリ
+
+テスト用のディレクトリにエントリーファイル、入力、Linux x86-64 用の依存パッケージをまとめる。起動時にそのディレクトリが作業ディレクトリになる。**隠しファイルを含めてすべて記録される**ので、秘密情報を含むディレクトリを指定しない。`ar` と xz に対応した `tar` も必要になる。
+
+```sh
+node scripts/record-node-linux.mjs node-session ./app main.cjs -- "order trace.json"
+target/debug/tenkei io replay node-session
+```
+
+- [起動スクリプト](../scripts/record-node-linux.mjs) が Node.js 24.24.0 と Debian の共有ライブラリを取得し、アーカイブの SHA-256 を照合する。取得済みのアーカイブを使う場合は `TENKEI_NODE_ARCHIVES` に保存先を指定する。Alpine のカーネルと initramfs は別途ダウンロードする。
+- `--` 以降はアプリに渡す。既定のメモリーは 768 MiB。大きなアプリは `--` より前に `--memory-mib 1536` などを指定する。再生時は記録時のプログラムとメモリー設定を使う。コードを変更したら新しく記録する。
+- `rustup target add x86_64-unknown-linux-musl` と `npm ci` の後に `node scripts/check-node-machine.mjs` で[在庫アプリ](../examples/io/node/orders.cjs)を検査できる。Worker が [Rust のネイティブ拡張](../examples/io/addon.rs) を呼び、`SharedArrayBuffer` 上の予約数を `Atomics` で更新する。ホストは各ステップを Quint と照合し、アプリや入力の元ファイルを削除した後で再生する。再現できるのは記録した実行であり、別のスレッド実行順序も正しいとは限らない。
+
+### 独自のゲスト
+
 独自のカーネルと initramfs を用意する場合はゲストがシリアルポートに成功時だけ `TENKEI_EXIT=0` と一行出力して電源を切るようにする。
 
 ```sh
@@ -142,7 +157,7 @@ target/debug/tenkei io record custom-session --kernel vmlinuz --initrd initrd --
 target/debug/tenkei io replay custom-session
 ```
 
-- ゲストは 1 CPU、256 MiB。必要に応じて `--append` でカーネル引数全体、`--expect` で成功行、`--timeout-ms` で制限時間（既定 300000 ミリ秒）を指定する。
+- ゲストは 1 CPU、既定 256 MiB。記録時に `--memory-mib N` で変更できる。必要に応じて `--append` でカーネル引数全体、`--expect` で成功行、`--timeout-ms` で制限時間（既定 300000 ミリ秒）を指定する。
 - ディスクと通信は省略可能。記録中のネットワーク操作は実際のサービスに届く。ディスクはスナップショットを使い、書き込みはゲストの終了時に破棄する。
 - 再生には記録時と同じ QEMU と互換性のある環境を使う。入力ファイル、イベント列、シリアル出力の SHA-256 を照合し、一時コピーで再実行する。ゲストから見える結果をシリアル出力に含める。外部サービス自体の状態は復元しない。
 - 記録にはディスクや通信内容が含まれる。信頼できる記録だけを扱う。ハッシュに署名はない。処理が失敗した場合は記録先を確認し、新しいディレクトリ名でやり直す。

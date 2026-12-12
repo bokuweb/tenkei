@@ -12,19 +12,26 @@ use std::{
 use tenkei::process::{Completion, run};
 
 type Failure = Box<dyn Error>;
+const SUCCESS: &str = "TENKEI_EXIT=0";
 const QEMU: &str = "qemu-system-x86_64";
-pub const USAGE: &str = "tenkei io record <new-dir> --kernel FILE --initrd FILE [--disk RAW] [--network] [--append ARGS] [--expect LINE] [--timeout-ms N]\ntenkei io replay <dir> [--timeout-ms N]";
+pub const USAGE: &str = "tenkei io record <new-dir> --kernel FILE --initrd FILE [--disk RAW] [--network] [--memory-mib N] [--append ARGS] [--expect LINE] [--timeout-ms N]\ntenkei io replay <dir> [--timeout-ms N]";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recording {
     version: u32,
     emulator: String,
+    #[serde(default = "default_memory")]
+    memory_mib: u32,
     append: String,
     expect: String,
     network: bool,
     disk: bool,
     sha256: BTreeMap<String, String>,
+}
+
+fn default_memory() -> u32 {
+    256
 }
 
 fn version() -> Result<String, Failure> {
@@ -67,7 +74,7 @@ fn boot(dir: &Path, config: &Recording, replay: bool, timeout: Duration) -> Resu
         "-machine",
         "pc",
         "-m",
-        "256",
+        &config.memory_mib.to_string(),
         "-smp",
         "1",
         "-nodefaults",
@@ -117,13 +124,25 @@ fn boot(dir: &Path, config: &Recording, replay: bool, timeout: Duration) -> Resu
         Completion::TimedOut => return Err(format!("QEMU {mode} timed out").into()),
     }
     let console = BufReader::new(File::open(dir.join("console.bin"))?);
+    check_console(console, &config.expect)
+}
+
+fn check_console(console: impl BufRead, expected: &str) -> Result<(), Failure> {
+    let mut matched = false;
     for line in console.split(b'\n') {
         let line = line?;
-        if line.strip_suffix(b"\r").unwrap_or(&line) == config.expect.as_bytes() {
+        let value = line.strip_suffix(b"\r").unwrap_or(&line);
+        if expected == SUCCESS && value.starts_with(b"TENKEI_EXIT=") {
+            matched = value == SUCCESS.as_bytes();
+        } else if value == expected.as_bytes() {
             return Ok(());
         }
     }
-    Err(format!("guest did not report {:?}", config.expect).into())
+    if matched {
+        Ok(())
+    } else {
+        Err(format!("guest did not report {expected:?}").into())
+    }
 }
 
 pub fn execute(args: &[String]) -> Result<(), Failure> {
@@ -139,14 +158,16 @@ pub fn execute(args: &[String]) -> Result<(), Failure> {
     let mut iter = options.iter();
     let mut timeout = 300_000;
     let mut append = "console=ttyS0 quiet nokaslr panic=1".to_owned();
-    let mut expect = "TENKEI_EXIT=0".to_owned();
+    let mut expect = SUCCESS.to_owned();
     let mut network = false;
+    let mut memory_mib = default_memory();
     while let Some(flag) = iter.next() {
         let mut value = || iter.next().filter(|v| !v.is_empty()).ok_or(USAGE);
         match flag.as_str() {
             "--timeout-ms" => timeout = value()?.parse()?,
             _ if replay => return Err(USAGE.into()),
             "--network" => network = true,
+            "--memory-mib" => memory_mib = value()?.parse()?,
             "--append" => append = value()?.clone(),
             "--expect" => expect = value()?.clone(),
             "--kernel" | "--initrd" | "--disk" => {
@@ -162,12 +183,15 @@ pub fn execute(args: &[String]) -> Result<(), Failure> {
             _ => return Err(USAGE.into()),
         }
     }
-    if timeout == 0 {
+    if timeout == 0 || memory_mib == 0 {
         return Err(USAGE.into());
     }
     let timeout = Duration::from_millis(timeout);
     if replay {
         let config: Recording = serde_json::from_reader(File::open(dir.join("manifest.json"))?)?;
+        if config.memory_mib == 0 {
+            return Err("invalid guest memory size".into());
+        }
         if config.version != 1 || config.emulator != version()? {
             return Err("recording format or QEMU version differs".into());
         }
@@ -189,6 +213,7 @@ pub fn execute(args: &[String]) -> Result<(), Failure> {
         let mut config = Recording {
             version: 1,
             emulator: version()?,
+            memory_mib,
             append,
             expect,
             network,
@@ -217,4 +242,17 @@ pub fn execute(args: &[String]) -> Result<(), Failure> {
     }
     println!("I/O {mode} passed: {}", dir.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn final_guest_exit_overrides_application_output() {
+        assert!(check_console(&b"TENKEI_EXIT=0\r\nTENKEI_EXIT=7\r\n"[..], SUCCESS).is_err());
+        assert!(check_console(&b"TENKEI_EXIT=7\nTENKEI_EXIT=0\r\npower off"[..], SUCCESS).is_ok());
+        assert!(check_console(&b"custom\nshutdown\n"[..], "custom").is_ok());
+        assert!(check_console(&b"missing\n"[..], SUCCESS).is_err());
+    }
 }

@@ -242,6 +242,17 @@ cargo build --locked --bin tenkei
 target/debug/tenkei io replay session
 ```
 
+For a Node.js app that uses shared memory or native addons, record the whole Linux guest. The [Node helper](scripts/record-node-linux.mjs) packages Node.js 24.24.0, its runtime libraries and the application directory. It checks the SHA-256 digests of the downloaded archives. You also need `ar` and `tar` with xz support.
+
+```sh
+node scripts/record-node-linux.mjs node-session ./app main.cjs -- "order trace.json"
+target/debug/tenkei io replay node-session
+```
+
+Use a dedicated directory with only test inputs, the entry file and Linux x86-64 dependencies. The recording includes **every file in that directory**, including hidden files. Arguments after `--` go to the app. The guest has one virtual CPU and 768 MiB of memory by default. Pass `--memory-mib N` before `--` for larger apps. Replay runs the captured program, so record again to check a code change.
+
+Run `node scripts/check-node-machine.mjs` with the Rust `x86_64-unknown-linux-musl` target installed to try the [inventory app](examples/io/node/orders.cjs). A Worker calls a [native Rust addon](examples/io/addon.rs) and updates a shared counter with `Atomics`. The test compares each observation with Quint, deletes the application and input trace, then replays the recording. The Rust proofs cover the reservation rules. They do not cover the Node-API bindings or thread scheduling.
+
 For a custom guest image, supply the kernel and initramfs directly.
 
 ```sh
