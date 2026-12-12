@@ -11,7 +11,7 @@ for package in stock adapter; do
   mkdir "$scratch/$package"
   cp -R "examples/reservation/$package/src" "examples/reservation/$package/Cargo.toml" "$scratch/$package/"
 done
-cargo check --offline --manifest-path "$scratch/stock/Cargo.toml"
+cargo rustc --offline --manifest-path "$scratch/stock/Cargo.toml" -- --check-cfg 'cfg(kani)'
 node --input-type=module - "$scratch" "$cli" <<'JS'
 import assert from "node:assert/strict";
 import { proveAnneal } from "./npm/anneal.ts";
