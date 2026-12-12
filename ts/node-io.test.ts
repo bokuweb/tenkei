@@ -90,13 +90,79 @@ test("driver import reads current code and replays top-level application reads",
   assert.equal(await replayNodeIO(tape, async () => (await import(url.href + "?v=2")).default), "live-changed");
 });
 
-test("unsupported raw descriptors fail closed even if caught and builtins are restored", async t => {
+test("synchronous descriptors replay ranges, short reads, EOF and writes with no file", async t => {
+  const file = join(fixture(t), "bytes");
+  const driver = (byte = 255, start = 1) => {
+    const fd = fs.openSync(file, "wx+");
+    try {
+      fs.writeSync(fd, "abc");
+      fs.writeSync(fd, Buffer.from([11, byte, 22]), 1, 1, 2);
+      fs.fsyncSync(fd);
+      const info = fs.fstatSync(fd);
+      const bytes = Buffer.alloc(6, 7);
+      const count = fs.readSync(fd, bytes, 2, 4, start);
+      const eof = fs.readSync(fd, bytes, 0, 1, null);
+      fs.ftruncateSync(fd, 1);
+      return [info.isFile(), info.size, count, eof, bytes];
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, [true, 3, 2, 0, Buffer.from([7, 7, 98, 255, 7, 7])]);
+  assert.equal(readFileSync(file, "utf8"), "a");
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver(254)), { kind: "drift" });
+  await assert.rejects(replayNodeIO(tape, () => driver(255, 0)), { kind: "drift" });
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("descriptor reads preserve the cursor across errors, short buffers and reopen", async t => {
+  const file = join(fixture(t), "data");
+  const driver = () => {
+    assert.throws(() => fs.openSync(file, "r"), { code: "ENOENT" });
+    const output = fs.openSync(file, "wx");
+    fs.writeSync(output, Uint8Array.of(0, 255, 1));
+    fs.fdatasyncSync(output);
+    fs.closeSync(output);
+    const input = fs.openSync(file, "r");
+    const bytes = new Uint8Array(3);
+    assert.equal(fs.readSync(input, bytes.subarray(1)), 2);
+    assert.equal(fs.readSync(input, bytes.subarray(0, 1)), 1);
+    fs.closeSync(input);
+    return bytes;
+  };
+  const { tape, value } = await recordNodeIO(driver);
+  assert.deepEqual(value, Uint8Array.of(1, 0, 255));
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("leaked descriptors are closed after recording and never closed on the replay host", async t => {
+  const file = join(fixture(t), "bytes");
+  let fd = -1;
+  await assert.rejects(recordNodeIO(() => { fd = fs.openSync(file, "w"); }), { kind: "invalid" });
+  assert.throws(() => fs.fstatSync(fd), { code: "EBADF" });
+  const { tape } = await recordNodeIO(() => fs.closeSync(fs.openSync(file, "r")));
+  const host = fs.openSync(file, "r");
+  try {
+    tape.calls[0].data = JSON.stringify(host);
+    await assert.rejects(replayNodeIO(tape, () => fs.openSync(file, "r")), { kind: "invalid" });
+    assert.ok(fs.fstatSync(host).isFile());
+  } finally {
+    fs.closeSync(host);
+  }
+});
+
+test("foreign descriptors fail closed even if caught and builtins are restored", async t => {
   const file = join(fixture(t), "never");
-  const original = fs.openSync;
+  const original = fs.closeSync;
   await assert.rejects(recordNodeIO(() => {
-    assert.throws(() => fs.openSync(file, "w"), IOReplayError);
+    assert.throws(() => fs.closeSync(123456), IOReplayError);
   }), { kind: "invalid" });
-  assert.equal(fs.openSync, original);
+  assert.equal(fs.closeSync, original);
   assert.equal(fs.existsSync(file), false);
   const { tape } = await recordNodeIO(() => writeFileSync(file, "once"));
   await assert.rejects(replayNodeIO(tape, () => {

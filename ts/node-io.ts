@@ -149,10 +149,63 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
   });
 }
 
+const descriptorOps = new Set([
+  "openSync", "closeSync", "readSync", "writeSync", "fstatSync", "ftruncateSync", "fsyncSync", "fdatasyncSync",
+]);
+
+function digest(text: string) {
+  return hash("sha256", text, "base64");
+}
+
+type Descriptors = Map<number, (() => Promise<void>) | null>;
+
+function descriptorCall(io: Session, descriptors: Descriptors, key: string, args: unknown[], live: () => unknown) {
+  const name = "fs." + key;
+  if (key === "openSync") {
+    let cleanup = null;
+    const fd = io.sync(name, args, () => {
+      const opened = live() as number;
+      cleanup = async () => fs.closeSync(opened);
+      return opened;
+    }, digest);
+    if (!Number.isSafeInteger(fd) || fd < 0 || descriptors.has(fd)) return io.unsupported(name);
+    descriptors.set(fd, cleanup);
+    return fd;
+  }
+  const [fd, buffer, offset = 0, requested] = args;
+  if (typeof fd !== "number" || !descriptors.has(fd)) return io.unsupported(name);
+  if (key === "closeSync") {
+    if (args.length !== 1) return io.unsupported(name);
+    try {
+      return io.sync(name, args, live, digest);
+    } finally {
+      descriptors.delete(fd);
+    }
+  }
+  if (key === "readSync" || (key === "writeSync" && typeof buffer !== "string")) {
+    if (!(buffer instanceof Uint8Array) || typeof offset !== "number" || args.length > 5) return io.unsupported(name);
+    const length = requested === undefined ? buffer.byteLength - offset : requested;
+    if (typeof length !== "number") return io.unsupported(name);
+    const input = [fd, buffer.byteLength, ...args.slice(2)];
+    if (key === "writeSync") {
+      return io.sync(name, [...input, buffer.subarray(offset, offset + length)], live, digest);
+    }
+    const bytes = io.sync(name, input, () => {
+      const count = live() as number;
+      return Buffer.from(buffer.subarray(offset, offset + count));
+    }, digest);
+    if (!(bytes instanceof Uint8Array) || bytes.length > length) return io.unsupported(name);
+    buffer.set(bytes, offset);
+    return bytes.length;
+  }
+  return io.sync(name, args, live, digest, key === "fstatSync" ? fileCodec("stat", args) : undefined);
+}
+
 async function withNodeIO<T>(io: Session, driver: Driver<T>) {
   const undo: (() => void)[] = [];
   const channels = new Channels();
   const tlsServers = new WeakMap<net.Server, tls.TlsOptions>();
+  const descriptors: Descriptors = new Map();
   const handles = new Set<() => Promise<void>>();
   const hooks = registerHooks({
     resolve: (id, context, next) => active.exit(() => next(id, context)),
@@ -203,6 +256,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         return launchChild(session, context.channels, key, args,
           params => active.exit(() => Reflect.apply(original, this, params) as childProcess.ChildProcess));
       }
+      if (owner === fs && descriptorOps.has(key)) return descriptorCall(session, descriptors, key, args, live);
       if (!supported) return session.unsupported(name);
       if (name.startsWith("dns.")) {
         const input = owner === dns || owner === dns.promises ? args : [(this as dns.Resolver).getServers(), args];
@@ -216,7 +270,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         return;
       }
       const codec = fileCodec(key.replace(/Sync$/, ""), args);
-      if (style === "sync") return session.sync(name, args, live, text => hash("sha256", text, "base64"), codec);
+      if (style === "sync") return session.sync(name, args, live, digest, codec);
       if (style === "promise") return session.call(name, args, live, codec);
       const callback = args.pop();
       if (typeof callback !== "function") throw new TypeError("Expected file callback");
@@ -287,12 +341,14 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
     const value = await active.run({ session: io, handles, channels }, () => channels.run(() => driver({
       call: (name, input, live, codec) => io.call(name, input, () => active.exit(live), codec),
     })));
+    if (descriptors.size) return io.unsupported("unclosed file descriptor");
     if (handles.size) return io.unsupported("unclosed FileHandle");
     return value;
   } finally {
     for (const restore of undo.reverse()) restore();
     syncBuiltinESMExports();
     hooks.deregister();
+    for (const cleanup of descriptors.values()) if (cleanup) handles.add(cleanup);
     await Promise.allSettled([...handles].map(cleanup => cleanup()));
   }
 }
