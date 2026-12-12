@@ -142,6 +142,15 @@ tenkei prove --manifest-path Cargo.toml --proof-dir proof \
 
 In TypeScript, set `proof.request.instantiate` to `{ path: "can_reserve", args: ["true"] }`. Repeat `--select` and `--instantiate` or pass arrays in TypeScript to request several roots. Tenkei checks the exact selection in the receipt. The proof covers only those instances.
 
+If a Cargo package puts its external adapters behind optional features, you can prove the core with those adapters disabled. The [feature example](scripts/check-anneal-features.sh) builds the default package, proves the offline configuration and checks that removing the duplicate guard breaks the proof.
+
+```sh
+tenkei prove --manifest-path Cargo.toml --proof-dir proof \
+  --no-default-features --features safe-orders --crate
+```
+
+Use `noDefaultFeatures: true` and `features: ["safe-orders"]` in the TypeScript request. Tenkei checks that each requested feature appears in the receipt. Inspect `configuration.cfg` for the full set, including transitive features. The proof only covers that configuration. Anneal refuses the example’s default build because it uses an external dependency.
+
 For heap-backed Rust, install Kani 0.68.0 and run `./scripts/check-kani.sh`. The [inventory harnesses](examples/kani/inventory.rs) check four consecutive orders and each valid transition for two units and three order IDs. A third harness calls two macro-generated implementations through `&mut dyn Handler`. It checks that submitting the same ID twice returns `Accepted` and then `Replayed`, including when the handler retries internally. Use `tenkei kani path/to/Cargo.toml --harness module::name` or pass `kani: { tenkei, source, harness }` to `quintChecks`. Kani checks the specified bounds independently of Anneal.
 
 For a project using Vitest, install `@tanstack/oracles@0.0.7`, `vitest@4`, `fast-check@4` and `@informalsystems/quint@0.33.1` alongside Tenkei. Keep a literal `owns` list in the test for `oracle-gaps`. The driver must reset its state for every history. Omit `proof` to run without Anneal.
@@ -213,7 +222,7 @@ const { tape } = await recordNodeIO(read);
 const text = await replayNodeIO(tape, read);
 ```
 
-Use a dedicated process, await child exits and close sockets before returning. Raw file descriptors, detached children and IPC handle transfers are unsupported. Cached functions, workers and native extensions can bypass interception. Custom socket classes, TLS session resumption, certificate chains and custom secure contexts are outside this adapter’s scope. A failed incoming TLS handshake stops recording. Keep recordings private. They can include file contents, process arguments, IPC messages and decrypted network traffic.
+Use a dedicated process, await child exits and close sockets before returning. Raw file descriptors, detached children and IPC handle transfers are unsupported. Cached functions, workers and native extensions can bypass interception. The adapter presents a `net.Socket` with the supported TLS methods. Custom socket classes, TLS session resumption, certificate chains and custom secure contexts are outside this adapter’s scope. A failed incoming TLS handshake stops recording. Keep recordings private. They can include file contents, process arguments, IPC messages and decrypted network traffic.
 
 For an unmodified static Linux x86-64 executable or a BusyBox shell script, run the helper below. It downloads a checksum-verified Alpine kernel and initramfs. Install `qemu-system-x86_64`, `cpio`, `curl` and `sha256sum` on the host. The guest has no network by default. Pass `--network` to allow real requests during recording. Use test data and keep the recording private.
 

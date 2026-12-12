@@ -12,6 +12,8 @@ type Instance = { path: string; args: string[] };
 export type AnnealRequest = string | {
   manifestPath: string;
   proofDir: string;
+  features?: string[];
+  noDefaultFeatures?: boolean;
   select?: string | string[];
   instantiate?: Instance | Instance[];
 };
@@ -32,6 +34,13 @@ export async function proveAnneal(request: AnnealRequest, options: {
 }): Promise<AnnealReceipt> {
   const args = typeof request === "string" ? ["prove", request]
     : ["prove", "--manifest-path", request.manifestPath, "--proof-dir", request.proofDir];
+  const features = typeof request === "string" ? [] : request.features ?? [];
+  const noDefaults = typeof request !== "string" && request.noDefaultFeatures;
+  if (noDefaults) args.push("--no-default-features");
+  for (const feature of features) {
+    if (!feature || /[,\s]/.test(feature) || feature.startsWith("-")) throw new Error("Expected a Cargo feature name");
+    args.push("--features", feature);
+  }
   const roots = typeof request === "string" ? [] : list(request.select);
   const generic = typeof request === "string" ? [] : list(request.instantiate);
   const selected = roots.length + generic.length > 0;
@@ -47,6 +56,13 @@ export async function proveAnneal(request: AnnealRequest, options: {
     || result.taint_reasons.length !== 0 || (result.status !== "crate_verified"
       && (options.wholeCrate || result.status !== "selected_unit_verified"))) {
     throw new Error("Expected an untainted Anneal verification receipt for the requested scope");
+  }
+  if (features.length || noDefaults) {
+    const cfg = result.configuration?.cfg;
+    if (!Array.isArray(cfg) || features.some(name => !cfg.includes(`feature="${name}"`))
+      || (noDefaults && !features.length && cfg.length)) {
+      throw new Error("Anneal verified a different feature configuration");
+    }
   }
   if (selected && (result.status !== "selected_unit_verified" || result.scope?.kind !== "selected_unit"
     || !Array.isArray(result.scope.roots)

@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tenkei::process::{Completion, run};
 
-pub const USAGE: &str = "tenkei prove <request.json> [--crate]\ntenkei prove --manifest-path Cargo.toml --proof-dir DIR [--crate | --select FUNCTION | --instantiate JSON]";
+pub const USAGE: &str = "tenkei prove <request.json> [--crate]\ntenkei prove --manifest-path Cargo.toml --proof-dir DIR [--no-default-features] [--features NAMES] [--crate | --select FUNCTION | --instantiate JSON]";
 
 fn execute(command: &mut Command) -> Result<Option<i32>, Box<dyn Error>> {
     match run(command, Some(Duration::from_secs(600)))? {
@@ -71,31 +71,55 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
         }
         _ => return Err(USAGE.into()),
     };
-    let whole = options == ["--crate"];
+    let mut whole = false;
     let mut selected = Selection::default();
-    if !whole {
-        for pair in options.chunks(2) {
-            let [flag, arg] = pair else {
-                return Err(USAGE.into());
-            };
-            match flag.as_str() {
-                "--select" if !arg.trim().is_empty() && !arg.starts_with('-') => {
-                    selected.roots.push(arg.clone())
+    let mut features = Vec::new();
+    let mut no_defaults = false;
+    let mut args = options.iter();
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--crate" if !whole => {
+                whole = true;
+                continue;
+            }
+            "--no-default-features" if !no_defaults => {
+                no_defaults = true;
+                verify.arg(flag);
+                continue;
+            }
+            _ => {}
+        }
+        let arg = args.next().ok_or(USAGE)?;
+        if arg.trim().is_empty() || arg.starts_with('-') {
+            return Err(USAGE.into());
+        }
+        match flag.as_str() {
+            "--select" => selected.roots.push(arg.clone()),
+            "--instantiate" => {
+                let instance: Instance = serde_json::from_str(arg)?;
+                if instance.path.trim().is_empty()
+                    || instance.args.is_empty()
+                    || instance.args.iter().any(|value| value.trim().is_empty())
+                {
+                    return Err(USAGE.into());
                 }
-                "--instantiate" => {
-                    let instance: Instance = serde_json::from_str(arg)?;
-                    if instance.path.trim().is_empty()
-                        || instance.args.is_empty()
-                        || instance.args.iter().any(|value| value.trim().is_empty())
-                    {
+                selected.instantiations.push(instance);
+            }
+            "--features" => {
+                for name in arg.split(',').map(str::trim) {
+                    if name.is_empty() || name.chars().any(char::is_whitespace) {
                         return Err(USAGE.into());
                     }
-                    selected.instantiations.push(instance);
+                    features.push(format!("feature=\"{name}\""));
                 }
-                _ => return Err(USAGE.into()),
             }
-            verify.args(pair);
+            _ => return Err(USAGE.into()),
         }
+        verify.arg(flag).arg(arg);
+    }
+    let has_selection = !selected.roots.is_empty() || !selected.instantiations.is_empty();
+    if whole && has_selection {
+        return Err(USAGE.into());
     }
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("receipt.json");
@@ -121,7 +145,15 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
             .into());
         }
     }
-    if !whole && !options.is_empty() && !selected.matches(&receipt) {
+    if no_defaults || !features.is_empty() {
+        let cfg: Vec<String> = Vec::deserialize(&receipt["configuration"]["cfg"])?;
+        if features.iter().any(|name| !cfg.contains(name))
+            || (no_defaults && features.is_empty() && !cfg.is_empty())
+        {
+            return Err("Anneal verified a different feature configuration".into());
+        }
+    }
+    if has_selection && !selected.matches(&receipt) {
         return Err("Anneal verified a different selection".into());
     }
     let mut inspect = Command::new("cargo");
