@@ -1,3 +1,4 @@
+mod calls;
 mod equivalence;
 mod scalar;
 
@@ -108,15 +109,18 @@ fn prepare(
             .arg("--target-dir")
             .arg(root.join("target"));
         features.apply(&mut command);
-        command.arg("--");
         command
     };
     let expanded = root.join("expanded.rs");
     let original = root.join("cargo.mir");
-    compile(cargo().args(["-Zunpretty=expanded", "-o"]).arg(&expanded))?;
     compile(
         cargo()
-            .arg("-Ztrim-diagnostic-paths=no")
+            .args(["--", "-Zunpretty=expanded", "-o"])
+            .arg(&expanded),
+    )?;
+    compile(
+        cargo()
+            .args(["--", "-Ztrim-diagnostic-paths=no"])
             .arg(format!("--emit=mir={}", original.display())),
     )?;
     let file = fs::read_to_string(expanded)?;
@@ -124,8 +128,15 @@ fn prepare(
     let name = function.rsplit("::").next().ok_or(USAGE)?;
     let mir = fs::read_to_string(original)?;
     let expected = body(&mir, function)?;
+    let libraries = if inline && expected.contains(" -> [return: ") {
+        calls::Libraries::collect(cargo(), root, manifest, function, expected)?
+    } else {
+        calls::Libraries::default()
+    };
+    let mut callees = std::collections::BTreeMap::new();
     let source = if inline {
-        scalar::lower(expected, name).ok_or("unsupported scalar MIR after inlining")?
+        scalar::project(expected, name, &libraries, &mut callees)
+            .ok_or("unsupported scalar MIR after inlining")?
     } else {
         expanded_source.to_owned()
     };
@@ -174,6 +185,7 @@ fn prepare(
     });
     if inline {
         report["inline_scalar"] = true.into();
+        report["callees"] = json!(callees);
         report["expanded_source"] = expanded_source.into();
         report["isolated_mir"] = actual.into();
     }
@@ -249,6 +261,19 @@ mod tests {
                 fs::copy(src.join(file), dest.join(file))?;
             }
         }
+        let adapter = dir.join("adapter/src/lib.rs");
+        fs::write(
+            &adapter,
+            format!("#[inline(never)]\n{}", fs::read_to_string(&adapter)?),
+        )?;
+        let generated = dir.join("generated/src/lib.rs");
+        fs::write(
+            &generated,
+            fs::read_to_string(&generated)?.replace(
+                "pub fn reserve_online",
+                "#[inline(never)] pub fn reserve_online",
+            ),
+        )?;
         let manifest = dir.join("checkout/Cargo.toml");
         compile(
             Command::new("cargo")
@@ -256,15 +281,26 @@ mod tests {
                 .arg(&manifest),
         )?;
         let features = Features::default();
-        for function in ["accept", "reserve_online"] {
+        for function in ["accept", "reserve_online", "dispatch"] {
             let path = dir.join(function);
             fs::create_dir(&path)?;
             let report = prepare(&path, &manifest, &features, function, true)?;
-            eprintln!("{}", report["source"]);
+            let calls: Vec<_> = report["callees"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            let expected: &[&str] = match function {
+                "dispatch" => &["checkout::check_stock", "checkout::deny"],
+                "reserve_online" => &["adapter::available", "generated::reserve_online"],
+                _ => &[],
+            };
+            assert_eq!(calls, expected);
+            eprintln!("{} {}", report["source"], report["callees"]);
             let check = equivalence::check(&path, &manifest, &features, function)?;
             assert_eq!(check["status"], "verified");
         }
-        let adapter = dir.join("adapter/src/lib.rs");
         fs::write(
             &adapter,
             fs::read_to_string(&adapter)?.replace("total > reserved", "total >= reserved"),

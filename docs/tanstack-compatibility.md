@@ -72,7 +72,9 @@ Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿
 
 外部依存を有効にしたまま[手続きマクロが生成した関数](../examples/reservation/generated/src/lib.rs)を検証するには、[README の手順](../README.md#prove-a-function-generated-by-a-procedural-macro)で `tenkei prove-expanded` を使う。TypeScript では `quintChecks` の `expandedProof` に設定し、`expansion.receipt` で証明範囲を確認する。信頼できるパッケージで実行する。オフラインでもビルドスクリプトや手続きマクロは動作する。
 
-[別クレートを呼ぶ予約判定](../examples/reservation/checkout/src/lib.rs)には [`--inline-scalar`](../README.md#check-a-rule-that-calls-another-crate) を指定できる。TypeScript は `inlineScalar: true` を渡す。最適化で外部呼び出しが消えた場合に、真偽値と 64 ビットまでの固定幅整数を使った判定を MIR から取り出す。生成した関数を再コンパイルし、両方の MIR から同じ式が得られることを確認する。呼び出しやループが残れば検証を中止する。
+[別クレートを呼ぶ予約判定](../examples/reservation/checkout/src/lib.rs)には [`--inline-scalar`](../README.md#check-a-rule-that-calls-another-crate) を指定できる。TypeScript は `inlineScalar: true` を渡す。真偽値と 64 ビットまでの固定幅整数を使った判定を MIR から取り出す。生成した関数を再コンパイルし、両方の MIR から同じ式が得られることを確認する。
+
+最適化後も呼び出しが残る場合は Cargo に依存先の MIR を出力させ、呼び出し元の MIR が変わっていないことを確認する。別クレートの `#[inline(never)]` 関数もたどれる。`--function dispatch` の例では、予約済みかどうかで関数ポインターの参照先が変わる。各分岐で選ばれた関数の MIR は `callees` に残る。対象は参照先を特定できる安全な関数ポインターと直接呼び出しで、深さは 24 段、基本ブロックの訪問回数は合計 128 回まで。トレイトオブジェクト・再帰・ループは未対応。
 
 このモードでは公開関数を指定し、Kani 0.68.0 もインストールする。元のパッケージを一時プロジェクトから参照し、同じ入力に対する戻り値を Kani で照合する。生成したコードは `equivalence.harness` で確認できる。不一致があれば Anneal の実行前に終了する。CI では在庫の比較を変更すると不一致になることを確認する。
 

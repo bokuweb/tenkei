@@ -75,11 +75,31 @@ try {
   assert.match(linked.isolated_mir, /^fn accept/);
   const failed = error => error.code === 1 && JSON.parse(error.stdout).receipt.status === "proof_failed";
   await assert.rejects(proveExpanded({ ...checkout, noDefaultFeatures: true }), failed);
+  const dispatch = { ...checkout, function: "dispatch" };
+  const routed = await proveExpanded(dispatch);
+  assert.match(routed.mir, /ReifyFnPointer/);
+  assert.deepEqual(Object.keys(routed.callees), ["checkout::check_stock", "checkout::deny"]);
+  assert.deepEqual(routed.receipt.scope.roots, ["dispatch"]);
+  writeFileSync(caller, source.replace("if duplicate { deny } else { check_stock }",
+    "if duplicate { check_stock } else { deny }"));
+  await assert.rejects(proveExpanded(dispatch), failed);
+  writeFileSync(caller, source);
+  console.log("Anneal proved the runtime function choice and rejected swapped targets.");
   const original = readFileSync(lib, "utf8");
-  writeFileSync(lib, original.replace("policy::reservation_rule!();",
-    "#[inline(never)] pub fn can_reserve(x: bool, y: bool) -> bool { x && !y }"));
+  const externalRule = expression => original.replace("policy::reservation_rule!();",
+    `#[inline(never)] pub fn can_reserve(x: bool, y: bool) -> bool { ${expression} }`);
+  writeFileSync(lib, externalRule("x && !y"));
+  const direct = await proveExpanded(checkout);
+  assert.match(direct.mir, / = generated::orders::can_reserve\(/);
+  assert.deepEqual(Object.keys(direct.callees), ["generated::orders::can_reserve"]);
+  assert.match(direct.callees["generated::orders::can_reserve"], /^fn orders::can_reserve\(/);
+  assert.equal(direct.source, linked.source);
+  writeFileSync(lib, externalRule("y && !x"));
+  await assert.rejects(proveExpanded(checkout), failed);
+  writeFileSync(lib, externalRule("std::hint::black_box(x) && !y"));
   await assert.rejects(proveExpanded(checkout),
     error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
+  console.log("Anneal proved a non-inlined dependency, rejected reversed arguments and refused an opaque operation.");
   writeFileSync(lib, original);
   const policy = join(dir, "policy/src/lib.rs");
   writeFileSync(policy, readFileSync(policy, "utf8").replace("!already_reserved", "already_reserved"));

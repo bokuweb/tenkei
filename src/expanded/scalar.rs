@@ -1,19 +1,52 @@
+use super::calls::Libraries;
 use std::collections::BTreeMap;
 
-type Locals<'a> = BTreeMap<&'a str, String>;
+struct Projection<'a> {
+    libraries: &'a Libraries,
+    callees: &'a mut BTreeMap<String, String>,
+    budget: usize,
+    active: Vec<String>,
+}
+
+#[derive(Clone)]
+enum Local {
+    Scalar(String),
+    Function(String),
+}
+
+type Locals<'a> = BTreeMap<&'a str, Local>;
 type Blocks<'a> = BTreeMap<&'a str, Vec<&'a str>>;
+
+fn place(text: &str) -> Option<&str> {
+    text.strip_prefix("copy ")
+        .or_else(|| text.strip_prefix("move "))
+}
 
 fn operand(text: &str, locals: &Locals) -> Option<String> {
     match text {
         "const true" => Some("true".into()),
         "const false" => Some("false".into()),
-        _ => locals
-            .get(
-                text.strip_prefix("copy ")
-                    .or_else(|| text.strip_prefix("move "))?,
-            )
-            .cloned(),
+        _ => match locals.get(place(text)?)? {
+            Local::Scalar(expr) => Some(expr.clone()),
+            Local::Function(_) => None,
+        },
     }
+}
+
+fn assignment(rhs: &str, locals: &Locals) -> Option<Local> {
+    if let Some(slot) = place(rhs) {
+        return locals.get(slot).cloned();
+    }
+    if let Some((path, cast)) = rhs.split_once(" as fn(") {
+        if cast.ends_with(" (PointerCoercion(ReifyFnPointer(Safe), Implicit))")
+            || cast.ends_with(" (PointerCoercion(ReifyFnPointer(Safe), AsCast))")
+        {
+            return Some(Local::Function(path.to_owned()));
+        }
+        return None;
+    }
+    let result = value(rhs, locals)?;
+    (result.len() <= 8192).then_some(Local::Scalar(result))
 }
 
 fn value(text: &str, locals: &Locals) -> Option<String> {
@@ -47,79 +80,147 @@ fn value(text: &str, locals: &Locals) -> Option<String> {
     operand(text, locals)
 }
 
-fn expression<'a>(
-    blocks: &Blocks<'a>,
-    label: &str,
-    mut locals: Locals<'a>,
-    budget: &mut usize,
-) -> Option<String> {
-    *budget = budget.checked_sub(1)?;
-    let (end, statements) = blocks.get(label)?.split_last()?;
-    for line in statements {
-        if let Some(slot) = line
-            .strip_prefix("StorageLive(")
-            .or_else(|| line.strip_prefix("StorageDead("))
-        {
-            locals.remove(slot.strip_suffix(");")?);
-            continue;
+impl Projection<'_> {
+    fn expression<'a>(
+        &mut self,
+        current: &str,
+        blocks: &Blocks<'a>,
+        label: &str,
+        mut locals: Locals<'a>,
+    ) -> Option<String> {
+        self.budget = self.budget.checked_sub(1)?;
+        let (end, statements) = blocks.get(label)?.split_last()?;
+        for line in statements {
+            if let Some(slot) = line
+                .strip_prefix("StorageLive(")
+                .or_else(|| line.strip_prefix("StorageDead("))
+            {
+                locals.remove(slot.strip_suffix(");")?);
+                continue;
+            }
+            let (slot, rhs) = line.strip_suffix(';')?.split_once(" = ")?;
+            let result = assignment(rhs, &locals)?;
+            if !slot.starts_with('_') {
+                return None;
+            }
+            locals.insert(slot, result);
         }
-        let (slot, rhs) = line.strip_suffix(';')?.split_once(" = ")?;
-        let result = value(rhs, &locals)?;
-        if result.len() > 8192 || !slot.starts_with('_') {
+        if *end == "return;" {
+            return match locals.remove("_0")? {
+                Local::Scalar(expr) => Some(expr),
+                Local::Function(_) => None,
+            };
+        }
+        if let Some(target) = end.strip_prefix("goto -> ") {
+            return self.expression(current, blocks, target.strip_suffix(';')?, locals);
+        }
+        if let Some((call, next)) = end.split_once(" -> [return: ") {
+            let next = next.strip_suffix(", unwind continue];")?;
+            let (slot, invocation) = call.split_once(" = ")?;
+            let (path, inputs) = invocation.strip_suffix(')')?.split_once('(')?;
+            let args = inputs
+                .split(", ")
+                .map(|input| operand(input, &locals))
+                .collect::<Option<Vec<_>>>()?;
+            let target = match place(path) {
+                Some(slot) => match locals.get(slot)? {
+                    Local::Function(target) => target.as_str(),
+                    Local::Scalar(_) => return None,
+                },
+                None => path,
+            };
+            let (library, item, mir) = self.libraries.resolve(current, target)?;
+            let key = format!("{library}::{item}");
+            if self.active.contains(&key) || self.active.len() >= 24 {
+                return None;
+            }
+            self.active.push(key.clone());
+            let (_, result) = self.function(&library, &mir, Some(args))?;
+            self.active.pop();
+            self.callees.insert(key, mir);
+            if result.len() > 8192 {
+                return None;
+            }
+            locals.insert(slot, Local::Scalar(result));
+            return self.expression(current, blocks, next, locals);
+        }
+        let (condition, targets) = end.strip_prefix("switchInt(")?.split_once(") -> [0: ")?;
+        let (no, yes) = targets.strip_suffix("];")?.split_once(", otherwise: ")?;
+        let test = operand(condition, &locals)?;
+        let yes = self.expression(current, blocks, yes, locals.clone())?;
+        let no = self.expression(current, blocks, no, locals)?;
+        Some(format!("if {test} {{ {yes} }} else {{ {no} }}"))
+    }
+
+    fn function(
+        &mut self,
+        current: &str,
+        mir: &str,
+        inputs: Option<Vec<String>>,
+    ) -> Option<(Vec<String>, String)> {
+        let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
+        let (_, signature) = lines.next()?.split_once('(')?;
+        let params = signature.strip_suffix(") -> bool {")?;
+        let mut locals = Locals::new();
+        let mut args = Vec::new();
+        for (i, param) in params.split(", ").enumerate() {
+            let (slot, ty) = param.split_once(": ")?;
+            if slot != format!("_{}", i + 1)
+                || !matches!(
+                    ty,
+                    "bool" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
+                )
+            {
+                return None;
+            }
+            let arg = match &inputs {
+                Some(values) => values.get(i)?.clone(),
+                None => format!("arg{i}"),
+            };
+            locals.insert(slot, Local::Scalar(arg));
+            args.push(format!("arg{i}: {ty}"));
+        }
+        if inputs.is_some_and(|values| values.len() != args.len()) {
             return None;
         }
-        locals.insert(slot, result);
+        let mut blocks = Blocks::new();
+        while let Some(line) = lines.next() {
+            if line.starts_with("bb") {
+                let label = line.strip_suffix(": {")?;
+                let block = lines.by_ref().take_while(|s| *s != "}").collect();
+                if blocks.insert(label, block).is_some() {
+                    return None;
+                }
+            } else if line != "}"
+                && !line.starts_with("let ")
+                && !line.starts_with("debug ")
+                && !line.starts_with("scope ")
+            {
+                return None;
+            }
+        }
+        let result = self.expression(current, &blocks, "bb0", locals)?;
+        Some((args, result))
     }
-    if *end == "return;" {
-        return locals.remove("_0");
-    }
-    if let Some(target) = end.strip_prefix("goto -> ") {
-        return expression(blocks, target.strip_suffix(';')?, locals, budget);
-    }
-    let (condition, targets) = end.strip_prefix("switchInt(")?.split_once(") -> [0: ")?;
-    let (no, yes) = targets.strip_suffix("];")?.split_once(", otherwise: ")?;
-    let test = operand(condition, &locals)?;
-    let yes = expression(blocks, yes, locals.clone(), budget)?;
-    let no = expression(blocks, no, locals, budget)?;
-    Some(format!("if {test} {{ {yes} }} else {{ {no} }}"))
 }
 
 pub(super) fn lower(mir: &str, name: &str) -> Option<String> {
-    let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
-    let (_, signature) = lines.next()?.split_once('(')?;
-    let params = signature.strip_suffix(") -> bool {")?;
-    let mut locals = Locals::new();
-    let mut args = Vec::new();
-    for (i, param) in params.split(", ").enumerate() {
-        let (slot, ty) = param.split_once(": ")?;
-        if slot != format!("_{}", i + 1)
-            || !matches!(
-                ty,
-                "bool" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
-            )
-        {
-            return None;
-        }
-        locals.insert(slot, format!("arg{i}"));
-        args.push(format!("arg{i}: {ty}"));
-    }
-    let mut blocks = Blocks::new();
-    while let Some(line) = lines.next() {
-        if line.starts_with("bb") {
-            let label = line.strip_suffix(": {")?;
-            let block = lines.by_ref().take_while(|s| *s != "}").collect();
-            if blocks.insert(label, block).is_some() {
-                return None;
-            }
-        } else if line != "}"
-            && !line.starts_with("let ")
-            && !line.starts_with("debug ")
-            && !line.starts_with("scope ")
-        {
-            return None;
-        }
-    }
-    let result = expression(&blocks, "bb0", locals, &mut 128)?;
+    project(mir, name, &Libraries::default(), &mut BTreeMap::new())
+}
+
+pub(super) fn project(
+    mir: &str,
+    name: &str,
+    libraries: &Libraries,
+    callees: &mut BTreeMap<String, String>,
+) -> Option<String> {
+    let mut projection = Projection {
+        libraries,
+        callees,
+        budget: 128,
+        active: Vec::new(),
+    };
+    let (args, result) = projection.function(&libraries.root, mir, None)?;
     Some(format!(
         "pub fn {name}({}) -> bool {{ {result} }}",
         args.join(", ")
@@ -132,7 +233,7 @@ mod tests {
 
     #[test]
     fn boolean_comparisons_match_the_simplified_compiler_output() {
-        let locals = Locals::from([("_1", "arg0".to_owned())]);
+        let locals = Locals::from([("_1", Local::Scalar("arg0".to_owned()))]);
         for (op, constant, result) in [
             ("Ne", "false", "arg0"),
             ("Ne", "true", "!(arg0)"),
@@ -149,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn reject_residual_calls_loops_and_unknown_operations() {
+    fn reject_unresolved_calls_loops_and_unknown_operations() {
         for instructions in [
             "_0 = adapter::available(copy _1) -> [return: bb1, unwind continue];",
             "goto -> bb0;",
