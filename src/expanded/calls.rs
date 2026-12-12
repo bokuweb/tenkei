@@ -325,7 +325,7 @@ mod tests {
             root: "store".into(),
             paths: BTreeMap::from([("store".into(), vec![file.clone()])]),
             items: syn::parse_file(
-                "struct Cart; impl Book for Cart { fn accept(&self) -> bool { true } }",
+                "struct Cart; trait Book {} impl Book for Cart { fn accept(&self) -> bool { true } }",
             )?
             .items,
         };

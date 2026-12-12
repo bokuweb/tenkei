@@ -288,7 +288,7 @@ Kani compares the field before and after the call. Anneal proves that the recons
 
 #### Check a rule across modules
 
-The [warehouse example](examples/reservation/checkout/src/warehouse.rs) defines its own `Stock`, `Cart` and `Book` alongside the namesakes at the crate root. The order module imports `Stock` as `Allocation`. A sibling module implements the methods on `Cart` using the alias `Order`.
+The [warehouse example](examples/reservation/checkout/src/warehouse.rs) defines its own `Stock`, `Cart` and `Book` alongside the namesakes at the crate root. The catalog exports `Stock` as `Allocation`. The prelude re-exports the catalog and exposes `Cart` as `Order`. Both the order module and its sibling implementation module import the prelude with `*`.
 
 ```sh
 target/debug/tenkei prove-expanded \
@@ -299,7 +299,7 @@ target/debug/tenkei prove-expanded \
 
 Kani builds `original::warehouse::orders::Cart` with `original::warehouse::Stock`. Check these paths in `equivalence.harness`. Anneal proves that the availability flag changes exactly when stock was available and the order was new. To check the decision through a trait object, use `--function warehouse::orders::preview` and omit `--changed`.
 
-Tenkei resolves module paths including `crate`, `self`, `super` and direct named imports with aliases. Prefer explicit imports. Glob imports and chains of re-exports are outside the resolver’s scope.
+Tenkei follows `crate`, `self`, `super`, aliases, glob imports and chained re-exports within the expanded crate. A named import takes precedence over glob imports. If two globs supply distinct declarations for the same name, use an explicit import. Input records still need a public path to the original declaration.
 
 #### Check both sides of a transfer
 

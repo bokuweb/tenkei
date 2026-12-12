@@ -2,8 +2,17 @@ pub struct Stock {
     pub available: bool,
 }
 
+pub mod catalog {
+    pub use super::Stock as Allocation;
+}
+
+pub mod prelude {
+    pub use super::catalog::*;
+    pub use super::orders::{Book, Cart as Order};
+}
+
 pub mod orders {
-    use super::Stock as Allocation;
+    use super::prelude::*;
 
     pub struct Cart {
         pub allocation: Allocation,
@@ -29,7 +38,7 @@ pub mod orders {
 }
 
 mod rules {
-    use crate::warehouse::orders::{Book, Cart as Order};
+    use crate::warehouse::prelude::*;
 
     impl Book for Order {
         #[inline(never)]
