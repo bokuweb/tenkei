@@ -36,5 +36,5 @@
   } catch (error) {
     output.textContent = String(error);
   }
-  await fetch("/ws-result?value=" + encodeURIComponent(output.textContent));
+  await fetch("/tenkei-result?value=" + encodeURIComponent(output.textContent));
 </script>

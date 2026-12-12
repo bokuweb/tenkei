@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,9 +8,8 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createServer } from "vite";
 import { WebSocketServer } from "ws";
+import { browserResult, chrome, chromeFlags } from "./browser-result.mjs";
 
-const chrome = process.env.CHROME_BIN ??
-  (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "chromium");
 const run = promisify(execFile);
 let feed;
 let subscriptions = 0;
@@ -43,18 +42,9 @@ try {
   assert.ok(address && typeof address === "object");
   const example = `http://127.0.0.1:${address.port}/examples/browser/`;
 
-  const flags = [
-    "--headless",
-    "--disable-background-networking",
-    "--disable-component-update",
-    "--disable-sync",
-    "--no-first-run",
-    `--user-data-dir=${scratch}`,
-  ];
-
   async function render(path) {
     const { stdout } = await run(chrome, [
-      ...flags, "--virtual-time-budget=10000",
+      ...chromeFlags(scratch), "--virtual-time-budget=10000",
       "--dump-dom",
       path,
     ], { timeout: 30_000, maxBuffer: 1024 * 1024 });
@@ -80,17 +70,8 @@ try {
       peer.close(4001, "done");
     });
   });
-  const result = Promise.withResolvers();
-  server.httpServer.on("request", request => {
-    const url = new URL(request.url, example);
-    if (url.pathname === "/ws-result") result.resolve(url.searchParams.get("value"));
-  });
-  const browser = spawn(chrome, [...flags, example + "websocket.html?port=" + sockets.address().port], {
-    stdio: "ignore", timeout: 30_000,
-  });
-  const exited = once(browser, "exit");
   try {
-    const value = await Promise.race([result.promise, exited]);
+    const value = await browserResult(server.httpServer, scratch, example + "websocket.html?port=" + sockets.address().port);
     const expected = "data: ready/accepted/4001/done/data: sold";
     assert.equal(value, expected + " " + expected);
     assert.equal(subscriptions, 1);
@@ -101,8 +82,6 @@ try {
     feed?.destroy();
     for (const client of sockets.clients) client.terminate();
     sockets.close();
-    browser.kill();
-    await exited;
   }
 } finally {
   try {
