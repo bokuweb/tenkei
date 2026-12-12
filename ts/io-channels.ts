@@ -12,7 +12,7 @@ export class Channels {
       const value = await Promise.race([Promise.resolve().then(driver), this.failure]);
       if (this.pending.size) {
         timer = setTimeout(() => this.reject(
-          new IOReplayError("pending", "The driver left a child process, worker or socket open")), 5000);
+          new IOReplayError("pending", "The driver left a child process, worker, socket or watcher open")), 5000);
         while (this.pending.size) await Promise.race([...this.pending.keys(), this.failure]);
       }
       return value;

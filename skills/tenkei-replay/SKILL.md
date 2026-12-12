@@ -25,6 +25,8 @@ Use a new output file. In a disposable Node project with the stock fixture, run 
 
 Use `capture` for explicit `io.call` effects and supported web APIs. Use `capture-node` for supported Node operations. A pure driver exercises the recording format but provides no evidence for real I/O. For a file-backed test, read a disposable fixture inside the driver, record, remove that fixture and replay in a fresh process. Confirm no new external writes. Change the requested path and expect drift. Avoid saving sensitive payloads in tapes.
 
+For file notifications, start `fs.watch`, `fs.promises.watch` or `fs.watchFile` inside the driver. Have another process update a disposable file during capture. Close the watcher, finish the iterator or call `fs.unwatchFile`. Stop the writer and remove the directory before offline playback. Compare the events the driver received, since an OS can coalesce several writes. Change the watched path and confirm that playback reports drift.
+
 ## Diagnose the first divergence
 
 Node exit 1 indicates an observation mismatch. Inspect `law`, `step`, `path`, `expected` and `actual`. Step zero is reset. An omitted value means the key was missing. A JSON Pointer uses `~1` for a slash and `~0` for a tilde. Exit 2 requires inspecting stderr for malformed input, driver failure, unsupported operations or tape drift. At the drift index, compare the original driver revision with the current one. When the tape contains only an argument hash, recover the inputs from the fixture or a controlled rerun.

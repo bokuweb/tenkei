@@ -13,6 +13,7 @@ import { setImmediate } from "node:timers/promises";
 import { getCallSites, promisify } from "node:util";
 import threads from "node:worker_threads";
 import { Descriptors, descriptorOps, digest, fileRead, fileVector } from "./node-descriptor.ts";
+import { Watchers } from "./node-watch.ts";
 import { Directories } from "./node-directory.ts";
 import { launchWorker } from "./node-worker.ts";
 import { IOReplayError, recordSession, replaySession, type IOContext, type IOCodec, type IOTape, type Session } from "./io-session.ts";
@@ -194,6 +195,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
   const channels = new Channels();
   const tlsServers = new WeakMap<net.Server, tls.TlsOptions>();
   const descriptors = new Descriptors();
+  const watchers = new Watchers(io, channels, action => active.exit(action), fileCodec("stat", [])!);
   const directories = new Directories(io, action => active.exit(action), {
     encode: value => value && describe(value),
     decode: data => data === null ? null : restore(data, fs.Dirent.prototype) as fs.Dirent,
@@ -257,6 +259,8 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         return invoke();
       }
       const live = () => active.exit(invoke);
+      if (key === "watch") return style === "promise" ? watchers.changes(args) : watchers.watch(args);
+      if (key === "watchFile" || key === "unwatchFile") return watchers.poll(args, key === "unwatchFile");
       if (key === "opendir" || key === "opendirSync") return directories.open(name, args, style);
       let filter;
       if (key === "glob" || key === "globSync") {
@@ -371,6 +375,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
     const value = await active.run({ session: io, handles, channels }, () => channels.run(() => driver({
       call: (name, input, live, codec) => io.call(name, input, () => active.exit(live), codec),
     })));
+    if (watchers.size) return io.unsupported("unclosed watch iterator");
     if (directories.size) return io.unsupported("unclosed directory");
     if (descriptors.size) return io.unsupported("unclosed file descriptor");
     if (handles.size) return io.unsupported("unclosed FileHandle");
@@ -379,6 +384,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
     for (const restore of undo.reverse()) restore();
     syncBuiltinESMExports();
     hooks.deregister();
+    await watchers.dispose();
     descriptors.dispose();
     await directories.dispose();
     await Promise.allSettled([...handles].map(cleanup => cleanup()));

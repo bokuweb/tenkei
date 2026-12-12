@@ -665,3 +665,123 @@ test("CommonJS resolution is live while application realpath calls are recorded"
   await rm(file);
   assert.equal(await replayNodeIO(tape, async () => (await import(pathToFileURL(second).href)).default), value + "-updated");
 });
+
+async function recordWithUpdates<T>(file: string, driver: () => Promise<T>) {
+  const timer = setInterval(() => fs.appendFileSync(file, "."), 30);
+  try {
+    return await recordNodeIO(driver);
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+test("watch records Buffer names, close and reads inside change listeners", { timeout: 10000 }, async t => {
+  const dir = fixture(t);
+  const file = join(dir, "input");
+  writeFileSync(file, "before");
+  const driver = async (path = dir) => {
+    const results: unknown[] = [];
+    const watcher = fs.watch(path, { encoding: "buffer" }, function(kind, name) {
+      assert.ok(Buffer.isBuffer(name));
+      results.push([kind, name, readFileSync(file, "utf8")]);
+      watcher.close();
+    });
+    assert.equal(watcher.unref().ref(), watcher);
+    const closed = once(watcher, "close");
+    writeFileSync(file, "after");
+    await closed;
+    return results;
+  };
+  const { tape, value } = await recordWithUpdates(join(dir, "pulse"), () => driver());
+  assert.equal(value.length, 1);
+  await rm(dir, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), value);
+  assert.equal(fs.existsSync(dir), false);
+  await assert.rejects(replayNodeIO(tape, () => driver(file)), { kind: "drift" });
+});
+
+test("watch replays open errors and cancellation, including changed abort reasons", async t => {
+  const dir = fixture(t);
+  const driver = async (reason: string) => {
+    assert.throws(() => fs.watch(join(dir, "missing")), { code: "ENOENT" });
+    const controller = new AbortController();
+    const watcher = fs.watch(dir, { signal: controller.signal });
+    const closed = once(watcher, "close");
+    controller.abort(reason);
+    await closed;
+  };
+  const { tape } = await recordNodeIO(() => driver("done"));
+  await rm(dir, { recursive: true });
+  await replayNodeIO(tape, () => driver("done"));
+  await assert.rejects(replayNodeIO(tape, () => driver("changed")), { kind: "drift" });
+});
+
+test("promises.watch replays iterator events, early return and aborted reads", { timeout: 10000 }, async t => {
+  const dir = fixture(t);
+  const file = join(dir, "value");
+  writeFileSync(file, "initial");
+  const driver = async (encoding: "ascii" | "utf8" = "utf8") => {
+    const iterator = fs.promises.watch(dir, { encoding });
+    const change = iterator.next();
+    writeFileSync(file, "updated");
+    const result = await change;
+    await iterator.return?.();
+    const controller = new AbortController();
+    const pending = fs.promises.watch(dir, { signal: controller.signal }).next();
+    controller.abort("finished");
+    await assert.rejects(pending, { name: "AbortError", code: "ABORT_ERR", cause: "finished" });
+    return result;
+  };
+  const { value, tape } = await recordWithUpdates(join(dir, "pulse"), () => driver());
+  assert.equal(typeof value.value?.filename, "string");
+  assert.equal(Object.getPrototypeOf(value.value!), null);
+  await rm(dir, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver("ascii")), { kind: "drift" });
+});
+
+test("watchFile shares polling listeners and replays previous and current file stats", { timeout: 10000 }, async t => {
+  const dir = fixture(t);
+  const file = join(dir, "status");
+  writeFileSync(file, "before");
+  const driver = async () => {
+    const changes: unknown[] = [];
+    const unused = () => assert.fail("removed listener");
+    const watcher = fs.watchFile(file, { interval: 20 }, unused);
+    assert.equal(watcher, fs.watchFile(pathToFileURL(file), (now, before) => {
+      changes.push([now.isFile(), now.size, before.size, now.mtime.getTime()]);
+      fs.unwatchFile(file);
+    }));
+    fs.unwatchFile(file, unused);
+    await once(watcher, "stop");
+    return changes;
+  };
+  const { tape, value } = await recordWithUpdates(file, driver);
+  assert.equal(value.length, 1);
+  await rm(dir, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), driver), value);
+});
+
+test("watch iterators must close and watchFile checks listener removal order", { timeout: 10000 }, async t => {
+  const dir = fixture(t);
+  const file = join(dir, "file");
+  writeFileSync(file, "start");
+  await assert.rejects(recordWithUpdates(join(dir, "pulse"), async () => {
+    const notification = fs.promises.watch(dir).next();
+    writeFileSync(file, "changed");
+    await notification;
+  }), { kind: "invalid" });
+  const driver = async (reverse = false) => {
+    const first = () => {};
+    const second = () => {};
+    const watcher = fs.watchFile(file, first);
+    fs.watchFile(file, second);
+    const stopped = once(watcher, "stop");
+    fs.unwatchFile(file, reverse ? second : first);
+    fs.unwatchFile(file);
+    await stopped;
+  };
+  const { tape } = await recordNodeIO(() => driver());
+  await replayNodeIO(tape, () => driver());
+  await assert.rejects(replayNodeIO(tape, () => driver(true)), { kind: "drift" });
+});

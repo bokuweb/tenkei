@@ -82,9 +82,17 @@ writeFileSync("inventory/archived/old.txt", "sold");
 writeFileSync("inventory/unit.txt", "available");
 writeFileSync("directory.js", `
 import { glob, opendir } from "node:fs/promises";
+import { watch } from "node:fs";
+import { once } from "node:events";
 let remaining;
 export default async command => {
   if (command === "start") {
+    const watcher = watch("inventory", { encoding: "utf8" });
+    try {
+      await once(watcher, "change", { signal: AbortSignal.timeout(5000) });
+    } finally {
+      watcher.close();
+    }
     const available = new Set();
     for await (const name of glob("**/*.txt", { cwd: "inventory", exclude: name => name === "archived" })) available.add(name);
     remaining = 0;
@@ -97,12 +105,24 @@ export default async command => {
   if (accepted) remaining--;
   return { remaining, accepted };
 };`);
-const scan = cli("capture-node", "stock.no_oversell", "stock.itf.json", "directory.js", "scan.json");
-assert.equal(scan.status, 0, scan.stderr);
+const updates = setInterval(() => writeFileSync("inventory/pulse", String(Date.now())), 40);
+try {
+  await promisify(execFile)("node_modules/.bin/tenkei", [
+    "capture-node", "stock.no_oversell", "stock.itf.json", "directory.js", "scan.json",
+  ], { timeout: 15000 });
+} finally {
+  clearInterval(updates);
+}
 rmSync("inventory", { recursive: true });
 const replayScan = cli("offline", "scan.json", "directory.js");
 assert.equal(replayScan.status, 0, replayScan.stderr);
 const directory = readFileSync("directory.js", "utf8");
+writeFileSync("directory.js", directory.replace('watch("inventory"', 'watch("other"'));
+const changedWatcher = cli("offline", "scan.json", "directory.js");
+assert.equal(changedWatcher.status, 2);
+assert.match(changedWatcher.stderr, /I\/O input changed/);
+assert.throws(() => readFileSync("inventory/unit.txt"), { code: "ENOENT" });
+console.log("Replayed a file notification offline and detected a different watch path.");
 writeFileSync("directory.js", directory.replace("archived", "active"));
 const changedFilter = cli("offline", "scan.json", "directory.js");
 assert.equal(changedFilter.status, 2);
