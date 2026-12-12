@@ -131,6 +131,7 @@ console.log(value, replayed);
 
 - 同期、コールバック、Promise のファイル操作を扱う。読み書き、コピー、移動、削除、属性取得、ディレクトリ一覧などの対応範囲は [実装](../ts/node-io.ts) と [テスト](../ts/node-io.test.ts) を参照。
 - `createReadStream` と `createWriteStream` は既定のファイルシステムで使い、終了まで待つ。ストリームのデータも記録中はメモリーに残る。
+- ドライバー内で開いたファイル記述子や `FileHandle` はストリームの `fd` に渡せる。`handle.createReadStream()` と `handle.createWriteStream()` も使える。既定ではストリームがハンドルを閉じる。複数のストリームで共有する場合は `autoClose: false` を設定し、すべての読み書きが終わってから `handle.close()` を呼ぶ。
 - `fs.promises.open` のハンドルは必ず閉じる。`read`、`write`、`readv`、`writev`、`readFile`、`writeFile`、`stat`、`sync` などを扱う。ハンドルのイベント通知は対象外。
 - ドライバー内で `fs.open` または `fs.openSync` したファイルは、終了前に `close` または `closeSync` で閉じる。`read`、`write`、`readv`、`writev`、`fstat`、`ftruncate`、`fsync`、`fdatasync` のコールバック版と同期版を混在させられる。再生時はファイルを開かず、記録された完了順でコールバックを呼ぶ。Buffer と Uint8Array は実際に読み込んだ範囲だけを復元し、書き込むバイト列を照合する。文字列の書き込みにも対応する。
 - `execSync`、`execFileSync`、`spawnSync`、`exec`、`execFile`、`spawn`、`fork` は記録時だけ子プロセスを起動する。再生時は標準入力や送信メッセージを照合し、保存した標準出力、標準エラー、IPC メッセージ、終了イベントを返す。親から切り離したプロセスや IPC によるハンドルの転送は対象外。

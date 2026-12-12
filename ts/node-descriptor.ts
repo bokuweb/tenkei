@@ -85,6 +85,7 @@ export class Descriptors {
   private disposed = false;
 
   get size() { return this.open.size; }
+  owns(fd: number) { return this.open.has(fd); }
 
   dispose() {
     this.disposed = true;

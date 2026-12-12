@@ -104,6 +104,31 @@ function streamFileSystem(io: Session) {
   };
 }
 
+type FileStream = fs.ReadStream | fs.WriteStream;
+const fileStreams = new WeakMap<FileHandle, { session: Session; streams: Set<FileStream> }>();
+
+function handleFileSystem(file: FileHandle) {
+  return {
+    close(_fd: number, done: Done<void>) {
+      file.close().then(() => done(null), done);
+    },
+    fsync(_fd: number, done: Done<void>) {
+      file.sync().then(() => done(null), done);
+    },
+    read(_fd: number, buffer: Buffer, offset: number, length: number, position: number | null,
+      done: (error: NodeJS.ErrnoException | null, count: number, output: Buffer) => void) {
+      file.read(buffer, offset, length, position).then(
+        result => done(null, result.bytesRead, buffer), error => done(error, 0, buffer));
+    },
+    write(_fd: number, buffer: Buffer, offset: number, length: number, position: number | null, done: Done<number>) {
+      file.write(buffer, offset, length, position).then(result => done(null, result.bytesWritten), done);
+    },
+    writev(_fd: number, buffers: Buffer[], position: number | null, done: Done<number>) {
+      file.writev(buffers, position ?? undefined).then(result => done(null, result.bytesWritten), done);
+    },
+  };
+}
+
 const handleMethods = new Set([
   "appendFile", "chmod", "chown", "datasync", "readFile", "stat", "sync",
   "truncate", "utimes", "writeFile",
@@ -117,13 +142,21 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
   });
   const cleanup = async () => { await handle?.close(); };
   handles.add(cleanup);
-  async function close() {
-    await io.call("file.close", fd, cleanup);
-    handles.delete(cleanup);
+  const streams = new Set<FileStream>();
+  let closing: Promise<void> | undefined;
+  function close() {
+    if (closing) return closing;
+    closing = io.call("file.close", fd, cleanup).then(() => { handles.delete(cleanup); });
+    for (const stream of streams) stream.destroy();
+    streams.clear();
+    return closing;
   }
-  return new Proxy({ close, [Symbol.asyncDispose]: close }, {
+  const file: FileHandle = new Proxy({ close, [Symbol.asyncDispose]: close }, {
     get(target, key) {
       if (key === "then") return undefined;
+      if (key === "fd") return closing ? -1 : fd;
+      if (key === "createReadStream" || key === "createWriteStream") return (options?: object) =>
+        fs[key]("", { ...options, fd: file });
       if (Object.hasOwn(target, key)) return Reflect.get(target, key);
       if (key === "readv" || key === "writev") return (...args: unknown[]) =>
         fileVector(io, key, fd, args, () => Reflect.apply(handle![key], handle, args));
@@ -147,7 +180,9 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
       return (...params: unknown[]) => io.call("file." + key, [fd, ...params],
         () => active.exit(() => Reflect.apply(Reflect.get(handle!, key), handle, params)), fileCodec(key, params));
     },
-  });
+  }) as unknown as FileHandle;
+  fileStreams.set(file, { session: io, streams });
+  return file;
 }
 
 async function withNodeIO<T>(io: Session, driver: Driver<T>) {
@@ -195,7 +230,21 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
       }
       if (key === "createReadStream" || key === "createWriteStream") {
         const options = typeof args[1] === "string" ? { encoding: args[1] } : args[1] ?? {};
-        if (typeof options !== "object" || "fs" in options || "fd" in options) return session.unsupported(name);
+        if (typeof options !== "object" || "fs" in options) return session.unsupported(name);
+        if ("fd" in options) {
+          const file = options.fd;
+          if (typeof file === "number" && descriptors.owns(file)) {
+            args[1] = { ...options, fs: { read: fs.read, write: fs.write, writev: fs.writev, fsync: fs.fsync, close: fs.close } };
+            return invoke();
+          }
+          const handle = file as FileHandle;
+          const owner = fileStreams.get(handle);
+          if (!owner || owner.session !== session || handle.fd < 0) return session.unsupported(name);
+          args[1] = { ...options, fd: handle.fd, fs: handleFileSystem(handle) };
+          const stream = invoke() as FileStream;
+          owner.streams.add(stream);
+          return stream;
+        }
         args[1] = { ...options, fs: streamFileSystem(session) };
         return invoke();
       }

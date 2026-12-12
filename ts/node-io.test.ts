@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs, { readFileSync, statSync, writeFileSync } from "node:fs";
 import { appendFile, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -284,6 +285,87 @@ test("streams replay chunk boundaries, ranges, vectored writes and flush without
   await rm(dir, { recursive: true });
   assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), driver), value);
   assert.equal(fs.existsSync(dir), false);
+});
+
+test("FileHandle streams replay partial reads and flushed writes after the directory is removed", async t => {
+  const dir = fixture(t);
+  const source = join(dir, "source");
+  const destination = join(dir, "destination");
+  writeFileSync(source, Buffer.of(0, 255, 1, 2, 3, 4));
+  const driver = async (byte = 7, start = 1) => {
+    const input = await fs.promises.open(source, "r");
+    const chunks: Buffer[] = [];
+    for await (const chunk of input.createReadStream({ start, end: 5, highWaterMark: 2 })) chunks.push(chunk);
+    assert.equal(input.fd, -1);
+    const output = await fs.promises.open(destination, "wx");
+    const stream = output.createWriteStream({ flush: true });
+    const closed = once(stream, "close");
+    stream.cork();
+    for (const chunk of chunks) stream.write(chunk);
+    stream.end(Buffer.of(byte));
+    await closed;
+    assert.equal(output.fd, -1);
+    return chunks.map(chunk => [...chunk]);
+  };
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, [[255, 1], [2, 3], [4]]);
+  assert.deepEqual([...readFileSync(destination)], [...value.flat(), 7]);
+  await rm(dir, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver(8)), { kind: "drift" });
+  await assert.rejects(replayNodeIO(tape, () => driver(7, 0)), { kind: "drift" });
+  assert.equal(fs.existsSync(dir), false);
+});
+
+test("closing a FileHandle releases shared streams with autoClose disabled", async t => {
+  const file = join(fixture(t), "data");
+  writeFileSync(file, "abcdef");
+  const driver = async () => {
+    const handle = await fs.promises.open(file);
+    const first = fs.createReadStream(file, { fd: handle, autoClose: false, end: 1 });
+    const second = handle.createReadStream({ autoClose: false, start: 2, end: 4 });
+    const closed = Promise.all([once(first, "close"), once(second, "close")]);
+    const parts = [];
+    for await (const chunk of first) parts.push(chunk.toString());
+    for await (const chunk of second) parts.push(chunk.toString());
+    assert.equal(first.closed, false);
+    assert.equal((await handle.stat()).size, 6);
+    await handle.close();
+    await closed;
+    assert.equal(handle.fd, -1);
+    return parts;
+  };
+  const { value, tape } = await recordNodeIO(driver);
+  assert.deepEqual(value, ["ab", "cde"]);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+});
+
+test("streams use only descriptors opened in the current driver", async t => {
+  const file = join(fixture(t), "numbers");
+  const driver = async () => {
+    const fd = fs.openSync(file, "wx+");
+    const output = fs.createWriteStream(file, { fd, autoClose: false });
+    const finished = once(output, "finish");
+    output.end("stock");
+    await finished;
+    const input = fs.createReadStream(file, { fd, start: 1, end: 3 });
+    let result = "";
+    for await (const chunk of input) result += chunk;
+    return result;
+  };
+  const { value, tape } = await recordNodeIO(driver);
+  assert.equal(value, "toc");
+  await rm(file);
+  assert.equal(await replayNodeIO(tape, driver), value);
+  assert.equal(fs.existsSync(file), false);
+  const host = fs.openSync(file, "w");
+  try {
+    await assert.rejects(recordNodeIO(() => fs.createWriteStream(file, { fd: host })), { kind: "invalid" });
+    assert.equal(fs.fstatSync(host).size, 0);
+  } finally {
+    fs.closeSync(host);
+  }
 });
 
 test("FileHandle replays positional reads into the caller's buffer and skips writes", async t => {
