@@ -54,7 +54,7 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
         "inspect",
         "--require-untainted",
         "--require-containment",
-        "--allow-anneal-unstable=mir_ast,mir_semantics,refinement",
+        "--allow-anneal-unstable=capture_alpha,mir_ast,mir_semantics,refinement",
     ]);
     if whole {
         inspect.arg("--require-crate-scope");
