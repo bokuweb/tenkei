@@ -257,7 +257,7 @@ Helpers can pass and return supported scalars, named structs, `Option<T>` and `R
 
 #### Structured inputs
 
-Use `--function cart_owned`, `cart_shared` or `cart_update` to check a public function taking a `Cart`, `&Cart` or `&mut Cart`. Tenkei flattens public named fields in declaration order, descending into nested structs. Each struct and the modules on its defining path must be public. Use non-generic structs with public named fields. In these examples the two inputs are `cart.stock.ready` and `cart.duplicate`. Kani reconstructs the original cart from the same symbolic values it passes to the scalar function. By default, Tenkei checks the return value.
+Use `--function cart_owned`, `cart_shared` or `cart_update` to check a public function taking a `Cart`, `&Cart` or `&mut Cart`. Tenkei flattens public named fields in declaration order, descending into nested structs. Use non-generic structs with public named fields. Each struct must be constructible from another crate. A public re-export works even if the defining module is private. In these examples the two inputs are `cart.stock.ready` and `cart.duplicate`. Kani reconstructs the original cart from the same symbolic values it passes to the scalar function. By default, Tenkei checks the return value.
 
 | Public argument | Inputs to the Lean specification, in order |
 | --- | --- |
@@ -297,9 +297,9 @@ target/debug/tenkei prove-expanded \
   --inline-scalar --changed 0.allocation.available
 ```
 
-Kani builds `original::warehouse::orders::Cart` with `original::warehouse::Stock`. Check these paths in `equivalence.harness`. Anneal proves that the availability flag changes exactly when stock was available and the order was new. To check the decision through a trait object, use `--function warehouse::orders::preview` and omit `--changed`.
+Kani builds `original::warehouse::orders::Cart` with `original::warehouse::prelude::Allocation`. Check these paths in `equivalence.harness`. Rust MIR identifies the same type as `warehouse::inventory::Stock`, which lives in a private module. Anneal proves that the availability flag changes exactly when stock was available and the order was new. To check the decision through a trait object, use `--function warehouse::orders::preview` and omit `--changed`.
 
-Tenkei follows `crate`, `self`, `super`, aliases, glob imports and chained re-exports within the expanded crate. A named import takes precedence over glob imports. If two globs supply distinct declarations for the same name, use an explicit import. Input records still need a public path to the original declaration.
+Tenkei follows `crate`, `self`, `super`, aliases, glob imports and chained re-exports within the expanded crate. A named import takes precedence over glob imports. If two globs supply distinct declarations for the same name, use an explicit import. A restricted export such as `pub(crate) use` cannot supply a constructor for Kani.
 
 #### Check both sides of a transfer
 

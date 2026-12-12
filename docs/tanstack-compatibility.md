@@ -86,7 +86,7 @@ Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿
 
 `--function cart_update --inline-scalar --changed 0.stock.ready` を指定すると、最初の可変参照引数の在庫フラグが呼び出し前後で変化したかを検証する。先頭の番号は展開前の引数を 0 から数える。TypeScript では `inlineScalar: true` と `changed: "0.stock.ready"` を指定する。付属の仕様では、在庫があり重複予約でない場合に限りフラグが変化する。`0.duplicate` も同様に検証できる。戻り値と各フィールドは別々に検証する。`--changed` は整数の変化量や増減の方向を区別しない。
 
-[倉庫の例](../examples/reservation/checkout/src/warehouse.rs) では、型の宣言と実装が異なるモジュールにある。`--function warehouse::orders::claim --inline-scalar --changed 0.allocation.available` を使うと、在庫があり新規注文のときだけ在庫フラグが変化することを検証する。`equivalence.harness` の型が `original::warehouse::orders::Cart` と `original::warehouse::Stock` であることを確認する。公開引数の構造体は宣言までのモジュールも公開する。`crate`、`self`、`super` のほか、同じクレート内の別名、ワイルドカード、再エクスポートの連鎖をたどる。複数のワイルドカードから同名の異なる型が見つかる場合は、使う型を明示的にインポートする。
+[倉庫の例](../examples/reservation/checkout/src/warehouse.rs) では、型の宣言と実装が異なるモジュールにある。`--function warehouse::orders::claim --inline-scalar --changed 0.allocation.available` を使うと、在庫があり新規注文のときだけ在庫フラグが変化することを検証する。`equivalence.harness` の型が `original::warehouse::orders::Cart` と `original::warehouse::prelude::Allocation` であることを確認する。後者は非公開モジュールで宣言した `warehouse::inventory::Stock` の公開名である。Kani が外部から構造体を作れるように、各フィールドを公開し、型には公開パスを用意する。`crate`、`self`、`super` のほか、同じクレート内の別名、ワイルドカード、再エクスポートの連鎖をたどる。複数のワイルドカードから同名の異なる型が見つかる場合は、使う型を明示的にインポートする。
 
 `--function transfer --inline-scalar` は移動元と移動先の在庫を別々の可変参照で受け取る。`--changed 0.ready` と `--changed 1.ready` で、移動元に在庫があり移動先が空のときだけ両方のフラグが変わることを個別に確かめる。`&mut dyn Relocate` の実装が引数の順序を入れ替えてヘルパーに渡しても、更新を元の引数まで追跡する。`callees` で実装と2つのヘルパーを確認できる。呼び出し先を特定でき、各可変参照が別の構造体を指す場合が対象。
 

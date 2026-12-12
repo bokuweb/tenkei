@@ -426,7 +426,7 @@ mod tests {
             }
             if function == "warehouse::orders::claim" {
                 assert!(harness.contains(
-                    "original::warehouse::orders::Cart { allocation: original::warehouse::Stock { available: arg0 }, duplicate: arg1 }"
+                    "original::warehouse::orders::Cart { allocation: original::warehouse::prelude::Allocation { available: arg0 }, duplicate: arg1 }"
                 ));
             }
             if function == "stock_code" {

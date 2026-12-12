@@ -1,9 +1,11 @@
-pub struct Stock {
-    pub available: bool,
+mod inventory {
+    pub struct Stock {
+        pub available: bool,
+    }
 }
 
-pub mod catalog {
-    pub use super::Stock as Allocation;
+mod catalog {
+    pub use super::inventory::Stock as Allocation;
 }
 
 pub mod prelude {

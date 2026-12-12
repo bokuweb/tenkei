@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use syn::{Item, Path, PathArguments, UseTree, Visibility};
 
 pub(super) struct Scope<'a> {
@@ -44,11 +44,70 @@ impl<'a> Scope<'a> {
             .iter()
             .map(|s| s.ident.to_string())
             .collect::<Vec<_>>();
-        let mut search = Search {
-            active: BTreeSet::new(),
-            remaining: 4096,
-        };
-        self.resolve(&parts, &mut search).ok().flatten()
+        self.resolve(&parts, &mut Search::new()).ok().flatten()
+    }
+
+    pub fn public_path(root: &'a [Item], ty: &str) -> Option<String> {
+        let mut queue = VecDeque::from([(String::new(), String::new())]);
+        let mut visited = BTreeSet::new();
+        while let Some((module, prefix)) = queue.pop_front() {
+            if !visited.insert(module.clone()) {
+                continue;
+            }
+            let scope = Self::find(root, &module)?;
+            for name in scope.export_names() {
+                let Ok(Some(target)) = scope.lookup(&name, &mut Search::new(), true) else {
+                    continue;
+                };
+                let path = format!("{prefix}{name}");
+                if target == ty {
+                    return Some(path);
+                }
+                if Self::find(root, &target).is_some() {
+                    queue.push_back((target, format!("{path}::")));
+                }
+            }
+        }
+        None
+    }
+
+    fn export_names(&self) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        let mut visited = BTreeSet::new();
+        let mut pending = vec![self.path.join("::")];
+        while let Some(module) = pending.pop() {
+            if !visited.insert(module.clone()) {
+                continue;
+            }
+            let Some(scope) = Self::find(self.root, &module) else {
+                continue;
+            };
+            for item in scope.items {
+                match item {
+                    Item::Mod(m) if matches!(m.vis, Visibility::Public(_)) => {
+                        names.insert(m.ident.to_string());
+                    }
+                    Item::Struct(s) if matches!(s.vis, Visibility::Public(_)) => {
+                        names.insert(s.ident.to_string());
+                    }
+                    Item::Use(u)
+                        if matches!(u.vis, Visibility::Public(_)) && u.leading_colon.is_none() =>
+                    {
+                        imports(&u.tree, &mut Vec::new(), &mut |name, parts| {
+                            if let Some(name) = name {
+                                names.insert(name.to_owned());
+                            } else if let Ok(Some(target)) =
+                                scope.resolve(parts, &mut Search::new())
+                            {
+                                pending.push(target);
+                            }
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        names
     }
 
     fn resolve(&self, parts: &[String], search: &mut Search) -> Result<Option<String>, ()> {
@@ -70,7 +129,7 @@ impl<'a> Scope<'a> {
             let Some(scope) = Self::find(self.root, &module) else {
                 return Ok(None);
             };
-            let Some(target) = scope.lookup(part, search)? else {
+            let Some(target) = scope.lookup(part, search, false)? else {
                 return Ok(None);
             };
             module = target;
@@ -78,7 +137,12 @@ impl<'a> Scope<'a> {
         Ok(Some(module))
     }
 
-    fn lookup(&self, name: &str, search: &mut Search) -> Result<Option<String>, ()> {
+    fn lookup(
+        &self,
+        name: &str,
+        search: &mut Search,
+        exported: bool,
+    ) -> Result<Option<String>, ()> {
         let key = self
             .path
             .iter()
@@ -93,12 +157,19 @@ impl<'a> Scope<'a> {
         if search.active.len() >= 128 {
             return Err(());
         }
-        let mut imports = Imports::default();
+        let mut named = None;
+        let mut globs = Vec::new();
         for item in self.items {
             match item {
-                Item::Mod(m) if m.ident == name => return Ok(Some(key)),
-                Item::Struct(s) if s.ident == name => return Ok(Some(key)),
-                Item::Trait(t) if t.ident == name => return Ok(Some(key)),
+                Item::Mod(m) if m.ident == name => {
+                    return Ok((!exported || matches!(m.vis, Visibility::Public(_))).then_some(key));
+                }
+                Item::Struct(s) if s.ident == name => {
+                    return Ok((!exported || matches!(s.vis, Visibility::Public(_))).then_some(key));
+                }
+                Item::Trait(t) if t.ident == name => {
+                    return Ok((!exported || matches!(t.vis, Visibility::Public(_))).then_some(key));
+                }
                 Item::Type(t) if t.ident == name => return Err(()),
                 Item::Enum(e) if e.ident == name => return Err(()),
                 Item::Union(u) if u.ident == name => return Err(()),
@@ -106,25 +177,42 @@ impl<'a> Scope<'a> {
                     if u.leading_colon.is_none()
                         && !u.attrs.iter().any(|a| a.path().is_ident("prelude_import")) =>
                 {
-                    imported(&u.tree, name, &mut Vec::new(), &mut imports);
+                    let visible = !exported || matches!(u.vis, Visibility::Public(_));
+                    imports(&u.tree, &mut Vec::new(), &mut |alias, parts| match alias {
+                        Some(alias) if alias == name => {
+                            let paths = named.get_or_insert_with(Vec::new);
+                            if visible {
+                                paths.push(parts.to_vec());
+                            }
+                        }
+                        None if visible => globs.push(parts.to_vec()),
+                        _ => {}
+                    });
                 }
                 _ => {}
             }
         }
         search.active.insert(key.clone());
         let mut found = None;
-        let candidates = if imports.named.is_empty() {
-            imports.globs
-        } else {
-            imports.named
-        };
-        for path in candidates {
-            if let Some(target) = self.resolve(&path, search)? {
-                if found.as_ref().is_some_and(|previous| previous != &target) {
-                    return Err(());
-                }
-                found = Some(target);
+        let glob = named.is_none();
+        for path in named.unwrap_or(globs) {
+            let Some(mut target) = self.resolve(&path, search)? else {
+                continue;
+            };
+            if glob {
+                let Some(scope) = Self::find(self.root, &target) else {
+                    continue;
+                };
+                let Some(item) = scope.lookup(name, search, exported)? else {
+                    continue;
+                };
+                target = item;
             }
+
+            if found.as_ref().is_some_and(|previous| previous != &target) {
+                return Err(());
+            }
+            found = Some(target);
         }
         search.active.remove(&key);
         Ok(found)
@@ -136,45 +224,52 @@ struct Search {
     remaining: usize,
 }
 
-#[derive(Default)]
-struct Imports {
-    named: Vec<Vec<String>>,
-    globs: Vec<Vec<String>>,
+impl Search {
+    fn new() -> Self {
+        Self {
+            active: BTreeSet::new(),
+            remaining: 4096,
+        }
+    }
 }
 
-fn imported(tree: &UseTree, name: &str, prefix: &mut Vec<String>, found: &mut Imports) {
+fn imports(
+    tree: &UseTree,
+    prefix: &mut Vec<String>,
+    visit: &mut impl FnMut(Option<&str>, &[String]),
+) {
     match tree {
         UseTree::Path(path) => {
             prefix.push(path.ident.to_string());
-            imported(&path.tree, name, prefix, found);
+            imports(&path.tree, prefix, visit);
             prefix.pop();
         }
         UseTree::Group(group) => {
             for item in &group.items {
-                imported(item, name, prefix, found);
+                imports(item, prefix, visit);
             }
         }
-        UseTree::Glob(_) => found
-            .globs
-            .push([prefix.as_slice(), &[name.to_owned()]].concat()),
+        UseTree::Glob(_) => visit(None, prefix),
         UseTree::Name(item) if item.ident == "self" => {
-            if prefix.last().is_some_and(|part| part == name) {
-                found.named.push(prefix.clone());
+            if let Some(name) = prefix.last() {
+                visit(Some(name), prefix);
             }
         }
-        UseTree::Name(item) if item.ident == name => {
-            found
-                .named
-                .push([prefix.as_slice(), &[name.to_owned()]].concat());
+        UseTree::Rename(item) if item.rename == "_" => {}
+        UseTree::Rename(item) if item.ident == "self" => {
+            visit(Some(&item.rename.to_string()), prefix)
         }
-        UseTree::Rename(item) if item.rename == name => {
-            let mut target = prefix.clone();
-            if item.ident != "self" {
-                target.push(item.ident.to_string());
-            }
-            found.named.push(target);
+        UseTree::Name(item) => {
+            let name = item.ident.to_string();
+            prefix.push(name.clone());
+            visit(Some(&name), prefix);
+            prefix.pop();
         }
-        _ => {}
+        UseTree::Rename(item) => {
+            prefix.push(item.ident.to_string());
+            visit(Some(&item.rename.to_string()), prefix);
+            prefix.pop();
+        }
     }
 }
 

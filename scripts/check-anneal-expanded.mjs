@@ -181,7 +181,7 @@ try {
     "checkout::<warehouse::orders::Cart as warehouse::orders::Book>::eligible",
     "checkout::warehouse::rules::<impl warehouse::orders::Cart>::take",
   ]);
-  assert.ok(claimed.equivalence.harness.includes("original::warehouse::Stock { available: arg0 }"));
+  assert.ok(claimed.equivalence.harness.includes("original::warehouse::prelude::Allocation { available: arg0 }"));
   assert.deepEqual((await proveExpanded(preview)).receipt.scope.roots, ["preview"]);
   writeFileSync(warehouse, inventory.replace("self.allocation.available = false;", ""));
   await assert.rejects(proveExpanded(claim), failed);

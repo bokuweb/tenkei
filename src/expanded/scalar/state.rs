@@ -27,7 +27,9 @@ impl Record {
         let (name, rest) = path
             .split_once('.')
             .map_or((path, None), |(n, r)| (n, Some(r)));
-        let fields = libraries.public_fields(&self.ty)?;
+        let syn::Fields::Named(fields) = libraries.fields(&self.ty)? else {
+            return None;
+        };
         let index = fields
             .named
             .iter()
@@ -48,7 +50,7 @@ impl Record {
         if depth >= 24 {
             return None;
         }
-        let declared = libraries.public_fields(ty)?;
+        let (constructor, declared) = libraries.input_record(ty)?;
         let mut fields = Vec::new();
         let mut values = Vec::new();
         for field in &declared.named {
@@ -64,7 +66,7 @@ impl Record {
             fields.push((kind, value));
             values.push(format!("{name}: {expr}"));
         }
-        let expr = format!("original::{ty} {{ {} }}", values.join(", "));
+        let expr = format!("original::{constructor} {{ {} }}", values.join(", "));
         Some((
             Self {
                 ty: ty.into(),

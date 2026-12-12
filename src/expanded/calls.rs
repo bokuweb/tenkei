@@ -21,19 +21,30 @@ pub(super) struct Libraries {
 }
 
 impl Libraries {
-    pub fn public_fields(&self, ty: &str) -> Option<&syn::FieldsNamed> {
+    pub fn input_record(&self, ty: &str) -> Option<(String, &syn::FieldsNamed)> {
         let (item, public) = self.structure(ty)?;
         let syn::Fields::Named(fields) = &item.fields else {
             return None;
         };
-        (public
-            && matches!(item.vis, syn::Visibility::Public(_))
-            && !fields.named.is_empty()
-            && fields
+        if !matches!(item.vis, syn::Visibility::Public(_))
+            || fields.named.is_empty()
+            || fields
                 .named
                 .iter()
-                .all(|f| matches!(f.vis, syn::Visibility::Public(_))))
-        .then_some(fields)
+                .any(|f| !matches!(f.vis, syn::Visibility::Public(_)))
+            || item
+                .attrs
+                .iter()
+                .any(|attr| attr.path().is_ident("non_exhaustive"))
+        {
+            return None;
+        }
+        let constructor = if public {
+            ty.to_owned()
+        } else {
+            Scope::public_path(&self.items, ty)?
+        };
+        Some((constructor, fields))
     }
 
     pub fn collect(
@@ -276,6 +287,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn construct_only_publicly_reachable_inputs() -> Result<(), Failure> {
+        let libraries = Libraries {
+            items: syn::parse_file(
+                "mod hidden {
+                    pub struct Cart { pub flag: bool }
+                    pub struct Secret { pub flag: bool }
+                    pub struct Closed { flag: bool }
+                    #[non_exhaustive] pub struct Future { pub flag: bool }
+                    pub mod nested { pub struct Stock { pub count: u32 } }
+                 }
+                 mod catalog {
+                    pub use crate::hidden::{Cart as Order, nested as products, Closed, Future};
+                    pub(crate) use crate::hidden::Secret;
+                 }
+                 pub mod api {
+                    pub use crate::catalog::*;
+                    pub use crate::api as cycle;
+                 }
+                 pub use hidden::Secret as _;
+                 pub mod shadow {
+                    pub use crate::hidden::*;
+                    use crate::hidden::Secret;
+                 }",
+            )?
+            .items,
+            ..Libraries::default()
+        };
+        for (ty, expected) in [
+            ("hidden::Cart", Some("api::Order")),
+            ("hidden::nested::Stock", Some("api::products::Stock")),
+            ("hidden::Secret", None),
+            ("hidden::Closed", None),
+            ("hidden::Future", None),
+        ] {
+            assert_eq!(
+                libraries.input_record(ty).map(|record| record.0).as_deref(),
+                expected,
+                "{ty}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn keep_qualified_receivers_and_impl_modules_distinct() -> Result<(), Failure> {
         let dir = tempfile::tempdir()?;
         let file = dir.path().join("store.mir");
@@ -297,8 +352,8 @@ mod tests {
             )?
             .items,
         };
-        assert!(libraries.public_fields("orders::Cart").is_some());
-        assert!(libraries.public_fields("hidden::Cart").is_none());
+        assert!(libraries.input_record("orders::Cart").is_some());
+        assert!(libraries.input_record("hidden::Cart").is_none());
         assert!(
             libraries
                 .resolve("store", "rules::<impl orders::Cart>::take")
