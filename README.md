@@ -636,6 +636,8 @@ target/debug/tenkei runtime-gap --site todo.duplicate.skip --output target/todo-
 
 計測対象は JavaScript と TypeScript の ESM です。`===` と `!==` は結果を反転し、`<`、`<=`、`>`、`>=` は等号の有無を切り替えます。順序比較にオブジェクトや関数が含まれる場合は、暗黙の型変換を一回に保ち、元の結果と比較回数を記録します。`drop-not` は前置の `!` を外して評価済みのオペランドの値を返し、`bool-flip` は実行時の `true` と `false` を反転します。
 
+論理式の `binary-swap` は `&&` を `||` に、`||` と `??` を `&&` に切り替えます。右辺は選ばれた演算子が必要とするときだけ評価され、短絡した場合は左辺の値がそのまま返ります。上流と同様に、論理変異の `infections` はその箇所を実行した回数を示します。実際の挙動に差が出たかは、法則の観測値から判定します。
+
 対象モジュールの `import.meta.url` には、呼び出しごとのキャッシュを区別するクエリが付きます。既にキャッシュされた対象外モジュールの静的 import はそのまま使われるため、対象を直接 import するか、例のように新しい子プロセスや Worker で実行します。指定した対象がスコープ内で読み込まれなかった場合はエラーが返ります。 [Todo の実行例](examples/todo-runtime.ts) · [Node.js のモジュールフック](https://nodejs.org/api/module.html#moduleregisterhooksoptions)
 
 ### Node.js の起動時に計測を有効にする
@@ -663,6 +665,14 @@ target/debug/tenkei runtime-gap --site todo.add.done --site todo.toggle.done \
 ```
 
 `report.json` には、新規 Todo が完了済みになる変異と、切り替え操作で完了状態が変わらない変異が個別に出ます。どちらも `todo.completion` の `/todos/0/done` で `caught` になり、前者はチェックポイント `1`、後者は `2` で検出されます。子プロセスで再現する場合は `--preload-child --completion-sites` を使います。
+
+重複判定の `duplicate?.(present) ?? present` を `&&` に変えると、コールバックがない場合に既定の重複判定が省略されます。同じ ITF で、`todo.unique_ids` のチェックポイント `3` にある `/status` が `duplicate` から `added` に変わることを確認できます。
+
+```sh
+target/debug/tenkei runtime-gap --site todo.duplicate.fallback \
+  --output target/todo-logical-gap -- \
+  node examples/todo-runtime.ts target/tenkei-wasm --preload-worker --logical-site
+```
 
 子プロセスには `{ env }` を渡し、Worker には `{ env, execArgv: [...execArgv] }` を渡します。親は子の終了を待ってから計数を取り込みます。Node.js の終了イベントで計数を確定するため、その後に呼ばれるアプリの終了リスナーでは計測と変異が無効になります。指定したモジュールが読み込まれずに正常終了しようとした場合は、計測エラーになります。計測の設定は一回の子の起動で消費されます。さらに下のプロセスや Worker が同じプリロード引数を引き継いでも、個別の起動設定がある場合に計測を開始します。 [Node.js の起動引数](https://nodejs.org/api/cli.html#--importmodule) · [Worker の起動オプション](https://nodejs.org/api/worker_threads.html#new-workerfilename-options)
 

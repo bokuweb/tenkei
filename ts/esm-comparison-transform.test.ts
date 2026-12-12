@@ -30,6 +30,9 @@ const runtimeUrl = moduleUrl(`
     calls.push([id, "boolean", value]);
     return value;
   }
+  export const logicalValue = value => value[0];
+  export const logicalEsmSite = (_, op) => left =>
+    (op === "&&" ? !!left : op === "||" ? !left : left == null) ? undefined : [left];
 `);
 
 function site(source: string, id: string, line: number, operator: string): EsmComparisonSite {
@@ -177,4 +180,30 @@ test("rejects stale, duplicate and unsupported site declarations", () => {
   assert.throws(() => transform([{ ...first, line: 0 }]), /Invalid ESM comparison site/);
   assert.throws(() => instrumentEsmComparisons("1 < (2", "bad.js", [first], runtimeUrl), SyntaxError);
   assert.equal(transform([]), source);
+});
+
+test("emits nested logical and point mutations without duplicating source operands", async () => {
+  const source = [
+    'const mark = (value: unknown) => value',
+    'mark(1)',
+    'false && mark(2)',
+    'export const result = false || 0 < +!true && mark("right")',
+    'export const captured = null ?? !false',
+  ].join("\n");
+  const selections = [
+    site(source, "statement", 3, "&&"),
+    site(source, "or", 4, "||"),
+    site(source, "and", 4, "&&"),
+    site(source, "cmp", 4, "<"),
+    site(source, "not", 4, "!"),
+    site(source, "true", 4, "true"),
+    site(source, "nullish", 5, "??"),
+    site(source, "not-right", 5, "!"),
+    site(source, "false", 5, "false"),
+  ];
+  const transformed = instrumentEsmComparisons(source, "logical.mts", selections, runtimeUrl);
+  assert.equal(transformed.match(/mark\("right"\)/g)?.length, 1);
+  const { result, captured } = await import(moduleUrl(stripTypeScriptTypes(transformed)));
+  assert.equal(result, false);
+  assert.equal(captured, true);
 });

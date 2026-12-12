@@ -106,6 +106,8 @@ JS
 for mode in preload-child preload-worker; do
   "$replay_cli" runtime-gap --site todo.add.done --site todo.toggle.done --output "$scratch/completion-$mode" -- \
     node examples/todo-runtime.ts "$wasm_dir" "--$mode" --completion-sites > "$scratch/completion-$mode.json"
+  "$replay_cli" runtime-gap --site todo.duplicate.fallback --output "$scratch/logical-$mode" -- \
+    node examples/todo-runtime.ts "$wasm_dir" "--$mode" --logical-site > "$scratch/logical-$mode.json"
 done
 node --input-type=module - "$scratch" <<'JS'
 import assert from "node:assert/strict";
@@ -118,8 +120,16 @@ for (const mode of ["preload-child", "preload-worker"]) {
     { verdict: "caught", witness: { law: "todo.completion", checkpoint: "1", path: "/todos/0/done" } },
     { verdict: "caught", witness: { law: "todo.completion", checkpoint: "2", path: "/todos/0/done" } },
   ]);
+  const logical = JSON.parse(readFileSync(`${process.argv[2]}/logical-${mode}/report.json`, "utf8"));
+  assert.equal(logical.verdict, "passed");
+  assert.equal(logical.mutants[0].verdict, "caught");
+  assert.deepEqual(logical.mutants[0].evidence[0].witness, {
+    law: "todo.unique_ids", checkpoint: "3", path: "/status",
+  });
+  const counts = JSON.parse(readFileSync(`${process.argv[2]}/logical-${mode}/mutant-1/runtime.ndjson`, "utf8"));
+  assert.deepEqual(counts.sites["todo.duplicate.fallback"], { evaluations: 2, infections: 2, original_true: 0 });
 }
-console.log("Todo detects flipped initial completion and a dropped negation in the child and Worker.");
+console.log("Todo catches Boolean, negation, and logical mutations in the child and Worker.");
 JS
 input_directory="$scratch/todo-inputs"
 node_executable=$(node -p 'process.execPath')

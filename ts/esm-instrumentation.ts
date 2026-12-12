@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { realpathSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
-import { instrumentEsmComparisons, type EsmComparisonSite } from "./esm-comparison-transform.ts";
+import { instrumentEsmComparisons, type EsmComparisonSite, type LogicalOperator } from "./esm-comparison-transform.ts";
 import type { createMutationSwitch } from "./mutation.ts";
 
 export type EsmInstrumentationTarget = {
@@ -133,6 +133,12 @@ const compare = {
 };
 
 const boundary = { "<": "<=", "<=": "<", ">": ">=", ">=": ">" } as const;
+const swappedLogical = { "&&": "||", "||": "&&", "??": "&&" } as const;
+const logicalContinues = {
+  "&&": (value: unknown) => !!value,
+  "||": (value: unknown) => !value,
+  "??": (value: unknown) => value === null || value === undefined,
+};
 
 function hasCoercion(value: unknown): boolean {
   return (value !== null && typeof value === "object") || typeof value === "function";
@@ -164,6 +170,14 @@ export function bindEsmMutations(url: string) {
     },
     booleanEsmSite(site: string, original: boolean): boolean {
       return runtimeForScope()?.choose(site, original, !original) ?? original;
+    },
+    logicalEsmSite(site: string, operator: LogicalOperator): (left: unknown) => [unknown] | undefined {
+      const swapped = runtimeForScope()?.choose(site, false, true) ?? false;
+      const continues = logicalContinues[swapped ? swappedLogical[operator] : operator];
+      return (left) => continues(left) ? undefined : [left];
+    },
+    logicalValue<T>(result: [T]): T {
+      return result[0];
     },
   };
 }

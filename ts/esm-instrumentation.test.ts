@@ -145,6 +145,53 @@ test("flips boolean literals and drops negation while preserving the raw operand
   assert.deepEqual(clean.choices, mutant.choices.filter(({ site }) => site !== "fallback" && site !== "branched"));
 });
 
+test("swaps logical operators without changing raw values, lexical context or evaluation order", async (t) => {
+  const { write } = fixture(t);
+  const expressions = [
+    ["and", "&&", "export const and = (left, right) => left() && right();"],
+    ["or", "||", "export const or = (left, right) => left() || right();"],
+    ["nullish", "??", "export const nullish = (left, right) => left() ?? right();"],
+    ["await", "&&", "export const asyncAnd = async (left, right) => await left() && await right();"],
+    ["yield", "||", "export function* generator() { return (yield 'left') || (yield 'right'); }"],
+    ["eval", "??", "export function local(left) { const value = 43; return left ?? eval('value'); }"],
+  ];
+  const path = write("logic.mjs", expressions.map(([, , source]) => source).join("\n"));
+  const sites = expressions.map(([id, op, source], index) => ({ id, line: index + 1, column: source.indexOf(op) + 1 }));
+  const value = { valueOf: () => assert.fail("unexpected coercion") };
+  const skipped = () => assert.fail("right-hand side was evaluated");
+  const clean = startRuntime(false);
+  await withInstrumentedEsm(clean, [{ path, sites }], async () => {
+    const subject = await importFixture(path);
+    assert.ok(Object.is(subject.and(() => -0, skipped), -0));
+    assert.equal(subject.or(() => value, skipped), value);
+    assert.equal(subject.nullish(() => false, skipped), false);
+    assert.equal(subject.nullish(() => null, () => value), value);
+    assert.equal(subject.local(undefined), 43);
+    const iterator = subject.generator();
+    assert.deepEqual(iterator.next(), { done: false, value: "left" });
+    assert.deepEqual(iterator.next(false), { done: false, value: "right" });
+    assert.deepEqual(iterator.next(value), { done: true, value });
+  });
+  const mutant = startRuntime();
+  const subject = await withInstrumentedEsm(mutant, [{ path, sites }], async () => {
+    const instrumented = await importFixture(path);
+    assert.equal(instrumented.and(() => value, skipped), value);
+    assert.equal(instrumented.or(() => 0n, skipped), 0n);
+    assert.equal(instrumented.nullish(() => null, skipped), null);
+    assert.equal(instrumented.nullish(() => undefined, skipped), undefined);
+    assert.equal(instrumented.local(value), 43);
+    const effects: string[] = [];
+    assert.equal(await instrumented.asyncAnd(async () => { effects.push("left"); return false; },
+      async () => { effects.push("right"); return value; }), value);
+    assert.deepEqual(effects, ["left", "right"]);
+    assert.throws(() => instrumented.and(() => { throw new Error("left failed"); }, skipped), /left failed/);
+    return instrumented;
+  });
+  assert.equal(subject.and(() => false, skipped), false);
+  assert.equal(mutant.choices.filter(({ site }) => site === "and").length, 2);
+  assert.ok(mutant.choices.every(({ original, replacement }) => original === false && replacement === true));
+});
+
 test("isolates concurrent scopes and stops counting after a scope ends", async (t) => {
   const { comparison } = fixture(t);
   const selected = comparison("shared.mjs", "===");

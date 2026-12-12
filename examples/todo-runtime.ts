@@ -32,6 +32,7 @@ let trace = "";
 for await (const chunk of createReadStream(todoTrace(), { encoding: "utf8" })) trace += chunk;
 const steps: Step[] = JSON.parse(wasm.parseTrace(trace));
 const completionSites = process.argv[4] === "--completion-sites";
+const logicalSite = process.argv[4] === "--logical-site";
 const key: ObservationRoute = {
   law: completionSites ? "todo.completion" : "todo.unique_ids",
   test: "todo-runtime",
@@ -47,7 +48,8 @@ const todoTargets = [{
   sites: completionSites ? [
     { id: "todo.add.done", line: 52, column: 72 },
     { id: "todo.toggle.done", line: 58, column: 21 },
-  ] : [{ id: site, line: 47, column: 59 }],
+  ] : logicalSite ? [{ id: "todo.duplicate.fallback", line: 48, column: 36 }]
+    : [{ id: site, line: 47, column: 59 }],
 }];
 
 async function replayInstrumented(runtime: ReturnType<typeof createRuntimeMutationSwitch>): Promise<Json[]> {

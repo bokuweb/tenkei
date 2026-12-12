@@ -6,19 +6,25 @@ export type EsmComparisonSite = {
   column: number;
 };
 
-type Edit = { start: number; end: number; text: string };
+export type LogicalOperator = "&&" | "||" | "??";
+
+type Edit = { start: number; end: number; text: string; closingStart?: number };
+type BinaryOperator = { kind: "comparison"; op: string } | { kind: "logical"; op: LogicalOperator };
 type Mutation =
-  | { kind: "comparison"; node: ts.BinaryExpression; start: number; op: string }
+  | (BinaryOperator & { node: ts.BinaryExpression; start: number })
   | { kind: "negation"; node: ts.PrefixUnaryExpression; start: number }
   | { kind: "boolean"; node: ts.Node; start: number };
 
-const comparisonOperators = new Map([
-  [ts.SyntaxKind.EqualsEqualsEqualsToken, "==="],
-  [ts.SyntaxKind.ExclamationEqualsEqualsToken, "!=="],
-  [ts.SyntaxKind.LessThanToken, "<"],
-  [ts.SyntaxKind.LessThanEqualsToken, "<="],
-  [ts.SyntaxKind.GreaterThanToken, ">"],
-  [ts.SyntaxKind.GreaterThanEqualsToken, ">="],
+const binaryOperators = new Map<ts.SyntaxKind, BinaryOperator>([
+  [ts.SyntaxKind.EqualsEqualsEqualsToken, { kind: "comparison", op: "===" }],
+  [ts.SyntaxKind.ExclamationEqualsEqualsToken, { kind: "comparison", op: "!==" }],
+  [ts.SyntaxKind.LessThanToken, { kind: "comparison", op: "<" }],
+  [ts.SyntaxKind.LessThanEqualsToken, { kind: "comparison", op: "<=" }],
+  [ts.SyntaxKind.GreaterThanToken, { kind: "comparison", op: ">" }],
+  [ts.SyntaxKind.GreaterThanEqualsToken, { kind: "comparison", op: ">=" }],
+  [ts.SyntaxKind.AmpersandAmpersandToken, { kind: "logical", op: "&&" }],
+  [ts.SyntaxKind.BarBarToken, { kind: "logical", op: "||" }],
+  [ts.SyntaxKind.QuestionQuestionToken, { kind: "logical", op: "??" }],
 ]);
 
 function isConstructorHead(node: ts.Node): boolean {
@@ -90,8 +96,8 @@ export function instrumentEsmComparisons(
     if (ts.isIdentifier(node)) identifiers.add(node.text);
     if (ts.isBinaryExpression(node)) {
       const start = node.operatorToken.getStart(file);
-      const op = comparisonOperators.get(node.operatorToken.kind);
-      select(start, op === undefined ? undefined : { kind: "comparison", node, start, op });
+      const operator = binaryOperators.get(node.operatorToken.kind);
+      select(start, operator === undefined ? undefined : { ...operator, node, start });
     } else if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
       const start = node.getStart(file);
       select(start, { kind: "negation", node, start });
@@ -134,14 +140,32 @@ export function instrumentEsmComparisons(
             text: ` ${alias}.compareEsmSite(${id}, ${JSON.stringify(mutation.op)}, (`,
           },
           { start, end: mutation.node.operatorToken.end, text: "), (" },
-          { start: node.end, end: node.end, text: "))" },
+          { start: node.end, end: node.end, text: "))", closingStart: open },
+        );
+        break;
+      }
+      case "logical": {
+        const open = node.getStart(file);
+        edits.push(
+          {
+            start: open,
+            end: open,
+            text: ` ${alias}.logicalValue(${alias}.logicalEsmSite(${id}, ${JSON.stringify(mutation.op)})((`,
+          },
+          { start, end: mutation.node.operatorToken.end, text: ")) ?? [(" },
+          {
+            start: node.end,
+            end: node.end,
+            text: ")])",
+            closingStart: open,
+          },
         );
         break;
       }
       case "negation":
         edits.push(
           { start, end: start + 1, text: ` ${alias}.negateEsmSite(${id}, (` },
-          { start: node.end, end: node.end, text: "))" },
+          { start: node.end, end: node.end, text: "))", closingStart: start },
         );
         break;
       case "boolean": {
@@ -152,8 +176,8 @@ export function instrumentEsmComparisons(
     }
   }
 
-  // Outer calls open first. At a shared offset, close the left operand before replacing its parent's operator.
-  edits.sort((a, b) => a.start - b.start || a.end - b.end);
+  // Visit order opens outer calls first. At a shared end, close inner calls first.
+  edits.sort((a, b) => a.start - b.start || a.end - b.end || (b.closingStart ?? -1) - (a.closingStart ?? -1));
   let result = "";
   let cursor = 0;
   for (const edit of edits) {
