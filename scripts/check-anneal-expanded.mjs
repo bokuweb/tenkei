@@ -126,6 +126,19 @@ try {
   await assert.rejects(proveExpanded({ ...checkout, function: "observe" }), failed);
   writeFileSync(caller, source);
   console.log("Anneal proved repeated reservations and rejected a cart that kept its stock available.");
+  for (const [name, method, before, fault] of [
+    ["optional", "permit", "None => false", "None => true"],
+    ["checked", "check", "previous_reservations == 0", "previous_reservations != 0"],
+  ]) {
+    const request = { ...checkout, function: name };
+    const result = await proveExpanded(request);
+    assert.deepEqual(result.receipt.scope.roots, [name]);
+    assert.match(result.callees[`checkout::<Warehouse as StockCheck>::${method}`], /discriminant\(_2\)/);
+    writeFileSync(caller, source.replace(before, fault));
+    await assert.rejects(proveExpanded(request), failed);
+    writeFileSync(caller, source);
+  }
+  console.log("Anneal proved Option and Result matches and rejected changed None and Err branches.");
   for (const [name, counter, callees] of [
     ["all_rules", "stage < 2", ["checkout::passes"]],
     ["recursive", "visit(2,", ["checkout::passes", "checkout::visit"]],

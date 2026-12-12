@@ -220,6 +220,10 @@ The [checkout examples](examples/reservation/checkout/src/lib.rs) also use trait
 | `twice` | A successful reservation prevents a second reservation through the same mutable trait object. |
 | `after` | A shared method reads the cart after a mutable call. |
 | `observe` | The caller checks both the duplicate flag and the nested stock flag after the call. |
+| `optional` | A warehouse checks `Some(ready)` and rejects `None`. |
+| `checked` | A warehouse reads a Boolean from `Ok` or a previous reservation count from `Err`. |
+
+A caller can construct `Option<T>` or `Result<T, E>` on each branch and pass it to a helper that matches the variant. The payloads must be supported scalar types. The public proof entry point still takes scalar arguments and returns a Boolean.
 
 The [Kani test](src/expanded.rs) also checks `inventory` with two `u32` fields. The bundled Lean specification takes two Boolean inputs. Supply a matching specification and proof for other signatures.
 

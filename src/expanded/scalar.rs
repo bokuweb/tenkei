@@ -10,7 +10,9 @@ struct Projection<'a> {
 }
 
 mod state;
+mod variant;
 use state::{FieldPath, Outcome, Record};
+use variant::{Variant, arguments};
 
 fn scalar_type(ty: &str) -> bool {
     matches!(
@@ -39,6 +41,8 @@ impl Borrow {
 
 #[derive(Clone)]
 enum Local {
+    Variant(Box<Variant>),
+    Tag(u8),
     Scalar(String),
     Function(String),
     Record(Record),
@@ -83,6 +87,9 @@ fn operand(text: &str, locals: &Locals) -> Option<String> {
         _ => {
             let slot = place(text)?;
             if slot.starts_with('(') {
+                if slot.contains(" as ") {
+                    return Variant::read(slot, locals);
+                }
                 return FieldPath::parse(slot)?.read(locals);
             }
             let Local::Scalar(value) = locals.get(slot)? else {
@@ -94,6 +101,18 @@ fn operand(text: &str, locals: &Locals) -> Option<String> {
 }
 
 fn assignment(rhs: &str, locals: &Locals, libraries: &Libraries) -> Option<Local> {
+    if let Some(slot) = rhs
+        .strip_prefix("discriminant(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let Local::Variant(value) = locals.get(slot)? else {
+            return None;
+        };
+        return Some(Local::Tag(value.tag));
+    }
+    if let Some(value) = Variant::parse(rhs, locals) {
+        return Some(Local::Variant(Box::new(value)));
+    }
     if let Some((path, cast)) = rhs.split_once(" as fn(") {
         if cast.ends_with(" (PointerCoercion(ReifyFnPointer(Safe), Implicit))")
             || cast.ends_with(" (PointerCoercion(ReifyFnPointer(Safe), AsCast))")
@@ -284,7 +303,7 @@ impl Projection<'_> {
             let next = next.strip_suffix(", unwind continue];")?;
             let (slot, invocation) = call.split_once(" = ")?;
             let (path, inputs) = invocation.strip_suffix(')')?.split_once('(')?;
-            let mut inputs = inputs.split(", ");
+            let mut inputs = arguments(inputs);
             let (library, item, mir, receiver) = if path.starts_with("<dyn ") {
                 let Local::Object {
                     receiver,
@@ -314,7 +333,7 @@ impl Projection<'_> {
                 (library, item, mir, None)
             };
             let args = inputs
-                .map(|input| operand(input, &locals))
+                .map(|input| assignment(input, &locals, self.libraries))
                 .collect::<Option<Vec<_>>>()?;
             let key = format!("{library}::{item}");
             if self.depth >= 24 {
@@ -356,6 +375,10 @@ impl Projection<'_> {
         }
         let (condition, targets) = end.strip_prefix("switchInt(")?.split_once(") -> [0: ")?;
         let (no, yes) = targets.strip_suffix("];")?.split_once(", otherwise: ")?;
+        if let Some(Local::Tag(tag)) = place(condition).and_then(|s| locals.get(s)) {
+            let (zero, one) = no.split_once(", 1: ")?;
+            return self.expression(current, blocks, if *tag == 0 { zero } else { one }, locals);
+        }
         let test = operand(condition, &locals)?;
         let constant = match test.as_str() {
             "true" => Some(true),
@@ -381,7 +404,7 @@ impl Projection<'_> {
         &mut self,
         current: &str,
         mir: &str,
-        inputs: Option<Vec<String>>,
+        inputs: Option<Vec<Local>>,
         receiver: Option<(&Record, bool)>,
     ) -> Option<(Vec<String>, Outcome)> {
         let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
@@ -389,7 +412,7 @@ impl Projection<'_> {
         let params = signature.strip_suffix(") -> bool {")?;
         let mut locals = Locals::new();
         let mut args = Vec::new();
-        for (i, param) in params.split(", ").enumerate() {
+        for (i, param) in arguments(params).enumerate() {
             let (slot, ty) = param.split_once(": ")?;
             if slot != format!("_{}", i + 1) {
                 return None;
@@ -409,14 +432,16 @@ impl Projection<'_> {
                 );
                 continue;
             }
-            if !scalar_type(ty) {
-                return None;
-            }
             let arg = match &inputs {
-                Some(values) => values.get(args.len())?.clone(),
-                None => format!("arg{i}"),
+                Some(values) => match values.get(args.len())? {
+                    Local::Variant(value) if value.ty == ty => Local::Variant(value.clone()),
+                    Local::Scalar(value) if scalar_type(ty) => Local::Scalar(value.clone()),
+                    _ => return None,
+                },
+                None if scalar_type(ty) => Local::Scalar(format!("arg{i}")),
+                None => return None,
             };
-            locals.insert(slot, Local::Scalar(arg));
+            locals.insert(slot, arg);
             args.push(format!("arg{i}: {ty}"));
         }
         if inputs.is_some_and(|values| values.len() != args.len()) {

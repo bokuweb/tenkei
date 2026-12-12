@@ -295,6 +295,8 @@ mod tests {
             "twice",
             "after",
             "observe",
+            "optional",
+            "checked",
         ] {
             let path = proofs.join(function);
             fs::create_dir(&path)?;
@@ -308,6 +310,8 @@ mod tests {
             let expected: &[&str] = match function {
                 "all_rules" => &["checkout::passes"],
                 "recursive" => &["checkout::passes", "checkout::visit"],
+                "optional" => &["checkout::<Warehouse as StockCheck>::permit"],
+                "checked" => &["checkout::<Warehouse as StockCheck>::check"],
                 "twice" | "observe" => &["checkout::<Cart as Book>::take"],
                 "after" => &[
                     "checkout::<Cart as Book>::pending",

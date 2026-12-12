@@ -195,3 +195,38 @@ pub fn observe(ready: bool, duplicate: bool) -> bool {
     let ok = gate.take();
     ok && cart.duplicate && !cart.stock.ready
 }
+
+trait StockCheck {
+    fn permit(&self, stock: Option<bool>) -> bool;
+    fn check(&self, stock: Result<bool, u8>) -> bool;
+}
+
+struct Warehouse;
+
+impl StockCheck for Warehouse {
+    fn permit(&self, stock: Option<bool>) -> bool {
+        match stock {
+            Some(ready) => ready,
+            None => false,
+        }
+    }
+
+    fn check(&self, stock: Result<bool, u8>) -> bool {
+        match stock {
+            Ok(ready) => ready,
+            Err(previous_reservations) => previous_reservations == 0,
+        }
+    }
+}
+
+pub fn optional(ready: bool, duplicate: bool) -> bool {
+    let rule: &dyn StockCheck = &Warehouse;
+    let stock = if duplicate { None } else { Some(ready) };
+    rule.permit(stock)
+}
+
+pub fn checked(ready: bool, duplicate: bool) -> bool {
+    let rule: &dyn StockCheck = &Warehouse;
+    let stock = if duplicate { Err(1) } else { Ok(ready) };
+    rule.check(stock)
+}
