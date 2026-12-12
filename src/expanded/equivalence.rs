@@ -65,14 +65,15 @@ original = {{ package = {}, path = {}, default-features = {}, features = {} }}
 
     let name = super::entry_path(function).rsplit("::").next().unwrap();
     let mut harness = String::from("#[kani::proof]\nfn compare_returns() {\n");
-    let invoke = |arguments: &[String]| {
-        let call = format!("original::{function}({})", arguments.join(", "));
-        if super::entry_path(function) == function {
-            call
-        } else {
-            format!("{{ use ::original::*; ::{call} }}")
-        }
+    let target = if let Some(selected) = &inputs.selected {
+        harness.push_str(&format!(
+            "    fn same_item<F>(item: F, _: F) -> F {{ item }}\n    let selected = {{ use ::original::*; same_item(::original::{function}, ::original::{selected}) }};\n"
+        ));
+        "selected".to_owned()
+    } else {
+        format!("original::{function}")
     };
+    let invoke = |arguments: &[String]| format!("{target}({})", arguments.join(", "));
     let mut args = Vec::new();
     for param in &inputs.parameters {
         let name = &param.name;

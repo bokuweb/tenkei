@@ -14,6 +14,7 @@ pub(crate) enum Observation<'a> {
 
 #[derive(Default)]
 pub(crate) struct Inputs {
+    pub(in crate::expanded) selected: Option<String>,
     pub parameters: Vec<Parameter>,
     pub original: Vec<String>,
     pub change: Option<Change>,

@@ -2,6 +2,7 @@ mod calls;
 mod equivalence;
 mod modules;
 mod scalar;
+mod selection;
 
 use std::{
     error::Error,
@@ -11,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+use quote::ToTokens;
 use serde_json::{Value, json};
 use syn::{Item, spanned::Spanned};
 use tenkei::process::{Completion, run};
@@ -109,11 +111,7 @@ fn entry_arguments(function: &str, inline: bool) -> Result<Option<syn::PathArgum
     if suffix.is_empty() {
         return Ok(None);
     }
-    if !inline
-        || !suffix
-            .chars()
-            .all(|c| c.is_alphanumeric() || "_#:<> ,".contains(c))
-    {
+    if !inline || !suffix.ends_with('>') || suffix.contains("//") {
         return Err("expected concrete generic arguments with --inline-scalar".into());
     }
     let args = syn::parse_str::<syn::AngleBracketedGenericArguments>(suffix)?;
@@ -170,8 +168,14 @@ fn prepare(
             .args(["--", "-Zunpretty=expanded", "-o"])
             .arg(&expanded),
     )?;
+    let mut compiler = cargo();
+    if supplied.is_some() {
+        compiler
+            .arg("--message-format=json-render-diagnostics")
+            .stdout(fs::File::create(root.join("selection.jsonl"))?);
+    }
     compile(
-        cargo()
+        compiler
             .args(["--", "-Ztrim-diagnostic-paths=no"])
             .arg(format!("--emit=mir={}", original.display())),
     )?;
@@ -186,14 +190,24 @@ fn prepare(
     let name = subject_name(function, &definition, inline);
     let mir = fs::read_to_string(original)?;
     let expected = body(&mir, &definition)?;
-    let entry = supplied
-        .map(|args| {
-            calls::Callee::free(&syntax.items, &definition, expected, &args)
-                .ok_or("unresolved entry arguments or unsatisfied generic bounds")
+    let selection = supplied
+        .map(|_| selection::resolve(root, manifest, function, &definition))
+        .transpose()?;
+    let entry = selection
+        .as_ref()
+        .map(|selected| {
+            calls::Callee::free(
+                &syntax.items,
+                &definition,
+                expected,
+                modules::CallSite::Selected,
+                &selected.arguments,
+            )
+            .ok_or("unsupported compiler-selected entry arguments")
         })
         .transpose()?;
     let mut callees = std::collections::BTreeMap::new();
-    let (source, inputs) = if inline {
+    let (source, mut inputs) = if inline {
         let libraries = calls::Libraries::collect(
             cargo(),
             root,
@@ -255,6 +269,14 @@ fn prepare(
         "features": features.names, "no_default_features": features.no_defaults,
         "source": source, "mir": expected
     });
+    if let Some(selected) = selection {
+        inputs.selected = Some(format!(
+            "{}{}",
+            entry_path(function),
+            selected.arguments.to_token_stream()
+        ));
+        report["selected_item"] = selected.item.into();
+    }
     if let Some(entry) = entry {
         report["specialized_mir"] = entry.decision().into();
     }
@@ -390,7 +412,7 @@ mod tests {
         for invalid in [
             "api::check::<>",
             "check::<bool>::other",
-            "check::<{1+1}>",
+            "check::<{1+}>",
             "check::<bool>//",
             "check::<bool",
         ] {
@@ -410,7 +432,13 @@ mod tests {
         let mir = "fn decide(_1: &T, _2: u8) -> bool { _0 = Lt(copy _2, const LIMIT); }";
         let bind = |function| {
             let args = entry_arguments(function, true).unwrap().unwrap();
-            calls::Callee::free(&file.items, "decide", mir, &args)
+            calls::Callee::free(
+                &file.items,
+                "decide",
+                mir,
+                modules::CallSite::Function,
+                &args,
+            )
         };
         let selected = bind("decide::<catalog::Batch<bool, 3>, 7>").unwrap();
         assert_eq!(selected.mir, mir);
@@ -421,6 +449,54 @@ mod tests {
         assert!(bind("decide::<bool>").is_none());
         assert!(bind("decide::<bool, false>").is_none());
         assert!(bind("decide::<bool, 1, 2>").is_none());
+    }
+
+    #[test]
+    #[ignore = "requires pinned nightly, x86_64 Linux std and cargo-kani"]
+    fn rustc_checks_entry_bounds_and_constant_expressions() -> Result<(), Failure> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        let manifest = dir.join("stock/Cargo.toml");
+        fs::create_dir_all(dir.join("stock/src"))?;
+        fs::write(
+            &manifest,
+            "[package]\nname = \"stock\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n",
+        )?;
+        fs::write(
+            dir.join("stock/src/lib.rs"),
+            "
+            pub const fn floor() -> i32 { -5 }
+            pub fn permits<T, const LIMIT: i32>(_: T, count: i32) -> bool
+            where for<'a> &'a T: std::ops::Not<Output = bool>, T: Copy {
+                count > LIMIT
+            }
+        ",
+        )?;
+        compile(
+            Command::new("cargo")
+                .args(["generate-lockfile", "--offline", "--manifest-path"])
+                .arg(&manifest),
+        )?;
+        let features = Features::default();
+        let function = "permits::<bool, { floor() + 1 }>";
+        let (report, inputs) = prepare(
+            dir,
+            &manifest,
+            &features,
+            function,
+            true,
+            Observation::Return,
+        )?;
+        assert_eq!(report["selected_item"], "stock::permits::<bool, -4>");
+        assert!(
+            report["specialized_mir"]
+                .as_str()
+                .unwrap()
+                .contains("const -4_i32")
+        );
+        let check = equivalence::check(dir, &manifest, &features, function, &inputs)?;
+        assert_eq!(check["status"], "verified");
+        Ok(())
     }
 
     #[test]

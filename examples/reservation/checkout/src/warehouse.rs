@@ -64,6 +64,10 @@ pub mod prelude {
     pub use super::catalog::*;
     pub use super::inventory::decide as accept;
     pub use super::orders::{Book, Cart as Order};
+
+    pub const fn is_retry(attempt: u8) -> bool {
+        attempt > 1
+    }
 }
 
 pub mod orders {

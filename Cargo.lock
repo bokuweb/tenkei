@@ -311,6 +311,7 @@ dependencies = [
  "js-sys",
  "libc",
  "proc-macro2",
+ "quote",
  "serde",
  "serde_json",
  "sha2",

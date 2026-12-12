@@ -1,4 +1,4 @@
-use super::modules::CallArgument;
+use super::modules::{CallArgument, CallSite};
 use super::{Failure, TARGET, body, compile, modules::Scope};
 use serde_json::Value;
 use std::{
@@ -76,6 +76,7 @@ impl Callee {
         items: &[syn::Item],
         definition: &str,
         mir: &str,
+        site: CallSite,
         supplied: &syn::PathArguments,
     ) -> Option<Self> {
         let (module, name) = definition.rsplit_once("::").unwrap_or(("", definition));
@@ -84,7 +85,7 @@ impl Callee {
             syn::Item::Fn(f) if f.sig.ident == name => Some(f),
             _ => None,
         })?;
-        let types = scope.call_types(None, &function.sig, supplied)?;
+        let types = scope.call_types(site, &function.sig, supplied)?;
         Some(Self::new(mir, &types))
     }
 
@@ -289,7 +290,8 @@ impl Libraries {
                     if f.sig.ident != method || f.sig.receiver().is_none() {
                         continue;
                     }
-                    let Some(types) = scope.call_types(Some((i, ty)), &f.sig, supplied) else {
+                    let Some(types) = scope.call_types(CallSite::Method(i, ty), &f.sig, supplied)
+                    else {
                         continue;
                     };
                     let header = substitute(line, &types);
@@ -396,7 +398,13 @@ impl Libraries {
             return Some((
                 current.into(),
                 path.into(),
-                Callee::free(&self.items, callee, body(&local, callee).ok()?, &supplied)?,
+                Callee::free(
+                    &self.items,
+                    callee,
+                    body(&local, callee).ok()?,
+                    CallSite::Function,
+                    &supplied,
+                )?,
             ));
         }
         if path

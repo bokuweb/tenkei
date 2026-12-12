@@ -104,6 +104,7 @@ export type ExpandedProof = {
   no_default_features: boolean;
   source: string;
   mir: string;
+  selected_item?: string;
   specialized_mir?: string;
   inline_scalar?: true;
   changed?: string;
@@ -133,16 +134,19 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
   }
   const [entry] = check.function.split("::<", 1);
   const name = (check.inlineScalar ? entry : definition).split("::").at(-1);
+  const call = entry === check.function ? `original::${entry}(` : `same_item(::original::${check.function},`;
   const receipt = report?.receipt;
   if (report?.kind !== "expanded_function" || report.function !== check.function
     || (entry !== check.function && (!check.inlineScalar || typeof report.specialized_mir !== "string"
-      || !report.specialized_mir.startsWith(`fn ${definition}(`)))
+      || !report.specialized_mir.startsWith(`fn ${definition}(`)
+      || typeof report.selected_item !== "string"
+      || !report.selected_item.includes(`::${definition.split("::").at(-1)}::<`)))
     || report.changed !== check.changed || report.delta !== check.delta
     || report.nonzero !== (check.nonzero ? true : undefined)
     || report.inline_scalar !== (check.inlineScalar ? true : undefined)
     || (check.inlineScalar && (typeof report.expanded_source !== "string" || !report.expanded_source
       || report.equivalence?.backend !== "kani" || report.equivalence.status !== "verified"
-      || typeof report.equivalence.harness !== "string" || !report.equivalence.harness.includes(`original::${check.function}(`)
+      || typeof report.equivalence.harness !== "string" || !report.equivalence.harness.includes(call)
       || typeof report.isolated_mir !== "string" || !report.isolated_mir.startsWith(`fn ${name}(`)))
     || report.target !== "x86_64-unknown-linux-gnu" || typeof report.toolchain !== "string"
     || !isDeepStrictEqual(report.features, check.features ?? [])

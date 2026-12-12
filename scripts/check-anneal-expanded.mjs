@@ -178,19 +178,28 @@ try {
   const warehouse = join(dir, "checkout/src/warehouse.rs");
   const inventory = readFileSync(warehouse, "utf8");
   const entry = "warehouse::prelude::accept";
-  const selectedEntry = await proveExpanded({ ...checkout, function: `${entry}::<bool, false>` });
+  const firstAttempt = `${entry}::<bool, { warehouse::prelude::is_retry(1) }>`;
+  const selectedEntry = await proveExpanded({ ...checkout, function: firstAttempt });
+  assert.ok(selectedEntry.selected_item.endsWith("::decide::<bool, false>"));
   assert.equal(selectedEntry.definition, "warehouse::inventory::decide");
   assert.deepEqual(selectedEntry.receipt.scope.roots, ["accept"]);
   assert.ok(selectedEntry.mir.includes("matches::<bool, EXPECT_DUPLICATE>"));
   assert.ok(selectedEntry.specialized_mir.includes("matches::<bool, false>"));
-  assert.ok(selectedEntry.equivalence.harness.includes(`original::${entry}::<bool, false>(arg0, arg1)`));
-  await assert.rejects(proveExpanded({ ...checkout, function: `${entry}::<bool, true>` }), error => {
+  assert.ok(selectedEntry.equivalence.harness.includes(`same_item(::original::${firstAttempt},`));
+  assert.ok(selectedEntry.equivalence.harness.includes("selected(arg0, arg1)"));
+  await assert.rejects(proveExpanded({ ...checkout, function: `${entry}::<bool, { warehouse::prelude::is_retry(1 + 1) }>` }), error => {
     const result = JSON.parse(error.stdout);
     return failed(error) && result.equivalence.status === "verified"
+      && result.selected_item.endsWith("::decide::<bool, true>")
       && result.specialized_mir.includes("matches::<bool, true>") && !result.specialized_mir.includes("EXPECT_DUPLICATE");
   });
   await assert.rejects(proveExpanded({ ...checkout, function: `${entry}::<u8, false>` }),
-    error => error.code === 2 && error.stderr.includes("unsatisfied generic bounds") && !error.stdout);
+    error => error.code === 2 && error.stderr.includes("E0277") && !error.stdout);
+  await assert.rejects(proveExpanded({ ...checkout, function: `${entry}::<bool, { 1 / 0 == 0 }>` }),
+    error => error.code === 2 && error.stderr.includes("E0080") && !error.stdout);
+  await assert.rejects(proveExpanded({ ...checkout, function: `${entry}::<bool, { cfg!(kani) }>` }),
+    error => error.code === 2 && error.stderr.includes("E0308") && !error.stdout);
+  console.log("Rust evaluated both retry expressions and rejected a missing bound, division by zero and a changed Kani instantiation.");
   console.log("Kani matched both generic entry points. Anneal verified accept::<bool, false> and rejected accept::<bool, true>.");
   const claim = { ...checkout, function: "warehouse::prelude::reserve", changed: "0.allocation.available" };
   const preview = { ...checkout, function: "warehouse::orders::preview" };

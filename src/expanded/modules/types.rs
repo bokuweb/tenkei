@@ -6,12 +6,19 @@ use syn::{GenericArgument, GenericParam, Item, Path, PathArguments, Type, Visibi
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Argument {
     Type(String),
-    Integer(u128),
+    Integer(i128),
     Bool(bool),
     Lifetime,
 }
 
 type Bindings = BTreeMap<String, Argument>;
+
+#[derive(Clone, Copy)]
+pub(in crate::expanded) enum CallSite<'a> {
+    Selected,
+    Function,
+    Method(&'a syn::ItemImpl, &'a str),
+}
 
 pub(in crate::expanded) enum CallArgument {
     Type(String),
@@ -33,6 +40,17 @@ fn constant(expr: &syn::Expr, bindings: &Bindings) -> Option<Argument> {
             syn::Lit::Bool(value) => Some(Argument::Bool(value.value)),
             _ => None,
         },
+        syn::Expr::Unary(u) if matches!(u.op, syn::UnOp::Neg(_)) => {
+            let syn::Expr::Lit(lit) = &*u.expr else {
+                return None;
+            };
+            let syn::Lit::Int(n) = &lit.lit else {
+                return None;
+            };
+            Some(Argument::Integer(
+                n.base10_parse::<i128>().ok()?.checked_neg()?,
+            ))
+        }
         syn::Expr::Path(p) if p.qself.is_none() => {
             bindings.get(&p.path.get_ident()?.to_string()).cloned()
         }
@@ -404,14 +422,14 @@ impl<'a> Scope<'a> {
 
     pub fn call_types(
         &self,
-        owner: Option<(&syn::ItemImpl, &str)>,
+        site: CallSite,
         signature: &syn::Signature,
         supplied: &PathArguments,
     ) -> Option<BTreeMap<String, CallArgument>> {
         let mut search = Search::new();
         let root = Self::find(self.root, "")?;
         let mut bindings = Bindings::new();
-        if let Some((item, ty)) = owner {
+        if let CallSite::Method(item, ty) = site {
             bindings.insert("Self".into(), Argument::Type(ty.into()));
             if !item.generics.params.is_empty() {
                 let Type::Path(pattern) = &*item.self_ty else {
@@ -447,11 +465,17 @@ impl<'a> Scope<'a> {
         }
         let args = root.values(supplied, &Bindings::new(), &mut search)?;
         let mut bindings = self.bind(&signature.generics, &args, bindings, &mut search)?;
-        self.check_bounds(&signature.generics, &bindings, &mut search)?;
+        if !matches!(site, CallSite::Selected) {
+            self.check_bounds(&signature.generics, &bindings, &mut search)?;
+        }
         let mut result = BTreeMap::new();
+        let owner = match site {
+            CallSite::Method(item, _) => Some(item),
+            _ => None,
+        };
         let params = owner
             .into_iter()
-            .flat_map(|(i, _)| &i.generics.params)
+            .flat_map(|i| &i.generics.params)
             .chain(&signature.generics.params);
         for param in params {
             let (name, arg) = match param {

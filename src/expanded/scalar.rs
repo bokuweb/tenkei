@@ -101,7 +101,7 @@ fn place(text: &str) -> Option<&str> {
         .or_else(|| text.strip_prefix("move "))
 }
 
-fn integer_range(ty: &str) -> Option<std::ops::Range<i128>> {
+pub(super) fn integer_range(ty: &str) -> Option<std::ops::Range<i128>> {
     if !scalar_type(ty) || ty == "bool" {
         return None;
     }
