@@ -97,6 +97,7 @@ export type ExpandedCheck = ProofFeatures & {
 export type ExpandedProof = {
   kind: "expanded_function";
   function: string;
+  definition?: string;
   toolchain: string;
   target: string;
   features: string[];
@@ -123,7 +124,12 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
   if (check.nonzero) args.push("--nonzero");
   const { stdout } = await exec(check.tenkei, args, { maxBuffer: 16 * 1024 * 1024 });
   const report = JSON.parse(stdout);
-  const name = check.function.split("::").at(-1);
+  const definition = report?.definition === undefined ? check.function : report.definition;
+  if (typeof definition !== "string"
+    || !definition.split("::").every((part: string) => /^(?:r#)?[_\p{ID_Start}]\p{ID_Continue}*$/u.test(part))) {
+    throw new Error("Invalid expanded function definition");
+  }
+  const name = (check.inlineScalar ? check.function : definition).split("::").at(-1);
   const receipt = report?.receipt;
   if (report?.kind !== "expanded_function" || report.function !== check.function
     || report.changed !== check.changed || report.delta !== check.delta
@@ -137,7 +143,7 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
     || !isDeepStrictEqual(report.features, check.features ?? [])
     || report.no_default_features !== Boolean(check.noDefaultFeatures)
     || typeof report.source !== "string" || !report.source || typeof report.mir !== "string"
-    || !report.mir.startsWith(`fn ${check.function}(`) || receipt?.schema_version !== 3
+    || !report.mir.startsWith(`fn ${definition}(`) || receipt?.schema_version !== 3
     || receipt.status !== "selected_unit_verified" || !isDeepStrictEqual(receipt.taint_reasons, [])
     || receipt.scope?.kind !== "selected_unit" || !isDeepStrictEqual(receipt.scope.roots, [name])
     || !isDeepStrictEqual(receipt.scope.instantiations ?? [], [])) {

@@ -204,6 +204,8 @@ Use a trusted project. Cargo runs build scripts and procedural macros. It uses `
 
 The report contains the requested function path, Cargo feature flags, expanded source, the function’s printed MIR and an Anneal receipt. Tenkei compares the signatures and MIR bodies after removing the enclosing module path from the function name. This text comparison can detect changes in name binding. It does not prove compiler equivalence. **The Lean proof covers the isolated function only.** It leaves the macro implementation, external calls, callers and final binary outside the claim.
 
+You can also select the public re-export with `--function confirm`. The report keeps `confirm` in `function` and records `orders::can_reserve` in `definition`. The receipt selects `can_reserve` because the isolated source keeps its original name. Tenkei omits `definition` when the two paths match.
+
 In TypeScript, import `proveExpanded` from `tenkei/anneal` or pass the same object as `expandedProof` to `quintChecks`. The latter returns the report in `expansion`.
 
 ```ts
@@ -288,18 +290,20 @@ Kani compares the field before and after the call. Anneal proves that the recons
 
 #### Check a rule across modules
 
-The [warehouse example](examples/reservation/checkout/src/warehouse.rs) defines its own `Stock`, `Cart` and `Book` alongside the namesakes at the crate root. The catalog exports `Stock` as `Allocation`. The prelude re-exports the catalog and exposes `Cart` as `Order`. Both the order module and its sibling implementation module import the prelude with `*`.
+The [warehouse example](examples/reservation/checkout/src/warehouse.rs) defines its own `Stock`, `Cart` and `Book` alongside the namesakes at the crate root. The catalog defines `Allocation` through a chain of Rust type aliases and exports `claim` as `reserve`. The prelude re-exports the catalog and exposes `Cart` as `Order`. Both the order module and its sibling implementation module import the prelude with `*`.
 
 ```sh
 target/debug/tenkei prove-expanded \
   --manifest-path examples/reservation/checkout/Cargo.toml \
-  --proof-dir examples/anneal --function warehouse::orders::claim \
+  --proof-dir examples/anneal --function warehouse::prelude::reserve \
   --inline-scalar --changed 0.allocation.available
 ```
 
+With `--inline-scalar`, Kani calls the requested public path, `original::warehouse::prelude::reserve`. Tenkei reads MIR from `warehouse::orders::claim` and names the reconstructed decision `reserve`. Check `definition` for the MIR path and `receipt.scope.roots` for the decision name.
+
 Kani builds `original::warehouse::orders::Cart` with `original::warehouse::prelude::Allocation`. Check these paths in `equivalence.harness`. Rust MIR identifies the same type as `warehouse::inventory::Stock`, which lives in a private module. Anneal proves that the availability flag changes exactly when stock was available and the order was new. To check the decision through a trait object, use `--function warehouse::orders::preview` and omit `--changed`.
 
-Tenkei follows `crate`, `self`, `super`, aliases, glob imports and chained re-exports within the expanded crate. A named import takes precedence over glob imports. If two globs supply distinct declarations for the same name, use an explicit import. A restricted export such as `pub(crate) use` cannot supply a constructor for Kani.
+Tenkei follows `crate`, `self`, `super`, renamed imports, glob imports and chained re-exports within the expanded crate. A non-generic `type` alias can name a supported scalar or record, including the receiver of a method. Generic aliases and associated type projections remain unsupported. A named import takes precedence over glob imports. If two globs supply distinct declarations for the same name, use an explicit import. A restricted export such as `pub(crate) use` cannot supply a constructor for Kani.
 
 #### Check both sides of a transfer
 

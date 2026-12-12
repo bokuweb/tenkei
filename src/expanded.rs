@@ -83,6 +83,11 @@ fn body<'a>(mir: &'a str, name: &str) -> Result<&'a str, Failure> {
     Ok(&mir[start..start + end + 2])
 }
 
+fn subject_name<'a>(function: &'a str, definition: &'a str, inline: bool) -> &'a str {
+    let path = if inline { function } else { definition };
+    path.rsplit("::").next().unwrap()
+}
+
 fn prepare(
     root: &Path,
     manifest: &Path,
@@ -127,14 +132,25 @@ fn prepare(
     )?;
     let file = fs::read_to_string(expanded)?;
     let syntax = syn::parse_file(&file)?;
-    let expanded_source = extract(&file, &syntax, function)?;
-    let name = function.rsplit("::").next().ok_or(USAGE)?;
+    let definition = match modules::Scope::function(&syntax.items, function) {
+        Some(path) => path,
+        None if !inline => function.to_owned(),
+        None => return Err("missing or ambiguous public function in the expanded crate".into()),
+    };
+    let expanded_source = extract(&file, &syntax, &definition)?;
+    let name = subject_name(function, &definition, inline);
     let mir = fs::read_to_string(original)?;
-    let expected = body(&mir, function)?;
+    let expected = body(&mir, &definition)?;
     let mut callees = std::collections::BTreeMap::new();
     let (source, inputs) = if inline {
-        let libraries =
-            calls::Libraries::collect(cargo(), root, manifest, function, expected, syntax.items)?;
+        let libraries = calls::Libraries::collect(
+            cargo(),
+            root,
+            manifest,
+            &definition,
+            expected,
+            syntax.items,
+        )?;
         scalar::project(expected, name, &libraries, &mut callees, observation)?
     } else {
         (expanded_source.to_owned(), scalar::Inputs::default())
@@ -182,6 +198,9 @@ fn prepare(
         "features": features.names, "no_default_features": features.no_defaults,
         "source": source, "mir": expected
     });
+    if definition != function {
+        report["definition"] = definition.into();
+    }
     if inline {
         match observation {
             Observation::Return => {}
@@ -273,6 +292,7 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
             return Ok(ExitCode::FAILURE);
         }
     }
+    let definition = report["definition"].as_str().unwrap_or(function);
     let mut receipt = Vec::new();
     let code = anneal::prove(
         &[
@@ -281,7 +301,7 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
             proof.clone(),
             dir.clone(),
             "--select".into(),
-            function.rsplit("::").next().unwrap().into(),
+            subject_name(function, definition, inline).into(),
         ],
         &mut receipt,
     )?;
@@ -476,7 +496,7 @@ mod tests {
             ("cart_update", "0.duplicate"),
             ("transfer", "0.ready"),
             ("transfer", "1.ready"),
-            ("warehouse::orders::claim", "0.allocation.available"),
+            ("warehouse::prelude::reserve", "0.allocation.available"),
         ] {
             let path = proofs.join(field);
             fs::create_dir(&path)?;
@@ -489,6 +509,16 @@ mod tests {
                 Observation::Changed(field),
             )?;
             assert_eq!(report["changed"], field);
+            if function == "warehouse::prelude::reserve" {
+                assert_eq!(report["definition"], "warehouse::orders::claim");
+                assert_eq!(report["function"], function);
+                assert!(
+                    report["source"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("pub fn reserve(")
+                );
+            }
             if function == "transfer" {
                 for name in [
                     "<Stock as Relocate>::relocate",
@@ -510,15 +540,23 @@ mod tests {
             &warehouse,
             fs::read_to_string(&warehouse)?.replace("self.allocation.available = false;", ""),
         )?;
-        for (key, expected) in [
-            ("warehouse::orders::claim", "verified"),
-            ("0.allocation.available", "failed"),
+        for (key, function, expected) in [
+            (
+                "warehouse::orders::claim",
+                "warehouse::orders::claim",
+                "verified",
+            ),
+            (
+                "0.allocation.available",
+                "warehouse::prelude::reserve",
+                "failed",
+            ),
         ] {
             let result = equivalence::check(
                 &proofs.join(key),
                 &manifest,
                 &features,
-                "warehouse::orders::claim",
+                function,
                 &bindings[key],
             )?;
             assert_eq!(result["status"], expected, "{key}");

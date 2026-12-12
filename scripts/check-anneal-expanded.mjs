@@ -43,6 +43,10 @@ try {
   console.log("Rejected macro hygiene drift and a function that needs external calls before proof.");
   const report = await proveExpanded({ ...request, noDefaultFeatures: true, features: ["prevent-duplicates"] });
   assert.equal(report.receipt.status, "selected_unit_verified");
+  const exported = await proveExpanded({ ...request, function: "confirm" });
+  assert.equal(exported.definition, "orders::can_reserve");
+  assert.deepEqual(exported.receipt.scope.roots, ["can_reserve"]);
+  assert.equal(exported.source, report.source);
   assert.deepEqual(report.receipt.scope.roots, ["can_reserve"]);
   assert.match(report.source, /fn can_reserve/);
   assert.match(report.mir, /^fn orders::can_reserve\(/);
@@ -173,10 +177,13 @@ try {
   console.log("Anneal rejected missing stock and duplicate updates even when the return value passed.");
   const warehouse = join(dir, "checkout/src/warehouse.rs");
   const inventory = readFileSync(warehouse, "utf8");
-  const claim = { ...checkout, function: "warehouse::orders::claim", changed: "0.allocation.available" };
+  const claim = { ...checkout, function: "warehouse::prelude::reserve", changed: "0.allocation.available" };
   const preview = { ...checkout, function: "warehouse::orders::preview" };
   const claimed = await proveExpanded(claim);
-  assert.deepEqual(claimed.receipt.scope.roots, ["claim"]);
+  assert.equal(claimed.definition, "warehouse::orders::claim");
+  assert.ok(claimed.mir.startsWith("fn warehouse::orders::claim("));
+  assert.ok(claimed.equivalence.harness.includes("original::warehouse::prelude::reserve(&mut state)"));
+  assert.deepEqual(claimed.receipt.scope.roots, ["reserve"]);
   assert.deepEqual(Object.keys(claimed.callees), [
     "checkout::<warehouse::orders::Cart as warehouse::orders::Book>::eligible",
     "checkout::warehouse::rules::<impl warehouse::orders::Cart>::take",

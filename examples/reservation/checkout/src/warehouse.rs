@@ -1,11 +1,15 @@
 mod inventory {
+    pub type Available = bool;
+
     pub struct Stock {
-        pub available: bool,
+        pub available: Available,
     }
 }
 
 mod catalog {
-    pub use super::inventory::Stock as Allocation;
+    type OnHand = super::inventory::Stock;
+    pub type Allocation = OnHand;
+    pub use super::orders::claim as reserve;
 }
 
 pub mod prelude {
@@ -42,14 +46,16 @@ pub mod orders {
 mod rules {
     use crate::warehouse::prelude::*;
 
-    impl Book for Order {
+    type Reservation = Order;
+
+    impl Book for Reservation {
         #[inline(never)]
         fn eligible(&self) -> bool {
             self.allocation.available && !self.duplicate
         }
     }
 
-    impl Order {
+    impl Reservation {
         #[inline(never)]
         pub fn take(&mut self) -> bool {
             if !self.eligible() {

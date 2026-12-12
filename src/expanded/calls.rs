@@ -143,11 +143,6 @@ impl Libraries {
         if path.qself.is_some() {
             return None;
         }
-        if let Some(name) = path.path.get_ident()
-            && super::scalar::scalar_type(&name.to_string())
-        {
-            return Some(name.to_string());
-        }
         let module = ty.rsplit_once("::").map_or("", |(module, _)| module);
         Scope::find(&self.items, module)?.qualify(&path.path)
     }

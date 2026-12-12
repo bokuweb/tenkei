@@ -1,6 +1,12 @@
 use std::collections::{BTreeSet, VecDeque};
 use syn::{Item, Path, PathArguments, UseTree, Visibility};
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Type,
+    Function,
+}
+
 pub(super) struct Scope<'a> {
     root: &'a [Item],
     pub items: &'a [Item],
@@ -30,21 +36,38 @@ impl<'a> Scope<'a> {
         })
     }
 
+    pub fn function(root: &'a [Item], path: &str) -> Option<String> {
+        let parts = path.split("::").map(str::to_owned).collect::<Vec<_>>();
+        Self::find(root, "")?
+            .resolve(&parts, &mut Search::new(), Kind::Function, true)
+            .ok()
+            .flatten()
+    }
+
     pub fn qualify(&self, path: &Path) -> Option<String> {
+        self.type_path(path, &mut Search::new()).ok().flatten()
+    }
+
+    fn type_path(&self, path: &Path, search: &mut Search) -> Result<Option<String>, ()> {
         if path.leading_colon.is_some()
             || path
                 .segments
                 .iter()
                 .any(|s| !matches!(s.arguments, PathArguments::None))
         {
-            return None;
+            return Err(());
+        }
+        if let Some(name) = path.get_ident()
+            && super::scalar::scalar_type(&name.to_string())
+        {
+            return Ok(Some(name.to_string()));
         }
         let parts = path
             .segments
             .iter()
             .map(|s| s.ident.to_string())
             .collect::<Vec<_>>();
-        self.resolve(&parts, &mut Search::new()).ok().flatten()
+        self.resolve(&parts, search, Kind::Type, false)
     }
 
     pub fn public_path(root: &'a [Item], ty: &str) -> Option<String> {
@@ -56,7 +79,8 @@ impl<'a> Scope<'a> {
             }
             let scope = Self::find(root, &module)?;
             for name in scope.export_names() {
-                let Ok(Some(target)) = scope.lookup(&name, &mut Search::new(), true) else {
+                let Ok(Some(target)) = scope.lookup(&name, &mut Search::new(), true, Kind::Type)
+                else {
                     continue;
                 };
                 let path = format!("{prefix}{name}");
@@ -90,6 +114,9 @@ impl<'a> Scope<'a> {
                     Item::Struct(s) if matches!(s.vis, Visibility::Public(_)) => {
                         names.insert(s.ident.to_string());
                     }
+                    Item::Type(t) if matches!(t.vis, Visibility::Public(_)) => {
+                        names.insert(t.ident.to_string());
+                    }
                     Item::Use(u)
                         if matches!(u.vis, Visibility::Public(_)) && u.leading_colon.is_none() =>
                     {
@@ -97,7 +124,7 @@ impl<'a> Scope<'a> {
                             if let Some(name) = name {
                                 names.insert(name.to_owned());
                             } else if let Ok(Some(target)) =
-                                scope.resolve(parts, &mut Search::new())
+                                scope.resolve(parts, &mut Search::new(), Kind::Type, false)
                             {
                                 pending.push(target);
                             }
@@ -110,7 +137,13 @@ impl<'a> Scope<'a> {
         names
     }
 
-    fn resolve(&self, parts: &[String], search: &mut Search) -> Result<Option<String>, ()> {
+    fn resolve(
+        &self,
+        parts: &[String],
+        search: &mut Search,
+        kind: Kind,
+        exported: bool,
+    ) -> Result<Option<String>, ()> {
         let mut scope = self.path.clone();
         let mut parts = parts.iter().peekable();
         while let Some(part) = parts.peek() {
@@ -125,11 +158,16 @@ impl<'a> Scope<'a> {
             parts.next();
         }
         let mut module = scope.join("::");
-        for part in parts {
+        while let Some(part) = parts.next() {
+            let kind = if parts.peek().is_some() {
+                Kind::Type
+            } else {
+                kind
+            };
             let Some(scope) = Self::find(self.root, &module) else {
                 return Ok(None);
             };
-            let Some(target) = scope.lookup(part, search, false)? else {
+            let Some(target) = scope.lookup(part, search, exported, kind)? else {
                 return Ok(None);
             };
             module = target;
@@ -142,6 +180,7 @@ impl<'a> Scope<'a> {
         name: &str,
         search: &mut Search,
         exported: bool,
+        kind: Kind,
     ) -> Result<Option<String>, ()> {
         let key = self
             .path
@@ -150,30 +189,59 @@ impl<'a> Scope<'a> {
             .chain([name])
             .collect::<Vec<_>>()
             .join("::");
-        if search.active.contains(&key) {
+        let query = (kind, key.clone());
+        if search.active.contains(&query) {
             return Ok(None);
         }
         search.remaining = search.remaining.checked_sub(1).ok_or(())?;
         if search.active.len() >= 128 {
             return Err(());
         }
+        search.active.insert(query.clone());
+        let result = self.binding(name, key, search, exported, kind);
+        search.active.remove(&query);
+        result
+    }
+
+    fn binding(
+        &self,
+        name: &str,
+        key: String,
+        search: &mut Search,
+        exported: bool,
+        kind: Kind,
+    ) -> Result<Option<String>, ()> {
         let mut named = None;
         let mut globs = Vec::new();
         for item in self.items {
-            match item {
-                Item::Mod(m) if m.ident == name => {
+            match (kind, item) {
+                (Kind::Function, Item::Fn(f)) if f.sig.ident == name => {
+                    return Ok((!exported || matches!(f.vis, Visibility::Public(_))).then_some(key));
+                }
+                (Kind::Type, Item::Mod(m)) if m.ident == name => {
                     return Ok((!exported || matches!(m.vis, Visibility::Public(_))).then_some(key));
                 }
-                Item::Struct(s) if s.ident == name => {
+                (Kind::Type, Item::Struct(s)) if s.ident == name => {
                     return Ok((!exported || matches!(s.vis, Visibility::Public(_))).then_some(key));
                 }
-                Item::Trait(t) if t.ident == name => {
+                (Kind::Type, Item::Trait(t)) if t.ident == name => {
                     return Ok((!exported || matches!(t.vis, Visibility::Public(_))).then_some(key));
                 }
-                Item::Type(t) if t.ident == name => return Err(()),
-                Item::Enum(e) if e.ident == name => return Err(()),
-                Item::Union(u) if u.ident == name => return Err(()),
-                Item::Use(u)
+                (Kind::Type, Item::Type(t)) if t.ident == name => {
+                    if exported && !matches!(t.vis, Visibility::Public(_)) {
+                        return Ok(None);
+                    }
+                    let syn::Type::Path(target) = &*t.ty else {
+                        return Err(());
+                    };
+                    if target.qself.is_some() || !t.generics.params.is_empty() {
+                        return Err(());
+                    }
+                    return self.type_path(&target.path, search);
+                }
+                (Kind::Type, Item::Enum(e)) if e.ident == name => return Err(()),
+                (Kind::Type, Item::Union(u)) if u.ident == name => return Err(()),
+                (_, Item::Use(u))
                     if u.leading_colon.is_none()
                         && !u.attrs.iter().any(|a| a.path().is_ident("prelude_import")) =>
                 {
@@ -192,18 +260,19 @@ impl<'a> Scope<'a> {
                 _ => {}
             }
         }
-        search.active.insert(key.clone());
         let mut found = None;
         let glob = named.is_none();
         for path in named.unwrap_or(globs) {
-            let Some(mut target) = self.resolve(&path, search)? else {
+            let Some(mut target) =
+                self.resolve(&path, search, if glob { Kind::Type } else { kind }, false)?
+            else {
                 continue;
             };
             if glob {
                 let Some(scope) = Self::find(self.root, &target) else {
                     continue;
                 };
-                let Some(item) = scope.lookup(name, search, exported)? else {
+                let Some(item) = scope.lookup(name, search, exported, kind)? else {
                     continue;
                 };
                 target = item;
@@ -214,13 +283,12 @@ impl<'a> Scope<'a> {
             }
             found = Some(target);
         }
-        search.active.remove(&key);
         Ok(found)
     }
 }
 
 struct Search {
-    active: BTreeSet<String>,
+    active: BTreeSet<(Kind, String)>,
     remaining: usize,
 }
 
@@ -343,6 +411,85 @@ mod tests {
         ] {
             assert_eq!(scope.qualify(&syn::parse_str(path)?).as_deref(), expected);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_aliases_in_their_declaring_module() -> syn::Result<()> {
+        let source = syn::parse_file(
+            "mod private {
+                pub struct Stock { pub count: Qty }
+                type Units = u32;
+                pub type Qty = Units;
+                pub fn count() {}
+            }
+            mod catalog {
+                type Local = super::private::Stock;
+                pub type Item = Local;
+                pub use super::private::count as Item;
+                pub(crate) use super::private::count as hidden;
+            }
+            pub mod api { pub use super::catalog::*; }
+            mod caller { use crate::api::Item as Order; type Local = bool; }",
+        )?;
+        let root = &source.items;
+        let scope = Scope::find(root, "caller").unwrap();
+        assert_eq!(
+            scope.qualify(&syn::parse_str("Order")?).as_deref(),
+            Some("private::Stock")
+        );
+        assert_eq!(
+            scope
+                .qualify(&syn::parse_str("crate::private::Qty")?)
+                .as_deref(),
+            Some("u32")
+        );
+        assert_eq!(
+            Scope::public_path(root, "private::Stock").as_deref(),
+            Some("api::Item")
+        );
+        assert_eq!(
+            Scope::function(root, "api::Item").as_deref(),
+            Some("private::count")
+        );
+        for private in [
+            "private::count",
+            "catalog::Item",
+            "api::hidden",
+            "api::Local",
+        ] {
+            assert!(Scope::function(root, private).is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reject_unresolved_aliases_and_ambiguous_functions() -> syn::Result<()> {
+        let source = syn::parse_file(
+            "mod a { pub fn decide() {} }
+             mod b { pub fn decide() {} }
+             pub use a::*;
+             pub use b::*;
+             type One = Two;
+             type Two = One;
+             type Missing = Unknown;
+             type Pair = (bool, bool);
+             type Generic<T> = T;
+             type Projection = <Cart as Book>::Order;",
+        )?;
+        let scope = Scope::find(&source.items, "").unwrap();
+        for ty in [
+            "One",
+            "Two",
+            "Missing",
+            "Pair",
+            "Generic",
+            "Generic<u8>",
+            "Projection",
+        ] {
+            assert!(scope.qualify(&syn::parse_str(ty)?).is_none(), "{ty}");
+        }
+        assert!(Scope::function(&source.items, "decide").is_none());
         Ok(())
     }
 }
