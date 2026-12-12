@@ -104,6 +104,7 @@ export type ExpandedProof = {
   no_default_features: boolean;
   source: string;
   mir: string;
+  specialized_mir?: string;
   inline_scalar?: true;
   changed?: string;
   delta?: string;
@@ -130,9 +131,12 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
     || !definition.split("::").every((part: string) => /^(?:r#)?[_\p{ID_Start}]\p{ID_Continue}*$/u.test(part))) {
     throw new Error("Invalid expanded function definition");
   }
-  const name = (check.inlineScalar ? check.function : definition).split("::").at(-1);
+  const [entry] = check.function.split("::<", 1);
+  const name = (check.inlineScalar ? entry : definition).split("::").at(-1);
   const receipt = report?.receipt;
   if (report?.kind !== "expanded_function" || report.function !== check.function
+    || (entry !== check.function && (!check.inlineScalar || typeof report.specialized_mir !== "string"
+      || !report.specialized_mir.startsWith(`fn ${definition}(`)))
     || report.changed !== check.changed || report.delta !== check.delta
     || report.nonzero !== (check.nonzero ? true : undefined)
     || report.inline_scalar !== (check.inlineScalar ? true : undefined)

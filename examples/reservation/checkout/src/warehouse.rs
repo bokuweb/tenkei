@@ -33,6 +33,13 @@ mod inventory {
         value.enabled() == EXPECTED
     }
 
+    pub fn decide<T: Copy + FlagValue, const EXPECT_DUPLICATE: bool>(
+        available: T,
+        duplicate: bool,
+    ) -> bool {
+        matches::<T, true>(available) && matches::<bool, EXPECT_DUPLICATE>(duplicate)
+    }
+
     pub struct Stock<Flag> {
         pub available: Flag,
     }
@@ -55,6 +62,7 @@ mod catalog {
 
 pub mod prelude {
     pub use super::catalog::*;
+    pub use super::inventory::decide as accept;
     pub use super::orders::{Book, Cart as Order};
 }
 

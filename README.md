@@ -316,7 +316,20 @@ In the warehouse example, `Stock::<bool>::can_take::<bool>` borrows the stock fi
 | `checkout::warehouse::inventory::matches::<bool, true>` | `const EXPECTED` | `const true` |
 | `checkout::warehouse::inventory::matches::<bool, false>` | `const EXPECTED` | `const false` |
 
-The public entry point must have a concrete signature. Tenkei can follow local generic methods and helpers when the call supplies concrete types and supported integer or Boolean constants. Higher-ranked bounds, external trait implementations, arbitrary const expressions and destructor cleanup paths remain unsupported. The Lean proof covers the reconstructed decision for the selected calls. Other instantiations need their own check.
+#### Select a generic entry point
+
+Pass the type and const arguments directly to `prove-expanded` with `--inline-scalar`. Quote the path so the shell preserves the angle brackets.
+
+```sh
+target/debug/tenkei prove-expanded \
+  --manifest-path examples/reservation/checkout/Cargo.toml \
+  --proof-dir examples/anneal \
+  --function 'warehouse::prelude::accept::<bool, false>' --inline-scalar
+```
+
+In TypeScript, use the same string for `function` and set `inlineScalar: true` in `proveExpanded`. The public name `accept` refers to `warehouse::inventory::decide`. Compare `mir` with `specialized_mir` to see how `T` becomes `bool` and `EXPECT_DUPLICATE` becomes `false`. Kani calls the public function with those arguments. Anneal checks the reconstructed `accept` against the reservation rule. Change `false` to `true` and the reconstruction still matches the code, but the rule fails because the function now requires a duplicate.
+
+Supply concrete types and supported integer or Boolean constants. Use public paths from the crate root for local types. Higher-ranked bounds, external trait implementations, arbitrary const expressions and destructor cleanup paths remain unsupported. The Lean proof covers the reconstructed decision for the selected calls. Other instantiations need their own check.
 
 A named import takes precedence over glob imports. If two globs supply distinct declarations for the same name, use an explicit import. A restricted export such as `pub(crate) use` cannot supply a constructor for Kani.
 

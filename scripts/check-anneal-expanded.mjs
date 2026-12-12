@@ -177,6 +177,21 @@ try {
   console.log("Anneal rejected missing stock and duplicate updates even when the return value passed.");
   const warehouse = join(dir, "checkout/src/warehouse.rs");
   const inventory = readFileSync(warehouse, "utf8");
+  const entry = "warehouse::prelude::accept";
+  const selectedEntry = await proveExpanded({ ...checkout, function: `${entry}::<bool, false>` });
+  assert.equal(selectedEntry.definition, "warehouse::inventory::decide");
+  assert.deepEqual(selectedEntry.receipt.scope.roots, ["accept"]);
+  assert.ok(selectedEntry.mir.includes("matches::<bool, EXPECT_DUPLICATE>"));
+  assert.ok(selectedEntry.specialized_mir.includes("matches::<bool, false>"));
+  assert.ok(selectedEntry.equivalence.harness.includes(`original::${entry}::<bool, false>(arg0, arg1)`));
+  await assert.rejects(proveExpanded({ ...checkout, function: `${entry}::<bool, true>` }), error => {
+    const result = JSON.parse(error.stdout);
+    return failed(error) && result.equivalence.status === "verified"
+      && result.specialized_mir.includes("matches::<bool, true>") && !result.specialized_mir.includes("EXPECT_DUPLICATE");
+  });
+  await assert.rejects(proveExpanded({ ...checkout, function: `${entry}::<u8, false>` }),
+    error => error.code === 2 && error.stderr.includes("unsatisfied generic bounds") && !error.stdout);
+  console.log("Kani matched both generic entry points. Anneal verified accept::<bool, false> and rejected accept::<bool, true>.");
   const claim = { ...checkout, function: "warehouse::prelude::reserve", changed: "0.allocation.available" };
   const preview = { ...checkout, function: "warehouse::orders::preview" };
   const claimed = await proveExpanded(claim);

@@ -63,8 +63,16 @@ original = {{ package = {}, path = {}, default-features = {}, features = {} }}
         ),
     )?;
 
-    let name = function.rsplit("::").next().unwrap();
+    let name = super::entry_path(function).rsplit("::").next().unwrap();
     let mut harness = String::from("#[kani::proof]\nfn compare_returns() {\n");
+    let invoke = |arguments: &[String]| {
+        let call = format!("original::{function}({})", arguments.join(", "));
+        if super::entry_path(function) == function {
+            call
+        } else {
+            format!("{{ use ::original::*; ::{call} }}")
+        }
+    };
     let mut args = Vec::new();
     for param in &inputs.parameters {
         let name = &param.name;
@@ -85,7 +93,7 @@ original = {{ package = {}, path = {}, default-features = {}, features = {} }}
             "    let mut state = {record};\n    let before = state.{field};\n"
         ));
         original[change.index] = "&mut state".into();
-        let call = format!("original::{function}({})", original.join(", "));
+        let call = invoke(&original);
         if let Some(amount) = change.delta {
             harness.push_str(&format!(
                 "    let accepted = {call};\n    let delta = i128::from(state.{field}) - i128::from(before);\n    assert!(delta == if accepted {{ {amount}_i128 }} else {{ 0 }});\n"
@@ -96,7 +104,7 @@ original = {{ package = {}, path = {}, default-features = {}, features = {} }}
             format!("(before != state.{field})")
         }
     } else {
-        format!("original::{function}({})", inputs.original.join(", "))
+        invoke(&inputs.original)
     };
     let args = args.join(", ");
     harness.push_str(&format!(

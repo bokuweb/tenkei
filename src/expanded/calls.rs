@@ -72,6 +72,22 @@ impl Callee {
         }
     }
 
+    pub fn free(
+        items: &[syn::Item],
+        definition: &str,
+        mir: &str,
+        supplied: &syn::PathArguments,
+    ) -> Option<Self> {
+        let (module, name) = definition.rsplit_once("::").unwrap_or(("", definition));
+        let scope = Scope::find(items, module)?;
+        let function = scope.items.iter().find_map(|item| match item {
+            syn::Item::Fn(f) if f.sig.ident == name => Some(f),
+            _ => None,
+        })?;
+        let types = scope.call_types(None, &function.sig, supplied)?;
+        Some(Self::new(mir, &types))
+    }
+
     pub fn decision(&self) -> &str {
         self.specialized.as_deref().unwrap_or(&self.mir)
     }
@@ -377,17 +393,10 @@ impl Libraries {
             if current != self.root || self.paths.contains_key(callee.split("::").next()?) {
                 return None;
             }
-            let (module, name) = callee.rsplit_once("::").unwrap_or(("", callee));
-            let scope = Scope::find(&self.items, module)?;
-            let function = scope.items.iter().find_map(|item| match item {
-                syn::Item::Fn(f) if f.sig.ident == name => Some(f),
-                _ => None,
-            })?;
-            let types = scope.call_types(None, &function.sig, &supplied)?;
             return Some((
                 current.into(),
                 path.into(),
-                Callee::new(body(&local, callee).ok()?, &types),
+                Callee::free(&self.items, callee, body(&local, callee).ok()?, &supplied)?,
             ));
         }
         if path

@@ -21,7 +21,7 @@ use scalar::Observation;
 type Failure = Box<dyn Error>;
 const TOOLCHAIN: &str = "nightly-2026-08-21";
 const TARGET: &str = "x86_64-unknown-linux-gnu";
-pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH [--inline-scalar [--changed INDEX.FIELD | --delta INDEX.FIELD=AMOUNT [--nonzero]]] [--no-default-features] [--features NAMES]";
+pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH[::<ARGS>] [--inline-scalar [--changed INDEX.FIELD | --delta INDEX.FIELD=AMOUNT [--nonzero]]] [--no-default-features] [--features NAMES]";
 
 fn compile(command: &mut Command) -> Result<(), Failure> {
     match run(command, Some(Duration::from_secs(600)))? {
@@ -31,7 +31,12 @@ fn compile(command: &mut Command) -> Result<(), Failure> {
     }
 }
 
-fn extract<'a>(source: &'a str, file: &syn::File, path: &str) -> Result<&'a str, Failure> {
+fn extract<'a>(
+    source: &'a str,
+    file: &syn::File,
+    path: &str,
+    generic: bool,
+) -> Result<&'a str, Failure> {
     let mut items = &file.items;
     let mut parts = path.split("::").peekable();
     while let Some(part) = parts.next() {
@@ -40,11 +45,14 @@ fn extract<'a>(source: &'a str, file: &syn::File, path: &str) -> Result<&'a str,
                 if let Item::Fn(f) = item
                     && f.sig.ident == part
                 {
-                    if !f.sig.generics.params.is_empty()
-                        || f.sig.asyncness.is_some()
-                        || f.sig.abi.is_some()
-                    {
-                        return Err("expected a monomorphic Rust function".into());
+                    if f.sig.asyncness.is_some() || f.sig.abi.is_some() {
+                        return Err("expected a synchronous Rust function".into());
+                    }
+                    let needs_arguments = !f.sig.generics.params.is_empty();
+                    if needs_arguments != generic {
+                        return Err(
+                            "expected matching generic arguments for the entry point".into()
+                        );
                     }
                     let start = f.span().byte_range().start;
                     let end = f.block.brace_token.span.close().byte_range().end;
@@ -83,8 +91,44 @@ fn body<'a>(mir: &'a str, name: &str) -> Result<&'a str, Failure> {
     Ok(&mir[start..start + end + 2])
 }
 
+fn entry_path(function: &str) -> &str {
+    function
+        .split_once("::<")
+        .map_or(function, |(path, _)| path)
+}
+
+fn entry_arguments(function: &str, inline: bool) -> Result<Option<syn::PathArguments>, Failure> {
+    let path = entry_path(function);
+    if path
+        .split("::")
+        .any(|s| !syn::parse_str::<syn::Ident>(s).is_ok_and(|ident| ident == s))
+    {
+        return Err(USAGE.into());
+    }
+    let suffix = &function[path.len()..];
+    if suffix.is_empty() {
+        return Ok(None);
+    }
+    if !inline
+        || !suffix
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_#:<> ,".contains(c))
+    {
+        return Err("expected concrete generic arguments with --inline-scalar".into());
+    }
+    let args = syn::parse_str::<syn::AngleBracketedGenericArguments>(suffix)?;
+    if args.args.is_empty() {
+        return Err("empty generic arguments".into());
+    }
+    Ok(Some(syn::PathArguments::AngleBracketed(args)))
+}
+
 fn subject_name<'a>(function: &'a str, definition: &'a str, inline: bool) -> &'a str {
-    let path = if inline { function } else { definition };
+    let path = if inline {
+        entry_path(function)
+    } else {
+        definition
+    };
     path.rsplit("::").next().unwrap()
 }
 
@@ -96,6 +140,7 @@ fn prepare(
     inline: bool,
     observation: Observation,
 ) -> Result<(Value, scalar::Inputs), Failure> {
+    let supplied = entry_arguments(function, inline)?;
     let cargo = || {
         let mut command = Command::new("rustup");
         command
@@ -132,15 +177,21 @@ fn prepare(
     )?;
     let file = fs::read_to_string(expanded)?;
     let syntax = syn::parse_file(&file)?;
-    let definition = match modules::Scope::function(&syntax.items, function) {
+    let definition = match modules::Scope::function(&syntax.items, entry_path(function)) {
         Some(path) => path,
         None if !inline => function.to_owned(),
         None => return Err("missing or ambiguous public function in the expanded crate".into()),
     };
-    let expanded_source = extract(&file, &syntax, &definition)?;
+    let expanded_source = extract(&file, &syntax, &definition, supplied.is_some())?;
     let name = subject_name(function, &definition, inline);
     let mir = fs::read_to_string(original)?;
     let expected = body(&mir, &definition)?;
+    let entry = supplied
+        .map(|args| {
+            calls::Callee::free(&syntax.items, &definition, expected, &args)
+                .ok_or("unresolved entry arguments or unsatisfied generic bounds")
+        })
+        .transpose()?;
     let mut callees = std::collections::BTreeMap::new();
     let (source, inputs) = if inline {
         let libraries = calls::Libraries::collect(
@@ -151,7 +202,13 @@ fn prepare(
             expected,
             syntax.items,
         )?;
-        scalar::project(expected, name, &libraries, &mut callees, observation)?
+        scalar::project(
+            entry.as_ref().map_or(expected, calls::Callee::decision),
+            name,
+            &libraries,
+            &mut callees,
+            observation,
+        )?
     } else {
         (expanded_source.to_owned(), scalar::Inputs::default())
     };
@@ -198,6 +255,9 @@ fn prepare(
         "features": features.names, "no_default_features": features.no_defaults,
         "source": source, "mir": expected
     });
+    if let Some(entry) = entry {
+        report["specialized_mir"] = entry.decision().into();
+    }
     if definition != function {
         report["definition"] = definition.into();
     }
@@ -239,13 +299,7 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
     let [manifest, file, proof, dir, flag, function, flags @ ..] = args else {
         return Err(USAGE.into());
     };
-    if manifest != "--manifest-path"
-        || proof != "--proof-dir"
-        || flag != "--function"
-        || function
-            .split("::")
-            .any(|s| !syn::parse_str::<syn::Ident>(s).is_ok_and(|ident| ident == s))
-    {
+    if manifest != "--manifest-path" || proof != "--proof-dir" || flag != "--function" {
         return Err(USAGE.into());
     }
     let mut features = Features::default();
@@ -326,6 +380,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn generic_entry_selects_the_public_name_and_concrete_arguments() {
+        let function = "api::check::<catalog::Batch<bool, 3>, false>";
+        let definition = "inner::decide";
+        assert_eq!(entry_path(function), "api::check");
+        assert_eq!(subject_name(function, definition, true), "check");
+        assert!(entry_arguments(function, true).unwrap().is_some());
+        assert!(entry_arguments(function, false).is_err());
+        for invalid in [
+            "api::check::<>",
+            "check::<bool>::other",
+            "check::<{1+1}>",
+            "check::<bool>//",
+            "check::<bool",
+        ] {
+            assert!(entry_arguments(invalid, true).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn generic_entry_substitutes_local_types_and_typed_constants() {
+        let file = syn::parse_file(
+            "
+            pub mod catalog { pub struct Batch<T, const N: usize> { pub item: T } }
+            pub fn decide<T, const LIMIT: u8>(_: &T, _: u8) -> bool { true }
+        ",
+        )
+        .unwrap();
+        let mir = "fn decide(_1: &T, _2: u8) -> bool { _0 = Lt(copy _2, const LIMIT); }";
+        let bind = |function| {
+            let args = entry_arguments(function, true).unwrap().unwrap();
+            calls::Callee::free(&file.items, "decide", mir, &args)
+        };
+        let selected = bind("decide::<catalog::Batch<bool, 3>, 7>").unwrap();
+        assert_eq!(selected.mir, mir);
+        assert_eq!(
+            selected.decision(),
+            "fn decide(_1: &catalog::Batch<bool, 3>, _2: u8) -> bool { _0 = Lt(copy _2, const 7_u8); }"
+        );
+        assert!(bind("decide::<bool>").is_none());
+        assert!(bind("decide::<bool, false>").is_none());
+        assert!(bind("decide::<bool, 1, 2>").is_none());
+    }
+
+    #[test]
     #[ignore = "requires pinned nightly, x86_64 Linux std and cargo-kani"]
     fn checkout_matches_recompiled_scalar_rules() -> Result<(), Failure> {
         let root = tempfile::tempdir()?;
@@ -389,10 +487,11 @@ mod tests {
             "stock_option",
             "stock_result",
             "stock_code",
+            "warehouse::prelude::accept::<bool, false>",
             "warehouse::orders::preview",
             "warehouse::orders::claim",
         ] {
-            let path = proofs.join(function);
+            let path = proofs.join(entry_path(function));
             fs::create_dir(&path)?;
             let (report, inputs) = prepare(
                 &path,
@@ -409,6 +508,11 @@ mod tests {
                 .map(String::as_str)
                 .collect();
             let expected: &[&str] = match function {
+                "warehouse::prelude::accept::<bool, false>" => &[
+                    "checkout::<bool as warehouse::inventory::FlagValue>::enabled",
+                    "checkout::warehouse::inventory::matches::<bool, false>",
+                    "checkout::warehouse::inventory::matches::<bool, true>",
+                ],
                 "warehouse::orders::preview" => &[
                     "checkout::<bool as warehouse::inventory::FlagValue>::enabled",
                     "checkout::<warehouse::orders::Cart as warehouse::orders::Book>::eligible",
