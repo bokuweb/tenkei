@@ -53,10 +53,7 @@ impl Record {
         let mut values = Vec::new();
         for field in &declared.named {
             let name = field.ident.as_ref()?;
-            let syn::Type::Path(path) = &field.ty else {
-                return None;
-            };
-            let kind = path.path.get_ident()?.to_string();
+            let kind = libraries.field_type(ty, field)?;
             let (value, expr) = if scalar_type(&kind) {
                 let arg = inputs.scalar(&kind);
                 (Field::Scalar(arg.clone()), arg)
@@ -91,10 +88,7 @@ impl Record {
         let mut fields = Vec::new();
         for field in &declared.named {
             let (name, expr) = initializers.next()?.split_once(": ")?;
-            let syn::Type::Path(path) = &field.ty else {
-                return None;
-            };
-            let kind = path.path.get_ident()?.to_string();
+            let kind = libraries.field_type(ty, field)?;
             if field.ident.as_ref()? != name {
                 return None;
             }

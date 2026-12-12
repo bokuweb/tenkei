@@ -1,4 +1,4 @@
-use super::{Failure, TARGET, body, compile};
+use super::{Failure, TARGET, body, compile, modules::Scope};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -6,6 +6,12 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+
+enum Dispatch<'a> {
+    Inherent,
+    Scoped(&'a str),
+    Trait(&'a str),
+}
 
 #[derive(Default)]
 pub(super) struct Libraries {
@@ -16,11 +22,12 @@ pub(super) struct Libraries {
 
 impl Libraries {
     pub fn public_fields(&self, ty: &str) -> Option<&syn::FieldsNamed> {
-        let item = self.structure(ty)?;
+        let (item, public) = self.structure(ty)?;
         let syn::Fields::Named(fields) = &item.fields else {
             return None;
         };
-        (matches!(item.vis, syn::Visibility::Public(_))
+        (public
+            && matches!(item.vis, syn::Visibility::Public(_))
             && !fields.named.is_empty()
             && fields
                 .named
@@ -104,14 +111,34 @@ impl Libraries {
     }
 
     pub fn fields(&self, ty: &str) -> Option<&syn::Fields> {
-        Some(&self.structure(ty)?.fields)
+        Some(&self.structure(ty)?.0.fields)
     }
 
-    fn structure(&self, ty: &str) -> Option<&syn::ItemStruct> {
-        self.items.iter().find_map(|item| match item {
-            syn::Item::Struct(s) if s.ident == ty && s.generics.params.is_empty() => Some(s),
+    fn structure(&self, ty: &str) -> Option<(&syn::ItemStruct, bool)> {
+        let (module, name) = ty.rsplit_once("::").unwrap_or(("", ty));
+        let scope = Scope::find(&self.items, module)?;
+        scope.items.iter().find_map(|item| match item {
+            syn::Item::Struct(s) if s.ident == name && s.generics.params.is_empty() => {
+                Some((s, scope.public))
+            }
             _ => None,
         })
+    }
+
+    pub fn field_type(&self, ty: &str, field: &syn::Field) -> Option<String> {
+        let syn::Type::Path(path) = &field.ty else {
+            return None;
+        };
+        if path.qself.is_some() {
+            return None;
+        }
+        if let Some(name) = path.path.get_ident()
+            && super::scalar::scalar_type(&name.to_string())
+        {
+            return Some(name.to_string());
+        }
+        let module = ty.rsplit_once("::").map_or("", |(module, _)| module);
+        Scope::find(&self.items, module)?.qualify(&path.path)
     }
 
     pub fn promoted(&self, name: &str) -> Option<(String, String)> {
@@ -140,33 +167,14 @@ impl Libraries {
         &self,
         mir: &'a str,
         ty: &str,
-        interface: Option<&str>,
+        dispatch: Dispatch,
         method: &str,
     ) -> Option<&'a str> {
         self.structure(ty)?;
-        let implemented = self.items.iter().any(|item| {
-            let syn::Item::Impl(i) = item else {
-                return false;
-            };
-            let syn::Type::Path(receiver) = &*i.self_ty else {
-                return false;
-            };
-            let matches_trait = match (&i.trait_, interface) {
-                (None, None) => true,
-                (Some((None, path, _)), Some(name)) => path.is_ident(name),
-                _ => false,
-            };
-            matches_trait && receiver.path.is_ident(ty)
-                && i.generics.params.is_empty()
-                && i.items.iter().any(|m| matches!(m, syn::ImplItem::Fn(f)
-                    if f.sig.ident == method && f.sig.receiver().is_some() && f.sig.generics.params.is_empty()))
-        });
-        if !implemented {
-            return None;
-        }
         let signature = format!(">::{method}(_1: ");
         let mut matches = mir.lines().filter(|line| {
-            line.starts_with("fn <impl at ")
+            line.starts_with("fn ")
+                && line.contains("<impl at ")
                 && line.split_once(&signature).is_some_and(|(_, param)| {
                     param
                         .strip_prefix("&mut ")
@@ -180,6 +188,38 @@ impl Libraries {
         if matches.next().is_some() {
             return None;
         }
+        let (prefix, _) = name.split_once("<impl at ")?;
+        if let Dispatch::Scoped(expected) = dispatch
+            && prefix != expected
+        {
+            return None;
+        }
+        let module = if prefix.is_empty() {
+            ""
+        } else {
+            prefix.strip_suffix("::")?
+        };
+        let scope = Scope::find(&self.items, module)?;
+        let implemented = scope.items.iter().any(|item| {
+            let syn::Item::Impl(i) = item else {
+                return false;
+            };
+            let syn::Type::Path(receiver) = &*i.self_ty else {
+                return false;
+            };
+            let matches_trait = match (&i.trait_, &dispatch) {
+                (None, Dispatch::Inherent | Dispatch::Scoped(_)) => true,
+                (Some((None, path, _)), Dispatch::Trait(name)) => scope.qualify(path).as_deref() == Some(*name),
+                _ => false,
+            };
+            matches_trait && scope.qualify(&receiver.path).as_deref() == Some(ty)
+                && i.generics.params.is_empty()
+                && i.items.iter().any(|m| matches!(m, syn::ImplItem::Fn(f)
+                    if f.sig.ident == method && f.sig.receiver().is_some() && f.sig.generics.params.is_empty()))
+        });
+        if !implemented {
+            return None;
+        }
         body(mir, name).ok()
     }
 
@@ -188,17 +228,22 @@ impl Libraries {
         if current == self.root
             && let Some((receiver, method)) = path.rsplit_once("::")
         {
-            let qualified = receiver
-                .strip_prefix('<')
-                .and_then(|s| s.strip_suffix('>'))
-                .and_then(|s| s.split_once(" as "));
-            if qualified.is_some() || self.structure(receiver).is_some() {
-                let (ty, interface) =
-                    qualified.map_or((receiver, None), |(ty, name)| (ty, Some(name)));
-                if self.paths.contains_key(ty) || body(&local, path).is_ok() {
+            let target = if let Some(inner) = receiver.strip_suffix('>') {
+                if let Some((prefix, ty)) = inner.split_once("<impl ") {
+                    Some((ty, Dispatch::Scoped(prefix)))
+                } else {
+                    let (ty, interface) = inner.strip_prefix('<')?.split_once(" as ")?;
+                    Some((ty, Dispatch::Trait(interface)))
+                }
+            } else {
+                self.structure(receiver)
+                    .map(|_| (receiver, Dispatch::Inherent))
+            };
+            if let Some((ty, dispatch)) = target {
+                if self.paths.contains_key(ty.split("::").next()?) || body(&local, path).is_ok() {
                     return None;
                 }
-                let source = self.method(&local, ty, interface, method)?;
+                let source = self.method(&local, ty, dispatch, method)?;
                 return Some((current.into(), path.into(), source.into()));
             }
         }
@@ -229,6 +274,46 @@ impl Libraries {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keep_qualified_receivers_and_impl_modules_distinct() -> Result<(), Failure> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("store.mir");
+        fs::write(
+            &file,
+            "fn rules::<impl at src/lib.rs:4:1: 4:20>::take(_1: &mut orders::Cart) -> bool {\n}\n",
+        )?;
+        let libraries = Libraries {
+            root: "store".into(),
+            paths: BTreeMap::from([("store".into(), vec![file])]),
+            items: syn::parse_file(
+                "struct Cart;
+                 pub mod orders { pub struct Cart { pub flag: bool } }
+                 mod hidden { pub struct Cart { pub flag: bool } }
+                 mod rules {
+                     use super::orders::Cart as Order;
+                     impl Order { pub fn take(&mut self) -> bool { self.flag } }
+                 }",
+            )?
+            .items,
+        };
+        assert!(libraries.public_fields("orders::Cart").is_some());
+        assert!(libraries.public_fields("hidden::Cart").is_none());
+        assert!(
+            libraries
+                .resolve("store", "rules::<impl orders::Cart>::take")
+                .is_some()
+        );
+        for wrong in [
+            "rules::<impl Cart>::take",
+            "hidden::<impl orders::Cart>::take",
+            "rules::<impl hidden::Cart>::take",
+            "Cart::take",
+        ] {
+            assert!(libraries.resolve("store", wrong).is_none(), "{wrong}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn match_methods_by_receiver_and_declared_impl() -> Result<(), Failure> {

@@ -171,6 +171,24 @@ try {
       error => error.code === 2 && error.stderr.includes("--changed requires") && !error.stdout);
   }
   console.log("Anneal rejected missing stock and duplicate updates even when the return value passed.");
+  const warehouse = join(dir, "checkout/src/warehouse.rs");
+  const inventory = readFileSync(warehouse, "utf8");
+  const claim = { ...checkout, function: "warehouse::orders::claim", changed: "0.allocation.available" };
+  const preview = { ...checkout, function: "warehouse::orders::preview" };
+  const claimed = await proveExpanded(claim);
+  assert.deepEqual(claimed.receipt.scope.roots, ["claim"]);
+  assert.deepEqual(Object.keys(claimed.callees), [
+    "checkout::<warehouse::orders::Cart as warehouse::orders::Book>::eligible",
+    "checkout::warehouse::rules::<impl warehouse::orders::Cart>::take",
+  ]);
+  assert.ok(claimed.equivalence.harness.includes("original::warehouse::Stock { available: arg0 }"));
+  assert.deepEqual((await proveExpanded(preview)).receipt.scope.roots, ["preview"]);
+  writeFileSync(warehouse, inventory.replace("self.allocation.available = false;", ""));
+  await assert.rejects(proveExpanded(claim), failed);
+  writeFileSync(warehouse, inventory.replace("&& !self.duplicate", "&& self.duplicate"));
+  await assert.rejects(proveExpanded(preview), failed);
+  writeFileSync(warehouse, inventory);
+  console.log("Anneal verified nested warehouse methods and rejected a missing write and an inverted duplicate check.");
   const transfer = { ...checkout, function: "transfer" };
   for (const [changed, write] of [
     ["0.ready", "source.ready = false;"],

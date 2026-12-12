@@ -18,7 +18,7 @@ mod variant;
 use state::{FieldPath, Outcome, Record};
 use variant::{Variant, arguments};
 
-fn scalar_type(ty: &str) -> bool {
+pub(super) fn scalar_type(ty: &str) -> bool {
     matches!(
         ty,
         "bool" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"

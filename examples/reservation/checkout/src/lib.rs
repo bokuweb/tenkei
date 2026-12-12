@@ -379,3 +379,5 @@ pub fn transfer(source: &mut Stock, destination: &mut Stock) -> bool {
     let rule: &mut dyn Relocate = source;
     rule.relocate(destination)
 }
+
+pub mod warehouse;

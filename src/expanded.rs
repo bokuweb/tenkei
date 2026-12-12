@@ -1,5 +1,6 @@
 mod calls;
 mod equivalence;
+mod modules;
 mod scalar;
 
 use std::{
@@ -306,6 +307,8 @@ mod tests {
                 fs::copy(src.join(file), dest.join(file))?;
             }
         }
+        let warehouse = dir.join("checkout/src/warehouse.rs");
+        fs::copy("examples/reservation/checkout/src/warehouse.rs", &warehouse)?;
         let adapter = dir.join("adapter/src/lib.rs");
         fs::write(
             &adapter,
@@ -355,6 +358,8 @@ mod tests {
             "stock_option",
             "stock_result",
             "stock_code",
+            "warehouse::orders::preview",
+            "warehouse::orders::claim",
         ] {
             let path = proofs.join(function);
             fs::create_dir(&path)?;
@@ -373,6 +378,13 @@ mod tests {
                 .map(String::as_str)
                 .collect();
             let expected: &[&str] = match function {
+                "warehouse::orders::preview" => {
+                    &["checkout::<warehouse::orders::Cart as warehouse::orders::Book>::eligible"]
+                }
+                "warehouse::orders::claim" => &[
+                    "checkout::<warehouse::orders::Cart as warehouse::orders::Book>::eligible",
+                    "checkout::warehouse::rules::<impl warehouse::orders::Cart>::take",
+                ],
                 "all_rules" => &["checkout::passes"],
                 "recursive" => &["checkout::passes", "checkout::visit"],
                 "via_option" => &["checkout::available", "checkout::lookup"],
@@ -410,6 +422,11 @@ mod tests {
             if function.starts_with("cart_") {
                 assert!(harness.contains(
                     "original::Cart { stock: original::Stock { ready: arg0 }, duplicate: arg1 }"
+                ));
+            }
+            if function == "warehouse::orders::claim" {
+                assert!(harness.contains(
+                    "original::warehouse::orders::Cart { allocation: original::warehouse::Stock { available: arg0 }, duplicate: arg1 }"
                 ));
             }
             if function == "stock_code" {
@@ -459,6 +476,7 @@ mod tests {
             ("cart_update", "0.duplicate"),
             ("transfer", "0.ready"),
             ("transfer", "1.ready"),
+            ("warehouse::orders::claim", "0.allocation.available"),
         ] {
             let path = proofs.join(field);
             fs::create_dir(&path)?;
@@ -488,6 +506,23 @@ mod tests {
             &adapter,
             fs::read_to_string(&adapter)?.replace("total > reserved", "total >= reserved"),
         )?;
+        fs::write(
+            &warehouse,
+            fs::read_to_string(&warehouse)?.replace("self.allocation.available = false;", ""),
+        )?;
+        for (key, expected) in [
+            ("warehouse::orders::claim", "verified"),
+            ("0.allocation.available", "failed"),
+        ] {
+            let result = equivalence::check(
+                &proofs.join(key),
+                &manifest,
+                &features,
+                "warehouse::orders::claim",
+                &bindings[key],
+            )?;
+            assert_eq!(result["status"], expected, "{key}");
+        }
         let caller = dir.join("checkout/src/lib.rs");
         fs::write(
             &caller,

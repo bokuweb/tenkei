@@ -233,7 +233,7 @@ target/debug/tenkei prove-expanded \
 
 Pass `inlineScalar: true` to `proveExpanded` in TypeScript. Choose a public function returning a Boolean. Tenkei supports a subset of decisions over booleans and fixed-width integers up to 64 bits. Direct calls can cross crates, including functions marked `#[inline(never)]`. For a runtime choice between named functions, use `--function dispatch` in the example above. The two branches assign different targets to a safe Rust function pointer. Tenkei follows the target selected by each branch.
 
-The [checkout examples](examples/reservation/checkout/src/lib.rs) use inherent methods, trait methods and trait objects. Tenkei follows calls that survive optimization, including safe function pointers to methods. It checks the expanded implementation and requires a unique MIR body for the receiver type and method name. The struct and implementation must be non-generic and defined at the crate root. A method can consume `self`, read fields through `&self` or update nested fields through `&mut self`.
+The [checkout examples](examples/reservation/checkout/src/lib.rs) use inherent methods, trait methods and trait objects. Tenkei follows calls that survive optimization, including safe function pointers to methods. It checks the expanded implementation and requires a unique MIR body for the receiver type and method name. The struct and implementation must be non-generic. They can live in different modules of the selected crate. A method can consume `self`, read fields through `&self` or update nested fields through `&mut self`.
 
 Try `--function cart_route --inline-scalar` with the checkout manifest above. The `callees` report lists `Cart::decide` and both targets of its `fn(&Cart) -> bool` pointer. A duplicate selects `Cart::reject`. A new order selects `<Cart as Book>::pending`, which reads the stock flag and checks the duplicate flag again. The result must agree with the original Rust call in Kani and the reservation rule in Lean.
 
@@ -257,7 +257,7 @@ Helpers can pass and return supported scalars, named structs, `Option<T>` and `R
 
 #### Structured inputs
 
-Use `--function cart_owned`, `cart_shared` or `cart_update` to check a public function taking a `Cart`, `&Cart` or `&mut Cart`. Tenkei flattens public named fields in declaration order, descending into nested structs. Each struct must be public, non-generic and defined at the crate root. In these examples the two inputs are `cart.stock.ready` and `cart.duplicate`. Kani reconstructs the original cart from the same symbolic values it passes to the scalar function. By default, Tenkei checks the return value.
+Use `--function cart_owned`, `cart_shared` or `cart_update` to check a public function taking a `Cart`, `&Cart` or `&mut Cart`. Tenkei flattens public named fields in declaration order, descending into nested structs. Each struct and the modules on its defining path must be public. Use non-generic structs with public named fields. In these examples the two inputs are `cart.stock.ready` and `cart.duplicate`. Kani reconstructs the original cart from the same symbolic values it passes to the scalar function. By default, Tenkei checks the return value.
 
 | Public argument | Inputs to the Lean specification, in order |
 | --- | --- |
@@ -285,6 +285,21 @@ done
 The first number selects a zero-based Rust argument before flattening. The path must end at a public Boolean or supported integer field of a struct passed by mutable reference. In TypeScript, set `inlineScalar: true` and `changed: "0.stock.ready"`. The report echoes the path in `changed`.
 
 Kani compares the field before and after the call. Anneal proves that the reconstructed change predicate matches your specification. Here each flag must change exactly when stock was ready and the order was new. Run without `--changed` to check the return value separately.
+
+#### Check a rule across modules
+
+The [warehouse example](examples/reservation/checkout/src/warehouse.rs) defines its own `Stock`, `Cart` and `Book` alongside the namesakes at the crate root. The order module imports `Stock` as `Allocation`. A sibling module implements the methods on `Cart` using the alias `Order`.
+
+```sh
+target/debug/tenkei prove-expanded \
+  --manifest-path examples/reservation/checkout/Cargo.toml \
+  --proof-dir examples/anneal --function warehouse::orders::claim \
+  --inline-scalar --changed 0.allocation.available
+```
+
+Kani builds `original::warehouse::orders::Cart` with `original::warehouse::Stock`. Check these paths in `equivalence.harness`. Anneal proves that the availability flag changes exactly when stock was available and the order was new. To check the decision through a trait object, use `--function warehouse::orders::preview` and omit `--changed`.
+
+Tenkei resolves module paths including `crate`, `self`, `super` and direct named imports with aliases. Prefer explicit imports. Glob imports and chains of re-exports are outside the resolver’s scope.
 
 #### Check both sides of a transfer
 
