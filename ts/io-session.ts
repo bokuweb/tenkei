@@ -22,6 +22,7 @@ export type IOContext = {
 
 export type Session = IOContext & {
   sync<T>(name: string, input: unknown, live: () => T, hash: (text: string) => string, codec?: IOCodec<T>): T;
+  onSync<T>(name: string, input: unknown, hash: (text: string) => string, receive: (value: T) => void, codec?: IOCodec<T>): () => void;
   unsupported(name: string): never;
 };
 
@@ -250,6 +251,21 @@ async function scope<T>(
     return entry;
   }
 
+  const listeners = new Map<string, () => void>();
+
+  let scheduled = false;
+
+  function dispatch() {
+    if (!("replay" in mode) || closed || failure) return;
+    while (listeners.size) {
+      const next = mode.replay[started];
+      if (next?.finish !== finished) return;
+      const receive = listeners.get(next.key);
+      if (!receive) return;
+      receive();
+    }
+  }
+
   function consume<R>(entry: Entry, codec?: IOCodec<R>): Result<R> {
     const data = unpack(JSON.parse(entry.data));
     const result: Result<R> = entry.outcome === "throw"
@@ -257,6 +273,17 @@ async function scope<T>(
       : { outcome: "return", value: codec ? codec.decode(data) : data as R };
     finished++;
     waiting.get(finished)?.release();
+    if (!scheduled && listeners.size && "replay" in mode && listeners.has(mode.replay[started]?.key)) {
+      scheduled = true;
+      queueMicrotask(() => {
+        scheduled = false;
+        try {
+          dispatch();
+        } catch (error) {
+          fail(error instanceof IOReplayError ? error : new IOReplayError("invalid", "Invalid replay callback"));
+        }
+      });
+    }
     return result;
   }
 
@@ -274,6 +301,7 @@ async function scope<T>(
         save(mode.record, index, key, result, codec);
       } else {
         const entry = lookup(mode.replay, index, key);
+        if (finished < entry.finish) dispatch();
         if (finished !== entry.finish) throw new IOReplayError("drift", `Synchronous I/O order changed at index ${index}`);
         result = consume(entry, codec);
       }
@@ -298,6 +326,7 @@ async function scope<T>(
         save(mode.record, index, key, result, codec);
       } else {
         const entry = lookup(mode.replay, index, await identify());
+        if (finished < entry.finish) dispatch();
         if (finished !== entry.finish) {
           await new Promise<void>((resolve, reject) => {
             const timer = setTimeout(() => reject(new IOReplayError("pending", `Missing I/O completion ${finished}`)), 5000);
@@ -468,6 +497,11 @@ async function scope<T>(
     Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: intercept });
     const session: Session = {
       sync,
+      onSync(name, input, hash, receive, codec) {
+        const key = hash(encode(["sync", name, input]));
+        if ("replay" in mode) listeners.set(key, () => receive(sync(name, input, invalid, hash, codec)));
+        return () => listeners.delete(key);
+      },
       unsupported(name) {
         throw fail(new IOReplayError("invalid", `Unsupported I/O operation: ${name}`));
       },

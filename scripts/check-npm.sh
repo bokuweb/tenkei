@@ -77,6 +77,8 @@ assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
 mkdirSync("inventory");
+mkdirSync("inventory/archived");
+writeFileSync("inventory/archived/old.txt", "sold");
 writeFileSync("inventory/unit.txt", "available");
 writeFileSync("directory.js", `
 import { glob, opendir } from "node:fs/promises";
@@ -84,7 +86,7 @@ let remaining;
 export default async command => {
   if (command === "start") {
     const available = new Set();
-    for await (const name of glob("*.txt", { cwd: "inventory" })) available.add(name);
+    for await (const name of glob("**/*.txt", { cwd: "inventory", exclude: name => name === "archived" })) available.add(name);
     remaining = 0;
     for await (const entry of await opendir("inventory")) {
       if (entry.isFile() && available.has(entry.name)) remaining++;
@@ -100,11 +102,16 @@ assert.equal(scan.status, 0, scan.stderr);
 rmSync("inventory", { recursive: true });
 const replayScan = cli("offline", "scan.json", "directory.js");
 assert.equal(replayScan.status, 0, replayScan.stderr);
-writeFileSync("directory.js", readFileSync("directory.js", "utf8").replace("*.txt", "*.csv"));
+const directory = readFileSync("directory.js", "utf8");
+writeFileSync("directory.js", directory.replace("archived", "active"));
+const changedFilter = cli("offline", "scan.json", "directory.js");
+assert.equal(changedFilter.status, 2);
+assert.match(changedFilter.stderr, /I\/O input changed/);
+writeFileSync("directory.js", directory.replace("*.txt", "*.csv"));
 const drift = cli("offline", "scan.json", "directory.js");
 assert.equal(drift.status, 2);
 assert.match(drift.stderr, /I\/O input changed/);
-console.log("Replayed a deleted inventory directory and detected a changed glob.");
+console.log("Replayed a deleted inventory directory and detected changes to both the glob and its predicate.");
 writeFileSync("automatic.cjs", `
 const { readFileSync } = require("node:fs");
 const { appendFile } = require("node:fs/promises");

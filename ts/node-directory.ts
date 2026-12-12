@@ -92,13 +92,47 @@ export class Directories {
     }, fs.Dir.prototype);
   }
 
-  async *glob(args: unknown[], withTypes: boolean) {
+  filter(args: unknown[], predicate: (item: string | fs.Dirent) => boolean) {
+    const { io, codec } = this;
+    const id = this.next++;
+    const options = args[1] as fs.GlobOptions;
+    const input = [args[0], { ...options, exclude: { predicate: id } }];
+    const candidateCodec: IOCodec<string | fs.Dirent> = {
+      encode: value => typeof value === "string" ? value : codec.encode(value),
+      decode: data => typeof data === "string" ? data : codec.decode(data)!,
+    };
+    function decide(candidate: string | fs.Dirent, replay: boolean) {
+      let decision;
+      try {
+        decision = predicate(candidate);
+      } catch (error) {
+        io.sync("glob.throw", [id, error], () => {}, digest);
+        if (!replay) throw error;
+        return false;
+      }
+      if (typeof decision !== "boolean") {
+        void Promise.resolve(decision).catch(() => {});
+        return io.unsupported("non-boolean glob exclude result");
+      }
+      io.sync("glob.decision", [id, decision], () => {}, digest);
+      return decision;
+    }
+    function exclude(item: string | fs.Dirent) {
+      return decide(io.sync("glob.candidate", id, () => item, digest, candidateCodec), false);
+    }
+    args[1] = { ...options, exclude };
+    const stop = io.onSync("glob.candidate", id, digest, item => decide(item, true), candidateCodec);
+    return { input, stop };
+  }
+
+  async *glob(args: unknown[], withTypes: boolean, predicate?: (item: string | fs.Dirent) => boolean) {
+    const filter = predicate && this.filter(args, predicate);
     const id = this.next++;
     let live: AsyncIterator<string | fs.Dirent> | undefined;
     let done = false;
     try {
       for (;;) {
-        const value = await this.io.call("fs.promises.glob.next", [id, args], () => this.outside(async () => {
+        const value = await this.io.call("fs.promises.glob.next", [id, filter?.input ?? args], () => this.outside(async () => {
           live ??= Reflect.apply(fs.promises.glob, fs.promises, args);
           const item = await live!.next();
           return item.done ? null : item.value;
@@ -110,6 +144,7 @@ export class Directories {
         yield value;
       }
     } finally {
+      filter?.stop();
       if (!done) {
         await this.io.call("fs.promises.glob.return", id, () => this.outside(async () => {
           await live?.return?.();

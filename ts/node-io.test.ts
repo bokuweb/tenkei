@@ -149,7 +149,84 @@ test("glob replay matches callback Dirents, patterns, exclusions and async itera
   assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), native);
   await assert.rejects(replayNodeIO(tape, () => driver("*.js")), { kind: "drift" });
   await assert.rejects(replayNodeIO(tape, () => driver(undefined, false)), { kind: "drift" });
-  await assert.rejects(recordNodeIO(() => fs.globSync("*", { exclude: () => true })), { kind: "invalid" });
+});
+
+test("glob replays native candidates, nested reads and predicate decisions after deletion", async t => {
+  const cwd = fixture(t);
+  for (const name of ["keep", "hidden"]) {
+    fs.mkdirSync(join(cwd, name));
+    writeFileSync(join(cwd, name, "item.txt"), "");
+  }
+  const rule = join(cwd, "rule");
+  writeFileSync(rule, "hidden");
+  const driver = async (change = "") => {
+    const seen: [string, ...unknown[]][] = [];
+    function exclude(api: string, item: string | fs.Dirent) {
+      const name = typeof item === "string" ? item : item.name;
+      if (typeof item !== "string") {
+        assert.ok(item instanceof fs.Dirent);
+        seen.push([api, item.parentPath, item.isDirectory()]);
+      }
+      seen.push([api, name]);
+      return (name === readFileSync(rule, "utf8")) !== (api === change);
+    }
+    const sync = fs.globSync("**/*", { cwd, exclude: item => exclude("sync", item) });
+    const list = await new Promise<fs.Dirent[]>((resolve, reject) =>
+      fs.glob("**/*", { cwd, withFileTypes: true, exclude: item => exclude("callback", item) },
+        (error, items) => error ? reject(error) : resolve(items)));
+    const partial = [];
+    for await (const item of fs.promises.glob("**/*", { cwd, exclude: item => exclude("iterator", item) })) {
+      partial.push(item);
+      if (seen.some(([api]) => api === "iterator")) break;
+    }
+    return { seen, sync, list: list.map(item => item.name), partial };
+  };
+  const native = await driver();
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, native);
+  await rm(cwd, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), native);
+  for (const api of ["sync", "callback", "iterator"]) {
+    await assert.rejects(replayNodeIO(tape, () => driver(api)), { kind: "drift" });
+  }
+});
+
+test("overlapping glob callbacks keep their own candidates and completion order", async t => {
+  const cwd = fixture(t);
+  for (const name of ["one", "two"]) fs.mkdirSync(join(cwd, name));
+  const driver = async () => {
+    const calls: string[] = [];
+    const scan = (skip: string) => new Promise<string[]>((resolve, reject) => {
+      fs.glob("**/*", { cwd, exclude(item) {
+        calls.push(skip + "/" + item);
+        return item === skip;
+      } }, (error, items) => error ? reject(error) : resolve(items));
+    });
+    const results = await Promise.all([scan("one"), readdir(cwd), scan("two")]);
+    return { calls, results };
+  };
+  const { value, tape } = await recordNodeIO(driver);
+  assert.ok(value.calls.length >= 4);
+  await rm(cwd, { recursive: true });
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+});
+
+test("glob checks caught predicate errors and rejects non-boolean results", async t => {
+  const cwd = fixture(t);
+  fs.mkdirSync(join(cwd, "dir"));
+  const driver = (message: string) => {
+    try {
+      fs.globSync("**/*", { cwd, exclude() { throw new Error(message); } });
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  const { tape } = await recordNodeIO(() => driver("bad rule"));
+  assert.equal(await replayNodeIO(tape, () => driver("bad rule")), "bad rule");
+  await assert.rejects(replayNodeIO(tape, () => driver("changed")), { kind: "drift" });
+  await assert.rejects(recordNodeIO(() => fs.globSync("**/*", {
+    cwd, exclude: () => Promise.resolve(true) as unknown as boolean,
+  })), { kind: "invalid" });
 });
 
 test("replay skips writes and child launches, including nonzero exits", async t => {

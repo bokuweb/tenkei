@@ -258,10 +258,13 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
       }
       const live = () => active.exit(invoke);
       if (key === "opendir" || key === "opendirSync") return directories.open(name, args, style);
+      let filter;
       if (key === "glob" || key === "globSync") {
         const options = args[1] as fs.GlobOptions | undefined;
-        if (typeof options?.exclude === "function") return session.unsupported("glob exclude callback");
-        if (style === "promise") return directories.glob(args, Boolean(options?.withFileTypes));
+        const predicate = typeof options?.exclude === "function"
+          ? AsyncLocalStorage.bind(options.exclude as (item: string | fs.Dirent) => boolean) : undefined;
+        if (style === "promise") return directories.glob(args, Boolean(options?.withFileTypes), predicate);
+        if (predicate) filter = directories.filter(args, predicate);
       }
       if (name === "fs.promises.open") return openFile(session, args, () => live() as Promise<FileHandle>, context.handles);
       if (owner === childProcess && !key.endsWith("Sync")) {
@@ -285,15 +288,22 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         return;
       }
       const codec = fileCodec(key.replace(/Sync$/, ""), args);
-      if (style === "sync") return session.sync(name, args, live, digest, codec);
+      if (style === "sync") {
+        try {
+          return session.sync(name, filter?.input ?? args, live, digest, codec);
+        } finally {
+          filter?.stop();
+        }
+      }
       if (style === "promise") return session.call(name, args, live, codec);
       const callback = args.pop();
       if (typeof callback !== "function") throw new TypeError("Expected file callback");
       const exists = key === "exists";
-      const promise = session.call(name, args, () => new Promise((resolve, reject) => {
+      const promise = session.call(name, filter?.input ?? args, () => new Promise((resolve, reject) => {
         args.push(exists ? resolve : (error: unknown, value: unknown) => error ? reject(error) : resolve(value));
         live();
       }), codec);
+      if (filter) promise.then(filter.stop, filter.stop);
       promise.then(
         value => exists ? callback(value) : callback(null, value),
         error => callback(error),
