@@ -22,6 +22,7 @@ jobs:
       - run: cargo anneal setup
       - run: ./scripts/check-anneal-crate.sh
       - run: ./scripts/check-anneal-memory.sh
+      - run: ./scripts/check-anneal-generic.sh
   kani:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
