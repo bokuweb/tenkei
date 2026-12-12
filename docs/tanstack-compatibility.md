@@ -68,4 +68,6 @@ Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿
 
 互換経路の公開 API と CLI オプションは、[上流の API リファレンス](https://tanstack.com/oracles/latest/docs/reference/writing-an-oracle) と [Gap check and replay](https://tanstack.com/oracles/latest/docs/reference/gap-check-and-replay) を参照してください。検証範囲は上記の Todo の法則と互換性テストの入力に限られます。
 
+[マクロで生成する予約判定](../examples/anneal/diagnostics.rs) は `node scripts/check-anneal-diagnostics.mjs` で検証する。エラー表示などの実装が証明対象から到達不能だと Anneal が確認できる場合に限り、`--exclude-trait` で `core::fmt::Debug`、`core::fmt::Display`、`core::error::Error` を個別に除外できる。TypeScript では `excludeTrait` に名前または配列を渡す。関数選択や `wholeCrate: true` との併用はできない。結果が `crate_verified` でも除外した実装は未証明なので、`scope.excluded_traits` と `excluded_items` を確認する。
+
 [予約判定](../examples/anneal) は Anneal で crate 全体を検証する。[在庫管理](../examples/kani/inventory.rs) は Kani で注文履歴と各遷移を検査する。両者は別の検証で、Kani の成功は Anneal の証明範囲を広げない。記録済みの履歴は [quintChecks](../examples/oracles/recording.test.ts) に渡せる。

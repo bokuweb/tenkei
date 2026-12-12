@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tenkei::process::{Completion, run};
 
-pub const USAGE: &str = "tenkei prove <request.json> [--crate]\ntenkei prove --manifest-path Cargo.toml --proof-dir DIR [--no-default-features] [--features NAMES] [--crate | --select FUNCTION | --instantiate JSON]";
+pub const USAGE: &str = "tenkei prove <request.json> [--crate]\ntenkei prove --manifest-path Cargo.toml --proof-dir DIR [--no-default-features] [--features NAMES] [--crate | --exclude-trait TRAIT | --select FUNCTION | --instantiate JSON]";
 
 fn execute(command: &mut Command) -> Result<Option<i32>, Box<dyn Error>> {
     match run(command, Some(Duration::from_secs(600)))? {
@@ -54,7 +54,7 @@ impl Selection {
 pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     let mut verify = Command::new("cargo");
     verify.args(["anneal", "verify"]);
-    let options = match args {
+    let (options, args_from_manifest) = match args {
         [manifest, file, proof, dir, options @ ..]
             if manifest == "--manifest-path" && proof == "--proof-dir" =>
         {
@@ -63,15 +63,16 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
                 .arg(fs::canonicalize(file)?)
                 .arg(proof)
                 .arg(fs::canonicalize(dir)?);
-            options
+            (options, true)
         }
         [file, rest @ ..] if rest.is_empty() || rest == ["--crate"] => {
             verify.arg("--request").arg(fs::canonicalize(file)?);
-            rest
+            (rest, false)
         }
         _ => return Err(USAGE.into()),
     };
     let mut whole = false;
+    let mut excluded = Vec::new();
     let mut selected = Selection::default();
     let mut features = crate::proof_features::Features::default();
     let mut args = options.iter();
@@ -88,6 +89,16 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
             return Err(USAGE.into());
         }
         match flag.as_str() {
+            "--exclude-trait" => {
+                if !matches!(
+                    arg.as_str(),
+                    "core::fmt::Debug" | "core::fmt::Display" | "core::error::Error"
+                ) || excluded.contains(arg)
+                {
+                    return Err(USAGE.into());
+                }
+                excluded.push(arg.clone());
+            }
             "--select" => selected.roots.push(arg.clone()),
             "--instantiate" => {
                 let instance: Instance = serde_json::from_str(arg)?;
@@ -104,7 +115,7 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
         verify.arg(flag).arg(arg);
     }
     let has_selection = !selected.roots.is_empty() || !selected.instantiations.is_empty();
-    if whole && has_selection {
+    if (whole && has_selection) || (!excluded.is_empty() && (whole || has_selection)) {
         return Err(USAGE.into());
     }
     features.apply(&mut verify);
@@ -145,6 +156,20 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     }
     if has_selection && !selected.matches(&receipt) {
         return Err("Anneal verified a different selection".into());
+    }
+    if args_from_manifest && !has_selection {
+        let mut actual = match receipt["scope"].get("excluded_traits") {
+            Some(traits) => Vec::<String>::deserialize(traits)?,
+            None => Vec::new(),
+        };
+        actual.sort();
+        excluded.sort();
+        if receipt["status"] != "crate_verified"
+            || receipt["scope"]["kind"] != "crate"
+            || actual != excluded
+        {
+            return Err("Anneal verified a different crate scope".into());
+        }
     }
     let mut inspect = Command::new("cargo");
     inspect.args([

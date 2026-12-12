@@ -27,6 +27,7 @@ jobs:
         with:
           node-version: 24
       - run: ./scripts/check-anneal-features.sh
+      - run: node scripts/check-anneal-diagnostics.mjs
   kani:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

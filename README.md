@@ -142,6 +142,16 @@ tenkei prove --manifest-path Cargo.toml --proof-dir proof \
 
 In TypeScript, set `proof.request.instantiate` to `{ path: "can_reserve", args: ["true"] }`. Repeat `--select` and `--instantiate` or pass arrays in TypeScript to request several roots. Tenkei checks the exact selection in the receipt. The proof covers only those instances.
 
+When a crate also implements diagnostic traits, you can ask Anneal to exclude their local implementations. Anneal must establish that the verified code cannot reach those implementations. The [example](examples/anneal/diagnostics.rs) uses `macro_rules!` to generate the reservation rule and derives `Debug` for the error type.
+
+```sh
+tenkei prove --manifest-path Cargo.toml --proof-dir proof \
+  --exclude-trait core::fmt::Debug --exclude-trait core::fmt::Display \
+  --exclude-trait core::error::Error
+```
+
+These are the only supported exclusions. In TypeScript, set `excludeTrait` to one trait name or an array. You cannot combine exclusions with `--crate`, `wholeCrate: true`, or a function selection. **A receipt can say `crate_verified` even with exclusions.** Check `scope.excluded_traits` and `excluded_items` for the unverified code. Run [the regression check](scripts/check-anneal-diagnostics.mjs) with Node.js 24 on Linux to verify the rule and see Anneal reject the macro invocation that allows duplicates.
+
 If a Cargo package puts its external adapters behind optional features, you can prove the core with those adapters disabled. The [feature example](scripts/check-anneal-features.sh) builds the default package, proves the offline configuration and checks that removing the duplicate guard breaks the proof.
 
 ```sh
