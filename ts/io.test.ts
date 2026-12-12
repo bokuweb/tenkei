@@ -360,3 +360,51 @@ test("leaving a fetch body unread or cancelling with an unsupported value closes
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+for (const node of [false, true]) {
+  test(`${node ? "Node" : "portable"} fetch can read a reply before finishing an upload`, async () => {
+    const bytes: number[] = [];
+    const server = createServer((req, res) => {
+      req.once("data", () => res.write("ready"));
+      req.on("data", chunk => bytes.push(...chunk));
+      req.on("end", () => res.end("done"));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const url = `http://127.0.0.1:${address.port}`;
+    async function exchange(last = 255) {
+      let output!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({ start(controller) {
+        output = controller;
+        controller.enqueue(Uint8Array.of(0));
+      } });
+      const timer = setTimeout(() => output.error(new Error("No early response")), 3000);
+      try {
+        const init = { method: "POST", body, duplex: "half" };
+        const response = await (node ? fetch(new Request(url, init)) : fetch(url, init));
+        const reader = response.body!.getReader();
+        const first = await reader.read();
+        output.enqueue(Uint8Array.of(last));
+        output.close();
+        const rest = await reader.read();
+        assert.ok((await reader.read()).done);
+        return [first, rest].map(chunk => new TextDecoder().decode(chunk.value));
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const recorded = await (node ? recordNodeIO(() => exchange()) : recordIO(() => exchange())).finally(() => {
+      server.closeAllConnections();
+      return new Promise<void>(resolve => server.close(() => resolve()));
+    });
+    assert.deepEqual(bytes, [0, 255]);
+    assert.deepEqual(recorded.value, ["ready", "done"]);
+    const tape = JSON.parse(JSON.stringify(recorded.tape));
+    const replay = (last: number) => node
+      ? replayNodeIO(tape, () => exchange(last))
+      : replayIO(tape, () => exchange(last));
+    assert.deepEqual(await replay(255), recorded.value);
+    await assert.rejects(replay(254), failure("drift"));
+  });
+}

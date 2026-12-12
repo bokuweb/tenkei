@@ -264,6 +264,8 @@ Use [a recording in Vitest](examples/oracles/recording.test.ts) or import `recor
 
 You can read a `fetch` response while the server is still sending it. The [stock example](examples/browser/websocket.html) reads the first event, sends a reservation over WebSocket and reads the next event from the same HTTP response. Replay checks the order of the reads and sends, including cancellations, and reproduces body errors. Read the body or cancel it inside the driver. For an open-ended feed, stop after a finite number of events. Tapes keep the bytes you read in memory.
 
+In Node, a streaming POST can read a reply before closing the upload. The [duplex tests](ts/io.test.ts) send a byte, wait for the server to reply and then send the last byte. Replay checks the upload one chunk at a time and rejects changes when the driver finishes. Close the upload inside the driver.
+
 Create WebSocket clients inside the driver and wait for them to close. Replay checks the URL, requested protocols, outgoing text or bytes and local close arguments. It delivers recorded events without opening a connection. The [browser example](examples/browser/websocket.html) and [offline tests](ts/io-websocket.test.ts) cover text, binary messages, connection failures and concurrent clients. Received data and remote close reasons are stored in the tape. Use test data. The adapter does not reproduce network timing, exact backpressure or custom WebSocket libraries.
 
 For Node.js drivers, replace `capture` with `capture-node`. The same `offline` command detects the format and runs the current driver code. The [Node adapter](ts/node-io.ts) records these operations.

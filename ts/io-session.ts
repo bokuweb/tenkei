@@ -3,6 +3,7 @@ import { withWebSockets } from "./io-websocket.ts";
 
 type Entry = {
   key: string;
+  upload?: string;
   finish: number;
   outcome: "return" | "throw";
   data: string;
@@ -125,7 +126,8 @@ function parse(tape: unknown): Entry[] {
   const seen = new Set<number>();
   return Array.from(tape.calls, entry => {
     if (!entry || typeof entry !== "object") invalid();
-    const { key, finish, outcome, data } = entry;
+    const { key, upload, finish, outcome, data } = entry;
+    if (upload !== undefined && (typeof upload !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(upload))) invalid();
     if (typeof key !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(key) ||
         !Number.isInteger(finish) || finish < 0 || finish >= size || seen.has(finish) ||
         (outcome !== "return" && outcome !== "throw") || typeof data !== "string") invalid();
@@ -135,7 +137,7 @@ function parse(tape: unknown): Entry[] {
     } catch {
       invalid();
     }
-    return { key, finish, outcome, data };
+    return { key, upload, finish, outcome, data };
   });
 }
 
@@ -244,6 +246,7 @@ async function scope<T>(
     const entry = entries[index];
     if (!entry) throw new IOReplayError("exhausted", `No recorded I/O call at index ${index}`);
     if (entry.key !== key) throw new IOReplayError("drift", `I/O input changed at index ${index}`);
+    if (entry.upload !== undefined && !uploads.has(index)) invalid();
     return entry;
   }
 
@@ -381,6 +384,47 @@ async function scope<T>(
     });
   }
 
+  const uploads = new Map<number, Promise<string | IOReplayError>>();
+  async function uploadDigest(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
+    const reader = body.getReader();
+    const stop = () => { void reader.cancel().catch(() => {}); };
+    streams.add(stop);
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    try {
+      let digest = "";
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) return fingerprint([digest, signal.aborted]);
+        if (!(chunk.value instanceof Uint8Array)) invalid();
+        digest = await fingerprint([digest, new Uint8Array(chunk.value)]);
+      }
+    } finally {
+      streams.delete(stop);
+      signal.removeEventListener("abort", stop);
+      reader.releaseLock();
+    }
+  }
+
+  async function checkUploads() {
+    const checks = Array.from(uploads, async ([id, hash]) => {
+      const digest = await hash;
+      if (digest instanceof IOReplayError) throw digest;
+      if ("record" in mode) mode.record[id].upload = digest;
+      else if (mode.replay[id].upload !== digest) {
+        throw new IOReplayError("drift", `Upload changed at index ${id}`);
+      }
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([Promise.all(checks), new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new IOReplayError("pending", "The driver left an upload open")), 5000);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   const intercept: typeof fetch = (input, init) => {
     let request: Request;
     let url: string;
@@ -394,6 +438,15 @@ async function scope<T>(
         request.referrerPolicy, request.keepalive, request.signal.aborted];
       if (!request.body) return fingerprint([...fields, null]);
       const upload = "record" in mode ? request.clone() : request;
+      const streaming = "record" in mode
+        ? init?.body instanceof ReadableStream || (input instanceof Request && init?.body == null)
+        : mode.replay[id]?.upload !== undefined;
+      if (streaming) {
+        const hash = uploadDigest(upload.body!, request.signal)
+          .catch(() => fail(new IOReplayError("invalid", `Cannot read upload at index ${id}`)));
+        uploads.set(id, hash);
+        return fingerprint([...fields, "stream"]);
+      }
       return upload.arrayBuffer().then(body => fingerprint([...fields, body]));
     }, async () => {
       const response = await liveFetch.call(globalThis, request);
@@ -428,6 +481,7 @@ async function scope<T>(
       await value.clone().arrayBuffer();
     }
     if (aborts.size) await Promise.allSettled(aborts);
+    if (uploads.size && !failure && started === finished) await checkUploads();
     if (failure) throw failure;
     if (started !== finished) throw new IOReplayError("pending", "The driver left I/O pending");
     if ("replay" in mode && started !== mode.replay.length) {
