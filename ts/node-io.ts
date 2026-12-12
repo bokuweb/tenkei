@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import childProcess from "node:child_process";
 import dgram from "node:dgram";
 import dns from "node:dns";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import https from "node:https";
@@ -149,15 +150,17 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
     closing = io.call("file.close", fd, cleanup).then(() => { handles.delete(cleanup); });
     for (const stream of streams) stream.destroy();
     streams.clear();
+    file.emit("close");
     return closing;
   }
-  const file: FileHandle = new Proxy({ close, [Symbol.asyncDispose]: close }, {
+  const target = Object.assign(new EventEmitter(), { close, [Symbol.asyncDispose]: close });
+  const file = new Proxy(target, {
     get(target, key) {
       if (key === "then") return undefined;
       if (key === "fd") return closing ? -1 : fd;
       if (key === "createReadStream" || key === "createWriteStream") return (options?: object) =>
         fs[key]("", { ...options, fd: file });
-      if (Object.hasOwn(target, key)) return Reflect.get(target, key);
+      if (Reflect.has(target, key)) return Reflect.get(target, key);
       if (key === "readv" || key === "writev") return (...args: unknown[]) =>
         fileVector(io, key, fd, args, () => Reflect.apply(handle![key], handle, args));
       if (key === "read") return async (...args: unknown[]) => {
@@ -180,7 +183,7 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
       return (...params: unknown[]) => io.call("file." + key, [fd, ...params],
         () => active.exit(() => Reflect.apply(Reflect.get(handle!, key), handle, params)), fileCodec(key, params));
     },
-  }) as unknown as FileHandle;
+  }) as unknown as FileHandle & EventEmitter;
   fileStreams.set(file, { session: io, streams });
   return file;
 }

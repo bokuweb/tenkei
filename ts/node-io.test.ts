@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import fs, { readFileSync, statSync, writeFileSync } from "node:fs";
 import { appendFile, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -298,6 +298,9 @@ test("FileHandle streams replay partial reads and flushed writes after the direc
     for await (const chunk of input.createReadStream({ start, end: 5, highWaterMark: 2 })) chunks.push(chunk);
     assert.equal(input.fd, -1);
     const output = await fs.promises.open(destination, "wx");
+    assert.ok(output instanceof EventEmitter);
+    let closes = 0;
+    output.on("close", () => closes++);
     const stream = output.createWriteStream({ flush: true });
     const closed = once(stream, "close");
     stream.cork();
@@ -305,6 +308,7 @@ test("FileHandle streams replay partial reads and flushed writes after the direc
     stream.end(Buffer.of(byte));
     await closed;
     assert.equal(output.fd, -1);
+    assert.equal(closes, 1);
     return chunks.map(chunk => [...chunk]);
   };
   const { tape, value } = await recordNodeIO(() => driver());
@@ -315,6 +319,35 @@ test("FileHandle streams replay partial reads and flushed writes after the direc
   await assert.rejects(replayNodeIO(tape, () => driver(8)), { kind: "drift" });
   await assert.rejects(replayNodeIO(tape, () => driver(7, 0)), { kind: "drift" });
   assert.equal(fs.existsSync(dir), false);
+});
+
+test("FileHandle close listeners see the same descriptor and order in native, record and replay", async t => {
+  const file = join(fixture(t), "data");
+  writeFileSync(file, "abcdef");
+  const driver = async () => {
+    const handle = await fs.promises.open(file);
+    const events: string[] = [];
+    assert.ok(handle instanceof EventEmitter);
+    const removed = () => events.push("removed");
+    handle.on("close", removed).off("close", removed);
+    const closed = once(handle, "close");
+    handle.on("close", function (this: typeof handle) {
+      assert.equal(this, handle);
+      events.push("close " + this.fd);
+    });
+    const pending = handle.close();
+    events.push("called");
+    await pending;
+    await closed;
+    await handle.close();
+    return events;
+  };
+  const native = await driver();
+  assert.deepEqual(native, ["close -1", "called"]);
+  const { value, tape } = await recordNodeIO(driver);
+  assert.deepEqual(value, native);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, driver), native);
 });
 
 test("closing a FileHandle releases shared streams with autoClose disabled", async t => {
