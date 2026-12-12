@@ -13,6 +13,44 @@ enum Field {
 }
 
 impl Record {
+    pub(super) fn input(
+        ty: &str,
+        libraries: &Libraries,
+        inputs: &mut super::Inputs,
+        depth: usize,
+    ) -> Option<(Self, String)> {
+        if depth >= 24 {
+            return None;
+        }
+        let declared = libraries.public_fields(ty)?;
+        let mut fields = Vec::new();
+        let mut values = Vec::new();
+        for field in &declared.named {
+            let name = field.ident.as_ref()?;
+            let syn::Type::Path(path) = &field.ty else {
+                return None;
+            };
+            let kind = path.path.get_ident()?.to_string();
+            let (value, expr) = if scalar_type(&kind) {
+                let arg = inputs.scalar(&kind);
+                (Field::Scalar(arg.clone()), arg)
+            } else {
+                let (record, expr) = Self::input(&kind, libraries, inputs, depth + 1)?;
+                (Field::Nested(record), expr)
+            };
+            fields.push((kind, value));
+            values.push(format!("{name}: {expr}"));
+        }
+        let expr = format!("original::{ty} {{ {} }}", values.join(", "));
+        Some((
+            Self {
+                ty: ty.into(),
+                fields,
+            },
+            expr,
+        ))
+    }
+
     pub(super) fn new(input: &str, locals: &Locals, libraries: &Libraries) -> Option<Self> {
         let Some((ty, values)) = input.strip_suffix(" }").and_then(|s| s.split_once(" { ")) else {
             return matches!(libraries.fields(input)?, syn::Fields::Unit).then(|| Self {
@@ -90,7 +128,7 @@ impl<'a> FieldPath<'a> {
 
     pub fn read(&self, locals: &Locals) -> Option<String> {
         let mut record = match (self.deref, locals.get(self.base)?) {
-            (false, Local::Record(record)) | (true, Local::SelfValue { record, .. }) => record,
+            (false, Local::Record(record)) | (true, Local::BorrowedRecord { record, .. }) => record,
             _ => return None,
         };
         let mut iter = self.fields.iter().peekable();
@@ -113,7 +151,7 @@ impl<'a> FieldPath<'a> {
             (false, Local::Record(record))
             | (
                 true,
-                Local::SelfValue {
+                Local::BorrowedRecord {
                     record,
                     mutable: true,
                 },
@@ -189,7 +227,7 @@ fn select(test: String, yes: String, no: String) -> String {
         return yes;
     }
     if yes == "false" && no == "true" {
-        return format!("!({test})");
+        return super::negate(&test);
     }
     if (yes == "true" || yes == test) && (no == "false" || no == test) {
         return test;

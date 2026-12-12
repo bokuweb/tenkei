@@ -227,9 +227,23 @@ The [checkout examples](examples/reservation/checkout/src/lib.rs) also use trait
 | `via_record` | One helper constructs a stock record and another consumes it by value. |
 | `via_count` | A helper returns a `u8` reservation count. The caller checks for zero. |
 
-Helpers can pass and return supported scalars, named structs, `Option<T>` and `Result<T, E>` with scalar payloads. Tenkei follows each return path into the caller. For `?`, it tracks the compiler’s intermediate `ControlFlow` value and stops if it cannot establish a required `assume` condition on that path. The public proof entry point still takes scalar arguments and returns a Boolean. To check an error path, make its effect visible in that result.
+Helpers can pass and return supported scalars, named structs, `Option<T>` and `Result<T, E>` with scalar payloads. Tenkei follows each return path into the caller. For `?`, it tracks the compiler’s intermediate `ControlFlow` value and stops if it cannot establish a required `assume` condition on that path. The proof entry point must return a Boolean. To check an error path, make its effect visible in that result.
+
+#### Structured inputs
+
+Use `--function cart_owned`, `cart_shared` or `cart_update` to check a public function taking a `Cart`, `&Cart` or `&mut Cart`. Tenkei flattens public named fields in declaration order, descending into nested structs. Each struct must be public, non-generic and defined at the crate root. In these examples the two inputs are `cart.stock.ready` and `cart.duplicate`. Kani reconstructs the original cart from the same symbolic values it passes to the scalar function. The check covers the return value only. It does not assert a postcondition on a borrowed cart.
+
+| Public argument | Inputs to the Lean specification, in order |
+| --- | --- |
+| `Option<T>` as in `stock_option` | Payload, then a Boolean that selects `None` when true. |
+| `Result<T, T>` as in `stock_result` | Shared payload, then a Boolean that selects `Err` when true. |
+| `Result<T, E>` with distinct types as in `stock_code` | Success payload, error selector, error payload. |
+
+Use supported scalar types for the payloads. Each optional or result argument doubles the input cases. All cases share the 128-block budget. Inspect `equivalence.harness` to see the exact argument mapping.
 
 The [Kani test](src/expanded.rs) also checks `inventory` with two `u32` fields. The bundled Lean specification takes two Boolean inputs. Supply a matching specification and proof for other signatures.
+
+#### Verification steps
 
 When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the compiler output used for that function. Tenkei rejects ambiguous or unavailable targets.
 

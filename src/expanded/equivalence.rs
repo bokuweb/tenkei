@@ -9,6 +9,7 @@ pub(super) fn check(
     manifest: &Path,
     features: &Features,
     function: &str,
+    inputs: &super::scalar::Inputs,
 ) -> Result<Value, Failure> {
     let metadata = root.join("metadata.json");
     compile(
@@ -62,19 +63,17 @@ original = {{ package = {}, path = {}, default-features = {}, features = {} }}
         ),
     )?;
 
-    let source = fs::read_to_string(root.join("subject/src/lib.rs"))?;
-    let model = syn::parse_str::<syn::ItemFn>(&source)?;
-    let name = model.sig.ident;
-    let mut args = Vec::new();
+    let name = function.rsplit("::").next().unwrap();
     let mut harness = String::from("#[kani::proof]\nfn compare_returns() {\n");
-    for i in 0..model.sig.inputs.len() {
-        let arg = format!("arg{i}");
-        harness.push_str(&format!("    let {arg} = kani::any();\n"));
-        args.push(arg);
+    let mut args = Vec::new();
+    for (i, param) in inputs.parameters.iter().enumerate() {
+        harness.push_str(&format!("    let {param} = kani::any();\n"));
+        args.push(format!("arg{i}"));
     }
+    let original = inputs.original.join(", ");
     let args = args.join(", ");
     harness.push_str(&format!(
-        "    assert!(original::{function}({args}) == subject::{name}({args}));\n}}\n"
+        "    assert!(original::{function}({original}) == subject::{name}({args}));\n}}\n"
     ));
     fs::write(dir.join("src/lib.rs"), &harness)?;
     let verified = crate::kani::check(

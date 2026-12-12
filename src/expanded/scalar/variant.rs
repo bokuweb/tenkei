@@ -8,6 +8,14 @@ pub(super) struct Variant {
 }
 
 impl Variant {
+    pub fn input(ty: &str, name: &str, field: &str, arg: &str, tag: u8) -> Self {
+        Self {
+            ty: ty.into(),
+            tag,
+            payload: Some((name.into(), field.into(), Local::Scalar(arg.into()))),
+        }
+    }
+
     pub fn none(ty: String) -> Self {
         Self {
             ty,

@@ -29,8 +29,7 @@ fn compile(command: &mut Command) -> Result<(), Failure> {
     }
 }
 
-fn extract<'a>(source: &'a str, path: &str) -> Result<&'a str, Failure> {
-    let file = syn::parse_file(source)?;
+fn extract<'a>(source: &'a str, file: &syn::File, path: &str) -> Result<&'a str, Failure> {
     let mut items = &file.items;
     let mut parts = path.split("::").peekable();
     while let Some(part) = parts.next() {
@@ -88,7 +87,7 @@ fn prepare(
     features: &Features,
     function: &str,
     inline: bool,
-) -> Result<Value, Failure> {
+) -> Result<(Value, scalar::Inputs), Failure> {
     let cargo = || {
         let mut command = Command::new("rustup");
         command
@@ -124,20 +123,18 @@ fn prepare(
             .arg(format!("--emit=mir={}", original.display())),
     )?;
     let file = fs::read_to_string(expanded)?;
-    let expanded_source = extract(&file, function)?;
+    let syntax = syn::parse_file(&file)?;
+    let expanded_source = extract(&file, &syntax, function)?;
     let name = function.rsplit("::").next().ok_or(USAGE)?;
     let mir = fs::read_to_string(original)?;
     let expected = body(&mir, function)?;
-    let libraries = if inline && expected.contains(" -> [return: ") {
-        calls::Libraries::collect(cargo(), root, manifest, function, expected)?
-    } else {
-        calls::Libraries::default()
-    };
     let mut callees = std::collections::BTreeMap::new();
-    let source = if inline {
+    let (source, inputs) = if inline {
+        let libraries =
+            calls::Libraries::collect(cargo(), root, manifest, function, expected, syntax.items)?;
         scalar::project(expected, name, &libraries, &mut callees)?
     } else {
-        expanded_source.to_owned()
+        (expanded_source.to_owned(), scalar::Inputs::default())
     };
     let isolated = root.join("isolated.mir");
     let dir = root.join("subject");
@@ -188,7 +185,7 @@ fn prepare(
         report["expanded_source"] = expanded_source.into();
         report["isolated_mir"] = actual.into();
     }
-    Ok(report)
+    Ok((report, inputs))
 }
 
 pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
@@ -216,9 +213,9 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
     }
     let root = tempfile::tempdir()?;
     let original = fs::canonicalize(file)?;
-    let mut report = prepare(root.path(), &original, &features, function, inline)?;
+    let (mut report, inputs) = prepare(root.path(), &original, &features, function, inline)?;
     if inline {
-        let check = equivalence::check(root.path(), &original, &features, function)?;
+        let check = equivalence::check(root.path(), &original, &features, function, &inputs)?;
         let passed = check["status"] == "verified";
         report["equivalence"] = check;
         if !passed {
@@ -282,6 +279,7 @@ mod tests {
         let features = Features::default();
         let proofs = dir.join("proofs");
         fs::create_dir(&proofs)?;
+        let mut bindings = std::collections::BTreeMap::new();
         for function in [
             "accept",
             "reserve_online",
@@ -301,10 +299,16 @@ mod tests {
             "via_result",
             "via_record",
             "via_count",
+            "cart_owned",
+            "cart_shared",
+            "cart_update",
+            "stock_option",
+            "stock_result",
+            "stock_code",
         ] {
             let path = proofs.join(function);
             fs::create_dir(&path)?;
-            let report = prepare(&path, &manifest, &features, function, true)?;
+            let (report, inputs) = prepare(&path, &manifest, &features, function, true)?;
             let calls: Vec<_> = report["callees"]
                 .as_object()
                 .unwrap()
@@ -338,7 +342,17 @@ mod tests {
             };
             assert_eq!(calls, expected);
             eprintln!("{} {}", report["source"], report["callees"]);
-            let check = equivalence::check(&path, &manifest, &features, function)?;
+            let check = equivalence::check(&path, &manifest, &features, function, &inputs)?;
+            let harness = check["harness"].as_str().unwrap();
+            if function.starts_with("cart_") {
+                assert!(harness.contains(
+                    "original::Cart { stock: original::Stock { ready: arg0 }, duplicate: arg1 }"
+                ));
+            }
+            if function == "stock_code" {
+                assert!(harness.contains("if arg1 { Err(arg2) } else { Ok(arg0) }"));
+            }
+            bindings.insert(function, inputs);
             assert_eq!(check["status"], "verified");
         }
         fs::write(
@@ -349,21 +363,31 @@ mod tests {
         fs::write(
             &caller,
             fs::read_to_string(&caller)?
+                .replace(
+                    "cart.stock.ready && !cart.duplicate",
+                    "cart.stock.ready && cart.duplicate",
+                )
+                .replace("stock.unwrap_or(false)", "stock.unwrap_or(true)")
                 .replace("self.stock.ready = false;", "self.stock.ready = true;")
                 .replace("self.total > self.reserved", "self.total >= self.reserved"),
         )?;
-        let stale = equivalence::check(&proofs.join("observe"), &manifest, &features, "observe")?;
-        assert_eq!(stale["status"], "failed");
-        let changed =
-            equivalence::check(&proofs.join("inventory"), &manifest, &features, "inventory")?;
-        assert_eq!(changed["status"], "failed");
-        let changed = equivalence::check(
-            &proofs.join("reserve_online"),
-            &manifest,
-            &features,
+        for name in [
+            "observe",
+            "inventory",
             "reserve_online",
-        )?;
-        assert_eq!(changed["status"], "failed");
+            "cart_owned",
+            "stock_option",
+            "stock_result",
+        ] {
+            let stale = equivalence::check(
+                &proofs.join(name),
+                &manifest,
+                &features,
+                name,
+                &bindings[name],
+            )?;
+            assert_eq!(stale["status"], "failed");
+        }
         Ok(())
     }
 }

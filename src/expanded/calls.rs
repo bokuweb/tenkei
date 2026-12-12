@@ -15,13 +15,35 @@ pub(super) struct Libraries {
 }
 
 impl Libraries {
+    pub fn public_fields(&self, ty: &str) -> Option<&syn::FieldsNamed> {
+        let item = self.structure(ty)?;
+        let syn::Fields::Named(fields) = &item.fields else {
+            return None;
+        };
+        (matches!(item.vis, syn::Visibility::Public(_))
+            && !fields.named.is_empty()
+            && fields
+                .named
+                .iter()
+                .all(|f| matches!(f.vis, syn::Visibility::Public(_))))
+        .then_some(fields)
+    }
+
     pub fn collect(
         mut cargo: Command,
         root: &Path,
         manifest: &Path,
         function: &str,
         original: &str,
+        items: Vec<syn::Item>,
     ) -> Result<Self, Failure> {
+        let mut libraries = Self {
+            items,
+            ..Self::default()
+        };
+        if !original.contains(" -> [return: ") {
+            return Ok(libraries);
+        }
         let messages = root.join("artifacts.jsonl");
         compile(
             cargo
@@ -32,10 +54,6 @@ impl Libraries {
                 .args(["--", "-Ztrim-diagnostic-paths=no", "--emit=mir"])
                 .stdout(fs::File::create(&messages)?),
         )?;
-        let mut libraries = Self {
-            items: syn::parse_file(&fs::read_to_string(root.join("expanded.rs"))?)?.items,
-            ..Self::default()
-        };
         for line in fs::read_to_string(messages)?.lines() {
             let artifact: Value = serde_json::from_str(line)?;
             if artifact["reason"] != "compiler-artifact" {
@@ -86,10 +104,12 @@ impl Libraries {
     }
 
     pub fn fields(&self, ty: &str) -> Option<&syn::Fields> {
+        Some(&self.structure(ty)?.fields)
+    }
+
+    fn structure(&self, ty: &str) -> Option<&syn::ItemStruct> {
         self.items.iter().find_map(|item| match item {
-            syn::Item::Struct(s) if s.ident == ty && s.generics.params.is_empty() => {
-                Some(&s.fields)
-            }
+            syn::Item::Struct(s) if s.ident == ty && s.generics.params.is_empty() => Some(s),
             _ => None,
         })
     }

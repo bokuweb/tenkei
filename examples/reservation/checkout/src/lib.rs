@@ -139,13 +139,13 @@ pub fn recursive(in_stock: bool, duplicate: bool) -> bool {
     visit(2, in_stock, duplicate)
 }
 
-struct Stock {
-    ready: bool,
+pub struct Stock {
+    pub ready: bool,
 }
 
-struct Cart {
-    stock: Stock,
-    duplicate: bool,
+pub struct Cart {
+    pub stock: Stock,
+    pub duplicate: bool,
 }
 
 trait Book {
@@ -285,4 +285,31 @@ fn reservation_count(duplicate: bool) -> u8 {
 
 pub fn via_count(ready: bool, duplicate: bool) -> bool {
     ready && reservation_count(duplicate) == 0
+}
+
+pub fn cart_owned(cart: Cart) -> bool {
+    cart.stock.ready && !cart.duplicate
+}
+
+pub fn cart_shared(cart: &Cart) -> bool {
+    cart.pending()
+}
+
+pub fn cart_update(cart: &mut Cart) -> bool {
+    cart.take()
+}
+
+pub fn stock_option(stock: Option<bool>) -> bool {
+    stock.unwrap_or(false)
+}
+
+pub fn stock_result(stock: Result<bool, bool>) -> bool {
+    stock.unwrap_or(false)
+}
+
+pub fn stock_code(stock: Result<bool, u8>) -> bool {
+    match stock {
+        Ok(ready) => ready,
+        Err(code) => code == 0,
+    }
 }

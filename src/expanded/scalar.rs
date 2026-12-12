@@ -9,7 +9,9 @@ struct Projection<'a> {
     failure: &'static str,
 }
 
+mod inputs;
 mod state;
+pub(super) use inputs::Inputs;
 mod variant;
 use state::{FieldPath, Outcome, Record};
 use variant::{Variant, arguments};
@@ -47,7 +49,7 @@ enum Local {
     Function(String),
     Record(Record),
     Reference(Borrow),
-    SelfValue { record: Record, mutable: bool },
+    BorrowedRecord { record: Record, mutable: bool },
     Object { receiver: Borrow, interface: String },
 }
 
@@ -212,14 +214,20 @@ fn assignment(rhs: &str, locals: &Locals, libraries: &Libraries) -> Option<Local
     (result.len() <= 8192).then_some(Local::Scalar(result))
 }
 
+fn negate(expr: &str) -> String {
+    match expr {
+        "true" => "false".into(),
+        "false" => "true".into(),
+        _ => match expr.strip_prefix("!(").and_then(|s| s.strip_suffix(')')) {
+            Some(inner) => inner.into(),
+            None => format!("!({expr})"),
+        },
+    }
+}
+
 fn value(text: &str, locals: &Locals) -> Option<String> {
     if let Some(arg) = text.strip_prefix("Not(").and_then(|s| s.strip_suffix(')')) {
-        let inner = operand(arg, locals)?;
-        return Some(match inner.as_str() {
-            "true" => "false".into(),
-            "false" => "true".into(),
-            _ => format!("!({inner})"),
-        });
+        return Some(negate(&operand(arg, locals)?));
     }
     if let Some((op, args)) = text.split_once('(') {
         let (lhs, rhs) = args.strip_suffix(')')?.split_once(", ")?;
@@ -276,8 +284,8 @@ fn value(text: &str, locals: &Locals) -> Option<String> {
         return Some(match (symbol, left.as_str(), right.as_str()) {
             ("!=", _, "false") | ("==", _, "true") => left,
             ("!=", "false", _) | ("==", "true", _) => right,
-            ("!=", _, "true") | ("==", _, "false") => format!("!({left})"),
-            ("!=", "true", _) | ("==", "false", _) => format!("!({right})"),
+            ("!=", _, "true") | ("==", _, "false") => negate(&left),
+            ("!=", "true", _) | ("==", "false", _) => negate(&right),
             _ => format!("({left}) {symbol} ({right})"),
         });
     }
@@ -332,10 +340,10 @@ impl Projection<'_> {
         if *end == "return;" {
             let value = locals.remove("_0")?;
             let state = match locals.remove("_1") {
-                Some(Local::SelfValue {
+                Some(Local::BorrowedRecord {
                     record,
                     mutable: true,
-                }) => Some(record),
+                }) if self.depth > 0 => Some(record),
                 _ => None,
             };
             return Some(Outcome::Return(value, state));
@@ -441,13 +449,30 @@ impl Projection<'_> {
         Some(Outcome::branch(test, yes, no))
     }
 
+    fn cases<'a>(
+        &mut self,
+        current: &str,
+        blocks: &Blocks<'a>,
+        mut locals: Locals<'a>,
+        choices: &[inputs::Choice<'a>],
+    ) -> Option<Outcome> {
+        let Some((choice, rest)) = choices.split_first() else {
+            return self.expression(current, blocks, "bb0", locals);
+        };
+        locals.insert(choice.slot, choice.yes.clone());
+        let yes = self.cases(current, blocks, locals.clone(), rest)?;
+        locals.insert(choice.slot, choice.no.clone());
+        let no = self.cases(current, blocks, locals, rest)?;
+        Some(Outcome::branch(choice.test.clone(), yes, no))
+    }
+
     fn function(
         &mut self,
         current: &str,
         mir: &str,
         inputs: Option<Vec<Local>>,
         receiver: Option<(&Record, bool)>,
-    ) -> Option<(Vec<String>, Outcome)> {
+    ) -> Option<(Inputs, Outcome)> {
         let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
         let (_, signature) = lines.next()?.split_once('(')?;
         let (params, output) = signature.strip_suffix(" {")?.split_once(") -> ")?;
@@ -455,7 +480,9 @@ impl Projection<'_> {
             return None;
         }
         let mut locals = Locals::new();
-        let mut args = Vec::new();
+        let mut args = Inputs::default();
+        let mut choices = Vec::new();
+        let mut supplied = inputs.as_ref().map(|values| values.iter());
         for (i, param) in arguments(params).enumerate() {
             let (slot, ty) = param.split_once(": ")?;
             if slot != format!("_{}", i + 1) {
@@ -469,22 +496,24 @@ impl Projection<'_> {
                 }
                 locals.insert(
                     slot,
-                    Local::SelfValue {
+                    Local::BorrowedRecord {
                         record: record.clone(),
                         mutable,
                     },
                 );
                 continue;
             }
-            let arg = match &inputs {
-                Some(values) => values.get(args.len()).filter(|v| v.matches(ty))?.clone(),
-                None if scalar_type(ty) => Local::Scalar(format!("arg{i}")),
-                None => return None,
-            };
-            locals.insert(slot, arg);
-            args.push(format!("arg{i}: {ty}"));
+            if let Some(values) = &mut supplied {
+                locals.insert(slot, values.next().filter(|v| v.matches(ty))?.clone());
+            } else {
+                args.bind(self.libraries, &mut locals, &mut choices, slot, ty)?;
+            }
         }
-        if inputs.is_some_and(|values| values.len() != args.len()) {
+        if supplied.is_some_and(|mut values| values.next().is_some()) {
+            return None;
+        }
+        if choices.len() > 7 {
+            self.failure = "scalar reconstruction exceeded 128 input cases";
             return None;
         }
         let mut blocks = Blocks::new();
@@ -510,13 +539,15 @@ impl Projection<'_> {
                 return None;
             }
         }
-        let result = self.expression(current, &blocks, "bb0", locals)?;
+        let result = self.cases(current, &blocks, locals, &choices)?;
         Some((args, result.finish(output)?))
     }
 }
 
 pub(super) fn lower(mir: &str, name: &str) -> Option<String> {
-    project(mir, name, &Libraries::default(), &mut BTreeMap::new()).ok()
+    project(mir, name, &Libraries::default(), &mut BTreeMap::new())
+        .ok()
+        .map(|(source, _)| source)
 }
 
 pub(super) fn project(
@@ -524,7 +555,7 @@ pub(super) fn project(
     name: &str,
     libraries: &Libraries,
     callees: &mut BTreeMap<String, String>,
-) -> Result<String, &'static str> {
+) -> Result<(String, Inputs), &'static str> {
     let mut projection = Projection {
         libraries,
         callees,
@@ -538,15 +569,74 @@ pub(super) fn project(
     let Outcome::Return(Local::Scalar(result), None) = result else {
         return Err("unresolved mutable state");
     };
-    Ok(format!(
-        "pub fn {name}({}) -> bool {{ {result} }}",
-        args.join(", ")
+    Ok((
+        format!(
+            "pub fn {name}({}) -> bool {{ {result} }}",
+            args.parameters.join(", ")
+        ),
+        args,
     ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bind_every_variant_before_combining_the_return_paths() {
+        let mir =
+            "fn rule(_1: std::option::Option<bool>, _2: std::result::Result<bool, u8>) -> bool {
+            bb0: {
+                _3 = discriminant(_1);
+                switchInt(move _3) -> [0: bb1, 1: bb2, otherwise: bb5];
+            }
+            bb1: {
+                _4 = discriminant(_2);
+                switchInt(move _4) -> [0: bb3, 1: bb4, otherwise: bb5];
+            }
+            bb2: {
+                _0 = copy ((_1 as Some).0: bool);
+                return;
+            }
+            bb3: {
+                _0 = copy ((_2 as Ok).0: bool);
+                return;
+            }
+            bb4: {
+                _0 = Eq(copy ((_2 as Err).0: u8), const 0_u8);
+                return;
+            }
+            bb5: {
+                unreachable;
+            }
+        }";
+        let (source, inputs) =
+            project(mir, "rule", &Libraries::default(), &mut BTreeMap::new()).unwrap();
+        assert_eq!(
+            inputs.original,
+            [
+                "if arg1 { None } else { Some(arg0) }",
+                "if arg3 { Err(arg4) } else { Ok(arg2) }"
+            ]
+        );
+        assert!(
+            source.ends_with(
+                "if arg1 { if arg3 { (arg4) == (0_u8) } else { arg2 } } else { arg0 } }"
+            )
+        );
+        assert!(lower(&mir.replace(" as Err", " as Ok"), "rule").is_none());
+    }
+
+    #[test]
+    fn reject_more_input_combinations_than_the_block_budget() {
+        let params = (1..=8)
+            .map(|i| format!("_{i}: std::option::Option<bool>"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mir =
+            format!("fn rule({params}) -> bool {{\nbb0: {{\n_0 = const true;\nreturn;\n}}\n}}");
+        assert!(lower(&mir, "rule").is_none());
+    }
 
     #[test]
     fn constant_fields_preserve_their_integer_types() {

@@ -126,6 +126,37 @@ try {
   await assert.rejects(proveExpanded({ ...checkout, function: "observe" }), failed);
   writeFileSync(caller, source);
   console.log("Anneal proved repeated reservations and rejected a cart that kept its stock available.");
+  for (const [name, prefix, before, fault] of [
+    ["cart_owned", "", "cart.stock.ready && !cart.duplicate", "cart.stock.ready && cart.duplicate"],
+    ["cart_shared", "&", "cart.pending()", "!cart.pending()"],
+    ["cart_update", "&mut ", "cart.take()", "!cart.take()"],
+  ]) {
+    const request = { ...checkout, function: name };
+    const result = await proveExpanded(request);
+    assert.deepEqual(result.receipt.scope.roots, [name]);
+    assert.ok(result.equivalence.harness.includes(
+      `original::${name}(${prefix}original::Cart { stock: original::Stock { ready: arg0 }, duplicate: arg1 })`));
+    writeFileSync(caller, source.replace(before, fault));
+    await assert.rejects(proveExpanded(request), failed);
+    writeFileSync(caller, source);
+  }
+  writeFileSync(caller, source.replace("pub stock: Stock", "stock: Stock"));
+  await assert.rejects(proveExpanded({ ...checkout, function: "cart_owned" }),
+    error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
+  writeFileSync(caller, source);
+  for (const [name, input] of [
+    ["stock_option", "if arg1 { None } else { Some(arg0) }"],
+    ["stock_result", "if arg1 { Err(arg0) } else { Ok(arg0) }"],
+  ]) {
+    const request = { ...checkout, function: name };
+    const result = await proveExpanded(request);
+    assert.deepEqual(result.receipt.scope.roots, [name]);
+    assert.ok(result.equivalence.harness.includes(`original::${name}(${input})`));
+    writeFileSync(caller, source.replaceAll("stock.unwrap_or(false)", "stock.unwrap_or(true)"));
+    await assert.rejects(proveExpanded(request), failed);
+    writeFileSync(caller, source);
+  }
+  console.log("Anneal proved five structured input rules and rejected their mutations. Tenkei refused private fields before proof.");
   for (const [name, method, before, fault] of [
     ["optional", "permit", "None => false", "None => true"],
     ["checked", "check", "previous_reservations == 0", "previous_reservations != 0"],
