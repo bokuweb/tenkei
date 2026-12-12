@@ -51,6 +51,24 @@ enum Local {
     Object { receiver: Borrow, interface: String },
 }
 
+impl Local {
+    fn matches(&self, ty: &str) -> bool {
+        match self {
+            Self::Scalar(value) => {
+                scalar_type(ty)
+                    && value.len() <= 8192
+                    && match value.as_str() {
+                        "true" | "false" => ty == "bool",
+                        _ => integer(value).is_none_or(|(_, kind)| kind == ty),
+                    }
+            }
+            Self::Variant(value) => value.ty == ty,
+            Self::Record(value) => value.ty == ty,
+            _ => false,
+        }
+    }
+}
+
 type Locals<'a> = BTreeMap<&'a str, Local>;
 type Blocks<'a> = BTreeMap<&'a str, Vec<&'a str>>;
 
@@ -88,7 +106,10 @@ fn operand(text: &str, locals: &Locals) -> Option<String> {
             let slot = place(text)?;
             if slot.starts_with('(') {
                 if slot.contains(" as ") {
-                    return Variant::read(slot, locals);
+                    let Local::Scalar(value) = Variant::read(slot, locals)? else {
+                        return None;
+                    };
+                    return Some(value);
                 }
                 return FieldPath::parse(slot)?.read(locals);
             }
@@ -179,6 +200,9 @@ fn assignment(rhs: &str, locals: &Locals, libraries: &Libraries) -> Option<Local
         return Record::new(rhs, locals, libraries).map(Local::Record);
     }
     if let Some(slot) = place(rhs) {
+        if slot.contains(" as ") {
+            return Variant::read(slot, locals);
+        }
         if let Some(local) = locals.get(slot) {
             return Some(local.clone());
         }
@@ -199,6 +223,19 @@ fn value(text: &str, locals: &Locals) -> Option<String> {
     }
     if let Some((op, args)) = text.split_once('(') {
         let (lhs, rhs) = args.strip_suffix(')')?.split_once(", ")?;
+        if let Some(Local::Tag(tag)) = place(lhs).and_then(|slot| locals.get(slot)) {
+            let expected = rhs
+                .strip_prefix("const ")?
+                .strip_suffix("_isize")?
+                .parse::<isize>()
+                .ok()?;
+            let equal = isize::from(*tag) == expected;
+            return match op {
+                "Eq" => Some(equal.to_string()),
+                "Ne" => Some((!equal).to_string()),
+                _ => None,
+            };
+        }
         let left = operand(lhs, locals)?;
         let right = operand(rhs, locals)?;
         if let (Some((a, ty)), Some((b, other))) = (integer(&left), integer(&right)) {
@@ -269,6 +306,15 @@ impl Projection<'_> {
                 locals.remove(slot.strip_suffix(");")?);
                 continue;
             }
+            if let Some(check) = line
+                .strip_prefix("assume(")
+                .and_then(|s| s.strip_suffix(");"))
+            {
+                if operand(check, &locals)? != "true" {
+                    return None;
+                }
+                continue;
+            }
             let (slot, rhs) = line.strip_suffix(';')?.split_once(" = ")?;
             let result = assignment(rhs, &locals, self.libraries)?;
             if slot.starts_with('(') {
@@ -284,9 +330,7 @@ impl Projection<'_> {
             locals.insert(slot, result);
         }
         if *end == "return;" {
-            let Local::Scalar(value) = locals.remove("_0")? else {
-                return None;
-            };
+            let value = locals.remove("_0")?;
             let state = match locals.remove("_1") {
                 Some(Local::SelfValue {
                     record,
@@ -355,9 +399,6 @@ impl Projection<'_> {
             self.depth -= 1;
             self.callees.insert(key, mir);
             return result.resume(&mut |value, state| {
-                if value.len() > 8192 {
-                    return None;
-                }
                 let mut branch = locals.clone();
                 match (owner.as_deref(), state) {
                     (Some(owner), Some(updated)) => {
@@ -369,7 +410,7 @@ impl Projection<'_> {
                     (None, None) => {}
                     _ => return None,
                 }
-                branch.insert(slot, Local::Scalar(value));
+                branch.insert(slot, value);
                 self.expression(current, blocks, next, branch)
             });
         }
@@ -409,7 +450,10 @@ impl Projection<'_> {
     ) -> Option<(Vec<String>, Outcome)> {
         let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
         let (_, signature) = lines.next()?.split_once('(')?;
-        let params = signature.strip_suffix(") -> bool {")?;
+        let (params, output) = signature.strip_suffix(" {")?.split_once(") -> ")?;
+        if inputs.is_none() && output != "bool" {
+            return None;
+        }
         let mut locals = Locals::new();
         let mut args = Vec::new();
         for (i, param) in arguments(params).enumerate() {
@@ -433,11 +477,7 @@ impl Projection<'_> {
                 continue;
             }
             let arg = match &inputs {
-                Some(values) => match values.get(args.len())? {
-                    Local::Variant(value) if value.ty == ty => Local::Variant(value.clone()),
-                    Local::Scalar(value) if scalar_type(ty) => Local::Scalar(value.clone()),
-                    _ => return None,
-                },
+                Some(values) => values.get(args.len()).filter(|v| v.matches(ty))?.clone(),
                 None if scalar_type(ty) => Local::Scalar(format!("arg{i}")),
                 None => return None,
             };
@@ -449,7 +489,14 @@ impl Projection<'_> {
         }
         let mut blocks = Blocks::new();
         while let Some(line) = lines.next() {
-            if line.starts_with("bb") {
+            if let Some((slot, ty)) = line
+                .strip_prefix("let mut ")
+                .and_then(|s| s.strip_suffix(';'))
+                .and_then(|s| s.split_once(": "))
+                && ty == "std::option::Option<std::convert::Infallible>"
+            {
+                locals.insert(slot, Local::Variant(Box::new(Variant::none(ty.into()))));
+            } else if line.starts_with("bb") {
                 let label = line.strip_suffix(": {")?;
                 let block = lines.by_ref().take_while(|s| *s != "}").collect();
                 if blocks.insert(label, block).is_some() {
@@ -464,7 +511,7 @@ impl Projection<'_> {
             }
         }
         let result = self.expression(current, &blocks, "bb0", locals)?;
-        Some((args, result))
+        Some((args, result.finish(output)?))
     }
 }
 
@@ -488,7 +535,7 @@ pub(super) fn project(
     let (args, result) = projection
         .function(&libraries.root, mir, None, None)
         .ok_or(projection.failure)?;
-    let Outcome::Return(result, None) = result else {
+    let Outcome::Return(Local::Scalar(result), None) = result else {
         return Err("unresolved mutable state");
     };
     Ok(format!(
@@ -560,6 +607,8 @@ mod tests {
         for instructions in [
             "_0 = adapter::available(copy _1) -> [return: bb1, unwind continue];",
             "goto -> bb0;",
+            "assume(copy _1);\n_0 = const true;\nreturn;",
+            "assume(const false);\n_0 = const true;\nreturn;",
             "_0 = unsupported(copy _1);\nreturn;",
             "_0 = copy _2;\nreturn;",
             "assert(copy _1, \"failed\") -> [success: bb1, unwind continue];",
@@ -567,6 +616,24 @@ mod tests {
             let mir = format!("fn rule(_1: bool) -> bool {{\nbb0: {{\n{instructions}\n}}\n}}");
             assert!(lower(&mir, "rule").is_none());
         }
+    }
+
+    #[test]
+    fn require_the_residual_tag_to_prove_the_compiler_assumption() {
+        let mir = "fn rule(_1: bool) -> bool {
+            let mut _2: std::option::Option<std::convert::Infallible>;
+            bb0: {
+                _3 = discriminant(_2);
+                _4 = Eq(copy _3, const 0_isize);
+                assume(move _4);
+                _0 = copy _1;
+                return;
+            }
+        }";
+        assert!(lower(mir, "rule").is_some());
+        assert!(lower(&mir.replace("0_isize", "1_isize"), "rule").is_none());
+        assert!(lower(&mir.replace("std::convert::Infallible", "bool"), "rule").is_none());
+        assert!(lower(&mir.replace("-> bool", "-> u8"), "rule").is_none());
     }
 
     #[test]

@@ -1,51 +1,56 @@
-use super::{Local, Locals, integer, operand, scalar_type};
+use super::{Local, Locals, operand, place, scalar_type};
 
 #[derive(Clone)]
 pub(super) struct Variant {
     pub ty: String,
     pub tag: u8,
-    payload: Option<(String, String, String)>,
+    payload: Option<(String, String, Local)>,
 }
 
 impl Variant {
+    pub fn none(ty: String) -> Self {
+        Self {
+            ty,
+            tag: 0,
+            payload: None,
+        }
+    }
+
     pub fn parse(text: &str, locals: &Locals) -> Option<Self> {
         let constant = text.strip_prefix("const ");
         let text = constant.unwrap_or(text);
         let (family, rest) = text.split_once("::<")?;
         let (types, constructor) = rest.split_once(">::")?;
         let ty = format!("{family}<{types}>");
-        let (first, second) = match family {
-            "std::option::Option" if scalar_type(types) => (None, types),
-            "std::result::Result" => {
-                let (ok, err) = types.split_once(", ")?;
-                if !scalar_type(ok) || !scalar_type(err) {
-                    return None;
-                }
-                (Some(ok), err)
-            }
-            _ => return None,
-        };
-        if constructor == "None" && first.is_none() {
-            return Some(Self {
-                ty,
-                tag: 0,
-                payload: None,
-            });
+        let mut params = arguments(types);
+        let first = params.next()?;
+        let second = params.next();
+        if params.next().is_some() {
+            return None;
+        }
+        let regular = scalar_type(first) || first == "std::convert::Infallible";
+        if constructor == "None" && family == "std::option::Option" && regular && second.is_none() {
+            return Some(Self::none(ty));
         }
         let (name, value) = constructor.strip_suffix(')')?.split_once('(')?;
-        let (tag, field) = match (first, name) {
-            (Some(ok), "Ok") => (0, ok),
-            (Some(_), "Err") | (None, "Some") => (1, second),
+        let (tag, field) = match (family, second, name) {
+            ("std::option::Option", None, "Some") if scalar_type(first) => (1, first),
+            ("std::result::Result", Some(err), "Ok") if scalar_type(first) && scalar_type(err) => {
+                (0, first)
+            }
+            ("std::result::Result", Some(err), "Err") if regular && scalar_type(err) => (1, err),
+            ("std::ops::ControlFlow", Some(next), "Continue") if scalar_type(next) => (0, next),
+            ("std::ops::ControlFlow", Some(next), "Break") if scalar_type(next) => (1, first),
             _ => return None,
         };
         let expr = if constant.is_some() {
-            operand(&format!("const {value}"), locals)?
+            Local::Scalar(operand(&format!("const {value}"), locals)?)
+        } else if let Some(local) = place(value).and_then(|s| locals.get(s)) {
+            local.clone()
         } else {
-            operand(value, locals)?
+            Local::Scalar(operand(value, locals)?)
         };
-        if matches!(expr.as_str(), "true" | "false") && field != "bool"
-            || integer(&expr).is_some_and(|(_, ty)| ty != field)
-        {
+        if !expr.matches(field) {
             return None;
         }
         Some(Self {
@@ -55,7 +60,7 @@ impl Variant {
         })
     }
 
-    pub fn read(slot: &str, locals: &Locals) -> Option<String> {
+    pub fn read(slot: &str, locals: &Locals) -> Option<Local> {
         let (base, field) = slot
             .strip_prefix("((")?
             .strip_suffix(')')?
@@ -92,9 +97,8 @@ mod tests {
         let variant =
             Variant::parse("const std::result::Result::<bool, u8>::Err(1_u8)", &locals).unwrap();
         locals.insert("_2", Local::Variant(Box::new(variant)));
-        assert_eq!(
-            Variant::read("((_2 as Err).0: u8)", &locals).as_deref(),
-            Some("1_u8")
+        assert!(
+            matches!(Variant::read("((_2 as Err).0: u8)", &locals), Some(Local::Scalar(value)) if value == "1_u8")
         );
         for slot in [
             "((_2 as Ok).0: bool)",

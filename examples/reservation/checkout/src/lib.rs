@@ -230,3 +230,59 @@ pub fn checked(ready: bool, duplicate: bool) -> bool {
     let stock = if duplicate { Err(1) } else { Ok(ready) };
     rule.check(stock)
 }
+
+#[inline(never)]
+fn lookup(ready: bool, duplicate: bool) -> Option<bool> {
+    if ready {
+        Some(duplicate)
+    } else {
+        None
+    }
+}
+
+#[inline(never)]
+fn available(ready: bool, duplicate: bool) -> Option<bool> {
+    let previous = lookup(ready, duplicate)?;
+    Some(!previous)
+}
+
+#[inline(never)]
+fn approve(ready: bool, duplicate: bool) -> Result<bool, u8> {
+    let previous = lookup(ready, duplicate).ok_or(1_u8)?;
+    Ok(!previous)
+}
+
+pub fn via_option(ready: bool, duplicate: bool) -> bool {
+    available(ready, duplicate).unwrap_or(false)
+}
+
+pub fn via_result(ready: bool, duplicate: bool) -> bool {
+    approve(ready, duplicate).unwrap_or(false)
+}
+
+#[inline(never)]
+fn load_stock(ready: bool) -> Stock {
+    Stock { ready }
+}
+
+#[inline(never)]
+fn accept_stock(stock: Stock, duplicate: bool) -> bool {
+    stock.ready && !duplicate
+}
+
+pub fn via_record(ready: bool, duplicate: bool) -> bool {
+    accept_stock(load_stock(ready), duplicate)
+}
+
+#[inline(never)]
+fn reservation_count(duplicate: bool) -> u8 {
+    if duplicate {
+        1
+    } else {
+        0
+    }
+}
+
+pub fn via_count(ready: bool, duplicate: bool) -> bool {
+    ready && reservation_count(duplicate) == 0
+}

@@ -140,23 +140,40 @@ impl<'a> FieldPath<'a> {
 }
 
 pub(super) enum Outcome {
-    Return(String, Option<Record>),
+    Return(Local, Option<Record>),
     Split(String, Box<Outcome>, Box<Outcome>),
 }
 
 impl Outcome {
     pub fn branch(test: String, yes: Self, no: Self) -> Self {
-        match (yes, no) {
-            (Self::Return(a, sa), Self::Return(b, sb)) if sa == sb => {
-                Self::Return(select(test, a, b), sa)
+        Self::Split(test, Box::new(yes), Box::new(no))
+    }
+
+    pub fn finish(self, ty: &str) -> Option<Self> {
+        match self {
+            Self::Return(value, state) => value.matches(ty).then_some(Self::Return(value, state)),
+            Self::Split(test, yes, no) => {
+                let yes = yes.finish(ty)?;
+                let no = no.finish(ty)?;
+                Some(match (yes, no) {
+                    (Self::Return(Local::Scalar(a), sa), Self::Return(Local::Scalar(b), sb))
+                        if ty == "bool" && sa == sb =>
+                    {
+                        let value = select(test, a, b);
+                        if value.len() > 8192 {
+                            return None;
+                        }
+                        Self::Return(Local::Scalar(value), sa)
+                    }
+                    (yes, no) => Self::branch(test, yes, no),
+                })
             }
-            (a, b) => Self::Split(test, Box::new(a), Box::new(b)),
         }
     }
 
     pub fn resume(
         self,
-        next: &mut impl FnMut(String, Option<Record>) -> Option<Self>,
+        next: &mut impl FnMut(Local, Option<Record>) -> Option<Self>,
     ) -> Option<Self> {
         match self {
             Self::Return(value, state) => next(value, state),
@@ -170,6 +187,9 @@ impl Outcome {
 fn select(test: String, yes: String, no: String) -> String {
     if yes == no {
         return yes;
+    }
+    if yes == "false" && no == "true" {
+        return format!("!({test})");
     }
     if (yes == "true" || yes == test) && (no == "false" || no == test) {
         return test;

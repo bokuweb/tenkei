@@ -222,8 +222,12 @@ The [checkout examples](examples/reservation/checkout/src/lib.rs) also use trait
 | `observe` | The caller checks both the duplicate flag and the nested stock flag after the call. |
 | `optional` | A warehouse checks `Some(ready)` and rejects `None`. |
 | `checked` | A warehouse reads a Boolean from `Ok` or a previous reservation count from `Err`. |
+| `via_option` | A helper returns `Option<bool>`. The next helper propagates missing stock with `?`. |
+| `via_result` | A helper converts missing stock to an error with `ok_or` and propagates it with `?`. |
+| `via_record` | One helper constructs a stock record and another consumes it by value. |
+| `via_count` | A helper returns a `u8` reservation count. The caller checks for zero. |
 
-A caller can construct `Option<T>` or `Result<T, E>` on each branch and pass it to a helper that matches the variant. The payloads must be supported scalar types. The public proof entry point still takes scalar arguments and returns a Boolean.
+Helpers can pass and return supported scalars, named structs, `Option<T>` and `Result<T, E>` with scalar payloads. Tenkei follows each return path into the caller. For `?`, it tracks the compiler’s intermediate `ControlFlow` value and stops if it cannot establish a required `assume` condition on that path. The public proof entry point still takes scalar arguments and returns a Boolean. To check an error path, make its effect visible in that result.
 
 The [Kani test](src/expanded.rs) also checks `inventory` with two `u32` fields. The bundled Lean specification takes two Boolean inputs. Supply a matching specification and proof for other signatures.
 

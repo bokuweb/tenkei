@@ -297,6 +297,10 @@ mod tests {
             "observe",
             "optional",
             "checked",
+            "via_option",
+            "via_result",
+            "via_record",
+            "via_count",
         ] {
             let path = proofs.join(function);
             fs::create_dir(&path)?;
@@ -310,6 +314,10 @@ mod tests {
             let expected: &[&str] = match function {
                 "all_rules" => &["checkout::passes"],
                 "recursive" => &["checkout::passes", "checkout::visit"],
+                "via_option" => &["checkout::available", "checkout::lookup"],
+                "via_result" => &["checkout::approve", "checkout::lookup"],
+                "via_record" => &["checkout::accept_stock", "checkout::load_stock"],
+                "via_count" => &["checkout::reservation_count"],
                 "optional" => &["checkout::<Warehouse as StockCheck>::permit"],
                 "checked" => &["checkout::<Warehouse as StockCheck>::check"],
                 "twice" | "observe" => &["checkout::<Cart as Book>::take"],

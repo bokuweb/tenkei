@@ -139,6 +139,21 @@ try {
     writeFileSync(caller, source);
   }
   console.log("Anneal proved Option and Result matches and rejected changed None and Err branches.");
+  for (const [name, callees, before, fault] of [
+    ["via_option", ["available", "lookup"], "available(ready, duplicate).unwrap_or(false)", "available(ready, duplicate).unwrap_or(true)"],
+    ["via_result", ["approve", "lookup"], "approve(ready, duplicate).unwrap_or(false)", "approve(ready, duplicate).unwrap_or(true)"],
+    ["via_record", ["accept_stock", "load_stock"], "accept_stock(load_stock(ready)", "accept_stock(load_stock(!ready)"],
+    ["via_count", ["reservation_count"], "reservation_count(duplicate) == 0", "reservation_count(duplicate) != 0"],
+  ]) {
+    const request = { ...checkout, function: name };
+    const result = await proveExpanded(request);
+    assert.deepEqual(result.receipt.scope.roots, [name]);
+    assert.deepEqual(Object.keys(result.callees), callees.map(item => "checkout::" + item));
+    writeFileSync(caller, source.replace(before, fault));
+    await assert.rejects(proveExpanded(request), failed);
+    writeFileSync(caller, source);
+  }
+  console.log("Anneal proved four helper return paths and rejected both unsafe fallbacks, inverted stock and the wrong count.");
   for (const [name, counter, callees] of [
     ["all_rules", "stage < 2", ["checkout::passes"]],
     ["recursive", "visit(2,", ["checkout::passes", "checkout::visit"]],
