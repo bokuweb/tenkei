@@ -4,10 +4,12 @@ import dgram from "node:dgram";
 import dns from "node:dns";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
-import type { FileHandle } from "node:fs/promises";
+import type { CreateReadStreamOptions, FileHandle, ReadableWebStreamOptions } from "node:fs/promises";
 import https from "node:https";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import net from "node:net";
+import { createInterface } from "node:readline";
+import { ReadableStream } from "node:stream/web";
 import tls from "node:tls";
 import { setImmediate } from "node:timers/promises";
 import { getCallSites, promisify } from "node:util";
@@ -64,7 +66,7 @@ function fileCodec(name: string, args: unknown[]): IOCodec<unknown> | undefined 
   }
 }
 
-type Handles = Set<() => Promise<void>>;
+type Handles = Map<() => Promise<void>, Promise<void> | undefined>;
 const active = new AsyncLocalStorage<{ session: Session; handles: Handles; channels: Channels }>();
 
 type Done<T> = (error: NodeJS.ErrnoException | null, result?: T) => void;
@@ -137,6 +139,54 @@ const handleMethods = new Set([
   "truncate", "utimes", "writeFile",
 ]);
 
+function fileWebStream(io: Session, file: FileHandle, live: FileHandle | undefined, autoClose: boolean) {
+  const fd = file.fd;
+  let ended = false;
+  let finish: () => void;
+  const stream = new ReadableStream({
+    type: "bytes",
+    autoAllocateChunkSize: 16384,
+    start(controller) {
+      finish = () => {
+        if (ended) return;
+        ended = true;
+        const request = controller.byobRequest;
+        controller.close();
+        request?.respond(0);
+      };
+    },
+    async pull(controller) {
+      const request = controller.byobRequest!;
+      const view = request.view!;
+      try {
+        const size = view.byteLength;
+        const bytes = await io.call("file.web.read", [fd, size], async () => {
+          const { buffer, bytesRead } = await live!.read(Buffer.allocUnsafe(size));
+          return buffer.subarray(0, bytesRead);
+        });
+        if (ended) return;
+        if (!(bytes instanceof Uint8Array) || bytes.byteLength > size) return io.unsupported("invalid Web stream read");
+        if (!bytes.length) {
+          finish();
+          if (autoClose) await file.close();
+          return;
+        }
+        new Uint8Array(view.buffer, view.byteOffset, size).set(bytes);
+        request.respond(bytes.length);
+      } catch (error) {
+        ended = true;
+        throw error;
+      }
+    },
+    async cancel(reason) {
+      ended = true;
+      io.sync("file.web.cancel", [fd, reason], () => {}, digest);
+      if (autoClose) await file.close();
+    },
+  });
+  return { stream, finish: () => finish() };
+}
+
 async function openFile(io: Session, args: unknown[], open: () => Promise<FileHandle>, handles: Handles) {
   let handle: FileHandle | undefined;
   const fd = await io.call("fs.promises.open", args, async () => {
@@ -144,22 +194,43 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
     return handle.fd;
   });
   const cleanup = async () => { await handle?.close(); };
-  handles.add(cleanup);
+  handles.set(cleanup, undefined);
   const streams = new Set<FileStream>();
+  let web: ReturnType<typeof fileWebStream> | undefined;
   let closing: Promise<void> | undefined;
   function close() {
     if (closing) return closing;
     closing = io.call("file.close", fd, cleanup).then(() => { handles.delete(cleanup); });
+    handles.set(cleanup, closing);
     for (const stream of streams) stream.destroy();
     streams.clear();
+    web?.finish();
     file.emit("close");
     return closing;
   }
-  const target = Object.assign(new EventEmitter(), { close, [Symbol.asyncDispose]: close });
+  const target = Object.assign(new EventEmitter(), {
+    close,
+    [Symbol.asyncDispose]: () => io.failed ? cleanup() : close(),
+  });
   const file = new Proxy(target, {
     get(target, key) {
       if (key === "then") return undefined;
       if (key === "fd") return closing ? -1 : fd;
+      if (key === "readableWebStream") return (options: ReadableWebStreamOptions = {}) => {
+        io.sync("file.readableWebStream", [fd, options], () => {}, digest);
+        if (closing || web) {
+          throw Object.assign(new Error("Invalid state: The FileHandle is " + (closing ? "closed" : "locked")),
+            { code: "ERR_INVALID_STATE" });
+        }
+        const { autoClose = false } = options;
+        if (typeof autoClose !== "boolean") return io.unsupported("file.readableWebStream autoClose");
+        web = fileWebStream(io, file, handle, autoClose);
+        return web.stream;
+      };
+      if (key === "readLines") return (options?: CreateReadStreamOptions) => {
+        io.sync("file.readLines", [fd, options && { ...options, signal: options.signal?.aborted }], () => {}, digest);
+        return createInterface({ input: file.createReadStream(options), crlfDelay: Infinity });
+      };
       if (key === "createReadStream" || key === "createWriteStream") return (options?: object) =>
         fs[key]("", { ...options, fd: file });
       if (Reflect.has(target, key)) return Reflect.get(target, key);
@@ -200,7 +271,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
     encode: value => value && describe(value),
     decode: data => data === null ? null : restore(data, fs.Dirent.prototype) as fs.Dirent,
   });
-  const handles = new Set<() => Promise<void>>();
+  const handles: Handles = new Map();
   const hooks = registerHooks({
     resolve: (id, context, next) => active.exit(() => next(id, context)),
     load: (url, context, next) => active.exit(() => next(url, context)),
@@ -395,6 +466,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
     if (watchers.size) return io.unsupported("unclosed watch iterator");
     if (directories.size) return io.unsupported("unclosed directory");
     if (descriptors.size) return io.unsupported("unclosed file descriptor");
+    if (handles.size) await Promise.all(handles.values());
     if (handles.size) return io.unsupported("unclosed FileHandle");
     return value;
   } finally {
@@ -404,7 +476,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
     await watchers.dispose();
     descriptors.dispose();
     await directories.dispose();
-    await Promise.allSettled([...handles].map(cleanup => cleanup()));
+    await Promise.allSettled([...handles.keys()].map(cleanup => cleanup()));
   }
 }
 

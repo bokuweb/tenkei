@@ -645,6 +645,166 @@ test("streams replay chunk boundaries, ranges, vectored writes and flush without
   assert.equal(fs.existsSync(dir), false);
 });
 
+test("readLines replays split UTF-8, CRLF and an unterminated line after deletion", async t => {
+  const root = fixture(t);
+  const path = join(root, "lines");
+  writeFileSync(path, "x倉庫\r\n\r\n次\nend");
+  const driver = async (start = 1) => {
+    const file = await fs.promises.open(path);
+    const lines = [];
+    for await (const line of file.readLines({ start, highWaterMark: 1 })) lines.push(line);
+    return lines;
+  };
+  const native = await driver();
+  assert.deepEqual(native, ["倉庫", "", "次", "end"]);
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, native);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), native);
+  await assert.rejects(replayNodeIO(tape, () => driver(0)), { kind: "drift" });
+});
+
+test("readLines supports early exit and explicit closure with a shared handle", async t => {
+  const root = fixture(t);
+  const path = join(root, "input");
+  writeFileSync(path, "one\ntwo\nthree");
+  const driver = async () => {
+    await using file = await fs.promises.open(path);
+    for await (const line of file.readLines({ autoClose: false, highWaterMark: 2 })) {
+      assert.equal(line, "one");
+      break;
+    }
+    const { buffer, bytesRead } = await file.read({ position: 4, length: 3 });
+    return buffer.toString("utf8", 0, bytesRead);
+  };
+  assert.equal(await driver(), "two");
+  const { tape, value } = await recordNodeIO(driver);
+  assert.equal(value, "two");
+  await rm(root, { recursive: true });
+  assert.equal(await replayNodeIO(tape, driver), "two");
+});
+
+test("file Web streams preserve native chunk boundaries and automatic close at EOF", async t => {
+  const root = fixture(t);
+  const path = join(root, "data");
+  writeFileSync(path, Buffer.alloc(35000, 255));
+  const driver = async () => {
+    const file = await fs.promises.open(path);
+    const stream = file.readableWebStream({ autoClose: true });
+    assert.throws(() => file.readableWebStream(), { code: "ERR_INVALID_STATE" });
+    const chunks = [];
+    for await (const bytes of stream) chunks.push([bytes.length, bytes[0], bytes.at(-1)]);
+    assert.equal(file.fd, -1);
+    return chunks;
+  };
+  const native = await driver();
+  const { tape, value } = await recordNodeIO(driver);
+  assert.deepEqual(value, native);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), driver), native);
+  assert.equal(fs.existsSync(root), false);
+});
+
+test("file byte readers fill offset views, preserve the shared cursor and check read size", async t => {
+  const root = fixture(t);
+  const path = join(root, "bytes");
+  writeFileSync(path, Buffer.of(0, 1, 255, 3, 4, 5));
+  const driver = async (size = 3) => {
+    await using file = await fs.promises.open(path);
+    await file.read({ length: 1 });
+    const reader = file.readableWebStream().getReader({ mode: "byob" });
+    const chunks = [];
+    for (;;) {
+      const input = new Uint8Array(size + 2).fill(42);
+      const { done, value } = await reader.read(input.subarray(1, size + 1));
+      assert.equal(input.byteLength, 0);
+      assert.ok(value);
+      chunks.push([done, value.byteOffset, ...new Uint8Array(value.buffer)]);
+      if (done) break;
+    }
+    assert.notEqual(file.fd, -1);
+    return chunks;
+  };
+  const native = await driver();
+  assert.deepEqual(native, [[false, 1, 42, 1, 255, 3, 42], [false, 1, 42, 4, 5, 42, 42], [true, 1, 42, 42, 42, 42, 42]]);
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, native);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), native);
+  await assert.rejects(replayNodeIO(tape, () => driver(2)), { kind: "drift" });
+});
+
+test("file byte readers accept requests larger than the default allocation", async t => {
+  const root = fixture(t);
+  const path = join(root, "large");
+  writeFileSync(path, Buffer.alloc(50000, 123));
+  const driver = async () => {
+    await using file = await fs.promises.open(path);
+    const reader = file.readableWebStream().getReader({ mode: "byob" });
+    const { value } = await reader.read(new Uint8Array(65536));
+    return [value?.length, value?.at(-1)];
+  };
+  const expected = await driver();
+  assert.deepEqual(expected, [50000, 123]);
+  const { value, tape } = await recordNodeIO(driver);
+  assert.deepEqual(value, expected);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(tape, driver), expected);
+});
+
+test("file Web stream read errors remain catchable after the source disappears", async t => {
+  const root = fixture(t);
+  const driver = async () => {
+    await using file = await fs.promises.open(root);
+    const reader = file.readableWebStream().getReader();
+    await assert.rejects(reader.read(), { code: "EISDIR" });
+  };
+  const { tape } = await recordNodeIO(driver);
+  await rm(root, { recursive: true });
+  await replayNodeIO(tape, driver);
+});
+
+test("file Web stream cancellation checks the reason and permits further reads by default", async t => {
+  const root = fixture(t);
+  const path = join(root, "data");
+  writeFileSync(path, "abcdef");
+  const driver = async (reason = "stop", autoClose = false) => {
+    await using file = await fs.promises.open(path);
+    const reader = file.readableWebStream({ autoClose }).getReader({ mode: "byob" });
+    await reader.read(new Uint8Array(2));
+    await reader.cancel(reason);
+    return file.fd < 0 ? "closed" : file.readFile("utf8");
+  };
+  for (const auto of [false, true]) {
+    const native = await driver("stop", auto);
+    assert.equal(native, auto ? "closed" : "cdef");
+    const { tape, value } = await recordNodeIO(() => driver("stop", auto));
+    assert.equal(value, native);
+    fs.unlinkSync(path);
+    assert.equal(await replayNodeIO(tape, () => driver("stop", auto)), native);
+    await assert.rejects(replayNodeIO(tape, () => driver("changed", auto)), { kind: "drift" });
+    await assert.rejects(replayNodeIO(tape, () => driver("stop", !auto)), { kind: "drift" });
+    writeFileSync(path, "abcdef");
+  }
+});
+
+test("explicit handle closure ends a file Web stream without another read", async t => {
+  const root = fixture(t);
+  const path = join(root, "data");
+  writeFileSync(path, "abcdef");
+  const driver = async () => {
+    const file = await fs.promises.open(path);
+    const reader = file.readableWebStream().getReader();
+    await file.close();
+    return (await reader.read()).done;
+  };
+  assert.equal(await driver(), true);
+  const { tape, value } = await recordNodeIO(driver);
+  assert.equal(value, true);
+  await rm(root, { recursive: true });
+  assert.equal(await replayNodeIO(tape, driver), true);
+});
+
 test("FileHandle streams replay partial reads and flushed writes after the directory is removed", async t => {
   const dir = fixture(t);
   const source = join(dir, "source");

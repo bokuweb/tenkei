@@ -165,16 +165,31 @@ const changedCopy = cli("offline", "copy.json", "copy.js");
 assert.equal(changedCopy.status, 2);
 assert.match(changedCopy.stderr, /I\/O input changed/);
 console.log("Replayed a filtered copy into a disposable directory and detected a changed selection.");
+const commands = JSON.parse(generated).states.map(state => state.command);
+mkdirSync("uploads");
+const names = commands.map((command, index) => {
+  const name = "uploads/" + index;
+  writeFileSync(name, command);
+  return name;
+});
+writeFileSync("uploads/list", names.join("\r\n"));
 writeFileSync("automatic.cjs", `
 const { readFileSync } = require("node:fs");
-const { appendFile } = require("node:fs/promises");
+const { appendFile, open } = require("node:fs/promises");
 const run = require("node:util").promisify(require("node:child_process").execFile);
 const { Worker } = require("node:worker_threads");
 const { once } = require("node:events");
 const base = readFileSync("origin", "utf8");
 let cursor = 0;
+const uploads = [];
 module.exports = async command => {
-  const response = await fetch(base + "/" + cursor++, { method: "POST", body: command });
+  if (!cursor) {
+    const list = await open("uploads/list");
+    for await (const path of list.readLines({ highWaterMark: 2 })) uploads.push(path);
+  }
+  const file = await open(uploads[cursor]);
+  const body = file.readableWebStream({ autoClose: true });
+  const response = await fetch(base + "/" + cursor++, { method: "POST", body, duplex: "half" });
   await appendFile("audit.txt", command);
   const { stdout } = await run(process.execPath, ["worker.cjs", await response.text()]);
   const worker = new Worker("./thread.cjs", { workerData: stdout });
@@ -209,7 +224,8 @@ try {
   server.closeAllConnections();
   await once(server, "close");
 }
-assert.deepEqual(requests, JSON.parse(generated).states.map(state => state.command));
+assert.deepEqual(requests, commands);
+rmSync("uploads", { recursive: true });
 const audit = readFileSync("audit.txt", "utf8");
 assert.equal(audit, requests.map(command => command + "childthread").join(""));
 unlinkSync("origin");
@@ -220,6 +236,11 @@ const restored = offline();
 assert.equal(restored.status, 0, restored.stderr);
 assert.equal(readFileSync("audit.txt", "utf8"), audit);
 const program = readFileSync("automatic.cjs", "utf8");
+writeFileSync("automatic.cjs", program.replace("highWaterMark: 2", "highWaterMark: 5"));
+const changedRead = offline();
+assert.equal(changedRead.status, 2);
+assert.match(changedRead.stderr, /I\/O input changed/);
+console.log("Replayed file uploads offline after deleting the line index and payloads and stopping the server.");
 writeFileSync("automatic.cjs", program.replace("JSON.parse(reply)", "{ ...JSON.parse(reply), accepted: true }"));
 assert.equal(offline().status, 1);
 writeFileSync("automatic.cjs", program.replace('appendFile("audit.txt", command)', 'appendFile("audit.txt", "changed")'));

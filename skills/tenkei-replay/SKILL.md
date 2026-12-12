@@ -29,6 +29,8 @@ For file notifications, start `fs.watch`, `fs.promises.watch` or `fs.watchFile` 
 
 For a filtered copy, put one accepted file and one rejected file in a disposable source directory. Use `await using stage = await fs.promises.mkdtempDisposable(prefix)` and `await fs.promises.cp(source, stage.path, { recursive: true, filter })` inside the driver. Read the result before the scope exits. Remove the source after capture and replay in another process. Swap the two filter decisions while keeping the file count constant. Expect exit 2 and the first changed I/O index. Playback checks the decisions without copying files or removing a live directory.
 
+For file uploads, read an index with `FileHandle.readLines()` and pass each payload’s `readableWebStream({ autoClose: true })` to `fetch` with `duplex: "half"`. Confirm the server received the expected bytes during capture. Stop the server, delete the test index and payloads, then replay. Change the index reader’s `highWaterMark` to check that playback detects a different read. Keep files open until their uploads finish. Close handles explicitly if you stop reading lines early.
+
 ## Diagnose the first divergence
 
 Node exit 1 indicates an observation mismatch. Inspect `law`, `step`, `path`, `expected` and `actual`. Step zero is reset. An omitted value means the key was missing. A JSON Pointer uses `~1` for a slash and `~0` for a tilde. Exit 2 requires inspecting stderr for malformed input, driver failure, unsupported operations or tape drift. At the drift index, compare the original driver revision with the current one. When the tape contains only an argument hash, recover the inputs from the fixture or a controlled rerun.
