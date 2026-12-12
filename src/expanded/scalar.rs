@@ -81,32 +81,35 @@ fn place(text: &str) -> Option<&str> {
         .or_else(|| text.strip_prefix("move "))
 }
 
-fn integer(literal: &str) -> Option<(i128, &str)> {
-    let (digits, ty) = literal.split_once('_')?;
+fn integer_range(ty: &str) -> Option<std::ops::Range<i128>> {
     if !scalar_type(ty) || ty == "bool" {
         return None;
     }
-    let n = digits.parse::<i128>().ok()?;
-    let width = ty[1..].parse::<u32>().ok()?;
-    let bound = 1_i128 << width;
-    let range = if ty.starts_with('i') {
+    let bound = 1_i128 << ty[1..].parse::<u32>().ok()?;
+    Some(if ty.starts_with('i') {
         -bound / 2..bound / 2
     } else {
         0..bound
-    };
-    range.contains(&n).then_some((n, ty))
+    })
+}
+
+fn integer(literal: &str) -> Option<(i128, &str)> {
+    let (digits, ty) = literal.split_once('_')?;
+    let n = digits.parse::<i128>().ok()?;
+    integer_range(ty)?.contains(&n).then_some((n, ty))
 }
 
 fn switch_value(bits: u128, ty: &str) -> Option<i128> {
-    let width = ty.get(1..)?.parse::<u32>().ok()?;
-    let modulus = 1_u128.checked_shl(width)?;
-    if bits >= modulus {
+    let range = integer_range(ty)?;
+    let modulus = range.end - range.start;
+    let value = i128::try_from(bits).ok()?;
+    if value >= modulus {
         return None;
     }
-    Some(if ty.starts_with('i') && bits >= modulus / 2 {
-        bits as i128 - modulus as i128
+    Some(if value >= range.end {
+        value - modulus
     } else {
-        bits as i128
+        value
     })
 }
 
@@ -116,6 +119,15 @@ fn operand(text: &str, locals: &Locals) -> Option<String> {
         "const false" => Some("false".into()),
         _ if text.starts_with("const ") => {
             let literal = text.strip_prefix("const ")?;
+            if let Some((ty, limit)) = literal.split_once("::") {
+                let range = integer_range(ty)?;
+                let value = match limit {
+                    "MIN" => range.start,
+                    "MAX" => range.end - 1,
+                    _ => return None,
+                };
+                return Some(format!("{value}_{ty}"));
+            }
             integer(literal)?;
             Some(literal.to_owned())
         }
@@ -719,6 +731,25 @@ mod tests {
         let mir =
             format!("fn rule({params}) -> bool {{\nbb0: {{\n_0 = const true;\nreturn;\n}}\n}}");
         assert!(lower(&mir, "rule").is_none());
+    }
+
+    #[test]
+    fn compiler_limit_names_match_integer_literals() {
+        let locals = Locals::new();
+        for (name, literal) in [
+            ("i8::MAX", "127_i8"),
+            ("i8::MIN", "-128_i8"),
+            ("u64::MAX", "18446744073709551615_u64"),
+            ("u16::MIN", "0_u16"),
+        ] {
+            assert_eq!(
+                operand(&format!("const {name}"), &locals).as_deref(),
+                Some(literal)
+            );
+        }
+        for name in ["bool::MIN", "i32::BITS", "Other::MAX", "usize::MAX"] {
+            assert!(operand(&format!("const {name}"), &locals).is_none());
+        }
     }
 
     #[test]

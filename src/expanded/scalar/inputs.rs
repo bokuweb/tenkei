@@ -115,13 +115,9 @@ impl Inputs {
                     .iter_mut()
                     .find(|p| p.name == change.before)
                     .ok_or("missing integer input")?;
-                if parameter.ty == "bool" {
-                    return Err("--delta requires an integer field");
-                }
-                let width = parameter.ty[1..]
-                    .parse::<u32>()
-                    .map_err(|_| "invalid field width")?;
-                if amount.unsigned_abs() >= 1_u128 << width {
+                let range = super::integer_range(&parameter.ty)
+                    .ok_or("--delta requires an integer field")?;
+                if amount.unsigned_abs() >= range.end.abs_diff(range.start) {
                     return Err("--delta exceeds the field's range of differences");
                 }
                 parameter.nonzero = nonzero;
