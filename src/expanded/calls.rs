@@ -146,12 +146,16 @@ impl Libraries {
         if !implemented {
             return None;
         }
-        let signature = format!(">::{method}(_1: &{ty}");
+        let signature = format!(">::{method}(_1: &");
         let mut matches = mir.lines().filter(|line| {
             line.starts_with("fn <impl at ")
-                && line
-                    .split_once(&signature)
-                    .is_some_and(|(_, rest)| rest.starts_with(", ") || rest.starts_with(") ->"))
+                && line.split_once(&signature).is_some_and(|(_, param)| {
+                    param
+                        .strip_prefix("mut ")
+                        .unwrap_or(param)
+                        .strip_prefix(ty)
+                        .is_some_and(|rest| rest.starts_with(", ") || rest.starts_with(") ->"))
+                })
         });
         let (name, _) = matches.next()?.strip_prefix("fn ")?.rsplit_once("(_1: ")?;
         if matches.next().is_some() {

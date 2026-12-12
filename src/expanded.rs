@@ -292,6 +292,9 @@ mod tests {
             "gate",
             "all_rules",
             "recursive",
+            "twice",
+            "after",
+            "observe",
         ] {
             let path = proofs.join(function);
             fs::create_dir(&path)?;
@@ -305,6 +308,11 @@ mod tests {
             let expected: &[&str] = match function {
                 "all_rules" => &["checkout::passes"],
                 "recursive" => &["checkout::passes", "checkout::visit"],
+                "twice" | "observe" => &["checkout::<Cart as Book>::take"],
+                "after" => &[
+                    "checkout::<Cart as Book>::pending",
+                    "checkout::<Cart as Book>::take",
+                ],
                 "order" => &["checkout::<Order as Decision>::allowed"],
                 "inventory" => &["checkout::<Inventory as Policy>::accept"],
                 "gate" => &["checkout::<Gate as Policy>::accept"],
@@ -329,8 +337,11 @@ mod tests {
         fs::write(
             &caller,
             fs::read_to_string(&caller)?
+                .replace("self.stock.ready = false;", "self.stock.ready = true;")
                 .replace("self.total > self.reserved", "self.total >= self.reserved"),
         )?;
+        let stale = equivalence::check(&proofs.join("observe"), &manifest, &features, "observe")?;
+        assert_eq!(stale["status"], "failed");
         let changed =
             equivalence::check(&proofs.join("inventory"), &manifest, &features, "inventory")?;
         assert_eq!(changed["status"], "failed");

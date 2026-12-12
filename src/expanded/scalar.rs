@@ -9,11 +9,8 @@ struct Projection<'a> {
     failure: &'static str,
 }
 
-#[derive(Clone)]
-struct Record {
-    ty: String,
-    fields: Vec<(String, String)>,
-}
+mod state;
+use state::{FieldPath, Outcome, Record};
 
 fn scalar_type(ty: &str) -> bool {
     matches!(
@@ -22,43 +19,21 @@ fn scalar_type(ty: &str) -> bool {
     )
 }
 
-impl Record {
-    fn new(input: &str, locals: &Locals, libraries: &Libraries) -> Option<Self> {
-        let Some((ty, values)) = input.strip_suffix(" }").and_then(|s| s.split_once(" { ")) else {
-            return matches!(libraries.fields(input)?, syn::Fields::Unit).then(|| Self {
-                ty: input.into(),
-                fields: Vec::new(),
-            });
-        };
-        let syn::Fields::Named(declared) = libraries.fields(ty)? else {
-            return None;
-        };
-        let mut initializers = values.split(", ");
-        let mut fields = Vec::new();
-        for field in &declared.named {
-            let (name, expr) = initializers.next()?.split_once(": ")?;
-            let syn::Type::Path(path) = &field.ty else {
-                return None;
-            };
-            let kind = path.path.get_ident()?.to_string();
-            if field.ident.as_ref()? != name || !scalar_type(&kind) {
-                return None;
-            }
-            fields.push((kind, operand(expr, locals)?));
-        }
-        if initializers.next().is_some() {
-            return None;
-        }
-        Some(Self {
-            ty: ty.into(),
-            fields,
-        })
-    }
+#[derive(Clone)]
+enum Borrow {
+    Shared(Record),
+    Mutable(String),
+}
 
-    fn field(&self, projection: &str) -> Option<String> {
-        let (index, ty) = projection.split_once(": ")?;
-        let (kind, expr) = self.fields.get(index.parse::<usize>().ok()?)?;
-        (kind == ty).then(|| expr.clone())
+impl Borrow {
+    fn record<'a>(&'a self, locals: &'a Locals) -> Option<&'a Record> {
+        match self {
+            Self::Shared(record) => Some(record),
+            Self::Mutable(slot) => match locals.get(slot.as_str())? {
+                Local::Record(record) => Some(record),
+                _ => None,
+            },
+        }
     }
 }
 
@@ -67,8 +42,9 @@ enum Local {
     Scalar(String),
     Function(String),
     Record(Record),
-    Shared(Record),
-    Object { receiver: Record, interface: String },
+    Reference(Borrow),
+    SelfValue { record: Record, mutable: bool },
+    Object { receiver: Borrow, interface: String },
 }
 
 type Locals<'a> = BTreeMap<&'a str, Local>;
@@ -106,12 +82,8 @@ fn operand(text: &str, locals: &Locals) -> Option<String> {
         }
         _ => {
             let slot = place(text)?;
-            if let Some(field) = slot.strip_prefix("((*").and_then(|s| s.strip_suffix(')')) {
-                let (base, index) = field.split_once(").")?;
-                let Local::Shared(record) = locals.get(base)? else {
-                    return None;
-                };
-                return record.field(index);
+            if slot.starts_with('(') {
+                return FieldPath::parse(slot)?.read(locals);
             }
             let Local::Scalar(value) = locals.get(slot)? else {
                 return None;
@@ -130,32 +102,59 @@ fn assignment(rhs: &str, locals: &Locals, libraries: &Libraries) -> Option<Local
         }
         return None;
     }
-    if let Some((input, cast)) = rhs.split_once(" as &dyn ") {
+    if let Some((input, cast)) = rhs.split_once(" as &") {
+        let (mutable, cast) = match cast.strip_prefix("mut ") {
+            Some(cast) => (true, cast),
+            None => (false, cast),
+        };
+        let interface = cast
+            .strip_prefix("dyn ")?
+            .strip_suffix(" (PointerCoercion(Unsize, Implicit))")?;
         let receiver = if let Some(name) = input.strip_prefix("const ") {
             let (ty, init) = libraries.promoted(name)?;
             let record = Record::new(&init, &Locals::new(), libraries)?;
             if record.ty != ty {
                 return None;
             }
-            record
+            Borrow::Shared(record)
         } else {
-            let Local::Shared(record) = locals.get(place(input)?)? else {
+            let Local::Reference(reference) = locals.get(place(input)?)? else {
                 return None;
             };
-            record.clone()
+            reference.clone()
         };
+        if mutable != matches!(receiver, Borrow::Mutable(_)) {
+            return None;
+        }
         return Some(Local::Object {
             receiver,
-            interface: cast
-                .strip_suffix(" (PointerCoercion(Unsize, Implicit))")?
-                .to_owned(),
+            interface: interface.into(),
         });
+    }
+    if let Some(slot) = rhs.strip_prefix("&(*").and_then(|s| s.strip_suffix(')')) {
+        let Local::Object {
+            receiver,
+            interface,
+        } = locals.get(slot)?
+        else {
+            return None;
+        };
+        return Some(Local::Object {
+            receiver: Borrow::Shared(receiver.record(locals)?.clone()),
+            interface: interface.clone(),
+        });
+    }
+    if let Some(slot) = rhs.strip_prefix("&mut ") {
+        let Local::Record(_) = locals.get(slot)? else {
+            return None;
+        };
+        return Some(Local::Reference(Borrow::Mutable(slot.into())));
     }
     if let Some(slot) = rhs.strip_prefix('&') {
         let Local::Record(record) = locals.get(slot)? else {
             return None;
         };
-        return Some(Local::Shared(record.clone()));
+        return Some(Local::Reference(Borrow::Shared(record.clone())));
     }
     if rhs.contains(" { ") {
         return Record::new(rhs, locals, libraries).map(Local::Record);
@@ -236,7 +235,7 @@ impl Projection<'_> {
         blocks: &Blocks<'a>,
         label: &str,
         mut locals: Locals<'a>,
-    ) -> Option<String> {
+    ) -> Option<Outcome> {
         if self.budget == 0 {
             self.failure = "scalar reconstruction exceeded 128 block visits";
             return None;
@@ -253,16 +252,30 @@ impl Projection<'_> {
             }
             let (slot, rhs) = line.strip_suffix(';')?.split_once(" = ")?;
             let result = assignment(rhs, &locals, self.libraries)?;
+            if slot.starts_with('(') {
+                let Local::Scalar(expr) = result else {
+                    return None;
+                };
+                FieldPath::parse(slot)?.write(&mut locals, expr)?;
+                continue;
+            }
             if !slot.starts_with('_') {
                 return None;
             }
             locals.insert(slot, result);
         }
         if *end == "return;" {
-            return match locals.remove("_0")? {
-                Local::Scalar(expr) => Some(expr),
+            let Local::Scalar(value) = locals.remove("_0")? else {
+                return None;
+            };
+            let state = match locals.remove("_1") {
+                Some(Local::SelfValue {
+                    record,
+                    mutable: true,
+                }) => Some(record),
                 _ => None,
             };
+            return Some(Outcome::Return(value, state));
         }
         if let Some(target) = end.strip_prefix("goto -> ") {
             return self.expression(current, blocks, target.strip_suffix(';')?, locals);
@@ -281,9 +294,12 @@ impl Projection<'_> {
                     return None;
                 };
                 let method = path.strip_prefix(&format!("<dyn {interface} as {interface}>::"))?;
-                let (item, mir) =
-                    self.libraries
-                        .method(current, &receiver.ty, interface, method)?;
+                let (item, mir) = self.libraries.method(
+                    current,
+                    &receiver.record(&locals)?.ty,
+                    interface,
+                    method,
+                )?;
                 (current.to_owned(), item, mir, Some(receiver))
             } else {
                 let target = if let Some(slot) = place(path) {
@@ -306,14 +322,37 @@ impl Projection<'_> {
                 return None;
             }
             self.depth += 1;
-            let (_, result) = self.function(&library, &mir, Some(args), receiver)?;
+            let (record, owner) = match receiver {
+                Some(reference) => {
+                    let owner = match reference {
+                        Borrow::Mutable(slot) => Some(slot.clone()),
+                        Borrow::Shared(_) => None,
+                    };
+                    (Some((reference.record(&locals)?, owner.is_some())), owner)
+                }
+                None => (None, None),
+            };
+            let (_, result) = self.function(&library, &mir, Some(args), record)?;
             self.depth -= 1;
             self.callees.insert(key, mir);
-            if result.len() > 8192 {
-                return None;
-            }
-            locals.insert(slot, Local::Scalar(result));
-            return self.expression(current, blocks, next, locals);
+            return result.resume(&mut |value, state| {
+                if value.len() > 8192 {
+                    return None;
+                }
+                let mut branch = locals.clone();
+                match (owner.as_deref(), state) {
+                    (Some(owner), Some(updated)) => {
+                        let Local::Record(record) = branch.get_mut(owner)? else {
+                            return None;
+                        };
+                        *record = updated;
+                    }
+                    (None, None) => {}
+                    _ => return None,
+                }
+                branch.insert(slot, Local::Scalar(value));
+                self.expression(current, blocks, next, branch)
+            });
         }
         let (condition, targets) = end.strip_prefix("switchInt(")?.split_once(") -> [0: ")?;
         let (no, yes) = targets.strip_suffix("];")?.split_once(", otherwise: ")?;
@@ -335,16 +374,7 @@ impl Projection<'_> {
         }
         let yes = self.expression(current, blocks, yes, positive)?;
         let no = self.expression(current, blocks, no, locals)?;
-        if yes == no {
-            return Some(yes);
-        }
-        if (yes == "true" || yes == test) && (no == "false" || no == test) {
-            return Some(test);
-        }
-        if let Some(inner) = test.strip_prefix("!(").and_then(|s| s.strip_suffix(')')) {
-            return Some(format!("if {inner} {{ {no} }} else {{ {yes} }}"));
-        }
-        Some(format!("if {test} {{ {yes} }} else {{ {no} }}"))
+        Some(Outcome::branch(test, yes, no))
     }
 
     fn function(
@@ -352,8 +382,8 @@ impl Projection<'_> {
         current: &str,
         mir: &str,
         inputs: Option<Vec<String>>,
-        receiver: Option<&Record>,
-    ) -> Option<(Vec<String>, String)> {
+        receiver: Option<(&Record, bool)>,
+    ) -> Option<(Vec<String>, Outcome)> {
         let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
         let (_, signature) = lines.next()?.split_once('(')?;
         let params = signature.strip_suffix(") -> bool {")?;
@@ -365,12 +395,18 @@ impl Projection<'_> {
                 return None;
             }
             if i == 0
-                && let Some(record) = receiver
+                && let Some((record, mutable)) = receiver
             {
-                if ty.strip_prefix('&')? != record.ty {
+                if ty.strip_prefix(if mutable { "&mut " } else { "&" })? != record.ty {
                     return None;
                 }
-                locals.insert(slot, Local::Shared(record.clone()));
+                locals.insert(
+                    slot,
+                    Local::SelfValue {
+                        record: record.clone(),
+                        mutable,
+                    },
+                );
                 continue;
             }
             if !scalar_type(ty) {
@@ -427,6 +463,9 @@ pub(super) fn project(
     let (args, result) = projection
         .function(&libraries.root, mir, None, None)
         .ok_or(projection.failure)?;
+    let Outcome::Return(result, None) = result else {
+        return Err("unresolved mutable state");
+    };
     Ok(format!(
         "pub fn {name}({}) -> bool {{ {result} }}",
         args.join(", ")

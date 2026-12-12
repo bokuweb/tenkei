@@ -113,10 +113,19 @@ try {
   writeFileSync(caller, source.replaceAll("allowed(&self)", "allowed(&mut self)")
     .replace("let pending =", "let mut pending =")
     .replace("&dyn Decision = &pending", "&mut dyn Decision = &mut pending"));
-  await assert.rejects(proveExpanded(order),
-    error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
+  assert.equal((await proveExpanded(order)).source, saved.source);
   writeFileSync(caller, source);
-  console.log("Anneal proved stored order and gate decisions and rejected reversed field reads. Mutable receivers were refused.");
+  console.log("Anneal proved stored order and gate decisions and rejected reversed field reads.");
+  for (const name of ["twice", "after", "observe"]) {
+    const cart = await proveExpanded({ ...checkout, function: name });
+    assert.deepEqual(cart.receipt.scope.roots, [name]);
+    assert.match(cart.callees["checkout::<Cart as Book>::take"], /Stock\)\.0: bool\) = const false/);
+    if (name === "after") assert.ok(cart.callees["checkout::<Cart as Book>::pending"]);
+  }
+  writeFileSync(caller, source.replace("self.stock.ready = false;", "self.stock.ready = true;"));
+  await assert.rejects(proveExpanded({ ...checkout, function: "observe" }), failed);
+  writeFileSync(caller, source);
+  console.log("Anneal proved repeated reservations and rejected a cart that kept its stock available.");
   for (const [name, counter, callees] of [
     ["all_rules", "stage < 2", ["checkout::passes"]],
     ["recursive", "visit(2,", ["checkout::passes", "checkout::visit"]],

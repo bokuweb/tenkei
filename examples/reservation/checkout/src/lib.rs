@@ -138,3 +138,60 @@ fn visit(remaining: u8, in_stock: bool, duplicate: bool) -> bool {
 pub fn recursive(in_stock: bool, duplicate: bool) -> bool {
     visit(2, in_stock, duplicate)
 }
+
+struct Stock {
+    ready: bool,
+}
+
+struct Cart {
+    stock: Stock,
+    duplicate: bool,
+}
+
+trait Book {
+    fn take(&mut self) -> bool;
+    fn pending(&self) -> bool;
+}
+
+impl Book for Cart {
+    fn take(&mut self) -> bool {
+        if self.duplicate || !self.stock.ready {
+            return false;
+        }
+        self.duplicate = true;
+        self.stock.ready = false;
+        true
+    }
+
+    fn pending(&self) -> bool {
+        self.stock.ready && !self.duplicate
+    }
+}
+
+pub fn twice(ready: bool, duplicate: bool) -> bool {
+    let mut cart = Cart {
+        stock: Stock { ready },
+        duplicate,
+    };
+    let gate: &mut dyn Book = &mut cart;
+    gate.take() && !gate.take()
+}
+
+pub fn after(ready: bool, duplicate: bool) -> bool {
+    let mut cart = Cart {
+        stock: Stock { ready },
+        duplicate,
+    };
+    let gate: &mut dyn Book = &mut cart;
+    gate.take() && !gate.pending()
+}
+
+pub fn observe(ready: bool, duplicate: bool) -> bool {
+    let mut cart = Cart {
+        stock: Stock { ready },
+        duplicate,
+    };
+    let gate: &mut dyn Book = &mut cart;
+    let ok = gate.take();
+    ok && cart.duplicate && !cart.stock.ready
+}

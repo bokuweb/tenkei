@@ -210,17 +210,22 @@ target/debug/tenkei prove-expanded \
 
 Pass `inlineScalar: true` to `proveExpanded` in TypeScript. Choose a public function returning a Boolean. Tenkei supports a subset of decisions over booleans and fixed-width integers up to 64 bits. Direct calls can cross crates, including functions marked `#[inline(never)]`. For a runtime choice between named functions, use `--function dispatch` in the example above. The two branches assign different targets to a safe Rust function pointer. Tenkei follows the target selected by each branch.
 
-The [checkout examples](examples/reservation/checkout/src/lib.rs) also use shared trait objects. Choose a function with `--function`. Tenkei matches the concrete receiver to a unique method in the expanded crate. The struct and its implementation must be at the crate root. The method can read named Boolean and integer fields through `&self`.
+The [checkout examples](examples/reservation/checkout/src/lib.rs) also use trait objects. Choose a function with `--function`. Tenkei matches the concrete receiver to a unique method in the expanded crate. The struct and its implementation must be at the crate root. The method can read named Boolean and integer fields through `&self` and update them through `&mut self`, including fields in nested structs.
 
 | Function | What the check exercises |
 | --- | --- |
 | `policy` | Each branch selects a different unit struct through `&dyn Policy`. |
 | `order` | A method reads two flags stored in a different order from the function arguments. |
 | `gate` | One branch borrows a constant gate and the other borrows a gate initialized from the input. |
+| `twice` | A successful reservation prevents a second reservation through the same mutable trait object. |
+| `after` | A shared method reads the cart after a mutable call. |
+| `observe` | The caller checks both the duplicate flag and the nested stock flag after the call. |
 
 The [Kani test](src/expanded.rs) also checks `inventory` with two `u32` fields. The bundled Lean specification takes two Boolean inputs. Supply a matching specification and proof for other signatures.
 
-When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the compiler output used for that function. Ambiguous or unavailable targets, mutable receivers and nested records are unsupported.
+When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the compiler output used for that function. Tenkei rejects ambiguous or unavailable targets.
+
+For a mutable trait object borrowed from a local struct, Tenkei tracks field updates separately on each branch. The proof covers the Boolean result. To check an update, include it in the result as `observe` does. This support does not extend to arbitrary aliases or heap graphs.
 
 The `all_rules` and `recursive` examples check stock and duplicates using a loop and a recursive call, respectively. Tenkei evaluates fixed integer counters and reconstructs each reachable branch. It stops without a proof if reconstruction exceeds 24 nested calls or 128 block visits across all paths, or if counter arithmetic overflows. Kani checks the original traversal against the reconstructed decision. These checks do not establish termination for arbitrary loop bounds.
 
