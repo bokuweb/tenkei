@@ -38,7 +38,9 @@ For a re-exported rule, compare `function`, `definition`, the MIR header and `re
 
 For a rule split across modules, use `--function warehouse::prelude::reserve --inline-scalar --changed 0.allocation.available`. Check that Kani calls `original::warehouse::prelude::reserve`, MIR starts at `warehouse::orders::claim` and the receipt selects the reconstructed `reserve`.
 
-Read the full type paths in `equivalence.harness`. Expect `original::warehouse::prelude::Allocation` in the harness. Follow `Allocation` to `OnHand<Warehouse>` in the catalog. Substitute `Warehouse` for `T` in `<T as Supply>::Item`. Find `impl Supply for Warehouse` in `rules` and check that its `Item` and `Flag` agree with `warehouse::inventory::Stock` and `bool` in MIR. If the projection needs a blanket implementation or a generic associated type, report the unsupported projection.
+Read the full type paths in `equivalence.harness`. Expect `original::warehouse::prelude::Allocation` in the harness. Follow `Allocation` to `OnHand<Warehouse, 0>` in the catalog. Expand it to `<Warehouse as Supply<0>>::Item<Stock>`. Check the zone before selecting an implementation. In `rules`, `impl<W> Supply<0> for W` uses the argument of `Item` as its stock type. Verify `warehouse::inventory::Stock` and `bool` in MIR. Zone one would select `u32` and `u8`.
+
+When diagnosing a projection, list the receiver, trait arguments and associated type arguments separately. Check for one local implementation whose unbounded parameters bind directly to the receiver or trait arguments. Report unresolved bounds, const expressions and competing matches before claiming a proof.
 
 The inventory module is private. Check the implementation module in `callees`. If extraction fails, verify that another crate can build the record through a public path. A private field or `#[non_exhaustive]` prevents construction even with a public alias. If two globs expose different types under one name, import the intended type explicitly and check the resulting path again.
 

@@ -1,7 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use syn::{Item, Path, PathArguments, UseTree, Visibility};
+use std::collections::{BTreeSet, VecDeque};
+use syn::{Item, UseTree, Visibility};
 
-type Bindings = BTreeMap<String, String>;
+mod types;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
@@ -44,161 +44,6 @@ impl<'a> Scope<'a> {
             .resolve(&parts, &mut Search::new(), Kind::Function, true)
             .ok()
             .flatten()
-    }
-
-    pub fn qualify(&self, path: &Path) -> Option<String> {
-        self.named(path, &Bindings::new(), &mut Search::new())
-    }
-
-    pub fn type_name(&self, ty: &syn::Type) -> Option<String> {
-        self.concrete(ty, &Bindings::new(), &mut Search::new())
-    }
-
-    fn concrete(&self, ty: &syn::Type, bindings: &Bindings, search: &mut Search) -> Option<String> {
-        if search.depth >= 48 {
-            return None;
-        }
-        search.remaining = search.remaining.checked_sub(1)?;
-        search.depth += 1;
-        let result = match ty {
-            syn::Type::Path(path) => match &path.qself {
-                None => self.named(&path.path, bindings, search),
-                Some(q) => self.projection(q, &path.path, bindings, search),
-            },
-            syn::Type::Paren(p) => self.concrete(&p.elem, bindings, search),
-            syn::Type::Group(g) => self.concrete(&g.elem, bindings, search),
-            _ => None,
-        };
-        search.depth -= 1;
-        result
-    }
-
-    fn named(&self, path: &Path, bindings: &Bindings, search: &mut Search) -> Option<String> {
-        if let Some(ident) = path.get_ident() {
-            let name = ident.to_string();
-            if let Some(value) = bindings.get(&name) {
-                return Some(value.clone());
-            }
-            if super::scalar::scalar_type(&name) {
-                return Some(name);
-            }
-        }
-        if path.leading_colon.is_some() {
-            return None;
-        }
-        let mut parts = Vec::new();
-        let mut args = Vec::new();
-        for segment in &path.segments {
-            parts.push(segment.ident.to_string());
-            match &segment.arguments {
-                PathArguments::None => (),
-                PathArguments::AngleBracketed(list) if parts.len() == path.segments.len() => {
-                    for argument in &list.args {
-                        let syn::GenericArgument::Type(ty) = argument else {
-                            return None;
-                        };
-                        args.push(self.concrete(ty, bindings, search)?);
-                    }
-                }
-                _ => return None,
-            }
-        }
-        let target = self.resolve(&parts, search, Kind::Type, false).ok()??;
-        self.expand(target, args, search)
-    }
-
-    fn expand(&self, target: String, args: Vec<String>, search: &mut Search) -> Option<String> {
-        let (module, name) = target.rsplit_once("::").unwrap_or(("", &target));
-        let scope = Self::find(self.root, module)?;
-        let alias = scope.items.iter().find_map(|item| match item {
-            Item::Type(t) if t.ident == name => Some(t),
-            _ => None,
-        });
-        let Some(alias) = alias else {
-            return args.is_empty().then_some(target);
-        };
-        let mut args = args.into_iter();
-        let mut bindings = Bindings::new();
-        for param in &alias.generics.params {
-            let syn::GenericParam::Type(param) = param else {
-                return None;
-            };
-            let value = args
-                .next()
-                .or_else(|| scope.concrete(param.default.as_ref()?, &bindings, search))?;
-            bindings.insert(param.ident.to_string(), value);
-        }
-        if args.next().is_some() {
-            return None;
-        }
-        scope.concrete(&alias.ty, &bindings, search)
-    }
-
-    fn projection(
-        &self,
-        q: &syn::QSelf,
-        path: &Path,
-        bindings: &Bindings,
-        search: &mut Search,
-    ) -> Option<String> {
-        if q.as_token.is_none() || q.position + 1 != path.segments.len() {
-            return None;
-        }
-        let mut trait_path = path.clone();
-        let associated = trait_path.segments.pop()?.into_value();
-        if !associated.arguments.is_none() {
-            return None;
-        }
-        trait_path.segments.pop_punct();
-        let contract = self.named(&trait_path, bindings, search)?;
-        let receiver = self.concrete(&q.ty, bindings, search)?;
-        let mut modules = vec![Self::find(self.root, "")?];
-        let mut found = None;
-        while let Some(scope) = modules.pop() {
-            for item in scope.items {
-                if let Item::Mod(m) = item
-                    && let Some((_, items)) = &m.content
-                {
-                    let mut path = scope.path.clone();
-                    path.push(m.ident.to_string());
-                    modules.push(Self {
-                        root: self.root,
-                        items,
-                        path,
-                        public: scope.public && matches!(m.vis, Visibility::Public(_)),
-                    });
-                }
-                let Item::Impl(i) = item else { continue };
-                let Some((None, implemented, _)) = &i.trait_ else {
-                    continue;
-                };
-                if !i.generics.params.is_empty() {
-                    continue;
-                }
-                for member in &i.items {
-                    let syn::ImplItem::Type(t) = member else {
-                        continue;
-                    };
-                    if t.ident != associated.ident
-                        || !t.generics.params.is_empty()
-                        || scope.named(implemented, &Bindings::new(), search).as_ref()
-                            != Some(&contract)
-                        || scope
-                            .concrete(&i.self_ty, &Bindings::new(), search)
-                            .as_ref()
-                            != Some(&receiver)
-                    {
-                        continue;
-                    }
-                    if found.is_some() {
-                        return None;
-                    }
-                    let local = Bindings::from([("Self".into(), receiver.clone())]);
-                    found = Some(scope.concrete(&t.ty, &local, search)?);
-                }
-            }
-        }
-        found
     }
 
     pub fn public_path(root: &'a [Item], ty: &str) -> Option<String> {
@@ -637,6 +482,85 @@ mod tests {
     }
 
     #[test]
+    fn specialize_trait_and_associated_arguments_in_separate_scopes() -> syn::Result<()> {
+        let source = syn::parse_file(
+            "mod warehouse {
+                pub trait Supply<const ZONE: usize> { type Item<'a, F>; }
+                pub struct Store;
+                pub struct Stock;
+                pub type OnHand<'a, W, const N: usize = 0> = <W as Supply<N>>::Item<'a, Stock>;
+            }
+            mod rules {
+                use crate::warehouse::{Supply, Store};
+                type Stock = bool;
+                impl<W> Supply<0> for W { type Item<'a, T> = T; }
+                impl Supply<1> for Store { type Item<'a, T> = Stock; }
+                impl Supply<2> for Store { type Item<'a, T> = Self; }
+            }
+            use warehouse::{OnHand, Store, Supply};
+            pub type Allocation = OnHand<'static, Store>;",
+        )?;
+        let scope = Scope::find(&source.items, "").unwrap();
+        for (ty, expected) in [
+            ("Allocation", "warehouse::Stock"),
+            ("OnHand<Store, 0>", "warehouse::Stock"),
+            ("OnHand<'static, Store, 1>", "bool"),
+            ("OnHand<Store, 0x2>", "warehouse::Store"),
+            ("<Store as Supply<0>>::Item<'static, u8>", "u8"),
+        ] {
+            assert_eq!(
+                scope.type_name(&syn::parse_str(ty)?).as_deref(),
+                Some(expected),
+                "{ty}"
+            );
+        }
+        assert_eq!(
+            Scope::public_path(&source.items, "warehouse::Stock").as_deref(),
+            Some("Allocation")
+        );
+        for ty in [
+            "OnHand<Store, 3>",
+            "OnHand<Store, { 1 + 1 }>",
+            "OnHand<Store, Store>",
+            "<Store as Supply<0>>::Item",
+            "<Store as Supply<0>>::Item<u8, bool>",
+            "<Store as Supply<0>>::Item<1>",
+            "<Store as Supply>::Item<u8>",
+        ] {
+            assert!(scope.type_name(&syn::parse_str(ty)?).is_none(), "{ty}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn require_consistent_impl_parameters_and_unique_matching_heads() -> syn::Result<()> {
+        let source = syn::parse_file(
+            "trait Map<T, const N: bool> { type Output<const ENABLED: bool>; }
+             trait Choose<const B: bool> { type Result; }
+             impl<T, const N: bool> Map<T, N> for T {
+                 type Output<const ENABLED: bool> = <Self as Choose<ENABLED>>::Result;
+             }
+             impl<T> Choose<true> for T { type Result = T; }
+             impl<T> Choose<false> for T { type Result = u32; }
+             impl Choose<true> for u8 { type Result = u8; }",
+        )?;
+        let scope = Scope::find(&source.items, "").unwrap();
+        for (ty, expected) in [
+            ("<bool as Map<bool, false>>::Output<true>", Some("bool")),
+            ("<bool as Map<bool, true>>::Output<false>", Some("u32")),
+            ("<bool as Map<u8, true>>::Output<false>", None),
+            ("<u8 as Choose<true>>::Result", None),
+        ] {
+            assert_eq!(
+                scope.type_name(&syn::parse_str(ty)?).as_deref(),
+                expected,
+                "{ty}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn reject_ambiguous_recursive_and_unbound_projections() -> syn::Result<()> {
         let source = syn::parse_file(
             "trait Supply { type Item; }
@@ -644,7 +568,7 @@ mod tests {
              impl Supply for A { type Item = bool; }
              impl Supply for A { type Item = u8; }
              impl Supply for B { type Item = <Self as Supply>::Item; }
-             impl<T> Supply for T { type Item = T; }
+             impl<T: Bound> Supply for T { type Item = T; }
              type Of<T> = <T as Supply>::Item;
              type Loop<T> = Loop<T>;",
         )?;

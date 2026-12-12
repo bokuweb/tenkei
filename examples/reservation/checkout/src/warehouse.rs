@@ -1,11 +1,11 @@
 mod inventory {
-    pub trait Supply {
-        type Item;
+    pub trait Supply<const ZONE: usize> {
+        type Item<DefaultStock>;
         type Flag;
     }
 
     pub struct Warehouse;
-    pub type Available = <Warehouse as Supply>::Flag;
+    pub type Available = <Warehouse as Supply<0>>::Flag;
 
     pub struct Stock {
         pub available: Available,
@@ -13,10 +13,10 @@ mod inventory {
 }
 
 mod catalog {
-    use super::inventory::{Supply, Warehouse};
+    use super::inventory::{Stock, Supply, Warehouse};
 
-    type OnHand<T> = <T as Supply>::Item;
-    pub type Allocation = OnHand<Warehouse>;
+    type OnHand<T, const ZONE: usize> = <T as Supply<ZONE>>::Item<Stock>;
+    pub type Allocation = OnHand<Warehouse, 0>;
     pub use super::orders::claim as reserve;
 }
 
@@ -52,13 +52,17 @@ pub mod orders {
 }
 
 mod rules {
+    use super::inventory::{Supply, Warehouse};
     use crate::warehouse::prelude::*;
 
-    use super::inventory::{Stock, Supply, Warehouse};
-
-    impl Supply for Warehouse {
-        type Item = Stock;
+    impl<W> Supply<0> for W {
+        type Item<DefaultStock> = DefaultStock;
         type Flag = bool;
+    }
+
+    impl Supply<1> for Warehouse {
+        type Item<DefaultStock> = u32;
+        type Flag = u8;
     }
 
     type Reservation = Order;
