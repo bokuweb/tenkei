@@ -1,0 +1,20 @@
+<!doctype html>
+<output></output>
+<script type="module">
+  import { recordIO, replayIO } from "/ts/io.ts";
+  const output = document.querySelector("output");
+  const driver = () => new Promise(resolve => {
+    const socket = new WebSocket("ws://127.0.0.1:" + new URL(location.href).searchParams.get("port"));
+    let reply;
+    socket.onopen = () => socket.send("reserve");
+    socket.onmessage = event => { reply = event.data; };
+    socket.onclose = event => resolve([reply, event.code, event.reason].join("/"));
+  });
+  try {
+    const { tape, value } = await recordIO(driver);
+    output.textContent = value + " " + await replayIO(JSON.parse(JSON.stringify(tape)), driver);
+  } catch (error) {
+    output.textContent = String(error);
+  }
+  await fetch("/ws-result?value=" + encodeURIComponent(output.textContent));
+</script>

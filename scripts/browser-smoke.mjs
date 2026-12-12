@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createServer } from "vite";
+import { WebSocketServer } from "ws";
 
 const chrome = process.env.CHROME_BIN ??
   (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "chromium");
@@ -22,15 +24,18 @@ try {
   assert.ok(address && typeof address === "object");
   const example = `http://127.0.0.1:${address.port}/examples/browser/`;
 
+  const flags = [
+    "--headless",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-sync",
+    "--no-first-run",
+    `--user-data-dir=${scratch}`,
+  ];
+
   async function render(path) {
     const { stdout } = await run(chrome, [
-      "--headless",
-      "--disable-background-networking",
-      "--disable-component-update",
-      "--disable-sync",
-      "--no-first-run",
-      `--user-data-dir=${scratch}`,
-      "--virtual-time-budget=10000",
+      ...flags, "--virtual-time-budget=10000",
       "--dump-dom",
       path,
     ], { timeout: 30_000, maxBuffer: 1024 * 1024 });
@@ -45,6 +50,37 @@ try {
   assert.match(failing, /<output[^>]+data-state="violation"[^>]*>手順 3 \/status の不一致。期待 duplicate、観測 added/, failing);
   assert.match(failing, /<tr data-mismatch=""><td>3<\/td><td>Add<\/td><td>duplicate<\/td><td>added<\/td>/);
   console.log("Chrome replayed the Quint ITF in Wasm and confirmed the injected Todo mismatch.");
+
+  const sockets = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(sockets, "listening");
+  let calls = 0;
+  sockets.on("connection", peer => {
+    peer.on("message", bytes => {
+      calls++;
+      peer.send(bytes.toString() === "reserve" ? "accepted" : "unexpected");
+      peer.close(4001, "done");
+    });
+  });
+  const result = Promise.withResolvers();
+  server.httpServer.on("request", request => {
+    const url = new URL(request.url, example);
+    if (url.pathname === "/ws-result") result.resolve(url.searchParams.get("value"));
+  });
+  const browser = spawn(chrome, [...flags, example + "websocket.html?port=" + sockets.address().port], {
+    stdio: "ignore", timeout: 30_000,
+  });
+  const exited = once(browser, "exit");
+  try {
+    const value = await Promise.race([result.promise, exited]);
+    assert.equal(value, "accepted/4001/done accepted/4001/done");
+    assert.equal(calls, 1);
+    console.log("Chrome recorded and replayed the WebSocket exchange with one live request.");
+  } finally {
+    for (const client of sockets.clients) client.terminate();
+    sockets.close();
+    browser.kill();
+    await exited;
+  }
 } finally {
   try {
     await server.close();

@@ -1,32 +1,11 @@
 import { hash } from "node:crypto";
 import { Writable } from "node:stream";
 import { IOReplayError, type Session } from "./io-session.ts";
+import { Channels } from "./io-channels.ts";
+export { Channels };
 
 function digest(text: string) {
   return hash("sha256", text, "base64");
-}
-
-export class Channels {
-  next = 0;
-  readonly pending = new Map<Promise<void>, () => void>();
-  reject!: (error: unknown) => void;
-  readonly failure = new Promise<never>((_, reject) => { this.reject = reject; });
-
-  async run<T>(driver: () => T | PromiseLike<T>): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const value = await Promise.race([Promise.resolve().then(driver), this.failure]);
-      if (this.pending.size) {
-        timer = setTimeout(() => this.reject(
-          new IOReplayError("pending", "The driver left a child process, worker or socket open")), 5000);
-        while (this.pending.size) await Promise.race([...this.pending.keys(), this.failure]);
-      }
-      return value;
-    } finally {
-      clearTimeout(timer);
-      for (const stop of this.pending.values()) stop();
-    }
-  }
 }
 
 export class Channel<Event extends [string, ...unknown[]]> {

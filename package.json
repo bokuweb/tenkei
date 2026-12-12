@@ -48,7 +48,7 @@
     "oracle:replay": "./scripts/build-wasm.sh && oracle-replay examples/todo.oracle.test.ts --config vitest.oracle.config.ts",
     "oracle:lint": "eslint examples/todo.ts examples/todo.oracle.test.ts examples/oracles/compat.test.ts",
     "oracle:gaps": "./scripts/build-wasm.sh && oracle-gaps --package . --config vitest.oracle.config.ts --source examples/todo.ts --contexts 1 --no-store --out target/oracle-gaps --seed 42",
-    "oracle:typecheck": "./scripts/build-wasm.sh target/tenkei-wasm && tsc --noEmit --target ES2022 --lib ES2022,DOM --module NodeNext --allowImportingTsExtensions --strict --skipLibCheck --types node examples/todo.oracle.test.ts examples/todo-observations.ts examples/todo-runtime.ts examples/todo-replay-child.ts examples/todo-call-budget.ts examples/todo-aggregate-work.ts examples/todo-progress.ts examples/replay.ts examples/campaign.ts examples/browser/main.ts examples/quint-campaign.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/io.test.ts ts/node-io.test.ts ts/node-channel.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts ts/node-input-preload.ts ts/node-input-preload.test.ts ts/node-runtime-cache.test.ts examples/oracles/compat.test.ts examples/apps/*.ts",
+    "oracle:typecheck": "./scripts/build-wasm.sh target/tenkei-wasm && tsc --noEmit --target ES2022 --lib ES2022,DOM --module NodeNext --allowImportingTsExtensions --strict --skipLibCheck --types node examples/todo.oracle.test.ts examples/todo-observations.ts examples/todo-runtime.ts examples/todo-replay-child.ts examples/todo-call-budget.ts examples/todo-aggregate-work.ts examples/todo-progress.ts examples/replay.ts examples/campaign.ts examples/browser/main.ts examples/quint-campaign.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/io.test.ts ts/io-websocket.test.ts ts/node-io.test.ts ts/node-channel.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts ts/node-input-preload.ts ts/node-input-preload.test.ts ts/node-runtime-cache.test.ts examples/oracles/compat.test.ts examples/apps/*.ts",
     "prepack": "./scripts/build-npm.sh",
     "npm:smoke": "./scripts/check-npm.sh",
     "oracle:check": "node scripts/check-oracles.mjs",
@@ -64,12 +64,14 @@
     "@tanstack/oracles": "0.0.7",
     "@types/node": "24.19.5",
     "@types/sinonjs__fake-timers": "15.0.1",
+    "@types/ws": "8.18.2",
     "@typescript-eslint/parser": "8.72.1",
     "eslint": "9.39.2",
     "fast-check": "4.10.2",
     "typescript": "5.9.3",
     "vite": "8.4.2",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "ws": "8.23.2"
   },
   "peerDependencies": {
     "@sinonjs/fake-timers": "^15.0.0",

@@ -300,7 +300,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
 export type NodeIOTape = { version: 2; calls: IOTape["calls"] };
 
 export async function recordNodeIO<T>(driver: Driver<T>): Promise<{ value: T; tape: NodeIOTape }> {
-  const { value, tape } = await recordSession(io => withNodeIO(io, driver), () => setImmediate());
+  const { value, tape } = await recordSession(io => withNodeIO(io, driver), () => setImmediate(), action => active.exit(action));
   return { value, tape: { version: 2, calls: tape.calls } };
 }
 

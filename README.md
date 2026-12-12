@@ -214,7 +214,7 @@ LLVM coverage records executed lines, including calls through trait objects. On 
 
 ### Record and replay external I/O
 
-Build this checkout to use the new commands. The npm CLI saves an ITF trace and its driver’s I/O together. Use `fetch` or wrap other effects in `io.call` inside the driver. Unwrapped operations can still run during playback.
+Build this checkout to use the new commands. The npm CLI saves an ITF trace and its driver’s I/O together. Use global `fetch` and `WebSocket` inside the driver. Wrap other effects in `io.call`. Unwrapped operations can still run during playback.
 
 ```sh
 ./scripts/build-npm.sh
@@ -223,6 +223,8 @@ node npm/cli.js offline stock.json npm/template/driver.js
 ```
 
 Use [a recording in Vitest](examples/oracles/recording.test.ts) or import `recordIO` and `replayIO` from `tenkei/io` in Node and browsers.
+
+Create WebSocket clients inside the driver and wait for them to close. Replay checks the URL, requested protocols, outgoing text or bytes and local close arguments. It delivers recorded events without opening a connection. The [browser example](examples/browser/websocket.html) and [offline tests](ts/io-websocket.test.ts) cover text, binary messages, connection failures and concurrent clients. Received data and remote close reasons are stored in the tape. Use test data. The adapter does not reproduce network timing, exact backpressure or custom WebSocket libraries.
 
 For Node.js drivers, replace `capture` with `capture-node`. The same `offline` command detects the format and runs the current driver code. The [Node adapter](ts/node-io.ts) records these operations.
 

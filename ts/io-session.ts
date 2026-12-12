@@ -1,3 +1,6 @@
+import { IOReplayError } from "./io-error.ts";
+import { withWebSockets } from "./io-websocket.ts";
+
 type Entry = {
   key: string;
   finish: number;
@@ -21,15 +24,7 @@ export type Session = IOContext & {
   unsupported(name: string): never;
 };
 
-export class IOReplayError extends Error {
-  override name = "IOReplayError";
-  readonly kind: "invalid" | "drift" | "exhausted" | "unused" | "pending" | "closed" | "busy";
-
-  constructor(kind: IOReplayError["kind"], message: string) {
-    super(message);
-    this.kind = kind;
-  }
-}
+export { IOReplayError };
 
 function invalid(): never {
   throw new IOReplayError("invalid", "Invalid I/O tape or unsupported value. Use a codec for custom types.");
@@ -195,12 +190,25 @@ async function invoke<R>(live: () => R | PromiseLike<R>): Promise<Result<R>> {
   }
 }
 
+function socketTurn(): Promise<void> {
+  return new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      port2.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
 let active = false;
 
 async function scope<T>(
   mode: { record: Entry[] } | { replay: Entry[] },
   driver: (io: Session) => T | PromiseLike<T>,
   deliveryTurn?: () => Promise<void>,
+  outside?: <R>(action: () => R) => R,
 ): Promise<T> {
   if (active) throw new IOReplayError("busy", "An I/O scope is already active");
   const original = Object.getOwnPropertyDescriptor(globalThis, "fetch");
@@ -273,6 +281,7 @@ async function scope<T>(
 
   async function performEffect<R>(
     identify: () => Promise<string>, live: () => R | PromiseLike<R>, codec?: IOCodec<R>,
+    replayTurn = deliveryTurn,
   ): Promise<R> {
     const index = start();
     let result: Result<R>;
@@ -294,7 +303,7 @@ async function scope<T>(
           });
           waiting.delete(entry.finish);
         }
-        if (deliveryTurn) await deliveryTurn();
+        if (replayTurn) await replayTurn();
         result = consume(entry, codec);
       }
     } catch (error) {
@@ -331,13 +340,17 @@ async function scope<T>(
   active = true;
   try {
     Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: intercept });
-    const value = await driver({
+    const session: Session = {
       sync,
       unsupported(name) {
         throw fail(new IOReplayError("invalid", `Unsupported I/O operation: ${name}`));
       },
       call: (name, input, live, codec) => performEffect(() => fingerprint(["call", name, input]), live, codec),
-    });
+    };
+    const value = await withWebSockets(() => driver(session), (name, input, live) =>
+      performEffect(() => input instanceof Blob
+        ? input.arrayBuffer().then(bytes => fingerprint(["websocket", name, bytes]))
+        : fingerprint(["websocket", name, input]), live, undefined, deliveryTurn ?? socketTurn), outside);
     if (failure) throw failure;
     if (started !== finished) throw new IOReplayError("pending", "The driver left I/O pending");
     if ("replay" in mode && started !== mode.replay.length) {
@@ -353,9 +366,13 @@ async function scope<T>(
   }
 }
 
-export async function recordSession<T>(driver: (io: Session) => T | PromiseLike<T>, deliveryTurn?: () => Promise<void>): Promise<{ value: T; tape: IOTape }> {
+export async function recordSession<T>(
+  driver: (io: Session) => T | PromiseLike<T>,
+  deliveryTurn?: () => Promise<void>,
+  outside?: <R>(action: () => R) => R,
+): Promise<{ value: T; tape: IOTape }> {
   const tape: IOTape = { version: 1, calls: [] };
-  const value = await scope({ record: tape.calls }, driver, deliveryTurn);
+  const value = await scope({ record: tape.calls }, driver, deliveryTurn, outside);
   return { value, tape };
 }
 
