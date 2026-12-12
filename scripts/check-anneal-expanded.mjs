@@ -10,7 +10,7 @@ const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit" });
 run("cargo", ["build", "--locked", "--bin", "tenkei"]);
 const dir = mkdtempSync(join(tmpdir(), "tenkei-expanded-"));
 try {
-  for (const name of ["adapter", "generated", "policy"]) {
+  for (const name of ["adapter", "generated", "policy", "checkout"]) {
     const path = "examples/reservation/" + name;
     cpSync(path + "/src", join(dir, name, "src"), { recursive: true });
     cpSync(path + "/Cargo.toml", join(dir, name, "Cargo.toml"));
@@ -48,10 +48,34 @@ try {
   assert.match(report.mir, /^fn orders::can_reserve\(/);
   await assert.rejects(proveExpanded({ ...request, noDefaultFeatures: true }),
     error => error.code === 1 && JSON.parse(error.stdout).receipt.status === "proof_failed");
+  const checkout = {
+    ...request,
+    manifestPath: join(dir, "checkout/Cargo.toml"),
+    function: "accept",
+    inlineScalar: true,
+  };
+  run("cargo", ["generate-lockfile", "--offline", "--manifest-path", checkout.manifestPath]);
+  const linked = await proveExpanded(checkout);
+  assert.equal(linked.inline_scalar, true);
+  assert.match(linked.expanded_source, /generated::orders::can_reserve/);
+  assert.match(linked.mir, /inlined generated::orders::can_reserve/);
+  assert.deepEqual(linked.receipt.scope.roots, ["accept"]);
+  assert.doesNotMatch(linked.source, /generated/);
+  assert.match(linked.isolated_mir, /^fn accept/);
+  const failed = error => error.code === 1 && JSON.parse(error.stdout).receipt.status === "proof_failed";
+  await assert.rejects(proveExpanded({ ...checkout, noDefaultFeatures: true }), failed);
+  const original = readFileSync(lib, "utf8");
+  writeFileSync(lib, original.replace("policy::reservation_rule!();",
+    "#[inline(never)] pub fn can_reserve(x: bool, y: bool) -> bool { x && !y }"));
+  await assert.rejects(proveExpanded(checkout),
+    error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
+  writeFileSync(lib, original);
   const policy = join(dir, "policy/src/lib.rs");
   writeFileSync(policy, readFileSync(policy, "utf8").replace("!already_reserved", "already_reserved"));
   await assert.rejects(proveExpanded(request),
     error => error.code === 1 && JSON.parse(error.stdout).receipt.status === "proof_failed");
+  await assert.rejects(proveExpanded(checkout), failed);
+  console.log("Anneal proved the scalar checkout rule extracted across crates and rejected both dependency mutations.");
   console.log("Anneal proved the isolated macro output and rejected a disabled guard and a changed proc macro.");
 } finally {
   rmSync(dir, { recursive: true, force: true });

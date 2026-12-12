@@ -44,6 +44,8 @@ jobs:
         with:
           node-version: 24
       - run: ./scripts/check-kani-features.sh
+      - run: rustup toolchain install nightly-2026-08-21 --profile minimal
+      - run: cargo test --locked --bin tenkei checkout_matches_recompiled_scalar_rules -- --ignored --nocapture
   replay:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

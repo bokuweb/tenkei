@@ -72,6 +72,10 @@ Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿
 
 外部依存を有効にしたまま[手続きマクロが生成した関数](../examples/reservation/generated/src/lib.rs)を検証するには、[README の手順](../README.md#prove-a-function-generated-by-a-procedural-macro)で `tenkei prove-expanded` を使う。TypeScript では `quintChecks` の `expandedProof` に設定し、`expansion.receipt` で証明範囲を確認する。信頼できるパッケージで実行する。オフラインでもビルドスクリプトや手続きマクロは動作する。
 
+[別クレートを呼ぶ予約判定](../examples/reservation/checkout/src/lib.rs)には [`--inline-scalar`](../README.md#check-a-rule-that-calls-another-crate) を指定できる。TypeScript は `inlineScalar: true` を渡す。最適化で外部呼び出しが消えた場合に、真偽値と 64 ビットまでの固定幅整数を使った判定を MIR から取り出す。生成した関数を再コンパイルし、両方の MIR から同じ式が得られることを確認する。呼び出しやループが残れば検証を中止する。
+
+Lean で証明する対象は再構成した関数に限る。変換自体の正しさは証明していない。CI ではこの例の 2 関数について、元の呼び出しとの一致を Kani でも検査し、在庫の比較を変更すると不一致になることを確認する。
+
 Tenkei は Cargo のリリースビルドと展開後の関数を単独でコンパイルし、関数名のモジュール部分を除いてコンパイラーが出力した MIR のテキストを照合する。変数の参照先が変わった場合などに差を検出できる。この照合はコンパイラーの等価性証明ではない。Anneal の証明対象は切り出した関数に限られる。外部呼び出しを含む経路は別途 Kani などで検査する。
 
 [予約判定](../examples/anneal) は Anneal で crate 全体を検証する。[在庫管理](../examples/kani/inventory.rs) は Kani で注文履歴と各遷移を検査する。両者は別の検証で、Kani の成功は Anneal の証明範囲を広げない。記録済みの履歴は [quintChecks](../examples/oracles/recording.test.ts) に渡せる。

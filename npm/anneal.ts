@@ -88,6 +88,7 @@ export type ExpandedCheck = ProofFeatures & {
   manifestPath: string;
   proofDir: string;
   function: string;
+  inlineScalar?: boolean;
 };
 
 export type ExpandedProof = {
@@ -99,17 +100,24 @@ export type ExpandedProof = {
   no_default_features: boolean;
   source: string;
   mir: string;
+  inline_scalar?: true;
+  expanded_source?: string;
+  isolated_mir?: string;
   receipt: AnnealReceipt;
 };
 
 export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof> {
   const args = ["prove-expanded", "--manifest-path", check.manifestPath, "--proof-dir", check.proofDir,
     "--function", check.function, ...featureArgs(check)];
+  if (check.inlineScalar) args.push("--inline-scalar");
   const { stdout } = await exec(check.tenkei, args, { maxBuffer: 16 * 1024 * 1024 });
   const report = JSON.parse(stdout);
   const name = check.function.split("::").at(-1);
   const receipt = report?.receipt;
   if (report?.kind !== "expanded_function" || report.function !== check.function
+    || report.inline_scalar !== (check.inlineScalar ? true : undefined)
+    || (check.inlineScalar && (typeof report.expanded_source !== "string" || !report.expanded_source
+      || typeof report.isolated_mir !== "string" || !report.isolated_mir.startsWith(`fn ${name}(`)))
     || report.target !== "x86_64-unknown-linux-gnu" || typeof report.toolchain !== "string"
     || !isDeepStrictEqual(report.features, check.features ?? [])
     || report.no_default_features !== Boolean(check.noDefaultFeatures)

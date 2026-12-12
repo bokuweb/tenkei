@@ -1,3 +1,5 @@
+mod scalar;
+
 use std::{
     error::Error,
     fs, io,
@@ -15,7 +17,7 @@ use crate::{anneal, proof_features::Features};
 type Failure = Box<dyn Error>;
 const TOOLCHAIN: &str = "nightly-2026-08-21";
 const TARGET: &str = "x86_64-unknown-linux-gnu";
-pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH [--no-default-features] [--features NAMES]";
+pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH [--inline-scalar] [--no-default-features] [--features NAMES]";
 
 fn compile(command: &mut Command) -> Result<(), Failure> {
     match run(command, Some(Duration::from_secs(600)))? {
@@ -83,6 +85,7 @@ fn prepare(
     manifest: &Path,
     features: &Features,
     function: &str,
+    inline: bool,
 ) -> Result<Value, Failure> {
     let cargo = || {
         let mut command = Command::new("rustup");
@@ -116,8 +119,15 @@ fn prepare(
             .arg(format!("--emit=mir={}", original.display())),
     )?;
     let file = fs::read_to_string(expanded)?;
-    let source = extract(&file, function)?;
+    let expanded_source = extract(&file, function)?;
     let name = function.rsplit("::").next().ok_or(USAGE)?;
+    let mir = fs::read_to_string(original)?;
+    let expected = body(&mir, function)?;
+    let source = if inline {
+        scalar::lower(expected, name).ok_or("unsupported scalar MIR after inlining")?
+    } else {
+        expanded_source.to_owned()
+    };
     let isolated = root.join("isolated.mir");
     let dir = root.join("subject");
     fs::create_dir_all(dir.join("src"))?;
@@ -126,7 +136,7 @@ fn prepare(
         "[package]\nname = \"subject\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     )?;
     let lib = dir.join("src/lib.rs");
-    fs::write(&lib, source)?;
+    fs::write(&lib, &source)?;
     compile(
         Command::new("rustup")
             .args([
@@ -145,20 +155,28 @@ fn prepare(
             .arg(&isolated)
             .arg(lib),
     )?;
-    let mir = fs::read_to_string(original)?;
-    let expected = body(&mir, function)?;
     let isolated_mir = fs::read_to_string(isolated)?;
     let actual = body(&isolated_mir, name)?;
-    if expected.split_once('(').map(|(_, rest)| rest)
+    if inline {
+        if scalar::lower(actual, name).as_ref() != Some(&source) {
+            return Err("isolated scalar expression differs from Cargo MIR".into());
+        }
+    } else if expected.split_once('(').map(|(_, rest)| rest)
         != actual.split_once('(').map(|(_, rest)| rest)
     {
         return Err("expanded function differs from Cargo MIR".into());
     }
-    Ok(json!({
+    let mut report = json!({
         "kind": "expanded_function", "function": function, "toolchain": TOOLCHAIN, "target": TARGET,
         "features": features.names, "no_default_features": features.no_defaults,
         "source": source, "mir": expected
-    }))
+    });
+    if inline {
+        report["inline_scalar"] = true.into();
+        report["expanded_source"] = expanded_source.into();
+        report["isolated_mir"] = actual.into();
+    }
+    Ok(report)
 }
 
 pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
@@ -175,14 +193,23 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
         return Err(USAGE.into());
     }
     let mut features = Features::default();
+    let mut inline = false;
     let mut iter = flags.iter();
     while let Some(flag) = iter.next() {
-        if !features.consume(flag, &mut iter)? {
+        if flag == "--inline-scalar" && !inline {
+            inline = true;
+        } else if !features.consume(flag, &mut iter)? {
             return Err(USAGE.into());
         }
     }
     let root = tempfile::tempdir()?;
-    let mut report = prepare(root.path(), &fs::canonicalize(file)?, &features, function)?;
+    let mut report = prepare(
+        root.path(),
+        &fs::canonicalize(file)?,
+        &features,
+        function,
+        inline,
+    )?;
     let mut receipt = Vec::new();
     let code = anneal::prove(
         &[
@@ -198,4 +225,78 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
     report["receipt"] = serde_json::from_slice(&receipt)?;
     serde_json::to_writer(io::stdout(), &report)?;
     Ok(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires pinned nightly, x86_64 Linux std and cargo-kani"]
+    fn checkout_matches_recompiled_scalar_rules() -> Result<(), Failure> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path();
+        for name in ["adapter", "policy", "generated", "checkout"] {
+            let src = Path::new("examples/reservation").join(name);
+            let dest = dir.join(name);
+            fs::create_dir_all(dest.join("src"))?;
+            for file in ["Cargo.toml", "src/lib.rs"] {
+                fs::copy(src.join(file), dest.join(file))?;
+            }
+        }
+        let manifest = dir.join("checkout/Cargo.toml");
+        compile(
+            Command::new("cargo")
+                .args(["generate-lockfile", "--offline", "--manifest-path"])
+                .arg(&manifest),
+        )?;
+        let mut subject = String::new();
+        for function in ["accept", "reserve_online"] {
+            fs::create_dir(dir.join(function))?;
+            let report = prepare(
+                &dir.join(function),
+                &manifest,
+                &Features::default(),
+                function,
+                true,
+            )?;
+            let source = report["source"].as_str().unwrap();
+            eprintln!("{source}");
+            subject.push_str(source);
+            subject.push('\n');
+        }
+        let path = dir.join("checkout/src/lib.rs");
+        let original = fs::read_to_string(&path)?;
+        let harness = r#"
+#[cfg(kani)]
+#[kani::proof]
+fn check_projection() {
+    let total:u32 = kani::any();
+    let used:u32 = kani::any();
+    let duplicate:bool = kani::any();
+    let ready:bool = kani::any();
+    assert!(accept(ready,duplicate)==model::accept(ready,duplicate));
+    assert!(reserve_online(total,used,duplicate)==model::reserve_online(total,used,duplicate));
+}
+"#;
+        fs::write(
+            &path,
+            format!("{original}\nmod model {{ {subject} }}\n{harness}"),
+        )?;
+        let check = || {
+            crate::kani::verify(&[
+                manifest.display().to_string(),
+                "--harness".into(),
+                "check_projection".into(),
+            ])
+        };
+        assert_eq!(check()?, ExitCode::SUCCESS);
+        let adapter = dir.join("adapter/src/lib.rs");
+        fs::write(
+            &adapter,
+            fs::read_to_string(&adapter)?.replace("total > reserved", "total >= reserved"),
+        )?;
+        assert_eq!(check()?, ExitCode::FAILURE);
+        Ok(())
+    }
 }
