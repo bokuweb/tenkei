@@ -754,3 +754,144 @@ test("ports queued in separate worker messages keep their own early replies", { 
   assert.deepEqual(value, [["one"], ["two"]]);
   assert.deepEqual(await replayNodeIO(tape, driver), value);
 });
+
+const workerMemory = { workerMemory: "messages" } as const;
+
+test("shared Worker views replay at successive replies and exit without a worker file",
+  { timeout: 10000 }, async t => {
+    const { file, log } = await fixture(t, `
+      const { workerData: { words, raw }, parentPort } = require("node:worker_threads");
+      if (raw !== words.buffer || words.byteOffset !== 4) throw Error("lost shared backing");
+      let count = 0;
+      parentPort.on("message", amount => {
+        Atomics.add(words, 0, amount);
+        Atomics.store(words, 1, ++count);
+        parentPort.postMessage("done");
+        if (count === 2) parentPort.close();
+      });
+    `);
+    async function driver(initial = 1, update = 6, offset = 4) {
+      const raw = new SharedArrayBuffer(16);
+      const words = new Int32Array(raw, offset, 2);
+      Atomics.store(words, 0, initial);
+      const worker = new Worker(file, { workerData: { words, raw } });
+      const exit = once(worker, "exit");
+      worker.postMessage(2);
+      await once(worker, "message");
+      const first = [...words];
+      Atomics.store(words, 0, update);
+      worker.postMessage(3);
+      await once(worker, "message");
+      return [first, [...words], ...await exit];
+    }
+    const native = await driver();
+    const { tape, value } = await recordNodeIO(() => driver(), workerMemory);
+    assert.deepEqual(value, [[3, 1], [9, 2], 0]);
+    assert.deepEqual(value, native);
+    await rm(file);
+    assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver(), workerMemory), value);
+    await assert.rejects(replayNodeIO(tape, () => driver(5), workerMemory), { kind: "drift" });
+    await assert.rejects(replayNodeIO(tape, () => driver(1, 7), workerMemory), { kind: "drift" });
+    await assert.rejects(replayNodeIO(tape, () => driver(1, 6, 8), workerMemory), { kind: "drift" });
+    await assert.rejects(replayNodeIO(tape, () => driver()), { kind: "invalid" });
+    assert.equal(await readFile(log, "utf8"), "ranran");
+  });
+
+test("postMessage can introduce shared memory and replay exit-only updates",
+  { timeout: 10000 }, async t => {
+    const { file } = await fixture(t, `
+      const { parentPort } = require("node:worker_threads");
+      parentPort.once("message", ({ a, b }) => {
+        Atomics.store(a, 0, 42);
+        Atomics.store(b, 0, 19);
+      });
+    `);
+    async function driver(alias = false) {
+      const a = new Int32Array(new SharedArrayBuffer(4));
+      const b = alias ? a : new Int32Array(new SharedArrayBuffer(4));
+      const worker = new Worker(file);
+      const exit = once(worker, "exit");
+      worker.postMessage({ a, b });
+      await exit;
+      return [a[0], b[0]];
+    }
+    const { value, tape } = await recordNodeIO(() => driver(), workerMemory);
+    assert.deepEqual(value, [42, 19]);
+    await rm(file);
+    assert.deepEqual(await replayNodeIO(tape, () => driver(), workerMemory), value);
+    await assert.rejects(replayNodeIO(tape, () => driver(true), workerMemory), { kind: "drift" });
+  });
+
+test("shared Worker memory rejects overlapping owners and blocking waits", async () => {
+  const wait = Atomics.wait;
+  for (const op of ["wait", "waitAsync", "another worker"]) {
+    await assert.rejects(recordNodeIO(() => {
+      const words = new Int32Array(new SharedArrayBuffer(4));
+      const options = { eval: true, workerData: words };
+      new Worker("", options);
+      if (op === "wait") Atomics.wait(words, 0, 0, 1);
+      else if (op === "waitAsync") Reflect.get(Atomics, "waitAsync")(words, 0, 0, 1);
+      else new Worker("", options);
+    }, workerMemory), { kind: "invalid" });
+    assert.equal(Atomics.wait, wait);
+  }
+});
+
+test("shared Worker replay validates snapshot size before modifying the target buffer", async () => {
+  async function driver(words: Int32Array) {
+    const worker = new Worker(`
+      const { workerData } = require("node:worker_threads");
+      Atomics.store(workerData, 0, 42);
+    `, { eval: true, workerData: words });
+    await once(worker, "exit");
+    return words[0];
+  }
+  const words = () => new Int32Array(new SharedArrayBuffer(4));
+  const { tape, value } = await recordNodeIO(() => driver(words()), workerMemory);
+  assert.equal(value, 42);
+  const snapshot = tape.calls.find(entry => entry.data.includes('"bytes"'));
+  assert.ok(snapshot);
+  snapshot.data = JSON.stringify(["array", [["bytes", "AA=="]]]);
+  const target = words();
+  await assert.rejects(replayNodeIO(tape, () => driver(target), workerMemory), { kind: "invalid" });
+  assert.equal(target[0], 0);
+});
+
+test("shared Worker replay rejects an unannounced parent write before restoring a reply", async () => {
+  async function driver(change: boolean) {
+    const words = new Int32Array(new SharedArrayBuffer(4));
+    const worker = new Worker(`
+      const { parentPort, workerData } = require("node:worker_threads");
+      Atomics.store(workerData, 0, 9);
+      parentPort.postMessage("done");
+    `, { eval: true, workerData: words });
+    const exit = once(worker, "exit");
+    if (change) Atomics.store(words, 0, 7);
+    await exit;
+    return words[0];
+  }
+  const { tape } = await recordNodeIO(() => driver(false), workerMemory);
+  await assert.rejects(replayNodeIO(tape, () => driver(true), workerMemory), { kind: "drift" });
+});
+
+test("shared Worker memory rejects growable buffers, port transfers and worker-owned memory", async () => {
+  const growable = Reflect.construct(SharedArrayBuffer, [4, { maxByteLength: 8 }]);
+  await assert.rejects(recordNodeIO(() => new Worker("", {
+    eval: true, workerData: growable,
+  }), workerMemory), { kind: "invalid" });
+  const { port1, port2 } = new MessageChannel();
+  try {
+    await assert.rejects(recordNodeIO(() => new Worker("", {
+      eval: true, workerData: { port2, raw: new SharedArrayBuffer(4) }, transferList: [port2],
+    }), workerMemory), { kind: "invalid" });
+  } finally {
+    port1.close();
+    port2.close();
+  }
+  await assert.rejects(recordNodeIO(async () => {
+    const worker = new Worker(`
+      require("node:worker_threads").parentPort.postMessage(new SharedArrayBuffer(4));
+    `, { eval: true });
+    await once(worker, "exit");
+  }, workerMemory), { kind: "invalid" });
+});

@@ -12,8 +12,8 @@ import { generateQuintTraces } from "./dist/ts/quint.js";
 const usage = `Usage: tenkei init <new-directory>
        tenkei replay <law> <trace.itf.json> <driver.js>
        tenkei capture <law> <trace.itf.json> <driver.js> <new-recording.json>
-       tenkei capture-node <law> <trace.itf.json> <driver.js> <new-recording.json>
-       tenkei offline <recording.json> <driver.js>
+       tenkei capture-node [--worker-memory] <law> <trace.itf.json> <driver.js> <new-recording.json>
+       tenkei offline [--worker-memory] <recording.json> <driver.js>
        tenkei check <law> <spec.qnt> <test> <driver.js>`;
 
 async function init(directory) {
@@ -37,6 +37,11 @@ async function init(directory) {
 
 async function main([command, ...args]) {
   if (command === "--help" || command === "-h") return console.log(usage);
+  const options = {};
+  if ((command === "capture-node" || command === "offline") && args[0] === "--worker-memory") {
+    args.shift();
+    options.workerMemory = "messages";
+  }
   if (args.some(value => !value || value.startsWith("-"))) throw new Error(usage);
   if (command === "init" && args.length === 1) return init(args[0]);
   const count = { replay: 3, check: 4, capture: 4, "capture-node": 4, offline: 2 };
@@ -45,6 +50,7 @@ async function main([command, ...args]) {
   const saved = offline ? JSON.parse(await readFile(args[0], "utf8")) : undefined;
   const node = command === "capture-node";
   const capture = command === "capture" || node;
+  if (offline && options.workerMemory && saved?.version !== 2) throw new Error(usage);
   const playback = offline && recordingReplay(saved);
   const law = offline ? saved.law : args[0];
   const source = offline ? saved.trace : command === "check"
@@ -61,7 +67,7 @@ async function main([command, ...args]) {
   if (capture) {
     const file = await open(args[3], "wx", 0o600);
     try {
-      const { value, tape } = await (node ? recordNodeIO : recordIO)(run);
+      const { value, tape } = await (node ? recordNodeIO(run, options) : recordIO(run));
       await file.writeFile(JSON.stringify({ version: tape.version, law, trace: source, tape }));
       result = value;
     } catch (error) {
@@ -71,7 +77,7 @@ async function main([command, ...args]) {
       await file.close();
     }
   } else {
-    result = playback ? await playback(saved.tape, run) : await run();
+    result = playback ? await playback(saved.tape, run, options) : await run();
   }
   const { steps, mismatch } = result;
   if (mismatch) {

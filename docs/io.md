@@ -139,7 +139,10 @@ console.log(value, replayed);
 - ドライバー内で `fs.open` または `fs.openSync` したファイルは、終了前に `close` または `closeSync` で閉じる。`read`、`write`、`readv`、`writev`、`fstat`、`ftruncate`、`fsync`、`fdatasync` のコールバック版と同期版を混在させられる。再生時はファイルを開かず、記録された完了順でコールバックを呼ぶ。Buffer と Uint8Array は実際に読み込んだ範囲だけを復元し、書き込むバイト列を照合する。文字列の書き込みにも対応する。
 - `execSync`、`execFileSync`、`spawnSync`、`exec`、`execFile`、`spawn`、`fork` は記録時だけ子プロセスを起動する。再生時は標準入力や送信メッセージを照合し、保存した標準出力、標準エラー、IPC メッセージ、終了イベントを返す。親から切り離したプロセスや IPC によるハンドルの転送は対象外。
 - ドライバー内で起動した `node:worker_threads` の `Worker` は、親から見える入出力を記録する。再生時はスレッドを起動せず、`workerData`、`postMessage`、標準入力を照合し、受信メッセージ、標準出力、標準エラー、例外、終了コードを再現する。Worker 内の処理を変更した場合は記録を取り直す。
-- 転送した `ArrayBuffer` は再生時も送信元から切り離す。バッファーの一部を指すビューはその範囲だけを保存するため、オフセットやビュー間のメモリー共有は保持されない。親から `workerData` や `postMessage` で渡す `MessagePort` は、ポートごとに送信内容を照合し、受信メッセージを順に再生する。共有メモリー、Worker から親へのポート転送、別のポート経由でのポート転送は対象外。
+- 転送した `ArrayBuffer` は再生時も送信元から切り離す。バッファーの一部を指すビューはその範囲だけを保存するため、オフセットやビュー間のメモリー共有は保持されない。Worker と親の双方向で `MessagePort` を転送でき、別のポート経由でも渡せる。ポートごとに送信内容を照合し、受信メッセージを順に再生する。
+- 固定長の `SharedArrayBuffer` を親と 1 つの Worker が交互に使う場合は、`capture-node` と `offline` の両方でサブコマンドの直後に `--worker-memory` を付ける。API では `recordNodeIO` と `replayNodeIO` の最後の引数に `{ workerMemory: "messages" }` を渡す。`quintChecks` にも同じ設定を指定できる。
+- 親から `workerData` または `postMessage` で共有バッファーかビューを渡す。親は送信直前に書き込み、返信後に読み取る。Worker は更新後に返信し、次の要求を待つ。再生時は送信時の内容を照合し、各イベントを届ける前にバッファー全体を復元する。ビューの範囲外のデータも記録に含まれる。
+- 同じ領域を指す `structuredClone` の複製は識別できないため使わない。競合、親側の `Atomics.wait` や `waitAsync`、共有バッファーを含む返信、同一 Worker でのポート転送との併用には仮想マシンを使う。
 - `node:dns` の `lookup`、`lookupService`、`resolve*`、`reverse` はコールバック版と Promise 版を扱う。問い合わせ先を指定するには専用の `Resolver` を使う。グローバルな `setServers` は検査中に使えない。
 - `node:net` の TCP クライアントとサーバー、`node:dgram` の UDP 通信では、再生時にポートを開かずに送信内容を照合し、受信データを返す。子プロセスの終了を待ち、ソケットとサーバーを閉じてからドライバーを終了する。[再生テスト](../ts/node-channel.test.ts) では相手を停止した後の応答や、送信内容を変えたときの失敗を確認できる。
 - `tls.connect` と `tls.createServer`、`node:http` と `node:https` の一般的な HTTP/1.1 通信も扱う。再生時は接続先に問い合わせず、記録した接続結果、プロトコル、相手のリーフ証明書、復号後のデータを使う。現在の証明書の有効性は確認できない。受信側で TLS ハンドシェイクが失敗した場合は記録を中止する。

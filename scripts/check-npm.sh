@@ -25,10 +25,11 @@ import { loadTenkei, replay, createCampaign, type Driver } from "tenkei";
 import { loadTenkei as loadBrowser } from "tenkei/browser";
 import { generateQuintTraces } from "tenkei/quint";
 import { type History } from "tenkei/campaign";
-import { recordNodeIO, replayNodeIO } from "tenkei/io/node";
+import { recordNodeIO, replayNodeIO, type NodeIOOptions } from "tenkei/io/node";
 
-const { tape } = await recordNodeIO(() => "recorded");
-await replayNodeIO(tape, () => "replayed");
+const options: NodeIOOptions = { workerMemory: "messages" };
+const { tape } = await recordNodeIO(() => "recorded", options);
+await replayNodeIO(tape, () => "replayed", options);
 
 const bindings = await loadTenkei();
 const drive: Driver = async command => command;
@@ -76,6 +77,43 @@ writeFileSync("data.txt","offline");
 assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
+const sharedDriver = `
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
+const state = new Int32Array(new SharedArrayBuffer(8));
+let worker, exit;
+export default async command => {
+  if (command === "start") {
+    state[0] = 1;
+    worker = new Worker("./shared-worker.cjs", { workerData: state });
+    exit = once(worker, "exit");
+  }
+  worker.postMessage(command);
+  const [done] = await once(worker, "message");
+  if (done) await exit;
+  return { remaining: Atomics.load(state, 0), accepted: Atomics.load(state, 1) === 1 };
+};`;
+writeFileSync("shared-driver.js", sharedDriver);
+writeFileSync("shared-worker.cjs", `
+const { parentPort, workerData: state } = require("node:worker_threads");
+parentPort.on("message", command => {
+  const accepted = command === "start" || Atomics.compareExchange(state, 0, 1, 0) === 1;
+  Atomics.store(state, 1, Number(accepted));
+  parentPort.postMessage(!accepted);
+  if (!accepted) parentPort.close();
+});`);
+const shared = cli("capture-node", "--worker-memory", "stock.no_oversell", "stock.itf.json", "shared-driver.js", "shared.json");
+assert.equal(shared.status, 0, shared.stderr);
+unlinkSync("shared-worker.cjs");
+const offlineShared = () => cli("offline", "--worker-memory", "shared.json", "shared-driver.js");
+const replayedShared = offlineShared();
+assert.equal(replayedShared.status, 0, replayedShared.stderr);
+assert.equal(cli("offline", "shared.json", "shared-driver.js").status, 2);
+writeFileSync("shared-driver.js", sharedDriver.replace("state[0] = 1", "state[0] = 2"));
+const changedShared = offlineShared();
+assert.equal(changedShared.status, 2);
+assert.match(changedShared.stderr, /I\/O input changed/);
+console.log("Replayed shared stock counters without the Worker file and detected a changed initial quantity.");
 mkdirSync("inventory");
 mkdirSync("inventory/archived");
 writeFileSync("inventory/archived/old.txt", "sold");

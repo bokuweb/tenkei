@@ -454,7 +454,7 @@ For Node.js drivers, replace `capture` with `capture-node`. The same `offline` c
 - Read and write streams created from a path, a driver-owned descriptor or a `FileHandle`. Use `handle.createReadStream()` or `handle.createWriteStream()`, or pass the handle as the `fd` option. Streams close the handle by default. Listeners receive one `close` event on the handle whether a stream or your code closes it. Set `autoClose: false` to reuse it and call `handle.close()` after the streams finish.
 - File descriptors opened inside the driver with `fs.open` or `fs.openSync`. You can mix callback and synchronous calls to `read`, `write`, `readv`, `writev`, `fstat`, `fchmod`, `fchown`, `futimes`, `ftruncate`, `fsync`, `fdatasync` and `close`. Close each descriptor before returning. Replay preserves callback completion order, fills only the bytes read into the supplied Buffer, typed array or DataView and checks outgoing bytes without opening a file. String writes also work.
 - Synchronous child processes, plus `spawn`, `exec`, `execFile` and `fork`. Replay delivers recorded output, IPC messages and exit events without starting a child.
-- Node workers created inside the driver. Replay checks `workerData`, posted messages and stdin, then delivers the recorded messages, stdout, stderr, errors and exit codes without launching a thread. Transferred `ArrayBuffer` instances detach on replay. Sliced views retain only their visible bytes, so offsets and shared backing storage can change. Shared memory remains unsupported.
+- Node workers created inside the driver. Replay checks `workerData`, posted messages and stdin, then delivers the recorded messages, stdout, stderr, errors and exit codes without launching a thread. Transferred `ArrayBuffer` instances detach on replay. Sliced views retain only their visible bytes, so offsets and shared backing storage can change. For shared buffers, use the message protocol below.
 - Message ports passed in `workerData` or sent in either direction through a worker or another port. Tenkei preserves repeated references to the same port within a message, checks each port’s outgoing messages and replays incoming messages in order. Close the ports and await worker exit before the driver returns.
 - DNS lookups and queries via `node:dns`, including callback and promise resolvers. Use a dedicated `Resolver` to choose a nameserver. Global `setServers` calls are rejected.
 - Plain TCP clients and servers via `node:net` and UDP via `node:dgram`. Replay checks outgoing bytes and delivers incoming data without binding a port or contacting the peer. See the [offline tests](ts/node-channel.test.ts).
@@ -471,6 +471,17 @@ const text = await replayNodeIO(tape, read);
 
 Use a dedicated process, await child exits and close sockets before returning. Descriptors opened outside the driver, detached children and IPC handle transfers are unsupported. Cached constructors and functions, existing workers and native extensions can bypass interception. The adapter presents a `net.Socket` with the supported TLS methods. Custom socket classes, TLS session resumption, certificate chains and custom secure contexts are outside this adapter’s scope. A failed incoming TLS handshake stops recording. Keep recordings private. They can include file contents, process arguments, worker output, IPC messages and decrypted network traffic.
 
+If the parent and one worker take turns accessing a fixed-size `SharedArrayBuffer`, enable snapshots on both commands.
+
+```sh
+tenkei capture-node --worker-memory stock.no_oversell stock.itf.json shared-driver.js shared.json
+tenkei offline --worker-memory shared.json shared-driver.js
+```
+
+In TypeScript, pass `{ workerMemory: "messages" }` as the last argument to `recordNodeIO` and `replayNodeIO`, or set `workerMemory: "messages"` in [quintChecks](examples/oracles/recording.test.ts). Send the buffer or its views from the parent in `workerData` or `postMessage`. Make parent writes immediately before sending a request. Wait for the reply before reading the result. The worker must finish writing before replying and wait for the next request.
+
+Playback checks the bytes at each send and restores them before each worker event. **Recordings include the entire shared buffer**, even bytes outside a view. Use one buffer object per backing store and one live worker per store. Tenkei cannot detect aliases created with `structuredClone`. Avoid transferred ports on that worker, shared buffers in replies and parent-side `Atomics.wait` or `waitAsync`. Snapshots cannot reproduce races or thread scheduling.
+
 For an unmodified static Linux x86-64 executable or a BusyBox shell script, run the helper below. It downloads a checksum-verified Alpine kernel and initramfs. Install `qemu-system-x86_64`, `cpio`, `curl` and `sha256sum` on the host. The guest has no network by default. Pass `--network` to allow real requests during recording. Use test data and keep the recording private.
 
 ```sh
@@ -479,7 +490,7 @@ cargo build --locked --bin tenkei
 target/debug/tenkei io replay session
 ```
 
-For a Node.js app that uses shared memory or native addons, record the whole Linux guest. The [Node helper](scripts/record-node-linux.mjs) packages Node.js 24.24.0, its runtime libraries and the application directory. It checks the SHA-256 digests of the downloaded archives. You also need `ar` and `tar` with xz support.
+For a Node.js app that depends on thread timing, blocking waits or native addons, record the whole Linux guest. The [Node helper](scripts/record-node-linux.mjs) packages Node.js 24.24.0, its runtime libraries and the application directory. It checks the SHA-256 digests of the downloaded archives. You also need `ar` and `tar` with xz support.
 
 ```sh
 node scripts/record-node-linux.mjs node-session ./app main.cjs -- "order trace.json"

@@ -289,7 +289,10 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
   return file;
 }
 
-async function withNodeIO<T>(io: Session, driver: Driver<T>) {
+export type NodeIOOptions = { workerMemory?: "messages" };
+
+async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOptions) {
+  const shared = options.workerMemory === "messages" ? new WeakSet<SharedArrayBuffer>() : undefined;
   const undo: (() => void)[] = [];
   const channels = new Channels();
   const tlsServers = new WeakMap<net.Server, tls.TlsOptions>();
@@ -460,6 +463,20 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
   }
 
   try {
+    if (shared) {
+      for (const key of ["wait", "waitAsync"] as const) {
+        const original = Reflect.get(Atomics, key);
+        if (typeof original !== "function") continue;
+        const wrapped = new Proxy(original, {
+          apply(fn, receiver, args) {
+            if (active.getStore() && shared.has(args[0]?.buffer)) return io.unsupported("Atomics." + key);
+            return Reflect.apply(fn, receiver, args);
+          },
+        });
+        Reflect.set(Atomics, key, wrapped);
+        undo.push(() => { Reflect.set(Atomics, key, original); });
+      }
+    }
     const Worker = threads.Worker;
     threads.Worker = new Proxy(Worker, {
       construct(target, args, newTarget) {
@@ -467,7 +484,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         if (!context) return Reflect.construct(target, args, newTarget);
         const [file, options] = args;
         return launchWorker(context.session, context.channels, newTarget.prototype, file, options,
-          settings => active.exit(() => Reflect.construct(target, [file, settings])));
+          settings => active.exit(() => Reflect.construct(target, [file, settings])), shared);
       },
     });
     undo.push(() => { threads.Worker = Worker; });
@@ -522,14 +539,14 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
 
 export type NodeIOTape = { version: 2; calls: IOTape["calls"] };
 
-export async function recordNodeIO<T>(driver: Driver<T>): Promise<{ value: T; tape: NodeIOTape }> {
-  const { value, tape } = await recordSession(io => withNodeIO(io, driver), () => setImmediate(), action => active.exit(action));
+export async function recordNodeIO<T>(driver: Driver<T>, options: NodeIOOptions = {}): Promise<{ value: T; tape: NodeIOTape }> {
+  const { value, tape } = await recordSession(io => withNodeIO(io, driver, options), () => setImmediate(), action => active.exit(action));
   return { value, tape: { version: 2, calls: tape.calls } };
 }
 
-export async function replayNodeIO<T>(tape: unknown, driver: Driver<T>): Promise<T> {
+export async function replayNodeIO<T>(tape: unknown, driver: Driver<T>, options: NodeIOOptions = {}): Promise<T> {
   if (!tape || typeof tape !== "object" || !("version" in tape) || tape.version !== 2 || !("calls" in tape)) {
     throw new IOReplayError("invalid", "Expected a Node I/O recording");
   }
-  return replaySession({ version: 1, calls: tape.calls }, io => withNodeIO(io, driver), () => setImmediate());
+  return replaySession({ version: 1, calls: tape.calls }, io => withNodeIO(io, driver, options), () => setImmediate());
 }

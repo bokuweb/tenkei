@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
-import { quintChecks } from "tenkei/oracles";
+import { once } from "node:events";
+import threads from "node:worker_threads";
+import { quintChecks, recordNodeIO } from "tenkei/oracles";
 import type { Json } from "tenkei";
 
 test("a CLI recording supplies the Quint model and offline driver effects", async () => {
@@ -78,6 +80,44 @@ test("quintChecks replays unmodified filesystem calls from a Node CLI recording"
         let index = 0;
         return async () => JSON.parse(await readFile(input, "utf8"))[index++];
       },
+    });
+    if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
+    const [plan] = checks.histories;
+    const observations: { checkpoint: string; value: unknown }[] = [];
+    await checks.driver(plan, (checkpoint, value) => observations.push({ checkpoint, value }));
+    expect(checks.check(plan, observations, checks.model(plan, observations))).toEqual({ kind: "pass" });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("quintChecks restores shared stock after the worker is removed", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-shared-"));
+  try {
+    const file = join(dir, "stock.cjs");
+    await writeFile(file, `
+      const { workerData: { command, stock } } = require("node:worker_threads");
+      const accepted = command === "start" || Atomics.compareExchange(stock, 0, 1, 0) === 1;
+      Atomics.store(stock, 1, Number(accepted));
+    `);
+    const id = "stock.no_oversell";
+    const trace = await readFile("npm/template/stock.itf.json", "utf8");
+    function createDriver() {
+      const stock = new Int32Array(new SharedArrayBuffer(8));
+      stock[0] = 1;
+      return async (command: Json) => {
+        const worker = new threads.Worker(file, { workerData: { command, stock } });
+        await once(worker, "exit");
+        return { remaining: stock[0], accepted: stock[1] === 1 };
+      };
+    }
+    const { tape } = await recordNodeIO(async () => {
+      const drive = createDriver();
+      for (const state of JSON.parse(trace).states) await drive(state.command);
+    }, { workerMemory: "messages" });
+    await rm(file);
+    const { checks } = await quintChecks({
+      id, createDriver, workerMemory: "messages", recording: { version: 2, law: id, trace, tape },
     });
     if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
     const [plan] = checks.histories;

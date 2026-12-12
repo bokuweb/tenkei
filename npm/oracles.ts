@@ -2,13 +2,14 @@ import type { OraclePropertyOptions } from "@tanstack/oracles";
 import { generateQuintTraces, type QuintHistorySource } from "../ts/quint.ts";
 import { loadTenkei, traceVerdict, type Driver, type Json, type Step } from "./node.ts";
 import { verifyKani, type KaniCheck } from "./kani.ts";
+import type { NodeIOOptions } from "../ts/node-io.ts";
 import type { IOContext } from "../ts/io.ts";
 import { recordingReplay, type Recording } from "./recording.ts";
 import { proveAnneal, proveExpanded, type AnnealRequest, type ExpandedCheck } from "./anneal.ts";
 
 export * from "@tanstack/oracles";
 export { verifyKani } from "./kani.ts";
-export { recordNodeIO, replayNodeIO } from "../ts/node-io.ts";
+export { recordNodeIO, replayNodeIO, type NodeIOOptions } from "../ts/node-io.ts";
 export { recordIO, replayIO } from "../ts/io.ts";
 export { proveAnneal, proveExpanded } from "./anneal.ts";
 export { generateQuintTraces, verifyQuint, createQuintModel } from "../ts/quint.ts";
@@ -20,13 +21,14 @@ type Source =
   | { source: QuintHistorySource; createDriver: () => Driver | Promise<Driver> }
   | {
       recording: Recording;
+      workerMemory?: NodeIOOptions["workerMemory"];
       createDriver: (io: IOContext) => Driver | Promise<Driver>;
     };
 
 function recordedDriver(input: Extract<Source, { recording: Recording }>) {
   const playback = recordingReplay(input.recording);
   return (run: (driver: Driver) => Promise<void>) =>
-    playback(input.recording.tape, async io => run(await input.createDriver(io)));
+    playback(input.recording.tape, async io => run(await input.createDriver(io)), { workerMemory: input.workerMemory });
 }
 
 export async function quintChecks(input: Source & {

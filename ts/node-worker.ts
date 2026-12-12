@@ -3,6 +3,7 @@ import { PassThrough } from "node:stream";
 import { deserialize, Serializer } from "node:v8";
 import { MessageChannel, MessagePort, type Worker, type WorkerOptions } from "node:worker_threads";
 import { IOReplayError, type Session } from "./io-session.ts";
+import { WorkerMemory } from "./node-worker-memory.ts";
 import { Channel, channelInput, type Channels } from "./node-channel.ts";
 
 type WorkerEvent = ["online"] | ["error" | "messageerror" | "stdinError", Error]
@@ -18,7 +19,7 @@ function compactViews(value: unknown, seen = new Map<object, unknown>(), ports?:
     return token;
   }
   if (ArrayBuffer.isView(value)) {
-    if (!(value.buffer instanceof ArrayBuffer)) throw new TypeError("Shared worker view");
+    if (!(value.buffer instanceof ArrayBuffer)) return value;
     if (value.byteLength === value.buffer.byteLength) return value;
     const bytes = value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
     const view = Buffer.isBuffer(value) ? new Uint8Array(bytes) : Reflect.construct(value.constructor, [bytes]);
@@ -165,16 +166,17 @@ function relayPort(io: Session, channels: Channels, source: MessagePort, peer?: 
 
 function transferMessage<T, E extends WorkerEvent | PortEvent>(io: Session, channels: Channels, events: Channel<E>,
   op: "send" | "start", settings: unknown[], message: unknown, list: readonly unknown[],
-  send: (message: unknown, transfer: Transfer[]) => T) {
+  send: (message: unknown, transfer: Transfer[]) => T, memory?: WorkerMemory) {
   const ports = list.filter((item): item is MessagePort => item instanceof MessagePort);
   const buffers = list.filter((item): item is ArrayBuffer => item instanceof ArrayBuffer);
   if (buffers.length + ports.length !== list.length || new Set(list).size !== list.length) {
     return io.unsupported("worker transfer type or duplicate entry");
   }
-  let data: Buffer;
+  let data: unknown;
   try {
     const tokens = new Map(ports.map((port, index) => [port, { index }]));
-    data = serialize(compactViews([message, list], tokens));
+    const graph = compactViews([message, list], tokens);
+    data = memory ? memory.encode(graph, ports.length > 0) : serialize(graph);
   } catch {
     return io.unsupported("worker shared memory or uncloneable data");
   }
@@ -197,7 +199,8 @@ function transferMessage<T, E extends WorkerEvent | PortEvent>(io: Session, chan
 }
 
 export function launchWorker(io: Session, channels: Channels, prototype: object, file: string | URL,
-  options: WorkerOptions = {}, launch: (options: WorkerOptions) => Worker) {
+  options: WorkerOptions = {}, launch: (options: WorkerOptions) => Worker, shared?: WeakSet<SharedArrayBuffer>) {
+  const memory = shared && new WorkerMemory(shared);
   const events = new Channel<WorkerEvent>(io, channels, "worker");
   const inbox = incoming(io, channels, events.send);
   const { workerData, transferList = [], ...settings } = options;
@@ -215,7 +218,7 @@ export function launchWorker(io: Session, channels: Channels, prototype: object,
         peer[name].on("data", chunk => events.send([name, chunk]));
       }
       return { id: peer.threadId, name: peer.threadName, limits: peer.resourceLimits };
-    });
+    }, memory);
   const stdin = options.stdin ? channelInput(events, channels, () => live!.stdin!) : null;
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -231,7 +234,7 @@ export function launchWorker(io: Session, channels: Channels, prototype: object,
     postMessage(message: unknown, transfer: Transfer[] = []) {
       if (exited) return;
       transferMessage(io, channels, events, "send", [], message, transfer,
-        (value, list) => live!.postMessage(value, list));
+        (value, list) => live!.postMessage(value, list), memory);
     },
     terminate() {
       if (exited) return Promise.resolve();
@@ -243,6 +246,8 @@ export function launchWorker(io: Session, channels: Channels, prototype: object,
   });
   events.listen(frame => {
     const [name, value] = frame;
+    if (name === "ports") memory?.ports();
+    memory?.checkpoint(io, events, name, live !== undefined);
     switch (name) {
       case "online": worker.emit(name); break;
       case "message":
@@ -252,6 +257,7 @@ export function launchWorker(io: Session, channels: Channels, prototype: object,
       case "stderr": stderr.push(value); break;
       case "stdinError": stdin?.destroy(value); break;
       case "exit":
+        memory?.close();
         exited = true;
         stdin?.destroy();
         stdout.push(null);
@@ -261,6 +267,6 @@ export function launchWorker(io: Session, channels: Channels, prototype: object,
       default: return io.unsupported("invalid worker event");
     }
     return true;
-  }, () => { inbox.close(); void live?.terminate(); });
+  }, () => { memory?.close(); inbox.close(); void live?.terminate(); });
   return worker;
 }
