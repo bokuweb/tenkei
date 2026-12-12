@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prove a Rust rule"
+  short_description: "Check Rust decisions and state changes"
+  default_prompt: "Use $tenkei-prove to check this Rust rule and distinguish what Kani and Anneal each establish."

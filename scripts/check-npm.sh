@@ -14,6 +14,7 @@ mkdir launcher
 cd launcher
 printf '%s\n' '{"private":true}' > package.json
 npm install --ignore-scripts --no-audit --no-fund "$archive"
+node "$root/scripts/check-skills.mjs"
 node_modules/.bin/tenkei init "../new app"
 cd "../new app"
 npm install --ignore-scripts --no-audit --no-fund "$archive"

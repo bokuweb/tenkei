@@ -5,7 +5,7 @@ edition = "2024"
 license = "MIT"
 description = "Replay Quint traces and check application observations in Rust and WebAssembly"
 repository = "https://github.com/bokuweb/tenkei"
-include = ["/LICENSE", "/src/**", "/npm/template/stock.qnt", "/npm/template/stock.itf.json", "/README.md", "/docs/logo.png", "/Cargo.lock"]
+include = ["/LICENSE", "/src/**", "/skills/**", "/npm/template/stock.qnt", "/npm/template/stock.itf.json", "/README.md", "/docs/logo.png", "/Cargo.lock"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]

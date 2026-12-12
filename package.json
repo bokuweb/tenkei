@@ -14,6 +14,7 @@
     "npm/dist",
     "npm/cli.js",
     "npm/template",
+    "skills",
     "docs/*.md",
     "docs/logo.png",
     "GUIDE.ja.md"

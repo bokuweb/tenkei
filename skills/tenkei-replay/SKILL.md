@@ -1,0 +1,32 @@
+---
+name: tenkei-replay
+description: Reproduce a Tenkei mismatch using saved ITF, a reduced campaign, or recorded external I/O. Use for offline drift, cross-runtime differences and regression isolation.
+---
+
+# Reproduce a failure
+
+Identify the artifact before choosing a command. Preserve the original failure, runtime, law, seed and driver revision. Check that the driver runs against isolated resources before invoking it. Recording can perform real writes or send requests. A replay can still execute unsupported operations.
+
+| Input | Command in a Node consumer with an initialized stock fixture |
+| --- | --- |
+| ITF containing `states` | `./node_modules/.bin/tenkei replay stock.no_oversell stock/stock.itf.json stock/driver.js` |
+| Recording containing `law`, `trace` and `tape` | `./node_modules/.bin/tenkei offline recording.json stock/driver.js` |
+
+A reduced campaign belongs to its original runner. For the Tenkei Todo example use `cargo run --locked --example campaign -- --replay target/todo-replay.json`. Preserve the original and reduced histories. When shortening a history, rerun the model for each candidate. Deleting steps from a trace leaves stale expectations.
+
+## Capture a new recording
+
+Use a new output file. In a disposable Node project with the stock fixture, run the following in separate processes.
+
+```sh
+./node_modules/.bin/tenkei capture-node stock.no_oversell stock/stock.itf.json stock/driver.js recording.json
+./node_modules/.bin/tenkei offline recording.json stock/driver.js
+```
+
+Use `capture` for explicit `io.call` effects and supported web APIs. Use `capture-node` for supported Node operations. A pure driver exercises the recording format but provides no evidence for real I/O. For a file-backed test, read a disposable fixture inside the driver, record, remove that fixture and replay in a fresh process. Confirm no new external writes. Change the requested path and expect drift. Avoid saving sensitive payloads in tapes.
+
+## Diagnose the first divergence
+
+Node exit 1 indicates an observation mismatch. Inspect `law`, `step`, `path`, `expected` and `actual`. Step zero is reset. An omitted value means the key was missing. A JSON Pointer uses `~1` for a slash and `~0` for a tilde. Exit 2 requires inspecting stderr for malformed input, driver failure, unsupported operations or tape drift. At the drift index, compare the original driver revision with the current one. When the tape contains only an argument hash, recover the inputs from the fixture or a controlled rerun.
+
+For native versus Wasm differences, run identical ITF bytes and compare the first divergent observation. If both implementations match each other, check the model independently. Report a replay command, observed failure and the smallest retained evidence.

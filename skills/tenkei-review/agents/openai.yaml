@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review a Tenkei oracle"
+  short_description: "Challenge the model, observations and evidence"
+  default_prompt: "Use $tenkei-review to review this change and show which violations could escape its checks."

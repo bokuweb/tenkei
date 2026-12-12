@@ -10,6 +10,9 @@ version=$(cargo pkgid | sed 's/.*[@#]//')
 crate="$CARGO_TARGET_DIR/package/tenkei-$version"
 test -f "$crate/Cargo.toml"
 test ! -e "$crate/node_modules"
+for skill in skills/tenkei-*/SKILL.md skills/tenkei-*/agents/openai.yaml skills/tenkei-*/scripts/*.mjs; do
+  cmp "$skill" "$crate/$skill"
+done
 cargo install --quiet --offline --locked --root "$scratch/tools" --path "$crate"
 "$scratch/tools/bin/tenkei" --version
 "$scratch/tools/bin/tenkei" init "$scratch/stock" --path "$crate"

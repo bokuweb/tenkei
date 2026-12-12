@@ -1,0 +1,4 @@
+interface:
+  display_name: "Model with Quint"
+  short_description: "Generate ITF and check bounded invariants"
+  default_prompt: "Use $tenkei-quint to model this workflow and replay a bounded counterexample against the app."

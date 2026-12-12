@@ -1,0 +1,33 @@
+---
+name: tenkei-prove
+description: Verify a Rust rule with Tenkei, Kani and Anneal. Use for selecting proof scope, checking mutable fields or integer deltas, diagnosing MIR failures and interpreting Lean receipts.
+---
+
+# Verify a Rust rule
+
+Write the claim first. Separate the return value, state after the call and any external effects. Choose a trusted project because Cargo may run build scripts and macros. Use the native Tenkei binary. The Node CLI has a different command set.
+
+## Select the check
+
+- Use `tenkei kani path/to/Cargo.toml --harness module::name` for an executable Kani harness. Inspect symbolic input types, assumptions, unwinding bounds and failure reasons.
+- Use `tenkei prove --manifest-path PATH --proof-dir DIR --select NAME` with a matching Lean specification and proof for a selected function.
+- Use `prove-expanded` for supported compiler-expanded Rust. With `--inline-scalar`, Kani compares the public function to a reconstructed decision. Anneal proves that decision against the supplied Lean specification. The comparison and the Lean proof have different scopes.
+
+## Exercise a mutation
+
+In the Tenkei checkout on Linux, use the pinned toolchain and installed proof tools from the README. Check a shipment with two inputs, whether inventory is nonzero and whether the request is a duplicate.
+
+```sh
+cargo build --locked --bin tenkei
+cargo generate-lockfile --offline --manifest-path examples/reservation/checkout/Cargo.toml
+target/debug/tenkei prove-expanded \
+  --manifest-path examples/reservation/checkout/Cargo.toml \
+  --proof-dir examples/anneal --function ship --inline-scalar \
+  --delta 0.units=-1 --nonzero
+```
+
+The field path starts with the zero-based argument index before flattening. Kani checks the signed difference after widening the operands and requires zero change on rejection. It checks all values of the original quantity against the Boolean abstraction. Omit `--nonzero` and supply a matching integer specification if the decision depends on quantity thresholds.
+
+For a Boolean update, use `--function cart_update --inline-scalar --changed 0.stock.ready` with the same manifest and proof directory. This verifies when the flag changes. Verify the return separately without `--changed`. Use one selector per run.
+
+Inspect `equivalence.harness`, status, selected roots, features, exclusions and taint reasons. A failed Kani comparison stops before a Lean receipt. A rejected MIR extraction is an unsupported case. A Lean failure may indicate a broken proof or a broken rule. In a scratch copy, remove one stock write and verify the expected failure stage. Keep the original spec unchanged. Report precisely which functions, inputs and side effects were covered.
