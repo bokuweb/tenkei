@@ -57,6 +57,17 @@ try {
   run("cargo", ["generate-lockfile", "--offline", "--manifest-path", checkout.manifestPath]);
   const linked = await proveExpanded(checkout);
   assert.equal(linked.inline_scalar, true);
+  assert.equal(linked.equivalence.status, "verified");
+  assert.match(linked.equivalence.harness, /subject::accept/);
+  const caller = join(dir, "checkout/src/lib.rs");
+  const source = readFileSync(caller, "utf8");
+  writeFileSync(caller, source.replace("generated::orders::can_reserve(in_stock, duplicate)",
+    "#[cfg(kani)] { return false; } generated::orders::can_reserve(in_stock, duplicate)"));
+  await assert.rejects(proveExpanded(checkout), error => {
+    const result = JSON.parse(error.stdout);
+    return error.code === 1 && result.equivalence.status === "failed" && !result.receipt;
+  });
+  writeFileSync(caller, source);
   assert.match(linked.expanded_source, /generated::orders::can_reserve/);
   assert.match(linked.mir, /inlined generated::orders::can_reserve/);
   assert.deepEqual(linked.receipt.scope.roots, ["accept"]);

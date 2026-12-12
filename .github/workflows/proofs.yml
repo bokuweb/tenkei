@@ -29,6 +29,8 @@ jobs:
       - run: ./scripts/check-anneal-features.sh
       - run: node scripts/check-anneal-diagnostics.mjs
       - run: rustup toolchain install nightly-2026-08-21 --profile minimal
+      - run: cargo install --locked kani-verifier --version '=0.68.0'
+      - run: cargo kani setup
       - run: node scripts/check-anneal-expanded.mjs
   kani:
     runs-on: ubuntu-24.04

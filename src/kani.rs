@@ -37,29 +37,10 @@ pub fn verify(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     } else {
         return Err(USAGE.into());
     };
-    let mut log: File = tempfile::tempfile()?;
-    cmd.args(["--harness", harness, "--exact", "--output-format", "terse"])
-        .stdout(log.try_clone()?);
-    let Completion::Exited(status) = run(&mut cmd, Some(Duration::from_secs(600)))? else {
-        return Err("Kani timed out after 600 seconds".into());
-    };
-    log.rewind()?;
-    let output = crate::driver::read_json_source(log)?;
-    std::io::stderr().write_all(output.as_bytes())?;
-    let success = output
-        .lines()
-        .any(|line| line == "Complete - 1 successfully verified harnesses, 0 failures, 1 total.");
-    let verdict = match status.code() {
-        Some(0)
-            if success
-                && output
-                    .lines()
-                    .any(|line| line == "VERIFICATION:- SUCCESSFUL") =>
-        {
-            "verified"
-        }
-        Some(1) if output.lines().any(|line| line == "VERIFICATION:- FAILED") => "failed",
-        _ => return Err("Kani did not return a verdict for exactly one harness".into()),
+    let verdict = if check(&mut cmd, harness)? {
+        "verified"
+    } else {
+        "failed"
     };
     let mut result = serde_json::json!({"backend":"kani","status":verdict,"harness":harness});
     if !options.is_empty() {
@@ -72,4 +53,31 @@ pub fn verify(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+pub fn check(cmd: &mut Command, harness: &str) -> Result<bool, Box<dyn Error>> {
+    let mut log: File = tempfile::tempfile()?;
+    cmd.args(["--harness", harness, "--exact", "--output-format", "terse"])
+        .stdout(log.try_clone()?);
+    let Completion::Exited(status) = run(cmd, Some(Duration::from_secs(600)))? else {
+        return Err("Kani timed out after 600 seconds".into());
+    };
+    log.rewind()?;
+    let output = crate::driver::read_json_source(log)?;
+    std::io::stderr().write_all(output.as_bytes())?;
+    let success = output
+        .lines()
+        .any(|line| line == "Complete - 1 successfully verified harnesses, 0 failures, 1 total.");
+    match status.code() {
+        Some(0)
+            if success
+                && output
+                    .lines()
+                    .any(|line| line == "VERIFICATION:- SUCCESSFUL") =>
+        {
+            Ok(true)
+        }
+        Some(1) if output.lines().any(|line| line == "VERIFICATION:- FAILED") => Ok(false),
+        _ => Err("Kani did not return a verdict for exactly one harness".into()),
+    }
 }

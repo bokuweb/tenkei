@@ -103,6 +103,7 @@ export type ExpandedProof = {
   inline_scalar?: true;
   expanded_source?: string;
   isolated_mir?: string;
+  equivalence?: { backend: "kani"; status: "verified"; harness: string };
   receipt: AnnealReceipt;
 };
 
@@ -117,6 +118,8 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
   if (report?.kind !== "expanded_function" || report.function !== check.function
     || report.inline_scalar !== (check.inlineScalar ? true : undefined)
     || (check.inlineScalar && (typeof report.expanded_source !== "string" || !report.expanded_source
+      || report.equivalence?.backend !== "kani" || report.equivalence.status !== "verified"
+      || typeof report.equivalence.harness !== "string" || !report.equivalence.harness.includes(`original::${check.function}(`)
       || typeof report.isolated_mir !== "string" || !report.isolated_mir.startsWith(`fn ${name}(`)))
     || report.target !== "x86_64-unknown-linux-gnu" || typeof report.toolchain !== "string"
     || !isDeepStrictEqual(report.features, check.features ?? [])

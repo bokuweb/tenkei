@@ -1,3 +1,4 @@
+mod equivalence;
 mod scalar;
 
 use std::{
@@ -188,7 +189,7 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
         || flag != "--function"
         || function
             .split("::")
-            .any(|s| syn::parse_str::<syn::Ident>(s).is_err())
+            .any(|s| !syn::parse_str::<syn::Ident>(s).is_ok_and(|ident| ident == s))
     {
         return Err(USAGE.into());
     }
@@ -203,13 +204,17 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
         }
     }
     let root = tempfile::tempdir()?;
-    let mut report = prepare(
-        root.path(),
-        &fs::canonicalize(file)?,
-        &features,
-        function,
-        inline,
-    )?;
+    let original = fs::canonicalize(file)?;
+    let mut report = prepare(root.path(), &original, &features, function, inline)?;
+    if inline {
+        let check = equivalence::check(root.path(), &original, &features, function)?;
+        let passed = check["status"] == "verified";
+        report["equivalence"] = check;
+        if !passed {
+            serde_json::to_writer(io::stdout(), &report)?;
+            return Ok(ExitCode::FAILURE);
+        }
+    }
     let mut receipt = Vec::new();
     let code = anneal::prove(
         &[
@@ -250,53 +255,27 @@ mod tests {
                 .args(["generate-lockfile", "--offline", "--manifest-path"])
                 .arg(&manifest),
         )?;
-        let mut subject = String::new();
+        let features = Features::default();
         for function in ["accept", "reserve_online"] {
-            fs::create_dir(dir.join(function))?;
-            let report = prepare(
-                &dir.join(function),
-                &manifest,
-                &Features::default(),
-                function,
-                true,
-            )?;
-            let source = report["source"].as_str().unwrap();
-            eprintln!("{source}");
-            subject.push_str(source);
-            subject.push('\n');
+            let path = dir.join(function);
+            fs::create_dir(&path)?;
+            let report = prepare(&path, &manifest, &features, function, true)?;
+            eprintln!("{}", report["source"]);
+            let check = equivalence::check(&path, &manifest, &features, function)?;
+            assert_eq!(check["status"], "verified");
         }
-        let path = dir.join("checkout/src/lib.rs");
-        let original = fs::read_to_string(&path)?;
-        let harness = r#"
-#[cfg(kani)]
-#[kani::proof]
-fn check_projection() {
-    let total:u32 = kani::any();
-    let used:u32 = kani::any();
-    let duplicate:bool = kani::any();
-    let ready:bool = kani::any();
-    assert!(accept(ready,duplicate)==model::accept(ready,duplicate));
-    assert!(reserve_online(total,used,duplicate)==model::reserve_online(total,used,duplicate));
-}
-"#;
-        fs::write(
-            &path,
-            format!("{original}\nmod model {{ {subject} }}\n{harness}"),
-        )?;
-        let check = || {
-            crate::kani::verify(&[
-                manifest.display().to_string(),
-                "--harness".into(),
-                "check_projection".into(),
-            ])
-        };
-        assert_eq!(check()?, ExitCode::SUCCESS);
         let adapter = dir.join("adapter/src/lib.rs");
         fs::write(
             &adapter,
             fs::read_to_string(&adapter)?.replace("total > reserved", "total >= reserved"),
         )?;
-        assert_eq!(check()?, ExitCode::FAILURE);
+        let changed = equivalence::check(
+            &dir.join("reserve_online"),
+            &manifest,
+            &features,
+            "reserve_online",
+        )?;
+        assert_eq!(changed["status"], "failed");
         Ok(())
     }
 }
