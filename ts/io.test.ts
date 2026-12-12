@@ -176,3 +176,11 @@ test("replay works with host fetch removed and restores its absence on drift", a
     Object.defineProperty(globalThis, "fetch", original);
   }
 });
+
+test("Node Buffer results preserve binary methods during offline replay", async () => {
+  const { tape } = await recordIO(io => io.call("bytes", null, () => Buffer.from([0, 255])));
+  const bytes = await replayIO(JSON.parse(JSON.stringify(tape)), io =>
+    io.call<Buffer>("bytes", null, () => assert.fail("unexpected read")));
+  assert.ok(Buffer.isBuffer(bytes));
+  assert.equal(bytes.readUInt16LE(), 65280);
+});

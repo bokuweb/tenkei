@@ -8,11 +8,14 @@ export type AnnealReceipt = Record<string, Json> & {
   status: "selected_unit_verified" | "crate_verified";
 };
 
-export async function proveAnneal(request: string, options: {
+export type AnnealRequest = string | { manifestPath: string; proofDir: string };
+
+export async function proveAnneal(request: AnnealRequest, options: {
   tenkei: string;
   wholeCrate?: boolean;
 }): Promise<AnnealReceipt> {
-  const args = ["prove", request];
+  const args = typeof request === "string" ? ["prove", request]
+    : ["prove", "--manifest-path", request.manifestPath, "--proof-dir", request.proofDir];
   if (options.wholeCrate) args.push("--crate");
   const { stdout } = await exec(options.tenkei, args, { maxBuffer: 16 * 1024 * 1024 });
   const result = JSON.parse(stdout);

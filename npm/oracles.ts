@@ -3,7 +3,7 @@ import { generateQuintTraces, type QuintHistorySource } from "../ts/quint.ts";
 import { loadTenkei, traceVerdict, type Driver, type Json, type Step } from "./node.ts";
 import { verifyKani, type KaniCheck } from "./kani.ts";
 import { replayIO, type IOContext, type IOTape } from "../ts/io.ts";
-import { proveAnneal } from "./anneal.ts";
+import { proveAnneal, type AnnealRequest } from "./anneal.ts";
 
 export * from "@tanstack/oracles";
 export { verifyKani } from "./kani.ts";
@@ -24,7 +24,7 @@ type Source =
 export async function quintChecks(input: Source & {
   id: string;
   kani?: KaniCheck;
-  proof?: { request: string; tenkei: string; wholeCrate?: boolean };
+  proof?: { request: AnnealRequest; tenkei: string; wholeCrate?: boolean };
 }) {
   if ("recording" in input && (input.recording?.version !== 1 || input.recording.law !== input.id)) {
     throw new Error("Expected a Tenkei recording for the requested law");

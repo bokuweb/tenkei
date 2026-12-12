@@ -12,16 +12,17 @@ esac
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-cp examples/kani/inventory.rs "$scratch/"
-cd "$scratch"
+mkdir "$scratch/kani" "$scratch/anneal"
+cp examples/anneal/lib.rs "$scratch/anneal/"
+cp examples/kani/inventory.rs "$scratch/kani/"
+cd "$scratch/kani"
 "$cli" kani inventory.rs --harness orders_match_model
 "$cli" kani inventory.rs --harness every_transition_preserves_inventory
 code=0
 "$cli" kani inventory.rs --harness missing || code=$?
 test "$code" = 2
 
-# Simulate a store that stops recognizing duplicate orders once stock runs out.
-sed 's/if \*existing == id {/if *existing == id \&\& self.remaining() > 0 {/' inventory.rs > mutant.rs
+sed 's/else if duplicate {/else if duplicate \&\& self.remaining() > 0 {/' inventory.rs > mutant.rs
 code=0
 "$cli" kani mutant.rs --harness every_transition_preserves_inventory || code=$?
 test "$code" = 1

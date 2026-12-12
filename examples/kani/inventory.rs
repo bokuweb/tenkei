@@ -1,3 +1,6 @@
+#[path = "../anneal/lib.rs"]
+mod reservation;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum OrderId {
@@ -20,16 +23,15 @@ pub struct Inventory {
 
 impl Inventory {
     pub fn order(&mut self, id: OrderId) -> Status {
-        for existing in &self.orders {
-            if *existing == id {
-                return Status::Replayed;
-            }
+        let duplicate = self.orders.contains(&id);
+        if reservation::can_reserve(self.remaining() > 0, duplicate) {
+            self.orders.push(id);
+            Status::Accepted
+        } else if duplicate {
+            Status::Replayed
+        } else {
+            Status::SoldOut
         }
-        if self.orders.len() == 2 {
-            return Status::SoldOut;
-        }
-        self.orders.push(id);
-        Status::Accepted
     }
 
     pub fn remaining(&self) -> usize {
@@ -37,7 +39,6 @@ impl Inventory {
     }
 }
 
-// The order transition of examples/apps/inventory.qnt, with IDs A, B and C.
 #[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(6)]

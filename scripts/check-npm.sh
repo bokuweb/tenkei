@@ -61,6 +61,7 @@ export default async (command, io) => {
 let index = 0;`);
 writeFileSync("data.txt", JSON.stringify([{remaining:1,accepted:true},{remaining:0,accepted:true},{remaining:0,accepted:false}]));
 const capture = () => cli("capture", "stock.no_oversell", "stock.itf.json", "external.js", "recording.json");
+assert.equal(cli("capture", "stock.no_oversell", "stock.itf.json", "missing.js", "recording.json").status, 2);
 assert.equal(capture().status, 0);
 assert.equal(capture().status, 2);
 writeFileSync("data.txt","offline");

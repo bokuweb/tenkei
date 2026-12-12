@@ -36,8 +36,7 @@ function base64(bytes: Uint8Array): string {
   return btoa(text);
 }
 
-// Tag containers too, so application objects cannot collide with a tag.
-function pack(value: unknown): unknown {
+function tagValue(value: unknown): unknown {
   if (value === undefined) return ["undefined"];
   if (typeof value === "bigint") return ["bigint", String(value)];
   if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) {
@@ -45,21 +44,22 @@ function pack(value: unknown): unknown {
   }
   if (typeof value === "function" || typeof value === "symbol") invalid();
   if (value === null || typeof value !== "object") return value;
+  if (typeof Buffer !== "undefined" && Buffer.isBuffer(value)) return ["nodeBuffer", base64(value)];
   if (value instanceof Uint8Array) return ["bytes", base64(value)];
   if (value instanceof ArrayBuffer) return ["buffer", base64(new Uint8Array(value))];
   if (value instanceof Error) {
     return [value instanceof DOMException ? "dom" : "error", value.name, value.message,
-      pack(value.cause), pack("code" in value ? value.code : undefined)];
+      tagValue(value.cause), tagValue("code" in value ? value.code : undefined)];
   }
   if (Array.isArray(value)) {
     if (Object.keys(value).length !== value.length || Object.keys(value).some((key, i) => key !== String(i))) invalid();
-    return ["array", value.map(pack)];
+    return ["array", value.map(tagValue)];
   }
   if (Object.getPrototypeOf(value) !== Object.prototype || Object.getOwnPropertySymbols(value).length) invalid();
   return ["object", Object.getOwnPropertyNames(value).map(key => {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor?.enumerable || !("value" in descriptor)) invalid();
-    return [key, pack(descriptor.value)];
+    return [key, tagValue(descriptor.value)];
   })];
 }
 
@@ -71,6 +71,9 @@ function unpack(data: unknown): unknown {
     case "undefined": return undefined;
     case "bigint": return BigInt(value);
     case "number": return Number(value);
+    case "nodeBuffer":
+      if (typeof Buffer === "undefined") invalid();
+      return Buffer.from(value, "base64");
     case "bytes":
     case "buffer": {
       const bytes = Uint8Array.from(atob(value), char => char.charCodeAt(0));
@@ -95,7 +98,7 @@ function unpack(data: unknown): unknown {
 }
 
 function encode(value: unknown): string {
-  return JSON.stringify(pack(value));
+  return JSON.stringify(tagValue(value));
 }
 
 function parse(tape: unknown): Entry[] {
@@ -192,7 +195,7 @@ async function scope<T>(
     return failure;
   }
 
-  async function run<R>(
+  async function performEffect<R>(
     identify: () => Promise<string>, live: () => R | PromiseLike<R>, codec?: IOCodec<R>,
   ): Promise<R> {
     if (closed) throw new IOReplayError("closed", "The I/O scope ended");
@@ -201,7 +204,6 @@ async function scope<T>(
     let result: Result<R>;
     try {
       if ("record" in mode) {
-        // Start the effect before waiting on the hash. Hashing must not reorder live writes.
         const [key, observed] = await Promise.all([identify(), invoke(live)]);
         result = observed;
         const data = encode(result.outcome === "throw" ? result.error : codec ? codec.encode(result.value) : result.value);
@@ -240,7 +242,7 @@ async function scope<T>(
     let request: Request;
     let url: string;
     let recorded: Awaited<ReturnType<typeof snapshot>>;
-    return run(() => {
+    return performEffect(() => {
       request = new Request(input, init);
       url = request.url.split("#")[0];
       const fields = ["fetch", request.method, url, headersOf(request.headers), request.credentials,
@@ -264,7 +266,7 @@ async function scope<T>(
   try {
     Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: intercept });
     const value = await driver({
-      call: (name, input, live, codec) => run(() => fingerprint(["call", name, input]), live, codec),
+      call: (name, input, live, codec) => performEffect(() => fingerprint(["call", name, input]), live, codec),
     });
     if (failure) throw failure;
     if (started !== finished) throw new IOReplayError("pending", "The driver left I/O pending");

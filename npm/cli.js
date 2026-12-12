@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { constants } from "node:fs";
-import { copyFile, mkdir, open, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadTenkei, replay } from "./dist/npm/node.js";
@@ -60,6 +60,9 @@ async function main([command, ...args]) {
       const { value, tape } = await recordIO(run);
       await file.writeFile(JSON.stringify({ version: 1, law, trace: source, tape }));
       result = value;
+    } catch (error) {
+      await unlink(args[3]);
+      throw error;
     } finally {
       await file.close();
     }

@@ -48,7 +48,7 @@ console.log(value, replayed);
 
 ## 値を変換する
 
-入力と結果には JSON の基本値、通常のオブジェクトと配列、`undefined`、`bigint`、特殊な数値、`Uint8Array`、`ArrayBuffer` を使える。キーの挿入順も照合する。Node.js の `Buffer` は再生時に `Uint8Array` になる。例外は名前、メッセージ、原因、コードを記録する。独自例外のクラスやスタックは復元しない。
+入力と結果には JSON の基本値、通常のオブジェクトと配列、`undefined`、`bigint`、特殊な数値、`Uint8Array`、`ArrayBuffer` を使える。キーの挿入順も照合する。Node.js の `Buffer` は Node.js で同じ型に戻る。ブラウザーでも使う記録には `Uint8Array` を使う。例外は名前、メッセージ、原因、コードを記録する。独自例外のクラスやスタックは復元しない。
 
 独自の型は入力を事前に変換し、結果用の `IOCodec<T>` を第 4 引数に渡す。保存した値を `decode` で検証する。
 
@@ -95,4 +95,4 @@ target/debug/tenkei io replay session
 - 再生には記録時と同じ QEMU と互換性のある環境を使う。入力ファイル、イベント列、シリアル出力の SHA-256 を照合し、一時コピーで再実行する。ゲストから見える結果をシリアル出力に含める。外部サービス自体の状態は復元しない。
 - 記録にはディスクや通信内容が含まれる。信頼できる記録だけを扱う。ハッシュに署名はない。処理が失敗した場合は記録先を確認し、新しいディレクトリ名でやり直す。
 
-[実行例](../scripts/check-machine.sh) は `rustup target add x86_64-unknown-linux-musl`、Node.js、cpio、curl、sha256sum を使う。Alpine Linux に [在庫アプリ](../examples/io/guest.rs) を組み込み、サーバー停止後にも同じ結果を検査する。
+[実行例](../scripts/check-machine.sh) は `rustup target add x86_64-unknown-linux-musl`、Node.js、`npm ci` で導入した Quint、cpio、curl、sha256sum を使う。Alpine Linux に [在庫アプリ](../examples/io/guest.rs) を組み込み、サーバー停止後にも同じ結果を検査する。

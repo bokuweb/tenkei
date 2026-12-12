@@ -9,6 +9,8 @@ use std::{
 use serde_json::Value;
 use tenkei::process::{Completion, run};
 
+pub const USAGE: &str = "tenkei prove <request.json> [--crate]\ntenkei prove --manifest-path Cargo.toml --proof-dir DIR [--crate]";
+
 fn execute(command: &mut Command) -> Result<Option<i32>, Box<dyn Error>> {
     match run(command, Some(Duration::from_secs(600)))? {
         Completion::TimedOut => Err("Anneal timed out after 600 seconds".into()),
@@ -17,17 +19,29 @@ fn execute(command: &mut Command) -> Result<Option<i32>, Box<dyn Error>> {
 }
 
 pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
-    let (request, whole) = match args {
-        [file] => (file, false),
-        [file, flag] if flag == "--crate" => (file, true),
-        _ => return Err("usage: tenkei prove <request.json> [--crate]".into()),
+    let (inputs, whole) = match args {
+        [inputs @ .., last] if last == "--crate" => (inputs, true),
+        _ => (args, false),
     };
+    let mut verify = Command::new("cargo");
+    verify.args(["anneal", "verify"]);
+    match inputs {
+        [file] => {
+            verify.arg("--request").arg(fs::canonicalize(file)?);
+        }
+        [manifest, file, proof, dir] if manifest == "--manifest-path" && proof == "--proof-dir" => {
+            verify
+                .arg(manifest)
+                .arg(fs::canonicalize(file)?)
+                .arg(proof)
+                .arg(fs::canonicalize(dir)?);
+        }
+        _ => return Err(USAGE.into()),
+    }
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("receipt.json");
     let status = execute(
-        Command::new("cargo")
-            .args(["anneal", "verify", "--request"])
-            .arg(fs::canonicalize(request)?)
+        verify
             .args(["--format", "json"])
             .stdout(File::create(&path)?),
     )?;

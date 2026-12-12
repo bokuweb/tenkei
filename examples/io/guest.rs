@@ -10,6 +10,15 @@ use std::{
     time::SystemTime,
 };
 
+fn order_id(id: &str) -> OrderId {
+    match id {
+        "A" => OrderId::A,
+        "B" => OrderId::B,
+        "C" => OrderId::C,
+        _ => panic!("unexpected order ID"),
+    }
+}
+
 fn main() {
     let address = fs::read_to_string("/server").unwrap();
     let mut stream = TcpStream::connect(address.trim()).unwrap();
@@ -17,16 +26,33 @@ fn main() {
     let mut bytes = [0; 32];
     stream.read_exact(&mut bytes).unwrap();
     let mut store = Inventory::default();
-    for id in [OrderId::A, OrderId::B, OrderId::A, OrderId::C] {
-        let reply = match store.order(id) {
-            Status::Accepted => "accepted",
-            Status::Replayed => "replayed",
-            Status::SoldOut => "soldOut",
+    fs::write("/accepted", "").unwrap();
+    for command in fs::read_to_string("/commands").unwrap().lines() {
+        let reply = if command == "open" {
+            store = Inventory::default();
+            for id in fs::read_to_string("/accepted").unwrap().lines() {
+                assert!(store.order(order_id(id)) == Status::Accepted);
+            }
+            "ready"
+        } else {
+            match store.order(order_id(command)) {
+                Status::Accepted => {
+                    let mut log = OpenOptions::new().append(true).open("/accepted").unwrap();
+                    writeln!(log, "{command}").unwrap();
+                    "accepted"
+                }
+                Status::Replayed => "replayed",
+                Status::SoldOut => "soldOut",
+            }
         };
         writeln!(stream, "{} {reply}", store.remaining()).unwrap();
     }
     drop(stream);
-    let mut file = OpenOptions::new().read(true).write(true).open("/dev/vda").unwrap();
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/vda")
+        .unwrap();
     file.write_all(&bytes).unwrap();
     file.sync_all().unwrap();
     file.rewind().unwrap();
@@ -39,5 +65,9 @@ fn main() {
         .output()
         .unwrap();
     assert!(child.status.success());
-    println!("observed {:?} {}", SystemTime::now(), String::from_utf8(child.stdout).unwrap());
+    println!(
+        "observed {:?} {}",
+        SystemTime::now(),
+        String::from_utf8(child.stdout).unwrap()
+    );
 }

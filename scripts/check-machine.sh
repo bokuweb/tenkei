@@ -9,6 +9,7 @@ trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/overlay"
 cp examples/io/init "$scratch/overlay/tenkei"
 rustc --edition 2024 --target x86_64-unknown-linux-musl -C linker=rust-lld -O examples/io/guest.rs -o "$scratch/overlay/guest"
+node_modules/.bin/quint test examples/apps/inventory.qnt '--match=^orderTest$' --seed=1 --out-itf="$scratch/trace.json"
 cd "$scratch"
 base=https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64
 for name in initramfs-virt vmlinuz-virt; do
