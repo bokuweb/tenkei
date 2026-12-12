@@ -13,6 +13,7 @@ import { setImmediate } from "node:timers/promises";
 import { getCallSites, promisify } from "node:util";
 import threads from "node:worker_threads";
 import { Descriptors, descriptorOps, digest, fileRead, fileVector } from "./node-descriptor.ts";
+import { Directories } from "./node-directory.ts";
 import { launchWorker } from "./node-worker.ts";
 import { IOReplayError, recordSession, replaySession, type IOContext, type IOCodec, type IOTape, type Session } from "./io-session.ts";
 import { Channels } from "./node-channel.ts";
@@ -24,7 +25,7 @@ type Driver<T> = (io: IOContext) => T | PromiseLike<T>;
 type Style = "sync" | "promise" | "callback";
 const files = new Set([
   "access", "appendFile", "chmod", "chown", "copyFile", "cp", "exists", "lchmod", "lchown",
-  "link", "lstat", "lutimes", "mkdir", "mkdtemp", "readFile", "readdir", "readlink", "realpath",
+  "glob", "link", "lstat", "lutimes", "mkdir", "mkdtemp", "readFile", "readdir", "readlink", "realpath",
   "rename", "rm", "rmdir", "stat", "statfs", "symlink", "truncate", "unlink", "utimes", "writeFile",
 ]);
 const predicates = ["isFile", "isDirectory", "isSymbolicLink", "isBlockDevice",
@@ -54,7 +55,7 @@ function fileCodec(name: string, args: unknown[]): IOCodec<unknown> | undefined 
   };
   if (name === "statfs") return { encode: item => ({ ...item as object }), decode: data => data };
   const options = args[1];
-  if (name === "readdir" && options && typeof options === "object" && "withFileTypes" in options && options.withFileTypes) {
+  if ((name === "readdir" || name === "glob") && options && typeof options === "object" && "withFileTypes" in options && options.withFileTypes) {
     return {
       encode: items => (items as fs.Dirent[]).map(describe),
       decode: data => (data as unknown[]).map(item => restore(item, fs.Dirent.prototype)),
@@ -193,6 +194,10 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
   const channels = new Channels();
   const tlsServers = new WeakMap<net.Server, tls.TlsOptions>();
   const descriptors = new Descriptors();
+  const directories = new Directories(io, action => active.exit(action), {
+    encode: value => value && describe(value),
+    decode: data => data === null ? null : restore(data, fs.Dirent.prototype) as fs.Dirent,
+  });
   const handles = new Set<() => Promise<void>>();
   const hooks = registerHooks({
     resolve: (id, context, next) => active.exit(() => next(id, context)),
@@ -252,6 +257,12 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         return invoke();
       }
       const live = () => active.exit(invoke);
+      if (key === "opendir" || key === "opendirSync") return directories.open(name, args, style);
+      if (key === "glob" || key === "globSync") {
+        const options = args[1] as fs.GlobOptions | undefined;
+        if (typeof options?.exclude === "function") return session.unsupported("glob exclude callback");
+        if (style === "promise") return directories.glob(args, Boolean(options?.withFileTypes));
+      }
       if (name === "fs.promises.open") return openFile(session, args, () => live() as Promise<FileHandle>, context.handles);
       if (owner === childProcess && !key.endsWith("Sync")) {
         return launchChild(session, context.channels, key, args,
@@ -350,6 +361,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
     const value = await active.run({ session: io, handles, channels }, () => channels.run(() => driver({
       call: (name, input, live, codec) => io.call(name, input, () => active.exit(live), codec),
     })));
+    if (directories.size) return io.unsupported("unclosed directory");
     if (descriptors.size) return io.unsupported("unclosed file descriptor");
     if (handles.size) return io.unsupported("unclosed FileHandle");
     return value;
@@ -358,6 +370,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
     syncBuiltinESMExports();
     hooks.deregister();
     descriptors.dispose();
+    await directories.dispose();
     await Promise.allSettled([...handles].map(cleanup => cleanup()));
   }
 }

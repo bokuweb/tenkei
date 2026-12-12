@@ -130,6 +130,8 @@ console.log(value, replayed);
 `audit.log` への追記は記録中の一度だけ。再生時の読み取りは記録から値を返す。操作の引数や順序が変わると照合に失敗する。ソースの読み込みは対象外なので、コードを変更した後の検査には新しいプロセスで `offline` を実行する。
 
 - 同期、コールバック、Promise のファイル操作を扱う。読み書き、コピー、移動、削除、属性取得、ディレクトリ一覧などの対応範囲は [実装](../ts/node-io.ts) と [テスト](../ts/node-io.test.ts) を参照。
+- `opendirSync`、`opendir`、`fs.promises.opendir` は同じパスを複数回開いても別々のハンドルとして記録する。再帰走査、エントリーの種類、読み取り順、末尾の `null`、反復の途中終了を再生できる。`for await` による走査では自動で閉じる。手動で開いたハンドルはドライバーの終了前に閉じる。
+- `globSync`、`glob`、`fs.promises.glob` はパターンとオプションを照合し、非同期反復を途中で止める位置の違いも検出する。`exclude` にはパターンの配列を使う。関数による除外は未対応。
 - `createReadStream` と `createWriteStream` は既定のファイルシステムで使い、終了まで待つ。ストリームのデータも記録中はメモリーに残る。
 - ドライバー内で開いたファイル記述子や `FileHandle` はストリームの `fd` に渡せる。`handle.createReadStream()` と `handle.createWriteStream()` も使える。既定ではストリームがハンドルを閉じる。複数のストリームで共有する場合は `autoClose: false` を設定し、すべての読み書きが終わってから `handle.close()` を呼ぶ。
 - `fs.promises.open` のハンドルは必ず閉じる。`read`、`write`、`readv`、`writev`、`readFile`、`writeFile`、`stat`、`sync` などを扱う。明示的な `close()` とストリームによる自動クローズのどちらでも、ハンドルの `close` イベントが一度だけ発生する。

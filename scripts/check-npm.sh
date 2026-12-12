@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 root=$PWD
-scratch=$(mktemp -d)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/tenkei-npm.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 export PATH="$root/node_modules/.bin:$PATH"
 npm pack --silent --pack-destination "$scratch"
@@ -45,7 +45,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { promisify } from "node:util";
-import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { generateQuintTraces } from "tenkei/quint";
 import { loadTenkei, traceVerdict } from "tenkei";
 const bindings = await loadTenkei();
@@ -76,6 +76,35 @@ writeFileSync("data.txt","offline");
 assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
+mkdirSync("inventory");
+writeFileSync("inventory/unit.txt", "available");
+writeFileSync("directory.js", `
+import { glob, opendir } from "node:fs/promises";
+let remaining;
+export default async command => {
+  if (command === "start") {
+    const available = new Set();
+    for await (const name of glob("*.txt", { cwd: "inventory" })) available.add(name);
+    remaining = 0;
+    for await (const entry of await opendir("inventory")) {
+      if (entry.isFile() && available.has(entry.name)) remaining++;
+    }
+    return { remaining, accepted: true };
+  }
+  const accepted = remaining > 0;
+  if (accepted) remaining--;
+  return { remaining, accepted };
+};`);
+const scan = cli("capture-node", "stock.no_oversell", "stock.itf.json", "directory.js", "scan.json");
+assert.equal(scan.status, 0, scan.stderr);
+rmSync("inventory", { recursive: true });
+const replayScan = cli("offline", "scan.json", "directory.js");
+assert.equal(replayScan.status, 0, replayScan.stderr);
+writeFileSync("directory.js", readFileSync("directory.js", "utf8").replace("*.txt", "*.csv"));
+const drift = cli("offline", "scan.json", "directory.js");
+assert.equal(drift.status, 2);
+assert.match(drift.stderr, /I\/O input changed/);
+console.log("Replayed a deleted inventory directory and detected a changed glob.");
 writeFileSync("automatic.cjs", `
 const { readFileSync } = require("node:fs");
 const { appendFile } = require("node:fs/promises");

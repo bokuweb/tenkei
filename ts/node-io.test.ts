@@ -40,6 +40,118 @@ test("replay a deleted directory, metadata, buffers, callbacks, and OS failures"
   assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), driver), value);
 });
 
+test("directory iteration replays nested entries, Buffer names and early exit after deletion", async t => {
+  const root = fixture(t);
+  fs.mkdirSync(join(root, "nested"));
+  writeFileSync(join(root, "nested", "leaf"), "");
+  fs.symlinkSync("nested/leaf", join(root, "alias"));
+  const driver = async (bufferSize = 1) => {
+    const dir = await fs.promises.opendir(pathToFileURL(root), { recursive: true, bufferSize });
+    assert.ok(dir instanceof fs.Dir);
+    assert.equal(dir.path, root);
+    const entries = [];
+    for await (const item of dir) {
+      assert.ok(item instanceof fs.Dirent);
+      entries.push([item.parentPath, item.name, item.isDirectory(), item.isFile(), item.isSymbolicLink()]);
+    }
+    assert.throws(() => dir.readSync(), { code: "ERR_DIR_CLOSED" });
+    await dir[Symbol.asyncDispose]();
+    const partial: fs.Dir = Reflect.apply(fs.opendirSync, fs, [root, { encoding: "buffer" }]);
+    for await (const item of partial) {
+      assert.ok(Buffer.isBuffer(item.name));
+      entries.push(item.name);
+      break;
+    }
+    assert.throws(() => partial.closeSync(), { code: "ERR_DIR_CLOSED" });
+    return entries;
+  };
+  const native = await driver();
+  const { value, tape } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, native);
+  assert.equal(value.length, 4);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), native);
+  await assert.rejects(replayNodeIO(tape, () => driver(2)), { kind: "drift" });
+});
+
+test("directory cursors distinguish two opens of one path, mixed reads, EOF and closed handles", async t => {
+  const root = fixture(t);
+  writeFileSync(join(root, "a"), "");
+  writeFileSync(join(root, "b"), "");
+  const driver = async (swap = false) => {
+    const left = fs.opendirSync(root);
+    const right = await promisify(fs.opendir)(root);
+    const first = (swap ? right : left).readSync();
+    const second = await new Promise<fs.Dirent | null>((resolve, reject) =>
+      left.read((error, item) => error ? reject(error) : resolve(item)));
+    const again = await right.read();
+    assert.equal(await left.read(), null);
+    assert.equal(left.readSync(), null);
+    await new Promise<void>((resolve, reject) => left.close(error => error ? reject(error) : resolve()));
+    assert.throws(() => left.read(() => {}), { code: "ERR_DIR_CLOSED" });
+    await assert.rejects(left.read(), { code: "ERR_DIR_CLOSED" });
+    right[Symbol.dispose]();
+    right[Symbol.dispose]();
+    return [first?.name, second?.name, again?.name];
+  };
+  const native = await driver();
+  const { value, tape } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, native);
+  assert.equal(value[0], value[2]);
+  assert.notEqual(value[0], value[1]);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), native);
+  await assert.rejects(replayNodeIO(tape, () => driver(true)), { kind: "drift" });
+});
+
+test("directory open failures survive a new filesystem and leaked handles invalidate a run", async t => {
+  const root = fixture(t);
+  const missing = join(root, "missing");
+  const driver = async () => {
+    assert.throws(() => fs.opendirSync(missing), { code: "ENOENT" });
+    await assert.rejects(promisify(fs.opendir)(missing), { code: "ENOENT" });
+    await assert.rejects(fs.promises.opendir(missing), { code: "ENOENT" });
+  };
+  const { tape } = await recordNodeIO(driver);
+  fs.mkdirSync(missing);
+  await replayNodeIO(tape, driver);
+  await assert.rejects(recordNodeIO(() => fs.opendirSync(root)), { kind: "invalid" });
+  const recorded = await recordNodeIO(async () => (await fs.promises.opendir(root)).close());
+  await assert.rejects(replayNodeIO(recorded.tape, () => fs.promises.opendir(root)), { kind: "invalid" });
+});
+
+test("glob replay matches callback Dirents, patterns, exclusions and async iterator cancellation", async t => {
+  const root = fixture(t);
+  fs.mkdirSync(join(root, "sub"));
+  for (const name of ["a.txt", "skip.txt", "sub/b.txt", "other"]) writeFileSync(join(root, name), "");
+  const driver = async (pattern = "**/*.txt", endEarly = true) => {
+    const sync = fs.globSync([pattern], { cwd: root, exclude: ["skip.txt"] });
+    const list = await new Promise<fs.Dirent[]>((resolve, reject) =>
+      fs.glob(pattern, { cwd: root, withFileTypes: true }, (error, items) => error ? reject(error) : resolve(items)));
+    const matches = [];
+    for await (const item of fs.promises.glob(pattern, { cwd: root, withFileTypes: true })) {
+      assert.ok(item instanceof fs.Dirent);
+      matches.push([item.parentPath, item.name, item.isFile()]);
+    }
+    const partial = [];
+    for await (const name of fs.promises.glob("*", { cwd: root })) {
+      partial.push(name);
+      if (endEarly) break;
+    }
+    return { sync, list: list.map(item => [item.parentPath, item.name, item.isFile()]), matches, partial };
+  };
+  const native = await driver();
+  const { value, tape } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, native);
+  assert.equal(value.sync.length, 2);
+  assert.equal(value.matches.length, 3);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), native);
+  await assert.rejects(replayNodeIO(tape, () => driver("*.js")), { kind: "drift" });
+  await assert.rejects(replayNodeIO(tape, () => driver(undefined, false)), { kind: "drift" });
+  await assert.rejects(recordNodeIO(() => fs.globSync("*", { exclude: () => true })), { kind: "invalid" });
+});
+
 test("replay skips writes and child launches, including nonzero exits", async t => {
   const dir = fixture(t);
   const log = join(dir, "side-effects");
