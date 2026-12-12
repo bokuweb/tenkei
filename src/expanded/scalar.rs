@@ -34,11 +34,15 @@ fn value(text: &str, locals: &Locals) -> Option<String> {
             _ => return None,
         };
         let (lhs, rhs) = args.strip_suffix(')')?.split_once(", ")?;
-        return Some(format!(
-            "({}) {symbol} ({})",
-            operand(lhs, locals)?,
-            operand(rhs, locals)?
-        ));
+        let left = operand(lhs, locals)?;
+        let right = operand(rhs, locals)?;
+        return Some(match (symbol, left.as_str(), right.as_str()) {
+            ("!=", _, "false") | ("==", _, "true") => left,
+            ("!=", "false", _) | ("==", "true", _) => right,
+            ("!=", _, "true") | ("==", _, "false") => format!("!({left})"),
+            ("!=", "true", _) | ("==", "false", _) => format!("!({right})"),
+            _ => format!("({left}) {symbol} ({right})"),
+        });
     }
     operand(text, locals)
 }
@@ -125,6 +129,24 @@ pub(super) fn lower(mir: &str, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boolean_comparisons_match_the_simplified_compiler_output() {
+        let locals = Locals::from([("_1", "arg0".to_owned())]);
+        for (op, constant, result) in [
+            ("Ne", "false", "arg0"),
+            ("Ne", "true", "!(arg0)"),
+            ("Eq", "false", "!(arg0)"),
+            ("Eq", "true", "arg0"),
+        ] {
+            for args in [
+                format!("copy _1, const {constant}"),
+                format!("const {constant}, copy _1"),
+            ] {
+                assert_eq!(value(&format!("{op}({args})"), &locals).unwrap(), result);
+            }
+        }
+    }
 
     #[test]
     fn reject_residual_calls_loops_and_unknown_operations() {
