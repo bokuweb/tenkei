@@ -28,6 +28,8 @@ jobs:
           node-version: 24
       - run: ./scripts/check-anneal-features.sh
       - run: node scripts/check-anneal-diagnostics.mjs
+      - run: rustup toolchain install nightly-2026-08-21 --profile minimal
+      - run: node scripts/check-anneal-expanded.mjs
   kani:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

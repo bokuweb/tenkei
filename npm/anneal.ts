@@ -82,3 +82,43 @@ export async function proveAnneal(request: AnnealRequest, options: {
   }
   return result;
 }
+
+export type ExpandedCheck = ProofFeatures & {
+  tenkei: string;
+  manifestPath: string;
+  proofDir: string;
+  function: string;
+};
+
+export type ExpandedProof = {
+  kind: "expanded_function";
+  function: string;
+  toolchain: string;
+  target: string;
+  features: string[];
+  no_default_features: boolean;
+  source: string;
+  mir: string;
+  receipt: AnnealReceipt;
+};
+
+export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof> {
+  const args = ["prove-expanded", "--manifest-path", check.manifestPath, "--proof-dir", check.proofDir,
+    "--function", check.function, ...featureArgs(check)];
+  const { stdout } = await exec(check.tenkei, args, { maxBuffer: 16 * 1024 * 1024 });
+  const report = JSON.parse(stdout);
+  const name = check.function.split("::").at(-1);
+  const receipt = report?.receipt;
+  if (report?.kind !== "expanded_function" || report.function !== check.function
+    || report.target !== "x86_64-unknown-linux-gnu" || typeof report.toolchain !== "string"
+    || !isDeepStrictEqual(report.features, check.features ?? [])
+    || report.no_default_features !== Boolean(check.noDefaultFeatures)
+    || typeof report.source !== "string" || !report.source || typeof report.mir !== "string"
+    || !report.mir.startsWith(`fn ${check.function}(`) || receipt?.schema_version !== 3
+    || receipt.status !== "selected_unit_verified" || !isDeepStrictEqual(receipt.taint_reasons, [])
+    || receipt.scope?.kind !== "selected_unit" || !isDeepStrictEqual(receipt.scope.roots, [name])
+    || !isDeepStrictEqual(receipt.scope.instantiations ?? [], [])) {
+    throw new Error("Expected an untainted proof of the requested expanded function");
+  }
+  return report;
+}

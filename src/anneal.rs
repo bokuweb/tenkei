@@ -51,7 +51,7 @@ impl Selection {
     }
 }
 
-pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
+pub fn prove(args: &[String], mut output: impl Write) -> Result<ExitCode, Box<dyn Error>> {
     let mut verify = Command::new("cargo");
     verify.args(["anneal", "verify"]);
     let (options, args_from_manifest) = match args {
@@ -131,7 +131,7 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     if receipt["schema_version"] != 3 {
         return Err("expected Anneal Receipt Schema v3".into());
     }
-    std::io::stdout().write_all(source.as_bytes())?;
+    output.write_all(source.as_bytes())?;
     match (status, receipt["status"].as_str()) {
         (Some(1), Some("proof_failed")) => return Ok(ExitCode::FAILURE),
         (Some(0), Some("crate_verified" | "selected_unit_verified")) => {}

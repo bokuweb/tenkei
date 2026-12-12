@@ -70,4 +70,8 @@ Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿
 
 [マクロで生成する予約判定](../examples/anneal/diagnostics.rs) は `node scripts/check-anneal-diagnostics.mjs` で検証する。エラー表示などの実装が証明対象から到達不能だと Anneal が確認できる場合に限り、`--exclude-trait` で `core::fmt::Debug`、`core::fmt::Display`、`core::error::Error` を個別に除外できる。TypeScript では `excludeTrait` に名前または配列を渡す。関数選択や `wholeCrate: true` との併用はできない。結果が `crate_verified` でも除外した実装は未証明なので、`scope.excluded_traits` と `excluded_items` を確認する。
 
+外部依存を有効にしたまま[手続きマクロが生成した関数](../examples/reservation/generated/src/lib.rs)を検証するには、[README の手順](../README.md#prove-a-function-generated-by-a-procedural-macro)で `tenkei prove-expanded` を使う。TypeScript では `quintChecks` の `expandedProof` に設定し、`expansion.receipt` で証明範囲を確認する。信頼できるパッケージで実行する。オフラインでもビルドスクリプトや手続きマクロは動作する。
+
+Tenkei は Cargo のリリースビルドと展開後の関数を単独でコンパイルし、関数名のモジュール部分を除いてコンパイラーが出力した MIR のテキストを照合する。変数の参照先が変わった場合などに差を検出できる。この照合はコンパイラーの等価性証明ではない。Anneal の証明対象は切り出した関数に限られる。外部呼び出しを含む経路は別途 Kani などで検査する。
+
 [予約判定](../examples/anneal) は Anneal で crate 全体を検証する。[在庫管理](../examples/kani/inventory.rs) は Kani で注文履歴と各遷移を検査する。両者は別の検証で、Kani の成功は Anneal の証明範囲を広げない。記録済みの履歴は [quintChecks](../examples/oracles/recording.test.ts) に渡せる。

@@ -4,6 +4,7 @@ mod cargo_runtime;
 mod collect;
 mod daemon;
 mod driver;
+mod expanded;
 mod gap;
 mod init;
 mod instrument;
@@ -34,9 +35,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
 {}
 tenkei trace <trace.itf.json>
 {}
+{}
 tenkei collect <new-dir> (--lib | --test NAME) [--exact TEST] [--coverage] [--io]
 tenkei compare < observations.json
-tenkei verify | replay | lint | gap | authored-gap | runtime-gap | cargo-runtime-gap | instrument | node-inputs | daemon", init::USAGE, driver::USAGE, machine::USAGE, kani::USAGE, anneal::USAGE);
+tenkei verify | replay | lint | gap | authored-gap | runtime-gap | cargo-runtime-gap | instrument | node-inputs | daemon", init::USAGE, driver::USAGE, machine::USAGE, kani::USAGE, anneal::USAGE, expanded::USAGE);
             Ok(ExitCode::SUCCESS)
         }
         [command, args @ ..] if command == "init" => {
@@ -53,7 +55,8 @@ tenkei verify | replay | lint | gap | authored-gap | runtime-gap | cargo-runtime
             Ok(ExitCode::SUCCESS)
         }
         [command, args @ ..] if command == "kani" => kani::verify(args),
-        [command, args @ ..] if command == "prove" => anneal::prove(args),
+        [command, args @ ..] if command == "prove" => anneal::prove(args, io::stdout()),
+        [command, args @ ..] if command == "prove-expanded" => expanded::prove(args),
         [command, path] if command == "trace" => {
             let steps = read_trace(&driver::read_json_source(fs::File::open(path)?)?)?;
             println!("{}", serde_json::to_string(&steps)?);
