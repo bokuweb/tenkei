@@ -408,3 +408,18 @@ for (const node of [false, true]) {
     await assert.rejects(replay(254), failure("drift"));
   });
 }
+
+test("parallel fetches replay in the order readers receive their responses", async () => {
+  const server = createServer((req, res) => res.end(req.url));
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const urls = Array.from({ length: 8 }, (_, i) => `http://127.0.0.1:${address.port}/${i}`);
+  const driver = () => Promise.all(urls.map(async url => (await fetch(url)).text()));
+  const recorded = await recordIO(driver).finally(() => {
+    server.closeAllConnections();
+    return new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  assert.deepEqual(recorded.value, urls.map(url => new URL(url).pathname));
+  for (let i = 0; i < 5; i++) assert.deepEqual(await replayIO(recorded.tape, driver), recorded.value);
+});

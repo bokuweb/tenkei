@@ -460,7 +460,7 @@ async function scope<T>(
     }, {
       encode: () => recorded,
       decode: data => restore(data, url, responses, () => responseBody(id, request.signal)),
-    });
+    }, deliveryTurn ?? eventTurn);
   };
 
   active = true;
