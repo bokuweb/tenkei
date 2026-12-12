@@ -6,6 +6,8 @@ struct Projection<'a> {
     callees: &'a mut BTreeMap<String, String>,
     budget: usize,
     depth: usize,
+    selector: Option<&'a str>,
+    change: Option<inputs::Change>,
     failure: &'static str,
 }
 
@@ -338,7 +340,10 @@ impl Projection<'_> {
             locals.insert(slot, result);
         }
         if *end == "return;" {
-            let value = locals.remove("_0")?;
+            let value = match &self.change {
+                Some(change) if self.depth == 0 => change.predicate(self.libraries, &locals)?,
+                _ => locals.remove("_0")?,
+            };
             let state = match locals.remove("_1") {
                 Some(Local::BorrowedRecord {
                     record,
@@ -512,6 +517,16 @@ impl Projection<'_> {
         if supplied.is_some_and(|mut values| values.next().is_some()) {
             return None;
         }
+        if inputs.is_none()
+            && let Some(selector) = self.selector
+        {
+            self.change = inputs::Change::bind(self.libraries, &locals, selector);
+            if self.change.is_none() {
+                self.failure =
+                    "--changed requires a public scalar field of a mutable record argument";
+                return None;
+            }
+        }
         if choices.len() > 7 {
             self.failure = "scalar reconstruction exceeded 128 input cases";
             return None;
@@ -539,13 +554,18 @@ impl Projection<'_> {
                 return None;
             }
         }
-        let result = self.cases(current, &blocks, locals, &choices)?;
+        let mut result = self.cases(current, &blocks, locals, &choices)?;
+        if inputs.is_none()
+            && let Some(change) = &self.change
+        {
+            result.simplify_change(&change.before);
+        }
         Some((args, result.finish(output)?))
     }
 }
 
 pub(super) fn lower(mir: &str, name: &str) -> Option<String> {
-    project(mir, name, &Libraries::default(), &mut BTreeMap::new())
+    project(mir, name, &Libraries::default(), &mut BTreeMap::new(), None)
         .ok()
         .map(|(source, _)| source)
 }
@@ -555,17 +575,21 @@ pub(super) fn project(
     name: &str,
     libraries: &Libraries,
     callees: &mut BTreeMap<String, String>,
+    selector: Option<&str>,
 ) -> Result<(String, Inputs), &'static str> {
     let mut projection = Projection {
         libraries,
         callees,
         budget: 128,
         depth: 0,
+        selector,
+        change: None,
         failure: "unsupported scalar MIR after inlining",
     };
-    let (args, result) = projection
+    let (mut args, result) = projection
         .function(&libraries.root, mir, None, None)
         .ok_or(projection.failure)?;
+    args.change = projection.change;
     let Outcome::Return(Local::Scalar(result), None) = result else {
         return Err("unresolved mutable state");
     };
@@ -610,8 +634,14 @@ mod tests {
                 unreachable;
             }
         }";
-        let (source, inputs) =
-            project(mir, "rule", &Libraries::default(), &mut BTreeMap::new()).unwrap();
+        let (source, inputs) = project(
+            mir,
+            "rule",
+            &Libraries::default(),
+            &mut BTreeMap::new(),
+            None,
+        )
+        .unwrap();
         assert_eq!(
             inputs.original,
             [

@@ -231,7 +231,7 @@ Helpers can pass and return supported scalars, named structs, `Option<T>` and `R
 
 #### Structured inputs
 
-Use `--function cart_owned`, `cart_shared` or `cart_update` to check a public function taking a `Cart`, `&Cart` or `&mut Cart`. Tenkei flattens public named fields in declaration order, descending into nested structs. Each struct must be public, non-generic and defined at the crate root. In these examples the two inputs are `cart.stock.ready` and `cart.duplicate`. Kani reconstructs the original cart from the same symbolic values it passes to the scalar function. The check covers the return value only. It does not assert a postcondition on a borrowed cart.
+Use `--function cart_owned`, `cart_shared` or `cart_update` to check a public function taking a `Cart`, `&Cart` or `&mut Cart`. Tenkei flattens public named fields in declaration order, descending into nested structs. Each struct must be public, non-generic and defined at the crate root. In these examples the two inputs are `cart.stock.ready` and `cart.duplicate`. Kani reconstructs the original cart from the same symbolic values it passes to the scalar function. By default, Tenkei checks the return value.
 
 | Public argument | Inputs to the Lean specification, in order |
 | --- | --- |
@@ -243,6 +243,23 @@ Use supported scalar types for the payloads. Each optional or result argument do
 
 The [Kani test](src/expanded.rs) also checks `inventory` with two `u32` fields. The bundled Lean specification takes two Boolean inputs. Supply a matching specification and proof for other signatures.
 
+#### Check a field after a call
+
+A reservation can return `true` even if the implementation forgets to clear the stock flag. Run a separate check for each field that should change when a reservation succeeds.
+
+```sh
+for field in 0.stock.ready 0.duplicate; do
+  target/debug/tenkei prove-expanded \
+    --manifest-path examples/reservation/checkout/Cargo.toml \
+    --proof-dir examples/anneal --function cart_update \
+    --inline-scalar --changed "$field" || exit 1
+done
+```
+
+The first number selects a zero-based Rust argument before flattening. The path must end at a public Boolean or supported integer field of a struct passed by mutable reference. In TypeScript, set `inlineScalar: true` and `changed: "0.stock.ready"`. The report echoes the path in `changed`.
+
+Kani compares the field before and after the call. Anneal proves that the reconstructed change predicate matches your specification. Here each flag must change exactly when stock was ready and the order was new. An integer change check says nothing about the size or direction of the change. Run without `--changed` to check the return value separately.
+
 #### Verification steps
 
 When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the compiler output used for that function. Tenkei rejects ambiguous or unavailable targets.
@@ -252,10 +269,10 @@ For a mutable trait object borrowed from a local struct, Tenkei tracks field upd
 The `all_rules` and `recursive` examples check stock and duplicates using a loop and a recursive call, respectively. Tenkei evaluates fixed integer counters and reconstructs each reachable branch. It stops without a proof if reconstruction exceeds 24 nested calls or 128 block visits across all paths, or if counter arithmetic overflows. Kani checks the original traversal against the reconstructed decision. These checks do not establish termination for arbitrary loop bounds.
 
 1. Tenkei recompiles the reconstructed function and requires both MIR bodies to yield the same decision. Compare `expanded_source` and `mir` with `source` and `isolated_mir`.
-2. Kani checks that the original public function and the reconstruction return the same value for symbolic inputs. Inspect `equivalence.harness`. A mismatch stops the command before Anneal runs.
+2. Kani compares the selected result of the original call with the reconstructed predicate for symbolic inputs. Inspect `equivalence.harness`. A mismatch stops the command before Anneal runs.
 3. **Anneal proves the reconstructed function.** Check `receipt.scope.roots` for the selected function.
 
-The Kani harness builds the original package as a path dependency in a temporary workspace. It requests the same package features, starts with a copy of the workspace lockfile and resolves offline. Workspace overrides, host configuration and `cfg(kani)` can affect this build. The check covers return values under Kani’s assumptions and bounds. The MIR reader, compiler, external effects and final binary remain outside the Lean proof.
+The Kani harness builds the original package as a path dependency in a temporary workspace. It requests the same package features, starts with a copy of the workspace lockfile and resolves offline. Workspace overrides, host configuration and `cfg(kani)` can affect this build. The comparison holds under Kani’s assumptions and bounds. The MIR reader, compiler, external effects and final binary remain outside the Lean proof.
 
 ### Check heap-backed code and external calls with Kani
 

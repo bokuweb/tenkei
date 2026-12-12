@@ -140,6 +140,26 @@ try {
     await assert.rejects(proveExpanded(request), failed);
     writeFileSync(caller, source);
   }
+  const update = { ...checkout, function: "cart_update" };
+  for (const [changed, write] of [
+    ["0.stock.ready", "self.stock.ready = false;"],
+    ["0.duplicate", "self.duplicate = true;"],
+  ]) {
+    const request = { ...update, changed };
+    const result = await proveExpanded(request);
+    assert.equal(result.changed, changed);
+    assert.ok(result.equivalence.harness.includes(`(before != state.${changed.slice(2)})`));
+    writeFileSync(caller, source.replace(write, ""));
+    await proveExpanded(update);
+    await assert.rejects(proveExpanded(request), failed);
+    writeFileSync(caller, source);
+  }
+  for (const [name, changed] of [["cart_shared", "0.duplicate"], ["cart_update", "0.stock"],
+    ["cart_update", "0.stock.missing"], ["cart_update", "1.duplicate"]]) {
+    await assert.rejects(proveExpanded({ ...checkout, function: name, changed }),
+      error => error.code === 2 && error.stderr.includes("--changed requires") && !error.stdout);
+  }
+  console.log("Anneal rejected missing stock and duplicate updates even when the return value passed.");
   writeFileSync(caller, source.replace("pub stock: Stock", "stock: Stock"));
   await assert.rejects(proveExpanded({ ...checkout, function: "cart_owned" }),
     error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);

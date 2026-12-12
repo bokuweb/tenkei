@@ -13,6 +13,22 @@ enum Field {
 }
 
 impl Record {
+    pub(super) fn scalar_field(&self, libraries: &Libraries, path: &str) -> Option<&str> {
+        let (name, rest) = path
+            .split_once('.')
+            .map_or((path, None), |(n, r)| (n, Some(r)));
+        let fields = libraries.public_fields(&self.ty)?;
+        let index = fields
+            .named
+            .iter()
+            .position(|f| f.ident.as_ref().is_some_and(|i| i == name))?;
+        match (&self.fields.get(index)?.1, rest) {
+            (Field::Scalar(value), None) => Some(value),
+            (Field::Nested(record), Some(rest)) => record.scalar_field(libraries, rest),
+            _ => None,
+        }
+    }
+
     pub(super) fn input(
         ty: &str,
         libraries: &Libraries,
@@ -185,6 +201,35 @@ pub(super) enum Outcome {
 impl Outcome {
     pub fn branch(test: String, yes: Self, no: Self) -> Self {
         Self::Split(test, Box::new(yes), Box::new(no))
+    }
+
+    pub fn simplify_change(&mut self, before: &str) {
+        fn visit(outcome: &mut Outcome, before: &str, inverse: &str, known: Option<bool>) {
+            match outcome {
+                Outcome::Split(test, yes, no) => {
+                    let fact = if test == before {
+                        Some(true)
+                    } else if test == inverse {
+                        Some(false)
+                    } else {
+                        None
+                    };
+                    visit(yes, before, inverse, fact.or(known));
+                    visit(no, before, inverse, fact.map(|b| !b).or(known));
+                }
+                Outcome::Return(Local::Scalar(value), _) => {
+                    if let Some(bit) = known {
+                        if value == before {
+                            *value = bit.to_string();
+                        } else if value == inverse {
+                            *value = (!bit).to_string();
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        visit(self, before, &super::negate(before), None);
     }
 
     pub fn finish(self, ty: &str) -> Option<Self> {

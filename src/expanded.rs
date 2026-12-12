@@ -19,7 +19,7 @@ use crate::{anneal, proof_features::Features};
 type Failure = Box<dyn Error>;
 const TOOLCHAIN: &str = "nightly-2026-08-21";
 const TARGET: &str = "x86_64-unknown-linux-gnu";
-pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH [--inline-scalar] [--no-default-features] [--features NAMES]";
+pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH [--inline-scalar [--changed INDEX.FIELD]] [--no-default-features] [--features NAMES]";
 
 fn compile(command: &mut Command) -> Result<(), Failure> {
     match run(command, Some(Duration::from_secs(600)))? {
@@ -87,6 +87,7 @@ fn prepare(
     features: &Features,
     function: &str,
     inline: bool,
+    changed: Option<&str>,
 ) -> Result<(Value, scalar::Inputs), Failure> {
     let cargo = || {
         let mut command = Command::new("rustup");
@@ -132,7 +133,7 @@ fn prepare(
     let (source, inputs) = if inline {
         let libraries =
             calls::Libraries::collect(cargo(), root, manifest, function, expected, syntax.items)?;
-        scalar::project(expected, name, &libraries, &mut callees)?
+        scalar::project(expected, name, &libraries, &mut callees, changed)?
     } else {
         (expanded_source.to_owned(), scalar::Inputs::default())
     };
@@ -180,6 +181,9 @@ fn prepare(
         "source": source, "mir": expected
     });
     if inline {
+        if let Some(field) = changed {
+            report["changed"] = field.into();
+        }
         report["inline_scalar"] = true.into();
         report["callees"] = json!(callees);
         report["expanded_source"] = expanded_source.into();
@@ -203,17 +207,24 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
     }
     let mut features = Features::default();
     let mut inline = false;
+    let mut changed = None;
     let mut iter = flags.iter();
     while let Some(flag) = iter.next() {
         if flag == "--inline-scalar" && !inline {
             inline = true;
+        } else if flag == "--changed" && changed.is_none() {
+            changed = Some(iter.next().ok_or(USAGE)?.as_str());
         } else if !features.consume(flag, &mut iter)? {
             return Err(USAGE.into());
         }
     }
+    if changed.is_some() && !inline {
+        return Err(USAGE.into());
+    }
     let root = tempfile::tempdir()?;
     let original = fs::canonicalize(file)?;
-    let (mut report, inputs) = prepare(root.path(), &original, &features, function, inline)?;
+    let (mut report, inputs) =
+        prepare(root.path(), &original, &features, function, inline, changed)?;
     if inline {
         let check = equivalence::check(root.path(), &original, &features, function, &inputs)?;
         let passed = check["status"] == "verified";
@@ -308,7 +319,7 @@ mod tests {
         ] {
             let path = proofs.join(function);
             fs::create_dir(&path)?;
-            let (report, inputs) = prepare(&path, &manifest, &features, function, true)?;
+            let (report, inputs) = prepare(&path, &manifest, &features, function, true, None)?;
             let calls: Vec<_> = report["callees"]
                 .as_object()
                 .unwrap()
@@ -355,6 +366,22 @@ mod tests {
             bindings.insert(function, inputs);
             assert_eq!(check["status"], "verified");
         }
+        for field in ["0.stock.ready", "0.duplicate"] {
+            let path = proofs.join(field);
+            fs::create_dir(&path)?;
+            let (report, inputs) = prepare(
+                &path,
+                &manifest,
+                &features,
+                "cart_update",
+                true,
+                Some(field),
+            )?;
+            assert_eq!(report["changed"], field);
+            let check = equivalence::check(&path, &manifest, &features, "cart_update", &inputs)?;
+            assert_eq!(check["status"], "verified");
+            bindings.insert(field, inputs);
+        }
         fs::write(
             &adapter,
             fs::read_to_string(&adapter)?.replace("total > reserved", "total >= reserved"),
@@ -371,6 +398,20 @@ mod tests {
                 .replace("self.stock.ready = false;", "self.stock.ready = true;")
                 .replace("self.total > self.reserved", "self.total >= self.reserved"),
         )?;
+        for (key, expected) in [
+            ("cart_update", "verified"),
+            ("0.stock.ready", "failed"),
+            ("0.duplicate", "verified"),
+        ] {
+            let check = equivalence::check(
+                &proofs.join(key),
+                &manifest,
+                &features,
+                "cart_update",
+                &bindings[key],
+            )?;
+            assert_eq!(check["status"], expected, "{key}");
+        }
         for name in [
             "observe",
             "inventory",

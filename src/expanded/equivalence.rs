@@ -70,10 +70,27 @@ original = {{ package = {}, path = {}, default-features = {}, features = {} }}
         harness.push_str(&format!("    let {param} = kani::any();\n"));
         args.push(format!("arg{i}"));
     }
-    let original = inputs.original.join(", ");
+    let observed = if let Some(change) = &inputs.change {
+        let mut original = inputs.original.clone();
+        let record = original[change.index]
+            .strip_prefix("&mut ")
+            .ok_or("expected mutable argument")?;
+        let field = &change.path;
+        harness.push_str(&format!(
+            "    let mut state = {record};\n    let before = state.{field};\n"
+        ));
+        original[change.index] = "&mut state".into();
+        harness.push_str(&format!(
+            "    let _ = original::{function}({});\n",
+            original.join(", ")
+        ));
+        format!("(before != state.{field})")
+    } else {
+        format!("original::{function}({})", inputs.original.join(", "))
+    };
     let args = args.join(", ");
     harness.push_str(&format!(
-        "    assert!(original::{function}({original}) == subject::{name}({args}));\n}}\n"
+        "    assert!({observed} == subject::{name}({args}));\n}}\n"
     ));
     fs::write(dir.join("src/lib.rs"), &harness)?;
     let verified = crate::kani::check(

@@ -4,6 +4,57 @@ use super::{Libraries, Local, Locals, Record, Variant, scalar_type};
 pub(crate) struct Inputs {
     pub parameters: Vec<String>,
     pub original: Vec<String>,
+    pub change: Option<Change>,
+}
+
+pub(crate) struct Change {
+    pub index: usize,
+    pub path: String,
+    pub(super) before: String,
+}
+
+impl Change {
+    fn read<'a>(
+        libraries: &Libraries,
+        locals: &'a Locals,
+        index: usize,
+        path: &str,
+    ) -> Option<&'a str> {
+        let slot = format!("_{}", index.checked_add(1)?);
+        let Local::BorrowedRecord {
+            record,
+            mutable: true,
+        } = locals.get(slot.as_str())?
+        else {
+            return None;
+        };
+        record.scalar_field(libraries, path)
+    }
+
+    pub(super) fn bind(libraries: &Libraries, locals: &Locals, selector: &str) -> Option<Self> {
+        let (arg, path) = selector.split_once('.')?;
+        let index = arg.parse::<usize>().ok()?;
+        if arg != index.to_string() {
+            return None;
+        }
+        let before = Self::read(libraries, locals, index, path)?;
+        Some(Self {
+            index,
+            path: path.into(),
+            before: before.into(),
+        })
+    }
+
+    pub(super) fn predicate(&self, libraries: &Libraries, locals: &Locals) -> Option<Local> {
+        let after = Self::read(libraries, locals, self.index, &self.path)?;
+        let before = &self.before;
+        Some(Local::Scalar(match after {
+            _ if after == before => "false".into(),
+            "false" => before.clone(),
+            "true" => super::negate(before),
+            _ => format!("({before}) != ({after})"),
+        }))
+    }
 }
 
 pub(super) struct Choice<'a> {
