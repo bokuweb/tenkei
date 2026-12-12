@@ -1,4 +1,5 @@
 import { hash } from "node:crypto";
+import { Writable } from "node:stream";
 import { IOReplayError, type Session } from "./io-session.ts";
 
 function digest(text: string) {
@@ -17,7 +18,7 @@ export class Channels {
       const value = await Promise.race([Promise.resolve().then(driver), this.failure]);
       if (this.pending.size) {
         timer = setTimeout(() => this.reject(
-          new IOReplayError("pending", "The driver left a child process or socket open")), 5000);
+          new IOReplayError("pending", "The driver left a child process, worker or socket open")), 5000);
         while (this.pending.size) await Promise.race([...this.pending.keys(), this.failure]);
       }
       return value;
@@ -96,4 +97,21 @@ export class Channel<Event extends [string, ...unknown[]]> {
       this.group.reject(error);
     });
   }
+}
+
+export function channelInput<E extends [string, ...unknown[]]>(events: Channel<E>, channels: Channels,
+  stream: () => Writable) {
+  const input = new Writable({
+    write(bytes, _encoding, done) {
+      events.call<void>("write", bytes, () => new Promise((resolve, reject) =>
+        stream().write(bytes, error => error ? reject(error) : resolve()))).then(() => done(), done);
+    },
+    final(done) {
+      events.call<void>("end", null, () => new Promise(resolve => stream().end(resolve))).then(() => done(), done);
+    },
+  });
+  input.on("error", error => {
+    if (error instanceof IOReplayError || input.listenerCount("error") === 1) channels.reject(error);
+  });
+  return input;
 }

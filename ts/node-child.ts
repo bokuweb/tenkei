@@ -1,9 +1,9 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { PassThrough, Writable } from "node:stream";
+import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { IOReplayError, type Session } from "./io-session.ts";
-import { Channel, type Channels } from "./node-channel.ts";
+import { Channel, channelInput, type Channels } from "./node-channel.ts";
 
 type Output = Buffer | string;
 type Exit = [number | null, NodeJS.Signals | null];
@@ -59,18 +59,7 @@ export function launchChild(io: Session, channels: Channels, method: string, arg
       stdin: !!proc.stdin, stdout: proc.stdout?.readableEncoding, stderr: proc.stderr?.readableEncoding,
     };
   });
-  const stdin = info.stdin ? new Writable({
-    write(bytes, _encoding, done) {
-      events.call<void>("write", bytes, () => new Promise((resolve, reject) =>
-        live!.stdin!.write(bytes, error => error ? reject(error) : resolve()))).then(() => done(), done);
-    },
-    final(done) {
-      events.call<void>("end", null, () => new Promise(resolve => live!.stdin!.end(resolve))).then(() => done(), done);
-    },
-  }) : null;
-  stdin?.on("error", error => {
-    if (error instanceof IOReplayError || stdin.listenerCount("error") === 1) channels.reject(error);
-  });
+  const stdin = info.stdin ? channelInput(events, channels, () => live!.stdin!) : null;
   const stdout = output(info.stdout);
   const stderr = output(info.stderr);
   let nextSend = 0;

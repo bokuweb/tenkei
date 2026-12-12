@@ -209,6 +209,7 @@ For Node.js drivers, replace `capture` with `capture-node`. The same `offline` c
 
 - Common file operations, streams and positional reads and writes on promise-based file handles.
 - Synchronous child processes, plus `spawn`, `exec`, `execFile` and `fork`. Replay delivers recorded output, IPC messages and exit events without starting a child.
+- Node workers created inside the driver. Replay checks `workerData`, posted messages and stdin, then delivers the recorded messages, stdout, stderr, errors and exit codes without launching a thread. Transferred `ArrayBuffer` instances detach on replay. Sliced views retain only their visible bytes, so offsets and shared backing storage can change. Shared memory and `MessagePort` transfers are unsupported.
 - DNS lookups and queries via `node:dns`, including callback and promise resolvers. Use a dedicated `Resolver` to choose a nameserver. Global `setServers` calls are rejected.
 - Plain TCP clients and servers via `node:net` and UDP via `node:dgram`. Replay checks outgoing bytes and delivers incoming data without binding a port or contacting the peer. See the [offline tests](ts/node-channel.test.ts).
 - TLS clients and servers created with `tls.connect` and `tls.createServer`, plus common HTTP/1.1 requests and responses via `node:http` and `node:https`. Replay delivers the recorded handshake outcome, negotiated protocol, peer leaf certificate and application bytes. No new handshake takes place. For deterministic HTTP tests, use `agent: false` and set `res.sendDate = false` when the date is irrelevant. A changed date changes the bytes Tenkei checks.
@@ -222,7 +223,7 @@ const { tape } = await recordNodeIO(read);
 const text = await replayNodeIO(tape, read);
 ```
 
-Use a dedicated process, await child exits and close sockets before returning. Raw file descriptors, detached children and IPC handle transfers are unsupported. Cached functions, workers and native extensions can bypass interception. The adapter presents a `net.Socket` with the supported TLS methods. Custom socket classes, TLS session resumption, certificate chains and custom secure contexts are outside this adapter’s scope. A failed incoming TLS handshake stops recording. Keep recordings private. They can include file contents, process arguments, IPC messages and decrypted network traffic.
+Use a dedicated process, await child exits and close sockets before returning. Raw file descriptors, detached children and IPC handle transfers are unsupported. Cached constructors and functions, existing workers and native extensions can bypass interception. The adapter presents a `net.Socket` with the supported TLS methods. Custom socket classes, TLS session resumption, certificate chains and custom secure contexts are outside this adapter’s scope. A failed incoming TLS handshake stops recording. Keep recordings private. They can include file contents, process arguments, worker output, IPC messages and decrypted network traffic.
 
 For an unmodified static Linux x86-64 executable or a BusyBox shell script, run the helper below. It downloads a checksum-verified Alpine kernel and initramfs. Install `qemu-system-x86_64`, `cpio`, `curl` and `sha256sum` on the host. The guest has no network by default. Pass `--network` to allow real requests during recording. Use test data and keep the recording private.
 

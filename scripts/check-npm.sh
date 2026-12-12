@@ -79,14 +79,23 @@ writeFileSync("automatic.cjs", `
 const { readFileSync } = require("node:fs");
 const { appendFile } = require("node:fs/promises");
 const run = require("node:util").promisify(require("node:child_process").execFile);
+const { Worker } = require("node:worker_threads");
+const { once } = require("node:events");
 const base = readFileSync("origin", "utf8");
 let cursor = 0;
 module.exports = async command => {
   const response = await fetch(base + "/" + cursor++, { method: "POST", body: command });
   await appendFile("audit.txt", command);
-  const { stdout: reply } = await run(process.execPath, ["worker.cjs", await response.text()]);
+  const { stdout } = await run(process.execPath, ["worker.cjs", await response.text()]);
+  const worker = new Worker("./thread.cjs", { workerData: stdout });
+  const [reply] = await once(worker, "message");
+  await once(worker, "exit");
   return JSON.parse(reply);
 };`);
+writeFileSync("thread.cjs", `
+const { parentPort, workerData } = require("node:worker_threads");
+require("node:fs").appendFileSync("audit.txt", "thread");
+parentPort.postMessage(workerData);`);
 writeFileSync("worker.cjs", `
 require("node:fs").appendFileSync("audit.txt", "child");
 process.stdout.write(process.argv[2]);`);
@@ -112,9 +121,10 @@ try {
 }
 assert.deepEqual(requests, JSON.parse(generated).states.map(state => state.command));
 const audit = readFileSync("audit.txt", "utf8");
-assert.equal(audit, requests.map(command => command + "child").join(""));
+assert.equal(audit, requests.map(command => command + "childthread").join(""));
 unlinkSync("origin");
 unlinkSync("worker.cjs");
+unlinkSync("thread.cjs");
 const offline = () => cli("offline", "automatic.json", "automatic.cjs");
 const restored = offline();
 assert.equal(restored.status, 0, restored.stderr);

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
+import { Worker } from "node:worker_threads";
 import { recordNodeIO, replayNodeIO } from "./node-io.ts";
 
 async function fixture(t: TestContext, source: string) {
@@ -483,3 +484,115 @@ for (const api of [http, https]) {
     await assert.rejects(replayNodeIO(tape, () => driver("changed")), { kind: "drift" });
   });
 }
+
+test("a deleted Worker replays messages, transferred buffers and thread metadata", { timeout: 10000 }, async t => {
+  const { file, log } = await fixture(t, `
+    const { parentPort, workerData } = require("node:worker_threads");
+    parentPort.once("message", view => {
+      view[1] += workerData[0];
+      const result = { view, bytes: view.buffer, totals: new Map([["sum", 7n]]) };
+      result.self = result;
+      parentPort.postMessage(result, [view.buffer]);
+    });
+  `);
+  async function driver(initial = 2, sent = 5) {
+    const workerData = new Uint8Array([initial]);
+    const worker = new Worker(file, { workerData, transferList: [workerData.buffer], name: "orders" });
+    assert.ok(worker instanceof Worker);
+    assert.equal(workerData.byteLength, 0);
+    await once(worker, "online");
+    const id = worker.threadId;
+    const name = worker.threadName;
+    const view = new Uint16Array([0, sent, 512]);
+    worker.postMessage(view, [view.buffer]);
+    assert.equal(view.byteLength, 0);
+    const [result] = await once(worker, "message");
+    assert.equal(result.self, result);
+    assert.equal(result.view.buffer, result.bytes);
+    const [exit] = await once(worker, "exit");
+    return { id, name, result, exit, after: worker.threadId };
+  }
+  const { value, tape } = await recordNodeIO(() => driver());
+  assert.ok(value.id > 0);
+  assert.equal(value.name, "orders");
+  assert.equal(value.after, -1);
+  assert.equal(value.exit, 0);
+  assert.equal(value.result.totals.get("sum"), 7n);
+  assert.deepEqual(value.result.view, new Uint16Array([0, 7, 512]));
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver(9)), { kind: "drift" });
+  await assert.rejects(replayNodeIO(tape, () => driver(2, 8)), { kind: "drift" });
+  assert.equal(await readFile(log, "utf8"), "ran");
+});
+
+test("Worker stdin, stdout and stderr preserve their binary payloads offline", { timeout: 10000 }, async t => {
+  const { file, log } = await fixture(t, `
+    process.stdin.on("data", bytes => process.stdout.write(bytes));
+    process.stdin.on("end", () => process.stderr.write("done"));
+  `);
+  async function driver(byte = 255) {
+    const worker = new Worker(file, { stdin: true, stdout: true, stderr: true });
+    const output: Buffer[] = [];
+    const errors: Buffer[] = [];
+    worker.stdout.on("data", bytes => output.push(bytes));
+    worker.stderr.on("data", bytes => errors.push(bytes));
+    worker.stdin!.end(Buffer.from([0, byte]));
+    const [exit] = await once(worker, "exit");
+    return [exit, Buffer.concat(output), Buffer.concat(errors).toString()];
+  }
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, [0, Buffer.from([0, 255]), "done"]);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver(7)), { kind: "drift" });
+  assert.equal(await readFile(log, "utf8"), "ran");
+});
+
+test("concurrent Workers replay errors and explicit termination in order", { timeout: 10000 }, async () => {
+  async function driver() {
+    const events: string[] = [];
+    const bad = new Worker('throw new Error("missing order")', { eval: true });
+    const waiting = new Worker('setInterval(() => {}, 1000)', { eval: true });
+    const failure = new Promise<number>(resolve => {
+      bad.on("error", error => events.push(error.message));
+      bad.on("exit", code => { events.push("failed"); resolve(code); });
+    });
+    waiting.on("exit", () => events.push("terminated"));
+    await once(waiting, "online");
+    const stopped = await waiting.terminate();
+    return { events, stopped, failed: await failure };
+  }
+  const { value, tape } = await recordNodeIO(driver);
+  assert.ok(value.events.includes("missing order"));
+  assert.equal(value.failed, 1);
+  assert.equal(value.stopped, 1);
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+});
+
+test("shared Worker memory fails before launching an untracked thread", async t => {
+  const { file, log } = await fixture(t, "");
+  await assert.rejects(recordNodeIO(() => new Worker(file, {
+    workerData: new Uint8Array(new SharedArrayBuffer(4)),
+  })), { kind: "invalid" });
+  await assert.rejects(readFile(log), { code: "ENOENT" });
+});
+
+test("pooled Worker buffers record only visible bytes and replay from different offsets", async () => {
+  async function driver(offset: number) {
+    const storage = Buffer.alloc(65536, 99);
+    storage.write("echo", offset);
+    const worker = new Worker(`
+      const { parentPort, workerData } = require("node:worker_threads");
+      parentPort.postMessage(workerData);
+    `, { eval: true, workerData: storage.subarray(offset, offset + 4) });
+    const [reply] = await once(worker, "message");
+    await once(worker, "exit");
+    assert.equal(reply.buffer.byteLength, 4);
+    return Buffer.from(reply).toString();
+  }
+  const { value, tape } = await recordNodeIO(() => driver(45));
+  assert.equal(value, "echo");
+  assert.ok(JSON.stringify(tape).length < 65536);
+  assert.equal(await replayNodeIO(tape, () => driver(400)), value);
+});

@@ -11,6 +11,8 @@ import net from "node:net";
 import tls from "node:tls";
 import { setImmediate } from "node:timers/promises";
 import { getCallSites, promisify } from "node:util";
+import threads from "node:worker_threads";
+import { launchWorker } from "./node-worker.ts";
 import { IOReplayError, recordSession, replaySession, type IOContext, type IOCodec, type IOTape, type Session } from "./io-session.ts";
 import { Channels } from "./node-channel.ts";
 import { connectSocket, connectTLS, listenServer } from "./node-socket.ts";
@@ -242,6 +244,17 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
   }
 
   try {
+    const Worker = threads.Worker;
+    threads.Worker = new Proxy(Worker, {
+      construct(target, args, newTarget) {
+        const context = active.getStore();
+        if (!context) return Reflect.construct(target, args, newTarget);
+        const [file, options] = args;
+        return launchWorker(context.session, context.channels, newTarget.prototype, file, options,
+          () => active.exit(() => Reflect.construct(target, args)));
+      },
+    });
+    undo.push(() => { threads.Worker = Worker; });
     const fetch = globalThis.fetch;
     globalThis.fetch = (...args) => active.exit(() => fetch(...args));
     undo.push(() => { globalThis.fetch = fetch; });
