@@ -1,0 +1,65 @@
+use std::{
+    error::Error,
+    fs::{self, File},
+    io::Write,
+    process::{Command, ExitCode, Stdio},
+    time::Duration,
+};
+
+use serde_json::Value;
+use tenkei::process::{Completion, run};
+
+fn execute(command: &mut Command) -> Result<Option<i32>, Box<dyn Error>> {
+    match run(command, Some(Duration::from_secs(600)))? {
+        Completion::TimedOut => Err("Anneal timed out after 600 seconds".into()),
+        Completion::Exited(status) => Ok(status.code()),
+    }
+}
+
+pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
+    let (request, whole) = match args {
+        [file] => (file, false),
+        [file, flag] if flag == "--crate" => (file, true),
+        _ => return Err("usage: tenkei prove <request.json> [--crate]".into()),
+    };
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("receipt.json");
+    let status = execute(
+        Command::new("cargo")
+            .args(["anneal", "verify", "--request"])
+            .arg(fs::canonicalize(request)?)
+            .args(["--format", "json"])
+            .stdout(File::create(&path)?),
+    )?;
+    let source = crate::driver::read_json_source(File::open(&path)?)?;
+    let receipt: Value = serde_json::from_str(&source)?;
+    if receipt["schema_version"] != 3 {
+        return Err("expected Anneal Receipt Schema v3".into());
+    }
+    std::io::stdout().write_all(source.as_bytes())?;
+    match (status, receipt["status"].as_str()) {
+        (Some(1), Some("proof_failed")) => return Ok(ExitCode::FAILURE),
+        (Some(0), Some("crate_verified" | "selected_unit_verified")) => {}
+        _ => {
+            return Err(format!(
+                "Anneal did not verify the request (status {})",
+                receipt["status"]
+            )
+            .into());
+        }
+    }
+    let mut inspect = Command::new("cargo");
+    inspect.args([
+        "anneal",
+        "inspect",
+        "--require-untainted",
+        "--require-containment",
+    ]);
+    if whole {
+        inspect.arg("--require-crate-scope");
+    }
+    if execute(inspect.arg(path).stdout(Stdio::null()))? != Some(0) {
+        return Err("Anneal receipt did not meet the requested policy".into());
+    }
+    Ok(ExitCode::SUCCESS)
+}

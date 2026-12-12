@@ -12,7 +12,7 @@ function isId(value: Json | undefined): value is number {
 
 export function decodeTodoCommand(command: Json): Command {
   if (command === null || typeof command !== "object" || Array.isArray(command)) {
-    throw new Error("Expected a Todo command");
+    throw new TodoCommandError("shape");
   }
   const { tag, value } = command;
   if (tag === "Start" && Array.isArray(value) && value.length === 0) {
@@ -25,7 +25,7 @@ export function decodeTodoCommand(command: Json): Command {
       && isId(value.id) && typeof value.title === "string") {
     return { tag, id: value.id, title: value.title };
   }
-  throw new Error("Invalid Todo command");
+  throw new TodoCommandError("payload");
 }
 
 export class TodoApp {
@@ -69,5 +69,14 @@ export class TodoApp {
 
   #view(status: string): Json {
     return { status, todos: this.#todos.map((todo) => ({ ...todo })) };
+  }
+}
+
+export class TodoCommandError extends Error {
+  readonly kind: "shape" | "payload";
+
+  constructor(kind: "shape" | "payload") {
+    super(kind === "shape" ? "Expected a Todo command" : "Invalid Todo command");
+    this.kind = kind;
   }
 }

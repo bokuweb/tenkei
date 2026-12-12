@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+export PATH="$PWD/node_modules/.bin:$PATH"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$PWD/target"}
+cargo package --locked --allow-dirty
+version=$(cargo pkgid | sed 's/.*[@#]//')
+crate="$CARGO_TARGET_DIR/package/tenkei-$version"
+test -f "$crate/Cargo.toml"
+test ! -e "$crate/node_modules"
+cargo install --quiet --offline --locked --root "$scratch/tools" --path "$crate"
+"$scratch/tools/bin/tenkei" --version
+"$scratch/tools/bin/tenkei" init "$scratch/stock" --path "$crate"
+cd "$scratch/stock"
+cargo run --quiet --offline
+cargo test --offline --locked
+node --input-type=module <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import assert from "node:assert/strict";
+const file = "src/main.rs";
+writeFileSync(file, readFileSync(file, "utf8").replace("remaining > 0", "remaining >= 0"));
+const result = spawnSync("cargo", ["run", "--offline", "--locked", "--quiet"], { encoding: "utf8" });
+assert.equal(result.status, 1, result.stderr);
+assert.deepEqual(JSON.parse(result.stderr), {
+  law: "stock.no_oversell", step: 2, path: "/accepted", expected: false, actual: true,
+});
+console.log("Packaged Tenkei caught an oversell in the generated Rust app.");
+JS

@@ -10,7 +10,7 @@ use syn::{
 type Name = Vec<String>;
 
 #[derive(Clone, Default)]
-pub(super) struct Aliases {
+pub(in crate::gap) struct Aliases {
     names: BTreeMap<String, Vec<Import>>,
     globs: Vec<Import>,
 }
@@ -70,7 +70,7 @@ impl Aliases {
         &self.globs
     }
 
-    fn add_use(&mut self, item: &syn::ItemUse) {
+    pub(in crate::gap) fn add_use(&mut self, item: &syn::ItemUse) {
         if item.leading_colon.is_some() {
             self.add_tree(&item.tree, &["::".into()], &item.vis);
         } else {
@@ -78,7 +78,7 @@ impl Aliases {
         }
     }
 
-    pub(super) fn unique(&self, alias: &str) -> Option<&[String]> {
+    pub(in crate::gap) fn unique(&self, alias: &str) -> Option<&[String]> {
         let (first, rest) = self.named(alias).split_first()?;
         rest.iter()
             .all(|alias| alias.path == first.path)

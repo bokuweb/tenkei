@@ -9,6 +9,7 @@ use serde::Serialize;
 mod active_syntax;
 mod modules;
 mod references;
+pub(super) use references::Aliases;
 
 use super::{Mutant, Resolution, Span};
 

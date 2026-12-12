@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { createCampaign } from "./campaign.ts";
 import type { CampaignBindings, DriverFactory } from "./campaign.ts";
-import { encodeOracleData, OracleDataError } from "./data.ts";
+import { encodeOracleComparison, encodeOracleData, OracleDataError } from "./data.ts";
 import type { Mismatch, OracleBindings } from "./index.ts";
 
 const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
@@ -138,4 +138,16 @@ test("an opt-in campaign compares rich expected and observed values without chan
   assert.equal(result.value.violation?.checkpoint, "saved");
   assert.equal(result.value.violation?.mismatch.law, law);
   assert.equal(result.value.violation?.mismatch.step, 0);
+});
+
+test("comparison snapshots ignore insertion order and retain array order and duplicate structural keys", () => {
+  const left = new Map([[{ id: 1 }, new Set([2n, 1n])], [{ id: 1 }, new Set([0n])]]);
+  const right = new Map([[{ id: 1 }, new Set([0n])], [{ id: 1 }, new Set([1n, 2n])]]);
+  assert.deepEqual(encodeOracleComparison({ left, other: undefined }),
+    encodeOracleComparison({ other: undefined, left: right }));
+  assert.notDeepEqual(encodeOracleComparison(left), encodeOracleComparison(new Map([...right].slice(1))));
+  assert.notDeepEqual(encodeOracleComparison([left, null]), encodeOracleComparison([null, right]));
+  assert.notDeepEqual(encodeOracleComparison(-0), encodeOracleComparison(0));
+  assert.notDeepEqual(encodeOracleComparison(undefined), encodeOracleComparison(null));
+  assert.throws(() => encodeOracleComparison(new Set([Symbol()])), OracleDataError);
 });

@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "ESNext.Disposable"],
+    "module": "NodeNext",
+    "rootDir": "..",
+    "outDir": "dist",
+    "types": ["node"],
+    "strict": true,
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true,
+    "noEmitOnError": true
+  },
+  "files": ["oracles.ts", "route.ts", "node.ts", "browser.ts", "../ts/data.ts", "../ts/quint.ts", "../ts/clock.ts"]
+}

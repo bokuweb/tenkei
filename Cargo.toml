@@ -2,7 +2,10 @@
 name = "tenkei"
 version = "0.1.0"
 edition = "2024"
-publish = false
+license = "MIT"
+description = "Replay Quint traces and check application observations in Rust and WebAssembly"
+repository = "https://github.com/bokuweb/tenkei"
+include = ["/LICENSE", "/src/**", "/npm/template/stock.qnt", "/npm/template/stock.itf.json", "/README.md", "/docs/logo.png", "/Cargo.lock"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]

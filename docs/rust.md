@@ -1,0 +1,74 @@
+# Rust で Tenkei を使う
+
+安定版 Rust と Cargo を用意する。この手順ではリポジトリのソースから CLI とライブラリを使う。npm の CLI と同名なので、実行ファイルのパスを指定する。
+
+## 最初のプロジェクトを作る
+
+リポジトリのルートから実行する。既存のディレクトリを指定すると初期化は失敗する。
+
+```sh
+cargo build --locked --bin tenkei
+target/debug/tenkei init target/my-stock --path .
+cargo run --manifest-path target/my-stock/Cargo.toml
+```
+
+`stock.no_oversell passed (3 observations)` と表示される。アプリは初期状態、最後の在庫の予約、売り切れ後の予約の順に観測する。固定トレースには Quint の実行結果を同梱している。
+
+仕様から再検証する場合は Node.js 24 以上を用意し、次を実行する。
+
+```sh
+npm ci --ignore-scripts
+export PATH="$PWD/node_modules/.bin:$PATH"
+cargo test --manifest-path target/my-stock/Cargo.toml
+```
+
+1. `target/my-stock/src/main.rs` の `remaining > 0` を `remaining >= 0` に変更する。
+2. 同じ `cargo test` を実行する。ステップ 2 の `/accepted` が期待値 `false`、実測値 `true` で失敗する。
+3. 条件を戻し、テストが通ることを確認する。
+4. `stock.qnt` と Rust の実装を自分の業務ルールに合わせて変更する。固定トレースを更新するときは生成先のアプリに移動し、次を実行する。
+
+```sh
+quint test stock.qnt --match='^reserveTest$' --seed=1 --out-itf=stock.itf.json
+cargo run
+```
+
+## 別プロセスの実装を検証する
+
+`tenkei check` は指定した実行ファイルを起動し、正規化した操作だけを JSON 配列で標準入力に渡す。実装は操作直後の観測値を同じ順番の JSON 配列で標準出力に書き、終了コード 0 で終える。ログは標準エラーに書く。テスト環境で信頼できる実行ファイルを使う。
+
+次の例はリポジトリのルートから在庫予約の JavaScript 実装を検証する。
+
+```sh
+target/debug/tenkei check stock.no_oversell npm/template/stock.itf.json --timeout-ms 5000 -- \
+  node --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    import drive from "./npm/template/driver.js";
+    const commands = JSON.parse(readFileSync(0, "utf8"));
+    console.log(JSON.stringify(commands.map(drive)));
+  '
+```
+
+初期化を含む入力は `["start","reserve","reserve"]`。実装が返す結果は次のとおり。
+
+```json
+[
+  {"remaining":1,"accepted":true},
+  {"remaining":0,"accepted":true},
+  {"remaining":0,"accepted":false}
+]
+```
+
+- 終了コード 0 は全件一致。終了コード 1 は不一致で、最初の差分を JSON で標準エラーに出す。配列の長さが違う場合は最初に欠けたステップを報告する。
+- 終了コード 2 は入力エラー、子プロセスの失敗、タイムアウトのいずれか。既定の制限時間は 30 秒。ITF と観測値はそれぞれ最大 16 MiB まで読み込む。
+- `tenkei trace <ITF>` は操作と期待値を取り出す。`tenkei compare` は `law`、`expected`、`actual` を含む JSON を標準入力から読み取る。
+- [Playbook の例](development.md) は操作をさらにドメイン固有の形式に変換する。既存の SQLite ドライバーは専用のスクリプトで実行する。
+
+## 配布用 crate を検証する
+
+```sh
+npm run crate:smoke
+```
+
+このコマンドはパッケージを作成し、展開した crate から一時ディレクトリに CLI をインストールする。新しいアプリで正常系と売り越しの検出を確認する。生成物は `target/package/tenkei-0.1.0.crate`。別環境では展開したディレクトリを `cargo install --path` と `tenkei init --path` に指定する。
+
+`--path` を省略すると同じバージョンをレジストリから取得する設定になる。未公開版では `--path` を使う。ライセンスを含む公開条件の決定とレジストリへの送信はこの検査に含めていない。

@@ -31,7 +31,7 @@ fn projects_only_commands_and_observations() {
 tenkei::oracle_test! {
     id: "itf.valid_projection",
     statement: "Reject unsupported or unsafe JSON representations in a projected Quint command or observation.",
-    authority: "README.md#比較の規則",
+    authority: "README.md#comparison-rules",
     limits: "Only projected command and observation values in successful ITF traces are inspected.",
     owns: ["src/itf.rs"],
     fn rejects_invalid_projections_with_step_context() {

@@ -18,7 +18,7 @@ use super::{
     Resolution,
     cfg::{TargetCfg, TargetKind},
     law_baseline::{Binding, RegisteredLaw},
-    ownership::{ModuleChild, TestTarget, WorkspaceInputs, module_child},
+    ownership::{Aliases, ModuleChild, TestTarget, WorkspaceInputs, module_child},
 };
 
 type Failure = Box<dyn Error>;
@@ -174,16 +174,31 @@ fn relative_package_is_shadowed<'a>(items: impl IntoIterator<Item = &'a Item>) -
     })
 }
 
-fn registers_law(item: &ItemMacro) -> bool {
+fn registers_law(item: &ItemMacro, imports: &Aliases, shadowed: bool) -> bool {
     let path = &item.mac.path;
-    path.segments.len() == 2
-        && path.segments[0].ident == "tenkei"
-        && path.segments[1].ident == "oracle_test"
+    let mut names = path
+        .segments
+        .iter()
+        .map(|part| part.ident.unraw().to_string())
+        .collect::<Vec<_>>();
+    let mut absolute = path.leading_colon.is_some();
+    let mut seen = BTreeSet::new();
+    while !absolute && names[0] != "tenkei" {
+        let Some(target) = imports.unique(&names[0]) else {
+            return false;
+        };
+        if !seen.insert(names[0].clone()) {
+            return false;
+        }
+        absolute = target.first().is_some_and(|head| head == "::");
+        names.splice(0..1, target[usize::from(absolute)..].iter().cloned());
+    }
+    (absolute || !shadowed) && names == ["tenkei", "oracle_test"]
 }
 
 fn discovery_attributes(item: &Item) -> Option<&[Attribute]> {
     match item {
-        Item::Macro(item) if registers_law(item) => Some(&item.attrs),
+        Item::Macro(item) if item.ident.is_none() => Some(&item.attrs),
         Item::Mod(item) => Some(&item.attrs),
         Item::Use(item) => Some(&item.attrs),
         Item::ExternCrate(item) => Some(&item.attrs),
@@ -243,9 +258,15 @@ impl Scanner<'_> {
             }
         }
         let shadowed = relative_package_is_shadowed(active.iter().map(|(item, _)| *item));
+        let mut imports = Aliases::default();
+        for (item, _) in &active {
+            if let Item::Use(import) = item {
+                imports.add_use(import);
+            }
+        }
         for (item, attributes) in active {
             match item {
-                Item::Macro(item) if !shadowed || item.mac.path.leading_colon.is_some() => {
+                Item::Macro(item) if registers_law(item, &imports, shadowed) => {
                     let location =
                         || format!("{}:{}", source.path.display(), item.span().start().line);
                     let registration: Registration =

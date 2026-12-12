@@ -72,6 +72,22 @@ function inheritedValue(value: object, key: string, path: string): unknown {
  * Object keys, Map entries, and Set members retain their JavaScript iteration order.
  */
 export function encodeOracleData(value: unknown): EncodedOracleData {
+  return snapshot(value, true);
+}
+
+/** Match TanStack differs for supported data. Arrays remain ordered. */
+export function encodeOracleComparison(value: unknown): EncodedOracleData {
+  return snapshot(value, false);
+}
+
+function snapshot(value: unknown, ordered: boolean): EncodedOracleData {
+  function members<T>(items: T[]): T[] {
+    if (ordered || items.length < 2) return items;
+    return items.map(item => ({ item, key: JSON.stringify(item) }))
+      .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+      .map(entry => entry.item);
+  }
+
   const active = new Set<object>();
   const encoded = new WeakMap<object, EncodedOracleData>();
 
@@ -85,7 +101,7 @@ export function encodeOracleData(value: unknown): EncodedOracleData {
       const hiddenErrorField = errorFields && (key === "cause" || key === "errors");
       result.push([text(key), encode(propertyValue(property, place, hiddenErrorField), place)]);
     }
-    return result;
+    return members(result);
   }
 
   function container(value: object, path: string): EncodedOracleData {
@@ -122,7 +138,7 @@ export function encodeOracleData(value: unknown): EncodedOracleData {
           encode(item, path + " map value " + index),
         ]);
       }]);
-      return ["map", entries];
+      return ["map", members(entries)];
     }
     if (isSet(value)) {
       if (!intrinsicPrototype(prototype, "Set") || ownKeys(value).length !== 0) {
@@ -132,7 +148,7 @@ export function encodeOracleData(value: unknown): EncodedOracleData {
       apply(setForEach, value, [(item: unknown) => {
         items.push(encode(item, path + " set item " + items.length));
       }]);
-      return ["set", items];
+      return ["set", members(items)];
     }
     if (isNativeError(value)) {
       const namePath = path + ".name";

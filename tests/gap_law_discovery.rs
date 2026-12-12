@@ -44,7 +44,9 @@ mod r#type;
     .unwrap();
     fs::write(
         root.join("tests/support/registrations.rs"),
-        r#"tenkei::oracle_test! {
+        r#"use tenkei as tk;
+use tk::{oracle_test as check};
+check! {
     id: "demo.save",
     statement: "remembers data",
     authority: "fixture",
@@ -83,10 +85,16 @@ mod aliased {
     use other::program as tenkei;
     tenkei::oracle_test! { ignored }
 }
+mod cycle {
+    use one as two;
+    use two as one;
+    one! { ignored }
+}
 mod r#type {
     other::oracle_test! { ignored }
     oracle_test! { ignored }
-    tenkei::oracle_test! {
+    use ::tenkei as oracle;
+    oracle::oracle_test! {
         id: "demo.receive",
         statement: "same ID as a law in the library",
         authority: "fixture",
@@ -95,7 +103,8 @@ mod r#type {
         fn receive() {}
     }
 }
-tenkei::oracle_test! {
+use tenkei::{oracle_test as rule};
+rule! {
     id: "demo.receive",
     statement: "duplicates a law in this file",
     authority: "fixture",

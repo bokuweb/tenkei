@@ -19,10 +19,39 @@ Tenkei の Rust API と Wasm は、Quint の ITF と実装の観測値を比較�
 | 観測値のデータ型 | ITF と通常のキャンペーンで JSON の操作と観測値を比較する | Node.js の `encodeOracleData` で JavaScript 固有の値を Wasm に渡せる。配列・キー順・Map・Set・Error・特殊な数値に対応 |
 | Lint とエージェントスキル | `tenkei lint` で無効・空のテスト、未登録のプロパティテスト、モデルの環境依存、固定シード、プローブの形を構文検査。上流の型解決やモジュール横断の分析に相当する範囲は未移植 | 上流の ESLint プラグイン。上流の同梱スキルは `node_modules/@tanstack/oracles/skills` にある |
 
+## Todo の検査を再現する
+
+依存関係と Wasm のビルド環境を用意し、リポジトリのルートで実行します。
+
+```sh
+node scripts/check-oracles.mjs
+```
+
+[検査スクリプト](../scripts/check-oracles.mjs) は Wasm をビルドし、ESLint、型検査、Vitest を実行します。次に、シード 42、パス 0 で `todo.remove_target` の生成履歴を再生します。最後に `oracle-gaps` を同じシードで 2 回実行します。各回でキャッシュを使わず、変異の識別キーと検出した法則の組み合わせを照合します。
+
+実行ごとに `target/oracles/check-*/` を作り、`first/` と `repeat/` に `summary.md` と `results.json` を保存します。`CARGO_TARGET_DIR` を指定した場合は、その配下の `oracles` に保存します。上流の CLI は検出漏れがあっても処理が完了すると終了コード 0 を返します。Tenkei のスクリプトは暫定結果、非決定的な履歴、除外、検出漏れ、再現できない結果を失敗として扱います。
+
+[Todo の法則](../examples/todo.oracle.test.ts) が対象とするのは `examples/todo.ts` です。
+
+| 法則 | 検査する内容 |
+| --- | --- |
+| `todo.unique_ids` | Quint の履歴を実行し、重複 ID の拒否を含む各応答を Wasm で照合します。 |
+| `todo.reject_invalid` | コマンド全体が JSON オブジェクトでないときは `TodoCommandError.kind` が `shape`、タグや引数が不正なときは `payload` になります。拒否後も既存の Todo を更新できます。 |
+| `todo.remove_target` | 2 つの非同期追加の完了順を入れ替えます。片方の削除で他方が残り、再削除では `missing` を返すことを確認します。 |
+| `todo.duplicate_controls` | CLI と実行時の故障注入機能が、ともにステップ 3 で `/status` の不一致を起こすことを確かめます。 |
+
+不正な入力は形式の検査で打ち切ります。`todo.reject_invalid` では変異によって計測地点の評価回数が増えた場合も検出するため、`work.ratio` を 1 に設定しています。出力末尾の `by work bound alone` は処理量だけで判別した件数です。処理量は実行時間と異なります。検出漏れが 0 件でも、ほかのアプリや未生成の変異については判断できません。
+
+## 上流との比較
+
+[互換性テスト](../examples/oracles/compat.test.ts) は同じ入力を Tenkei と TanStack Oracles に渡し、値の一致判定、前進だけを許す状態照合、再生設定、キューの解放順、仮想時計の挙動を比較します。テストだけを実行するには `npm run oracle:test` を使います。
+
+Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿入順を無視したい場合は、期待値と実測値の両方を `tenkei/data` の `encodeOracleComparison` に渡します。配列の順序、`undefined` とキーの欠落、`-0` と `0` は区別します。挿入順を検証する場合は `encodeOracleData` を使います。どちらも循環参照やアクセサーなど対応外のデータを拒否します。
+
 ## 継続している移植
 
-- Rust の変異検査は Cargo のテスト実行単位でベースラインを判定します。明示した法則と libtest の対応から、法則別にベースラインを検査して失敗した法則の候補を保留できます。`--discover-laws` で Cargo のソースから `tenkei::oracle_test!` による登録を検出できます。検出した法則はソースファイルと法則 ID で識別します。Cargo が対象のハーネスに渡す `cfg` を使い、条件付き登録やモジュールを解決します。マクロ別名と任意のマクロ展開は継続課題です。
+- Rust の変異検査は Cargo のテスト実行単位でベースラインを判定します。明示した法則と libtest の対応から、法則別にベースラインを検査して失敗した法則の候補を保留できます。`--discover-laws` で Cargo のソースから `tenkei::oracle_test!` による登録を検出できます。検出した法則はソースファイルと法則 ID で識別します。Cargo が対象のハーネスに渡す `cfg` を使い、条件付き登録やモジュールを解決します。同一スコープで一意に解決できる `use` の別名を扱います。任意のマクロ展開は継続課題です。
 - Rust の所有範囲の解決は、同じクレート内で構文から一意に追える経路を扱います。明示した型やフィールドから一意に判別できる inherent メソッドも追跡します。モジュール直下のワイルドカードは、同一クレート内で一意に解決できる場合に追跡します。関数の所有範囲は Cargo 本体ターゲットの `cfg` を使って解決します。cargo-mutants 27.1.0 の候補列挙では `cfg_attr` の `path` だけで到達するファイルが対象から外れます。動的ディスパッチ、一般の型推論、マクロ展開後の参照は引き続き照合しています。
 - TypeScript はスコープ内のグローバルタイマーと `fetch` を制御できます。明示的に連携した子プロセスと Worker から、途中経過と完了時の比較回数や変異の作用を親の経路に取り込みます。計測済みの子は、ラッパーで比較回数の自動公開と独立した打ち切りを有効にできます。入れ子の起動では各親が直近の子の打ち切りを検証し、ルートへ伝えます。Node.js では、ファイルとトークンの位置を指定して子の ESM に比較、論理演算子（`&&`、`||`、`??`）、前置 `!`、真偽値リテラルの変異を挿入できます。親が指定した Node.js 起動引数を使えば、子のエントリーポイントより先に計測を設定し、静的 import も対象にできます。Node.js のファイルとストリームの読み込み、ESM、ファイル属性、ディレクトリ一覧、環境変数をランナーが記録し、記録した入力に変更があるか CLI で確認できます。`runtime-gap --node-cache` を指定すると、入力と実行計画が一致するベースラインと変異実行を個別に再利用します。`--audit-reuse` または `--audit-sample` で再実行と証跡の照合ができ、食い違った実行のキャッシュを隔離します。起動引数も環境も指定できない子への変異設定の伝播、その他の変異演算子とモジュール形式、渡されたファイルディスクリプター経由のアクセスなどの追跡は移植を続けています。
 
-互換経路の公開 API と CLI オプションは、[上流の API リファレンス](https://tanstack.com/oracles/latest/docs/reference/writing-an-oracle) と [Gap check and replay](https://tanstack.com/oracles/latest/docs/reference/gap-check-and-replay) を参照してください。互換経路の例が検査する範囲は Todo の法則です。上流の機能全体に対する互換性テストの代用にはできません。
+互換経路の公開 API と CLI オプションは、[上流の API リファレンス](https://tanstack.com/oracles/latest/docs/reference/writing-an-oracle) と [Gap check and replay](https://tanstack.com/oracles/latest/docs/reference/gap-check-and-replay) を参照してください。検証範囲は上記の Todo の法則と互換性テストの入力に限られます。

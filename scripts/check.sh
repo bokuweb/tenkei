@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+export PATH="$PWD/node_modules/.bin:$PATH"
 fixture=fixtures/todo-lifecycle.itf.json
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -416,3 +417,6 @@ assert.equal(guardUnplanned.verdict.kind, "execution_error");
 assert.match(guardUnplanned.verdict.detail.detail.message, /did not plan checkpoint "unplanned"/);
 console.log("Rust and TypeScript + Wasm reject the duplicate Todo at step 3.");
 JS
+
+./scripts/check-playbook.sh "$@"
+node examples/apps/check.ts
