@@ -15,11 +15,12 @@ use syn::{Item, spanned::Spanned};
 use tenkei::process::{Completion, run};
 
 use crate::{anneal, proof_features::Features};
+use scalar::Observation;
 
 type Failure = Box<dyn Error>;
 const TOOLCHAIN: &str = "nightly-2026-08-21";
 const TARGET: &str = "x86_64-unknown-linux-gnu";
-pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH [--inline-scalar [--changed INDEX.FIELD]] [--no-default-features] [--features NAMES]";
+pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH [--inline-scalar [--changed INDEX.FIELD | --delta INDEX.FIELD=AMOUNT [--nonzero]]] [--no-default-features] [--features NAMES]";
 
 fn compile(command: &mut Command) -> Result<(), Failure> {
     match run(command, Some(Duration::from_secs(600)))? {
@@ -87,7 +88,7 @@ fn prepare(
     features: &Features,
     function: &str,
     inline: bool,
-    changed: Option<&str>,
+    observation: Observation,
 ) -> Result<(Value, scalar::Inputs), Failure> {
     let cargo = || {
         let mut command = Command::new("rustup");
@@ -133,7 +134,7 @@ fn prepare(
     let (source, inputs) = if inline {
         let libraries =
             calls::Libraries::collect(cargo(), root, manifest, function, expected, syntax.items)?;
-        scalar::project(expected, name, &libraries, &mut callees, changed)?
+        scalar::project(expected, name, &libraries, &mut callees, observation)?
     } else {
         (expanded_source.to_owned(), scalar::Inputs::default())
     };
@@ -181,8 +182,19 @@ fn prepare(
         "source": source, "mir": expected
     });
     if inline {
-        if let Some(field) = changed {
-            report["changed"] = field.into();
+        match observation {
+            Observation::Return => {}
+            Observation::Changed(field) => report["changed"] = field.into(),
+            Observation::Delta {
+                field,
+                amount,
+                nonzero,
+            } => {
+                report["delta"] = format!("{field}={amount}").into();
+                if nonzero {
+                    report["nonzero"] = true.into();
+                }
+            }
         }
         report["inline_scalar"] = true.into();
         report["callees"] = json!(callees);
@@ -208,23 +220,49 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
     let mut features = Features::default();
     let mut inline = false;
     let mut changed = None;
+    let mut delta = None;
+    let mut nonzero = false;
     let mut iter = flags.iter();
     while let Some(flag) = iter.next() {
         if flag == "--inline-scalar" && !inline {
             inline = true;
         } else if flag == "--changed" && changed.is_none() {
             changed = Some(iter.next().ok_or(USAGE)?.as_str());
+        } else if flag == "--delta" && delta.is_none() {
+            delta = Some(iter.next().ok_or(USAGE)?.as_str());
+        } else if flag == "--nonzero" && !nonzero {
+            nonzero = true;
         } else if !features.consume(flag, &mut iter)? {
             return Err(USAGE.into());
         }
     }
-    if changed.is_some() && !inline {
-        return Err(USAGE.into());
-    }
+    let observation = match (changed, delta, nonzero) {
+        (None, None, false) => Observation::Return,
+        (Some(field), None, false) if inline => Observation::Changed(field),
+        (None, Some(spec), _) if inline => {
+            let (field, value) = spec.split_once('=').ok_or(USAGE)?;
+            let amount = value.parse::<i128>().map_err(|_| USAGE)?;
+            if amount.to_string() != value {
+                return Err(USAGE.into());
+            }
+            Observation::Delta {
+                field,
+                amount,
+                nonzero,
+            }
+        }
+        _ => return Err(USAGE.into()),
+    };
     let root = tempfile::tempdir()?;
     let original = fs::canonicalize(file)?;
-    let (mut report, inputs) =
-        prepare(root.path(), &original, &features, function, inline, changed)?;
+    let (mut report, inputs) = prepare(
+        root.path(),
+        &original,
+        &features,
+        function,
+        inline,
+        observation,
+    )?;
     if inline {
         let check = equivalence::check(root.path(), &original, &features, function, &inputs)?;
         let passed = check["status"] == "verified";
@@ -319,7 +357,14 @@ mod tests {
         ] {
             let path = proofs.join(function);
             fs::create_dir(&path)?;
-            let (report, inputs) = prepare(&path, &manifest, &features, function, true, None)?;
+            let (report, inputs) = prepare(
+                &path,
+                &manifest,
+                &features,
+                function,
+                true,
+                Observation::Return,
+            )?;
             let calls: Vec<_> = report["callees"]
                 .as_object()
                 .unwrap()
@@ -366,6 +411,42 @@ mod tests {
             bindings.insert(function, inputs);
             assert_eq!(check["status"], "verified");
         }
+        for (name, observation) in [
+            ("quantity", Observation::Changed("0.units")),
+            (
+                "exact",
+                Observation::Delta {
+                    field: "0.units",
+                    amount: -1,
+                    nonzero: true,
+                },
+            ),
+            (
+                "typed",
+                Observation::Delta {
+                    field: "0.units",
+                    amount: -1,
+                    nonzero: false,
+                },
+            ),
+        ] {
+            let path = proofs.join(name);
+            fs::create_dir(&path)?;
+            let (report, inputs) = prepare(&path, &manifest, &features, "ship", true, observation)?;
+            let check = equivalence::check(&path, &manifest, &features, "ship", &inputs)?;
+            assert_eq!(check["status"], "verified");
+            if name == "exact" {
+                assert_eq!(report["delta"], "0.units=-1");
+                assert_eq!(report["nonzero"], true);
+                assert!(
+                    check["harness"]
+                        .as_str()
+                        .unwrap()
+                        .contains("subject::ship(arg0 != 0, arg1)")
+                );
+            }
+            bindings.insert(name, inputs);
+        }
         for field in ["0.stock.ready", "0.duplicate"] {
             let path = proofs.join(field);
             fs::create_dir(&path)?;
@@ -375,7 +456,7 @@ mod tests {
                 &features,
                 "cart_update",
                 true,
-                Some(field),
+                Observation::Changed(field),
             )?;
             assert_eq!(report["changed"], field);
             let check = equivalence::check(&path, &manifest, &features, "cart_update", &inputs)?;
@@ -396,8 +477,26 @@ mod tests {
                 )
                 .replace("stock.unwrap_or(false)", "stock.unwrap_or(true)")
                 .replace("self.stock.ready = false;", "self.stock.ready = true;")
+                .replace(
+                    "batch.units -= 1;",
+                    "if batch.units == 1 { batch.units = 0; } else { batch.units -= 2; }",
+                )
                 .replace("self.total > self.reserved", "self.total >= self.reserved"),
         )?;
+        for (key, expected) in [
+            ("quantity", "verified"),
+            ("exact", "failed"),
+            ("typed", "failed"),
+        ] {
+            let check = equivalence::check(
+                &proofs.join(key),
+                &manifest,
+                &features,
+                "ship",
+                &bindings[key],
+            )?;
+            assert_eq!(check["status"], expected, "{key}");
+        }
         for (key, expected) in [
             ("cart_update", "verified"),
             ("0.stock.ready", "failed"),

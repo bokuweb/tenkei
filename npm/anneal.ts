@@ -90,6 +90,8 @@ export type ExpandedCheck = ProofFeatures & {
   function: string;
   inlineScalar?: boolean;
   changed?: string;
+  delta?: string;
+  nonzero?: boolean;
 };
 
 export type ExpandedProof = {
@@ -103,6 +105,8 @@ export type ExpandedProof = {
   mir: string;
   inline_scalar?: true;
   changed?: string;
+  delta?: string;
+  nonzero?: true;
   callees?: Record<string, string>;
   expanded_source?: string;
   isolated_mir?: string;
@@ -115,12 +119,15 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
     "--function", check.function, ...featureArgs(check)];
   if (check.inlineScalar) args.push("--inline-scalar");
   if (check.changed !== undefined) args.push("--changed", check.changed);
+  if (check.delta !== undefined) args.push("--delta", check.delta);
+  if (check.nonzero) args.push("--nonzero");
   const { stdout } = await exec(check.tenkei, args, { maxBuffer: 16 * 1024 * 1024 });
   const report = JSON.parse(stdout);
   const name = check.function.split("::").at(-1);
   const receipt = report?.receipt;
   if (report?.kind !== "expanded_function" || report.function !== check.function
-    || report.changed !== check.changed
+    || report.changed !== check.changed || report.delta !== check.delta
+    || report.nonzero !== (check.nonzero ? true : undefined)
     || report.inline_scalar !== (check.inlineScalar ? true : undefined)
     || (check.inlineScalar && (typeof report.expanded_source !== "string" || !report.expanded_source
       || report.equivalence?.backend !== "kani" || report.equivalence.status !== "verified"

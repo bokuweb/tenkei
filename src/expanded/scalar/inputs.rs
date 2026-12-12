@@ -1,15 +1,40 @@
 use super::{Libraries, Local, Locals, Record, Variant, scalar_type};
 
+#[derive(Clone, Copy, Default)]
+pub(crate) enum Observation<'a> {
+    #[default]
+    Return,
+    Changed(&'a str),
+    Delta {
+        field: &'a str,
+        amount: i128,
+        nonzero: bool,
+    },
+}
+
 #[derive(Default)]
 pub(crate) struct Inputs {
-    pub parameters: Vec<String>,
+    pub parameters: Vec<Parameter>,
     pub original: Vec<String>,
     pub change: Option<Change>,
+}
+
+pub(crate) struct Parameter {
+    pub name: String,
+    pub ty: String,
+    pub nonzero: bool,
+}
+
+impl Parameter {
+    pub fn subject_type(&self) -> &str {
+        if self.nonzero { "bool" } else { &self.ty }
+    }
 }
 
 pub(crate) struct Change {
     pub index: usize,
     pub path: String,
+    pub delta: Option<i128>,
     pub(super) before: String,
 }
 
@@ -40,6 +65,7 @@ impl Change {
         let before = Self::read(libraries, locals, index, path)?;
         Some(Self {
             index,
+            delta: None,
             path: path.into(),
             before: before.into(),
         })
@@ -65,9 +91,53 @@ pub(super) struct Choice<'a> {
 }
 
 impl Inputs {
+    pub(super) fn observe(
+        &mut self,
+        libraries: &Libraries,
+        locals: &Locals,
+        observation: Observation,
+    ) -> Result<Option<Change>, &'static str> {
+        match observation {
+            Observation::Return => Ok(None),
+            Observation::Changed(field) => Change::bind(libraries, locals, field)
+                .map(Some)
+                .ok_or("--changed requires a public scalar field of a mutable record argument"),
+            Observation::Delta {
+                field,
+                amount,
+                nonzero,
+            } => {
+                let mut change = Change::bind(libraries, locals, field).ok_or(
+                    "--delta requires a public integer field of a mutable record argument",
+                )?;
+                let parameter = self
+                    .parameters
+                    .iter_mut()
+                    .find(|p| p.name == change.before)
+                    .ok_or("missing integer input")?;
+                if parameter.ty == "bool" {
+                    return Err("--delta requires an integer field");
+                }
+                let width = parameter.ty[1..]
+                    .parse::<u32>()
+                    .map_err(|_| "invalid field width")?;
+                if amount.unsigned_abs() >= 1_u128 << width {
+                    return Err("--delta exceeds the field's range of differences");
+                }
+                parameter.nonzero = nonzero;
+                change.delta = Some(amount);
+                Ok(Some(change))
+            }
+        }
+    }
+
     pub(super) fn scalar(&mut self, ty: &str) -> String {
         let name = format!("arg{}", self.parameters.len());
-        self.parameters.push(format!("{name}: {ty}"));
+        self.parameters.push(Parameter {
+            name: name.clone(),
+            ty: ty.into(),
+            nonzero: false,
+        });
         name
     }
 

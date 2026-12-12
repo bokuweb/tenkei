@@ -160,6 +160,33 @@ try {
       error => error.code === 2 && error.stderr.includes("--changed requires") && !error.stdout);
   }
   console.log("Anneal rejected missing stock and duplicate updates even when the return value passed.");
+  const shipment = { ...checkout, function: "ship", delta: "0.units=-1", nonzero: true };
+  const shipped = await proveExpanded(shipment);
+  assert.equal(shipped.delta, shipment.delta);
+  assert.equal(shipped.nonzero, true);
+  assert.match(shipped.equivalence.harness, /let arg0: u8 = kani::any/);
+  assert.match(shipped.equivalence.harness, /subject::ship\(arg0 != 0, arg1\)/);
+  const rejectedUpdate = error => {
+    const result = JSON.parse(error.stdout);
+    return error.code === 1 && result.equivalence.status === "failed" && !result.receipt
+      && error.stderr.includes("assertion failed: delta ==");
+  };
+  for (const modified of [
+    source.replace("batch.units -= 1;", "if batch.units == 1 { batch.units = 0; } else { batch.units -= 2; }"),
+    source.replace("batch.units == 0 {", "batch.units == 0 { batch.units = 0;"),
+    source.replace("if batch.duplicate || batch.units == 0 {", "if batch.duplicate {")
+      .replace("batch.units -= 1;", "batch.units = batch.units.wrapping_sub(1);"),
+  ]) {
+    writeFileSync(caller, modified);
+    await assert.rejects(proveExpanded(shipment), rejectedUpdate);
+  }
+  writeFileSync(caller, source.replace("batch.duplicate || batch.units == 0", "batch.units == 0"));
+  await assert.rejects(proveExpanded(shipment), failed);
+  writeFileSync(caller, source);
+  for (const delta of ["0.units=-256", "0.duplicate=-1", "0.units=1.5"]) {
+    await assert.rejects(proveExpanded({ ...shipment, delta }), error => error.code === 2 && !error.stdout);
+  }
+  console.log("Kani rejected excess shipment, writes on rejection and wraparound. Anneal rejected duplicate shipments.");
   writeFileSync(caller, source.replace("pub stock: Stock", "stock: Stock"));
   await assert.rejects(proveExpanded({ ...checkout, function: "cart_owned" }),
     error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);

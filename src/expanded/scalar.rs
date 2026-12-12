@@ -6,14 +6,14 @@ struct Projection<'a> {
     callees: &'a mut BTreeMap<String, String>,
     budget: usize,
     depth: usize,
-    selector: Option<&'a str>,
-    change: Option<inputs::Change>,
+    observation: Observation<'a>,
+    inputs: Inputs,
     failure: &'static str,
 }
 
 mod inputs;
 mod state;
-pub(super) use inputs::Inputs;
+pub(super) use inputs::{Inputs, Observation};
 mod variant;
 use state::{FieldPath, Outcome, Record};
 use variant::{Variant, arguments};
@@ -95,6 +95,19 @@ fn integer(literal: &str) -> Option<(i128, &str)> {
         0..bound
     };
     range.contains(&n).then_some((n, ty))
+}
+
+fn switch_value(bits: u128, ty: &str) -> Option<i128> {
+    let width = ty.get(1..)?.parse::<u32>().ok()?;
+    let modulus = 1_u128.checked_shl(width)?;
+    if bits >= modulus {
+        return None;
+    }
+    Some(if ty.starts_with('i') && bits >= modulus / 2 {
+        bits as i128 - modulus as i128
+    } else {
+        bits as i128
+    })
 }
 
 fn operand(text: &str, locals: &Locals) -> Option<String> {
@@ -272,6 +285,8 @@ fn value(text: &str, locals: &Locals) -> Option<String> {
             );
         }
         let symbol = match op {
+            "Add" => "+",
+            "Sub" => "-",
             "Gt" => ">",
             "Ge" => ">=",
             "Lt" => "<",
@@ -340,8 +355,10 @@ impl Projection<'_> {
             locals.insert(slot, result);
         }
         if *end == "return;" {
-            let value = match &self.change {
-                Some(change) if self.depth == 0 => change.predicate(self.libraries, &locals)?,
+            let value = match &self.inputs.change {
+                Some(change) if self.depth == 0 && change.delta.is_none() => {
+                    change.predicate(self.libraries, &locals)?
+                }
                 _ => locals.remove("_0")?,
             };
             let state = match locals.remove("_1") {
@@ -408,7 +425,7 @@ impl Projection<'_> {
                 }
                 None => (None, None),
             };
-            let (_, result) = self.function(&library, &mir, Some(args), record)?;
+            let result = self.function(&library, &mir, Some(args), record)?;
             self.depth -= 1;
             self.callees.insert(key, mir);
             return result.resume(&mut |value, state| {
@@ -427,28 +444,52 @@ impl Projection<'_> {
                 self.expression(current, blocks, next, branch)
             });
         }
-        let (condition, targets) = end.strip_prefix("switchInt(")?.split_once(") -> [0: ")?;
+        let (condition, targets) = end.strip_prefix("switchInt(")?.split_once(") -> [")?;
+        let (case, targets) = targets.split_once(": ")?;
         let (no, yes) = targets.strip_suffix("];")?.split_once(", otherwise: ")?;
         if let Some(Local::Tag(tag)) = place(condition).and_then(|s| locals.get(s)) {
+            if case != "0" {
+                return None;
+            }
             let (zero, one) = no.split_once(", 1: ")?;
             return self.expression(current, blocks, if *tag == 0 { zero } else { one }, locals);
         }
         let test = operand(condition, &locals)?;
+        let case = case.parse::<u128>().ok()?;
         let constant = match test.as_str() {
-            "true" => Some(true),
-            "false" => Some(false),
-            _ => integer(&test).map(|(n, _)| n != 0),
+            "true" => Some(case != 1),
+            "false" => Some(case != 0),
+            _ => match integer(&test) {
+                Some((n, ty)) => Some(n != switch_value(case, ty)?),
+                None => None,
+            },
         };
         if let Some(taken) = constant {
             return self.expression(current, blocks, if taken { yes } else { no }, locals);
         }
         let mut positive = locals.clone();
-        if let Some(slot) = place(condition)
-            && matches!(locals.get(slot), Some(Local::Scalar(_)))
-        {
-            positive.insert(slot, Local::Scalar("true".into()));
-            locals.insert(slot, Local::Scalar("false".into()));
-        }
+        let integer_input = self
+            .inputs
+            .parameters
+            .iter()
+            .find(|p| p.name == test && p.ty != "bool");
+        let test = match integer_input {
+            Some(param) if case == 0 && param.nonzero => test,
+            Some(param) => {
+                let literal = format!("{}_{}", switch_value(case, &param.ty)?, param.ty);
+                format!("({test}) != ({literal})")
+            }
+            None if case == 0 => {
+                if let Some(slot) = place(condition)
+                    && matches!(locals.get(slot), Some(Local::Scalar(_)))
+                {
+                    positive.insert(slot, Local::Scalar("true".into()));
+                    locals.insert(slot, Local::Scalar("false".into()));
+                }
+                test
+            }
+            None => return None,
+        };
         let yes = self.expression(current, blocks, yes, positive)?;
         let no = self.expression(current, blocks, no, locals)?;
         Some(Outcome::branch(test, yes, no))
@@ -477,7 +518,7 @@ impl Projection<'_> {
         mir: &str,
         inputs: Option<Vec<Local>>,
         receiver: Option<(&Record, bool)>,
-    ) -> Option<(Inputs, Outcome)> {
+    ) -> Option<Outcome> {
         let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
         let (_, signature) = lines.next()?.split_once('(')?;
         let (params, output) = signature.strip_suffix(" {")?.split_once(") -> ")?;
@@ -517,15 +558,15 @@ impl Projection<'_> {
         if supplied.is_some_and(|mut values| values.next().is_some()) {
             return None;
         }
-        if inputs.is_none()
-            && let Some(selector) = self.selector
-        {
-            self.change = inputs::Change::bind(self.libraries, &locals, selector);
-            if self.change.is_none() {
-                self.failure =
-                    "--changed requires a public scalar field of a mutable record argument";
-                return None;
-            }
+        if inputs.is_none() {
+            args.change = match args.observe(self.libraries, &locals, self.observation) {
+                Ok(change) => change,
+                Err(message) => {
+                    self.failure = message;
+                    return None;
+                }
+            };
+            self.inputs = args;
         }
         if choices.len() > 7 {
             self.failure = "scalar reconstruction exceeded 128 input cases";
@@ -556,18 +597,25 @@ impl Projection<'_> {
         }
         let mut result = self.cases(current, &blocks, locals, &choices)?;
         if inputs.is_none()
-            && let Some(change) = &self.change
+            && let Some(change) = &self.inputs.change
+            && change.delta.is_none()
         {
             result.simplify_change(&change.before);
         }
-        Some((args, result.finish(output)?))
+        result.finish(output)
     }
 }
 
 pub(super) fn lower(mir: &str, name: &str) -> Option<String> {
-    project(mir, name, &Libraries::default(), &mut BTreeMap::new(), None)
-        .ok()
-        .map(|(source, _)| source)
+    project(
+        mir,
+        name,
+        &Libraries::default(),
+        &mut BTreeMap::new(),
+        Observation::Return,
+    )
+    .ok()
+    .map(|(source, _)| source)
 }
 
 pub(super) fn project(
@@ -575,28 +623,33 @@ pub(super) fn project(
     name: &str,
     libraries: &Libraries,
     callees: &mut BTreeMap<String, String>,
-    selector: Option<&str>,
+    observation: Observation<'_>,
 ) -> Result<(String, Inputs), &'static str> {
     let mut projection = Projection {
         libraries,
         callees,
         budget: 128,
         depth: 0,
-        selector,
-        change: None,
+        observation,
+        inputs: Inputs::default(),
         failure: "unsupported scalar MIR after inlining",
     };
-    let (mut args, result) = projection
+    let result = projection
         .function(&libraries.root, mir, None, None)
         .ok_or(projection.failure)?;
-    args.change = projection.change;
+    let args = projection.inputs;
     let Outcome::Return(Local::Scalar(result), None) = result else {
         return Err("unresolved mutable state");
     };
+    let parameters = args
+        .parameters
+        .iter()
+        .map(|param| format!("{}: {}", param.name, param.subject_type()))
+        .collect::<Vec<_>>();
     Ok((
         format!(
             "pub fn {name}({}) -> bool {{ {result} }}",
-            args.parameters.join(", ")
+            parameters.join(", ")
         ),
         args,
     ))
@@ -639,7 +692,7 @@ mod tests {
             "rule",
             &Libraries::default(),
             &mut BTreeMap::new(),
-            None,
+            Observation::Return,
         )
         .unwrap();
         assert_eq!(
@@ -666,6 +719,18 @@ mod tests {
         let mir =
             format!("fn rule({params}) -> bool {{\nbb0: {{\n_0 = const true;\nreturn;\n}}\n}}");
         assert!(lower(&mir, "rule").is_none());
+    }
+
+    #[test]
+    fn integer_switches_use_the_bits_of_the_scrutinee() {
+        assert_eq!(switch_value(255, "i8"), Some(-1));
+        assert_eq!(switch_value(255, "u8"), Some(255));
+        assert_eq!(switch_value(256, "u8"), None);
+        assert_eq!(switch_value(1 << 63, "i64"), Some(i64::MIN as i128));
+        assert_eq!(
+            switch_value(u64::MAX as u128, "u64"),
+            Some(u64::MAX as i128)
+        );
     }
 
     #[test]

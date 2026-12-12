@@ -258,7 +258,25 @@ done
 
 The first number selects a zero-based Rust argument before flattening. The path must end at a public Boolean or supported integer field of a struct passed by mutable reference. In TypeScript, set `inlineScalar: true` and `changed: "0.stock.ready"`. The report echoes the path in `changed`.
 
-Kani compares the field before and after the call. Anneal proves that the reconstructed change predicate matches your specification. Here each flag must change exactly when stock was ready and the order was new. An integer change check says nothing about the size or direction of the change. Run without `--changed` to check the return value separately.
+Kani compares the field before and after the call. Anneal proves that the reconstructed change predicate matches your specification. Here each flag must change exactly when stock was ready and the order was new. Run without `--changed` to check the return value separately.
+
+#### Check an exact inventory adjustment
+
+Use `--delta` when the amount matters. The [shipping example](examples/reservation/checkout/src/lib.rs) must subtract one unit on success and leave the quantity unchanged on rejection.
+
+```sh
+target/debug/tenkei prove-expanded \
+  --manifest-path examples/reservation/checkout/Cargo.toml \
+  --proof-dir examples/anneal --function ship --inline-scalar \
+  --delta 0.units=-1 --nonzero
+```
+
+In TypeScript, pass `inlineScalar: true, delta: "0.units=-1", nonzero: true` to `proveExpanded`. Specify the signed amount as a decimal integer. Use a positive number for an increase. A check accepts one field and one of `--delta` or `--changed`.
+
+- **Kani** calls the original function with a symbolic `u8` quantity and a Boolean duplicate flag. It widens both quantities to `i128` before subtracting, so wrapping from 0 to 255 fails the check. It also compares the return value with the reconstructed decision. A failed assertion stops the run before Anneal.
+- **Anneal** proves the reconstructed decision against your Lean specification. With `--nonzero`, the selected quantity becomes a Boolean input to that decision. Kani passes `units != 0` and checks equivalence across the full integer range. The bundled specification then requires stock and a new order. The arithmetic assertion belongs to the Kani harness.
+
+Use `--nonzero` only with `--delta` and a decision that treats every nonzero quantity alike. Omit it to keep the integer input and supply a matching Lean specification and proof.
 
 #### Verification steps
 

@@ -313,3 +313,16 @@ pub fn stock_code(stock: Result<bool, u8>) -> bool {
         Err(code) => code == 0,
     }
 }
+
+pub struct Batch {
+    pub units: u8,
+    pub duplicate: bool,
+}
+
+pub fn ship(batch: &mut Batch) -> bool {
+    if batch.duplicate || batch.units == 0 {
+        return false;
+    }
+    batch.units -= 1;
+    true
+}

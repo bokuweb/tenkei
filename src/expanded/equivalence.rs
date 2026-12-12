@@ -66,9 +66,14 @@ original = {{ package = {}, path = {}, default-features = {}, features = {} }}
     let name = function.rsplit("::").next().unwrap();
     let mut harness = String::from("#[kani::proof]\nfn compare_returns() {\n");
     let mut args = Vec::new();
-    for (i, param) in inputs.parameters.iter().enumerate() {
-        harness.push_str(&format!("    let {param} = kani::any();\n"));
-        args.push(format!("arg{i}"));
+    for param in &inputs.parameters {
+        let name = &param.name;
+        harness.push_str(&format!("    let {name}: {} = kani::any();\n", param.ty));
+        args.push(if param.nonzero {
+            format!("{name} != 0")
+        } else {
+            name.clone()
+        });
     }
     let observed = if let Some(change) = &inputs.change {
         let mut original = inputs.original.clone();
@@ -80,11 +85,16 @@ original = {{ package = {}, path = {}, default-features = {}, features = {} }}
             "    let mut state = {record};\n    let before = state.{field};\n"
         ));
         original[change.index] = "&mut state".into();
-        harness.push_str(&format!(
-            "    let _ = original::{function}({});\n",
-            original.join(", ")
-        ));
-        format!("(before != state.{field})")
+        let call = format!("original::{function}({})", original.join(", "));
+        if let Some(amount) = change.delta {
+            harness.push_str(&format!(
+                "    let accepted = {call};\n    let delta = i128::from(state.{field}) - i128::from(before);\n    assert!(delta == if accepted {{ {amount}_i128 }} else {{ 0 }});\n"
+            ));
+            "accepted".into()
+        } else {
+            harness.push_str(&format!("    let _ = {call};\n"));
+            format!("(before != state.{field})")
+        }
     } else {
         format!("original::{function}({})", inputs.original.join(", "))
     };
