@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
-import { Worker } from "node:worker_threads";
+import { MessageChannel, Worker } from "node:worker_threads";
 import { recordNodeIO, replayNodeIO } from "./node-io.ts";
 
 async function fixture(t: TestContext, source: string) {
@@ -595,4 +595,66 @@ test("pooled Worker buffers record only visible bytes and replay from different 
   assert.equal(value, "echo");
   assert.ok(JSON.stringify(tape).length < 65536);
   assert.equal(await replayNodeIO(tape, () => driver(400)), value);
+});
+
+for (const initial of [true, false]) {
+  test(`Worker MessagePort passed via ${initial ? "workerData" : "postMessage"} replays both directions`,
+    { timeout: 10000 }, async t => {
+      const { file, log } = await fixture(t, `
+        const { workerData, parentPort } = require("node:worker_threads");
+        function serve({ port }) {
+          port.on("message", value => {
+            port.postMessage(value + 1);
+            if (value === 7) port.close();
+          });
+        }
+        if (workerData) serve(workerData);
+        else parentPort.once("message", serve);
+      `);
+      async function driver(second = 7) {
+        const { port1, port2 } = new MessageChannel();
+        const worker = new Worker(file, initial ? { workerData: { port: port2 }, transferList: [port2] } : {});
+        const exit = once(worker, "exit");
+        if (!initial) worker.postMessage({ port: port2 }, [port2]);
+        const closed = once(port1, "close");
+        port1.postMessage(4);
+        const [first] = await once(port1, "message");
+        port1.postMessage(second);
+        const [last] = await once(port1, "message");
+        await closed;
+        return [first, last, ...await exit];
+      }
+      const { value, tape } = await recordNodeIO(() => driver());
+      assert.deepEqual(value, [5, 8, 0]);
+      await rm(file);
+      assert.deepEqual(await replayNodeIO(tape, () => driver()), value);
+      await assert.rejects(replayNodeIO(tape, () => driver(8)), { kind: "drift" });
+      assert.equal(await readFile(log, "utf8"), "ran");
+    });
+}
+
+test("two transferred MessagePorts keep separate reply streams", { timeout: 10000 }, async () => {
+  async function driver() {
+    const a = new MessageChannel();
+    const b = new MessageChannel();
+    const worker = new Worker(`
+      const { workerData } = require("node:worker_threads");
+      for (const [name, port] of workerData) {
+        port.once("message", value => {
+          port.postMessage(name + ":" + value);
+          port.close();
+        });
+      }
+    `, {
+      eval: true, workerData: new Map([["a", a.port2], ["b", b.port2]]),
+      transferList: [a.port2, b.port2],
+    });
+    const replies = Promise.all([once(a.port1, "message"), once(b.port1, "message"), once(worker, "exit")]);
+    b.port1.postMessage("two");
+    a.port1.postMessage("one");
+    return replies;
+  }
+  const { tape, value } = await recordNodeIO(driver);
+  assert.deepEqual(value, [["a:one"], ["b:two"], [0]]);
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), driver), value);
 });

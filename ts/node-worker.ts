@@ -1,7 +1,7 @@
-import { EventEmitter } from "node:events";
+import { EventEmitter, on } from "node:events";
 import { PassThrough } from "node:stream";
 import { deserialize, Serializer } from "node:v8";
-import type { Worker, WorkerOptions } from "node:worker_threads";
+import { MessageChannel, MessagePort, type Worker, type WorkerOptions } from "node:worker_threads";
 import { IOReplayError, type Session } from "./io-session.ts";
 import { Channel, channelInput, type Channels } from "./node-channel.ts";
 
@@ -42,48 +42,125 @@ function compactViews(value: unknown, seen = new Map<object, unknown>()): unknow
   return copy;
 }
 
-function encode(value: unknown) {
+function encode(value: unknown, ports?: Map<object, unknown>) {
   const serializer = new Serializer();
   serializer.writeHeader();
-  serializer.writeValue(compactViews(value));
+  serializer.writeValue(compactViews(value, ports));
   return serializer.releaseBuffer();
 }
 
-function payload(io: Session, message: unknown, transfer: readonly unknown[]) {
-  if (!transfer.every(item => item instanceof ArrayBuffer)) return io.unsupported("worker transfer type");
+type Transfer = ArrayBuffer | MessagePort;
+type PortEvent = ["send"] | ["message", Buffer] | ["close"];
+
+function relayPort(io: Session, channels: Channels, source: MessagePort, peer?: MessagePort) {
+  const port = structuredClone(source, { transfer: [source] });
+  const events = new Channel<PortEvent>(io, channels, "worker.port");
+  peer?.on("message", message => {
+    try {
+      events.send(["message", encode(message)]);
+    } catch {
+      channels.reject(new IOReplayError("invalid", "Unsupported port message"));
+    }
+  });
+  peer?.on("messageerror", error => channels.reject(error));
+  port.on("messageerror", error => channels.reject(error));
+  peer?.on("close", () => events.send(["close"]));
+  const outbound = on(port, "message", { close: ["close"] });
+  let queued = 0;
+  port.on("message", () => {
+    queued++;
+    if (peer) events.send(["send"]);
+  });
+  async function send() {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const next = await Promise.race([outbound.next(), new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new IOReplayError("pending", "Missing Worker port message")), 5000);
+      })]);
+      if (next.done) throw new IOReplayError("drift", "Worker port closed before a recorded message");
+      queued--;
+      const [message] = next.value;
+      events.sync("send", encode(message), () => peer!.postMessage(message));
+      return true;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  port.on("close", () => peer?.close());
+  const close = () => {
+    port.close();
+    peer?.close();
+  };
+  events.listen(([name, value]) => {
+    if (name === "send") return send();
+    if (name === "close") {
+      if (queued) throw new IOReplayError("drift", "Extra Worker port message");
+      close();
+      return false;
+    }
+    if (name !== "message") return io.unsupported("invalid port event");
+    port.postMessage(deserialize(value));
+    return true;
+  }, close);
+}
+
+function transferMessage<T>(io: Session, channels: Channels, events: Channel<WorkerEvent>,
+  op: "send" | "start", settings: unknown[], message: unknown, list: readonly unknown[],
+  send: (message: unknown, transfer: Transfer[]) => T) {
+  const ports = list.filter((item): item is MessagePort => item instanceof MessagePort);
+  const buffers = list.filter((item): item is ArrayBuffer => item instanceof ArrayBuffer);
+  if (buffers.length + ports.length !== list.length || new Set(list).size !== list.length) {
+    return io.unsupported("worker transfer type or duplicate entry");
+  }
+  let data: Buffer;
   try {
-    return encode([message, transfer]);
+    data = encode([message, list], new Map(ports.map((port, index) => [port, { index }])));
   } catch {
     return io.unsupported("worker shared memory or uncloneable data");
   }
+  let pairs: MessageChannel[] | undefined;
+  const result = events.sync(op, op === "start" ? [...settings, data] : data, () => {
+    pairs = ports.map(() => new MessageChannel());
+    if (!pairs.length) return send(message, buffers);
+    const endpoints = pairs.map(pair => pair.port2);
+    const replacements = new Map(ports.map((port, index) => [port, endpoints[index]]));
+    try {
+      return send(compactViews(message, replacements), [...buffers, ...endpoints]);
+    } catch (error) {
+      for (const pair of pairs) pair.port1.close();
+      throw error;
+    }
+  });
+  if (!pairs && buffers.length) structuredClone(null, { transfer: buffers });
+  ports.forEach((port, index) => relayPort(io, channels, port, pairs?.[index].port1));
+  return result;
 }
 
 export function launchWorker(io: Session, channels: Channels, prototype: object, file: string | URL,
-  options: WorkerOptions = {}, launch: () => Worker) {
+  options: WorkerOptions = {}, launch: (options: WorkerOptions) => Worker) {
   const events = new Channel<WorkerEvent>(io, channels, "worker");
   const { workerData, transferList = [], ...settings } = options;
-  const data = payload(io, workerData, transferList);
   let live: Worker | undefined;
-  const info = events.sync("start", [file, settings, data], () => {
-    const peer = live = launch();
-    peer.on("online", () => events.send(["online"]));
-    peer.on("message", message => {
-      try {
-        events.send(["message", encode(message)]);
-      } catch {
-        channels.reject(new IOReplayError("invalid", "Unsupported worker message"));
+  const info = transferMessage(io, channels, events, "start", [file, settings], workerData, transferList,
+    (workerData, transferList) => {
+      const peer = live = launch({ ...settings, workerData, transferList });
+      peer.on("online", () => events.send(["online"]));
+      peer.on("message", message => {
+        try {
+          events.send(["message", encode(message)]);
+        } catch {
+          channels.reject(new IOReplayError("invalid", "Unsupported worker message"));
+        }
+      });
+      peer.on("messageerror", error => events.send(["messageerror", error]));
+      peer.on("error", error => events.send(["error", error]));
+      peer.on("exit", code => events.send(["exit", code]));
+      peer.stdin?.on("error", error => events.send(["stdinError", error]));
+      for (const name of ["stdout", "stderr"] as const) {
+        peer[name].on("data", chunk => events.send([name, chunk]));
       }
+      return { id: peer.threadId, name: peer.threadName, limits: peer.resourceLimits };
     });
-    peer.on("messageerror", error => events.send(["messageerror", error]));
-    peer.on("error", error => events.send(["error", error]));
-    peer.on("exit", code => events.send(["exit", code]));
-    peer.stdin?.on("error", error => events.send(["stdinError", error]));
-    for (const name of ["stdout", "stderr"] as const) {
-      peer[name].on("data", chunk => events.send([name, chunk]));
-    }
-    return { id: peer.threadId, name: peer.threadName, limits: peer.resourceLimits };
-  });
-  if (!live && transferList.length) structuredClone(null, { transfer: transferList as ArrayBuffer[] });
   const stdin = options.stdin ? channelInput(events, channels, () => live!.stdin!) : null;
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -96,10 +173,10 @@ export function launchWorker(io: Session, channels: Channels, prototype: object,
     stdin: { value: stdin }, stdout: { value: stdout }, stderr: { value: stderr },
   });
   Object.assign(worker, {
-    postMessage(message: unknown, transfer: ArrayBuffer[] = []) {
+    postMessage(message: unknown, transfer: Transfer[] = []) {
       if (exited) return;
-      events.sync("send", payload(io, message, transfer), () => live!.postMessage(message, transfer));
-      if (!live && transfer.length) structuredClone(null, { transfer });
+      transferMessage(io, channels, events, "send", [], message, transfer,
+        (value, list) => live!.postMessage(value, list));
     },
     terminate() {
       if (exited) return Promise.resolve();

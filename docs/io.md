@@ -114,7 +114,7 @@ console.log(value, replayed);
 - `fs.promises.open` のハンドルは必ず閉じる。`read(buffer, offset, length, position)`、`write`、`readFile`、`writeFile`、`stat`、`sync` などを扱う。生のファイル記述子やハンドルのイベント通知は対象外。
 - `execSync`、`execFileSync`、`spawnSync`、`exec`、`execFile`、`spawn`、`fork` は記録時だけ子プロセスを起動する。再生時は標準入力や送信メッセージを照合し、保存した標準出力、標準エラー、IPC メッセージ、終了イベントを返す。親から切り離したプロセスや IPC によるハンドルの転送は対象外。
 - ドライバー内で起動した `node:worker_threads` の `Worker` は、親から見える入出力を記録する。再生時はスレッドを起動せず、`workerData`、`postMessage`、標準入力を照合し、受信メッセージ、標準出力、標準エラー、例外、終了コードを再現する。Worker 内の処理を変更した場合は記録を取り直す。
-- 転送した `ArrayBuffer` は再生時も送信元から切り離す。バッファーの一部を指すビューはその範囲だけを保存するため、オフセットやビュー間のメモリー共有は保持されない。共有メモリーと `MessagePort` の転送は対象外。
+- 転送した `ArrayBuffer` は再生時も送信元から切り離す。バッファーの一部を指すビューはその範囲だけを保存するため、オフセットやビュー間のメモリー共有は保持されない。親から `workerData` や `postMessage` で渡す `MessagePort` は、ポートごとに送信内容を照合し、受信メッセージを順に再生する。共有メモリー、Worker から親へのポート転送、別のポート経由でのポート転送は対象外。
 - `node:dns` の `lookup`、`lookupService`、`resolve*`、`reverse` はコールバック版と Promise 版を扱う。問い合わせ先を指定するには専用の `Resolver` を使う。グローバルな `setServers` は検査中に使えない。
 - `node:net` の TCP クライアントとサーバー、`node:dgram` の UDP 通信では、再生時にポートを開かずに送信内容を照合し、受信データを返す。子プロセスの終了を待ち、ソケットとサーバーを閉じてからドライバーを終了する。[再生テスト](../ts/node-channel.test.ts) では相手を停止した後の応答や、送信内容を変えたときの失敗を確認できる。
 - `tls.connect` と `tls.createServer`、`node:http` と `node:https` の一般的な HTTP/1.1 通信も扱う。再生時は接続先に問い合わせず、記録した接続結果、プロトコル、相手のリーフ証明書、復号後のデータを使う。現在の証明書の有効性は確認できない。受信側で TLS ハンドシェイクが失敗した場合は記録を中止する。

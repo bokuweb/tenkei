@@ -72,7 +72,7 @@ export class Channel<Event extends [string, ...unknown[]]> {
     return result;
   }
 
-  listen(dispatch: (event: Event) => boolean, cleanup: () => void) {
+  listen(dispatch: (event: Event) => boolean | Promise<boolean>, cleanup: () => void) {
     const loop = async () => {
       while (!this.stopped) {
         const event = await this.io.call(this.name + ".next", this.id, () => new Promise<Event>(resolve => {
@@ -81,7 +81,8 @@ export class Channel<Event extends [string, ...unknown[]]> {
         }));
         if (this.stopped) break;
         if (event[0] === "close" && this.writes.size) await Promise.allSettled(this.writes);
-        if (!dispatch(event)) break;
+        const more = dispatch(event);
+        if (!(typeof more === "boolean" ? more : await more)) break;
       }
     };
     const done = loop();

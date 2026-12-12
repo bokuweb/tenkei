@@ -251,7 +251,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         if (!context) return Reflect.construct(target, args, newTarget);
         const [file, options] = args;
         return launchWorker(context.session, context.channels, newTarget.prototype, file, options,
-          () => active.exit(() => Reflect.construct(target, args)));
+          settings => active.exit(() => Reflect.construct(target, [file, settings])));
       },
     });
     undo.push(() => { threads.Worker = Worker; });
