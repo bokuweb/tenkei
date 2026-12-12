@@ -2,7 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# cargo install --locked kani-verifier --version '=0.68.0' && cargo kani setup
+cargo build --locked --bin tenkei
+cli=$(realpath "${CARGO_TARGET_DIR:-target}/debug/tenkei")
 version=$(kani --version)
 case "$version" in
     "Kani Rust Verifier 0.68.0 (standalone)"*) ;;
@@ -13,10 +14,17 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 cp examples/kani/inventory.rs "$scratch/"
 cd "$scratch"
-kani inventory.rs --harness orders_match_model --output-format terse
+"$cli" kani inventory.rs --harness orders_match_model
+"$cli" kani inventory.rs --harness every_transition_preserves_inventory
+code=0
+"$cli" kani inventory.rs --harness missing || code=$?
+test "$code" = 2
 
 # Simulate a store that stops recognizing duplicate orders once stock runs out.
 sed 's/if \*existing == id {/if *existing == id \&\& self.remaining() > 0 {/' inventory.rs > mutant.rs
+code=0
+"$cli" kani mutant.rs --harness every_transition_preserves_inventory || code=$?
+test "$code" = 1
 code=0
 kani mutant.rs --harness orders_match_model --output-format terse \
     -Z concrete-playback --concrete-playback print > mutant.log 2>&1 || code=$?

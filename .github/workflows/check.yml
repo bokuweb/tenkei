@@ -67,6 +67,7 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.128 --locked
       - run: ./scripts/build-npm.sh
+      - run: node_modules/.bin/vitest run examples/oracles/recording.test.ts
       - run: ./scripts/check-anneal.sh
       - run: npm run oracle:stock
   mutations:

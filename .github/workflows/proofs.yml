@@ -31,3 +31,16 @@ jobs:
       - run: cargo install --locked kani-verifier --version '=0.68.0'
       - run: cargo kani setup
       - run: ./scripts/check-kani.sh
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: rustup target add x86_64-unknown-linux-musl
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 cpio
+      - run: ./scripts/check-machine.sh

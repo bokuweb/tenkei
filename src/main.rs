@@ -7,7 +7,9 @@ mod driver;
 mod gap;
 mod init;
 mod instrument;
+mod kani;
 mod lint;
+mod machine;
 mod node_inputs;
 mod quint_cli;
 mod replay_cli;
@@ -27,11 +29,13 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         [command] if command == "--help" || command == "-h" => {
             println!("{}
 {}
+{}
+{}
 tenkei trace <trace.itf.json>
 tenkei prove <request.json> [--crate]
 tenkei collect <new-dir> (--lib | --test NAME) [--exact TEST] [--coverage] [--io]
 tenkei compare < observations.json
-tenkei verify | replay | lint | gap | authored-gap | runtime-gap | cargo-runtime-gap | instrument | node-inputs | daemon", init::USAGE, driver::USAGE);
+tenkei verify | replay | lint | gap | authored-gap | runtime-gap | cargo-runtime-gap | instrument | node-inputs | daemon", init::USAGE, driver::USAGE, machine::USAGE, kani::USAGE);
             Ok(ExitCode::SUCCESS)
         }
         [command, args @ ..] if command == "init" => {
@@ -39,10 +43,15 @@ tenkei verify | replay | lint | gap | authored-gap | runtime-gap | cargo-runtime
             Ok(ExitCode::SUCCESS)
         }
         [command, args @ ..] if command == "check" => driver::run(args),
+        [command, args @ ..] if command == "io" => {
+            machine::execute(args)?;
+            Ok(ExitCode::SUCCESS)
+        }
         [command, args @ ..] if command == "collect" => {
             collect::run(args)?;
             Ok(ExitCode::SUCCESS)
         }
+        [command, args @ ..] if command == "kani" => kani::verify(args),
         [command, args @ ..] if command == "prove" => anneal::prove(args),
         [command, path] if command == "trace" => {
             let steps = read_trace(&driver::read_json_source(fs::File::open(path)?)?)?;

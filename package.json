@@ -35,6 +35,8 @@
     "./clock": "./npm/dist/ts/clock.js",
     "./oracles": "./npm/dist/npm/oracles.js",
     "./oracles/route": "./npm/dist/npm/route.js",
+    "./kani": "./npm/dist/npm/kani.js",
+    "./io": "./npm/dist/ts/io.js",
     "./anneal": "./npm/dist/npm/anneal.js"
   },
   "scripts": {
@@ -45,14 +47,14 @@
     "oracle:replay": "./scripts/build-wasm.sh && oracle-replay examples/todo.oracle.test.ts --config vitest.oracle.config.ts",
     "oracle:lint": "eslint examples/todo.ts examples/todo.oracle.test.ts examples/oracles/compat.test.ts",
     "oracle:gaps": "./scripts/build-wasm.sh && oracle-gaps --package . --config vitest.oracle.config.ts --source examples/todo.ts --contexts 1 --no-store --out target/oracle-gaps --seed 42",
-    "oracle:typecheck": "./scripts/build-wasm.sh target/tenkei-wasm && tsc --noEmit --target ES2022 --lib ES2022,DOM --module NodeNext --allowImportingTsExtensions --strict --skipLibCheck --types node examples/todo.oracle.test.ts examples/todo-observations.ts examples/todo-runtime.ts examples/todo-replay-child.ts examples/todo-call-budget.ts examples/todo-aggregate-work.ts examples/todo-progress.ts examples/replay.ts examples/campaign.ts examples/browser/main.ts examples/quint-campaign.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts ts/node-input-preload.ts ts/node-input-preload.test.ts ts/node-runtime-cache.test.ts examples/oracles/compat.test.ts examples/apps/*.ts",
+    "oracle:typecheck": "./scripts/build-wasm.sh target/tenkei-wasm && tsc --noEmit --target ES2022 --lib ES2022,DOM --module NodeNext --allowImportingTsExtensions --strict --skipLibCheck --types node examples/todo.oracle.test.ts examples/todo-observations.ts examples/todo-runtime.ts examples/todo-replay-child.ts examples/todo-call-budget.ts examples/todo-aggregate-work.ts examples/todo-progress.ts examples/replay.ts examples/campaign.ts examples/browser/main.ts examples/quint-campaign.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/io.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts ts/node-input-preload.ts ts/node-input-preload.test.ts ts/node-runtime-cache.test.ts examples/oracles/compat.test.ts examples/apps/*.ts",
     "prepack": "./scripts/build-npm.sh",
     "npm:smoke": "./scripts/check-npm.sh",
     "oracle:check": "node scripts/check-oracles.mjs",
     "test:playbook": "./scripts/check-playbook.sh",
     "test:apps": "./scripts/build-wasm.sh && node examples/apps/check.ts",
     "crate:smoke": "./scripts/check-crate.sh",
-    "oracle:stock": "tsc --strict --allowJs --noEmit --skipLibCheck --target ES2022 --module NodeNext examples/oracles/stock.test.ts && oracle-gaps --package . --config examples/oracles/vitest.stock.mjs --source npm/template/driver.js --contexts 1 --no-store --out target/stock-gaps --seed 42"
+    "oracle:stock": "tsc --strict --allowJs --noEmit --skipLibCheck --target ES2022 --module NodeNext examples/oracles/recording.test.ts examples/oracles/stock.test.ts && oracle-gaps --package . --config examples/oracles/vitest.stock.mjs --source npm/template/driver.js --contexts 1 --no-store --out target/stock-gaps --seed 42"
   },
   "devDependencies": {
     "@informalsystems/quint": "0.33.1",

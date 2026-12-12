@@ -52,6 +52,21 @@ const driver = readFileSync("driver.js", "utf8");
 writeFileSync("driver.js", driver.replace("remaining > 0", "remaining >= 0"));
 assert.equal(cli("init", ".").status, 2);
 assert.equal(cli("init", "--help").status, 2);
+writeFileSync("external.js", `
+import { readFile } from "node:fs/promises";
+export default async (command, io) => {
+  const source = await io.call("load", {file:"data.txt"}, () => readFile("data.txt", "utf8"));
+  return JSON.parse(source)[command === "start" ? 0 : ++index];
+};
+let index = 0;`);
+writeFileSync("data.txt", JSON.stringify([{remaining:1,accepted:true},{remaining:0,accepted:true},{remaining:0,accepted:false}]));
+const capture = () => cli("capture", "stock.no_oversell", "stock.itf.json", "external.js", "recording.json");
+assert.equal(capture().status, 0);
+assert.equal(capture().status, 2);
+writeFileSync("data.txt","offline");
+assert.equal(cli("offline", "recording.json", "external.js").status, 0);
+writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
+assert.equal(cli("offline", "recording.json", "external.js").status, 2);
 const result = cli("replay", "stock.no_oversell", "stock.itf.json", "driver.js");
 assert.equal(result.status, 1, result.stderr);
 assert.deepEqual(JSON.parse(result.stderr), {

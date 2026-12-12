@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 import { constants } from "node:fs";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadTenkei, replay } from "./dist/npm/node.js";
+import { recordIO, replayIO } from "./dist/ts/io.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
 const usage = `Usage: tenkei init <new-directory>
        tenkei replay <law> <trace.itf.json> <driver.js>
+       tenkei capture <law> <trace.itf.json> <driver.js> <new-recording.json>
+       tenkei offline <recording.json> <driver.js>
        tenkei check <law> <spec.qnt> <test> <driver.js>`;
 
 async function init(directory) {
@@ -33,17 +36,37 @@ async function main([command, ...args]) {
   if (command === "--help" || command === "-h") return console.log(usage);
   if (args.some(value => !value || value.startsWith("-"))) throw new Error(usage);
   if (command === "init" && args.length === 1) return init(args[0]);
-  if ((command !== "replay" || args.length !== 3) && (command !== "check" || args.length !== 4)) {
-    throw new Error(usage);
+  const count = { replay: 3, check: 4, capture: 4, offline: 2 };
+  if (!Object.hasOwn(count, command) || args.length !== count[command]) throw new Error(usage);
+  const offline = command === "offline";
+  const saved = offline ? JSON.parse(await readFile(args[0], "utf8")) : undefined;
+  if (offline && (saved?.version !== 1 || typeof saved.law !== "string" || !saved.law.trim()
+      || typeof saved.trace !== "string")) throw new Error("Invalid Tenkei recording");
+  const law = offline ? saved.law : args[0];
+  const source = offline ? saved.trace : command === "check"
+    ? (await generateQuintTraces({ spec: args[1], test: args[2], timeoutMs: 60_000 }))[0]
+    : await readFile(args[1], "utf8");
+  const driver = command === "capture" ? args[2] : args.at(-1);
+  const wasm = await loadTenkei();
+  const run = async io => {
+    const { default: drive } = await import(pathToFileURL(driver).href);
+    if (typeof drive !== "function") throw new Error("The driver must export a default function");
+    return replay(wasm, law, source, io ? command => drive(command, io) : drive);
+  };
+  let result;
+  if (command === "capture") {
+    const file = await open(args[3], "wx", 0o600);
+    try {
+      const { value, tape } = await recordIO(run);
+      await file.writeFile(JSON.stringify({ version: 1, law, trace: source, tape }));
+      result = value;
+    } finally {
+      await file.close();
+    }
+  } else {
+    result = offline ? await replayIO(saved.tape, run) : await run();
   }
-  const [law, file] = args;
-  const driver = args.at(-1);
-  const source = command === "check"
-    ? (await generateQuintTraces({ spec: file, test: args[2], timeoutMs: 60_000 }))[0]
-    : await readFile(file, "utf8");
-  const { default: drive } = await import(pathToFileURL(driver).href);
-  if (typeof drive !== "function") throw new Error("The driver must export a default function");
-  const { steps, mismatch } = await replay(await loadTenkei(), law, source, drive);
+  const { steps, mismatch } = result;
   if (mismatch) {
     console.error(JSON.stringify(mismatch));
     process.exitCode = 1;

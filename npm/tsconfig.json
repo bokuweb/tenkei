@@ -11,5 +11,5 @@
     "rewriteRelativeImportExtensions": true,
     "noEmitOnError": true
   },
-  "files": ["oracles.ts", "route.ts", "node.ts", "browser.ts", "../ts/data.ts", "../ts/quint.ts", "../ts/clock.ts"]
+  "files": ["../ts/io.ts", "oracles.ts", "route.ts", "node.ts", "browser.ts", "../ts/data.ts", "../ts/quint.ts", "../ts/clock.ts"]
 }

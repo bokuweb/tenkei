@@ -13,9 +13,19 @@ await writeFile(resolve(root, "index.html"), `<!doctype html>
 <output>pending</output>
 <script type="module">
 import { loadTenkei, replay } from "tenkei";
+import { recordIO, replayIO } from "tenkei/io";
 import drive from "./driver.js";
 import source from "./stock.itf.json?raw";
-const result = await replay(await loadTenkei(), "stock.no_oversell", source, drive);
+const wasm = await loadTenkei();
+let live = 0;
+const run = io => replay(wasm, "stock.no_oversell", source, async command => {
+  const bytes = await (await fetch("data:application/octet-stream,%00%FF")).arrayBuffer();
+  if (new Uint8Array(bytes)[1] !== 255) throw Error("binary mismatch");
+  return io.call("stock", command, () => { live++; return drive(command); });
+});
+const { tape } = await recordIO(run);
+const result = await replayIO(JSON.parse(JSON.stringify(tape)), run);
+if (live !== 3) throw Error("duplicate effects");
 document.querySelector("output").textContent = JSON.stringify(result);
 </script>`, { flag: "wx" });
 const options = { root, logLevel: "error", configFile: false };

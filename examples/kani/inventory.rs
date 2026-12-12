@@ -62,3 +62,45 @@ fn orders_match_model() {
         );
     }
 }
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(4)]
+fn every_transition_preserves_inventory() {
+    let mut stock = Inventory::default();
+    assert!(stock.remaining() == 2 && stock.orders.is_empty());
+    let initial: [OrderId; 2] = kani::any();
+    let size: usize = kani::any();
+    kani::assume(size <= 2);
+    kani::assume(size < 2 || initial[0] != initial[1]);
+    let mut model = 0u8;
+    for &existing in &initial[..size] {
+        stock.orders.push(existing);
+        model |= 1 << existing as u8;
+    }
+
+    let order: OrderId = kani::any();
+    let next = model | (1 << order as u8);
+    let expected = if model == next {
+        Status::Replayed
+    } else if next.count_ones() == 3 {
+        Status::SoldOut
+    } else {
+        model = next;
+        Status::Accepted
+    };
+    assert!(stock.order(order) == expected, "unexpected transition");
+    let mut actual = 0u8;
+    for &existing in &stock.orders {
+        actual |= 1 << existing as u8;
+    }
+    assert!(actual == model, "membership changed");
+    assert!(
+        stock.orders.len() == model.count_ones() as usize,
+        "duplicate ID"
+    );
+    assert!(
+        stock.remaining() + model.count_ones() as usize == 2,
+        "inventory mismatch"
+    );
+}

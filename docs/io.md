@@ -1,0 +1,98 @@
+# 外部 I/O を記録してオフラインで再生する
+
+Node.js 24 以降、または Web Crypto を使えるブラウザーの HTTPS ページか localhost で実行する。テスト用のサービスとデータを使う。記録時には実際にリクエストや書き込みが発生する。
+
+## ドライバーを記録する
+
+`recordIO` の中では通常の `fetch` を使う。ファイルやデータベースなどの操作は `io.call` に渡す。操作名と入力に、結果や副作用を左右する引数をすべて含める。
+
+```ts
+import { readFile } from "node:fs/promises";
+import { recordIO, replayIO, type IOContext } from "tenkei/io";
+
+async function driver(io: IOContext) {
+	const path = "package.json";
+	const [file, response] = await Promise.all([
+		io.call("readFile", { path }, async () => new Uint8Array(await readFile(path))),
+		fetch("data:application/octet-stream,%00%FF"),
+	]);
+	return [file.length, ...new Uint8Array(await response.arrayBuffer())];
+}
+
+const { value, tape } = await recordIO(driver);
+const saved = JSON.stringify(tape);
+const replayed = await replayIO(JSON.parse(saved), driver);
+console.log(value, replayed);
+```
+
+両方の配列にファイルのバイト数、0、255 が並ぶ。再生時はファイルを読まず、通信もしない。ブラウザーではファイル読み込みの代わりに IndexedDB などの操作を渡せる。実際の HTTP サーバーを停止してから再生する例は [テスト](../ts/io.test.ts) にある。
+
+`io.call` のコールバックは再生時に一度も実行されない。コールバックの中で別の `io.call` やグローバルの `fetch` を呼ぶと、その内側の記録が余る。外部操作を一度だけ包む。ドライバー内部の状態更新はコールバックの外で行う。
+
+## 失敗と順序を再生する
+
+すべての操作の完了をスコープ内で待つ。失敗も残したい場合は、ドライバー内で例外を捕捉して観測値に変換する。ドライバー自身が例外を投げると `recordIO` も例外を返す。
+
+テープは呼び出し順に入力を照合し、記録した完了順に値や失敗を返す。同じ入力が複数回あっても個別に消費する。経過時間は再現しない。
+
+`IOReplayError.kind` で検査の失敗を区別する。ドライバーが照合エラーを捕捉しても再生全体は失敗する。実際の I/O への切り替えは行わない。
+
+| kind | 原因 |
+| --- | --- |
+| `drift` | 呼び出し順、操作名、または入力が異なる |
+| `exhausted` | テープの末尾を超えて呼び出した |
+| `unused` | ドライバーが終了しても記録が余った |
+| `pending` | 未完了の操作があるか、先に完了するはずの操作を 5 秒待っても進まなかった |
+| `invalid` | 未対応の値、不正なテープ、または変換エラー |
+| `busy` / `closed` | スコープが重複したか、終了後にハンドルを使った |
+
+## 値を変換する
+
+入力と結果には JSON の基本値、通常のオブジェクトと配列、`undefined`、`bigint`、特殊な数値、`Uint8Array`、`ArrayBuffer` を使える。キーの挿入順も照合する。Node.js の `Buffer` は再生時に `Uint8Array` になる。例外は名前、メッセージ、原因、コードを記録する。独自例外のクラスやスタックは復元しない。
+
+独自の型は入力を事前に変換し、結果用の `IOCodec<T>` を第 4 引数に渡す。保存した値を `decode` で検証する。
+
+```ts
+const timestamp = await io.call("lastUpdated", { id }, () => db.lastUpdated(id), {
+	encode: (date: Date) => date.getTime(),
+	decode(value) {
+		if (typeof value !== "number") throw new TypeError("Expected milliseconds");
+		return new Date(value);
+	},
+});
+```
+
+## 記録の範囲と取り扱い
+
+- 同じ JavaScript 環境内のグローバル `fetch` を一時的に置き換える。事前に保存した関数、別の Worker、子プロセス、ソケット、未登録の I/O は対象外。テストを同じ環境で並列実行しない。
+- リクエストのメソッド、フラグメントを除く URL、明示的なヘッダー、本文のバイト列、各種オプションと、アダプターの操作名・入力は SHA-256 の照合値だけを保存する。ブラウザーが内部で付加する Cookie は照合できない。マルチパート境界など実行ごとに変わる値は固定する。
+- 応答は本文全体をメモリーに読み込む。ステータス、本文の有無とバイト列、公開ヘッダーを再生する。Cookie、認証情報、トークン、秘密鍵に関係する名前のヘッダーと `Location`、`Link` を除く。転送先 URL のクエリとフラグメントは省く。ストリームのチャンクや時刻、opaque 応答は再現しない。
+- 応答本文、独自ヘッダー、アダプターの結果、エラーメッセージには秘密情報が含まれ得る。秘密情報を返すサービスではテスト専用データを使う。テープを公開する前に内容を確認し、信頼できる記録だけを再生する。
+
+## Quint の履歴を保存する
+
+リポジトリで `./scripts/build-npm.sh` を実行し、次のコマンドで動作を確認できる。ドライバーは既定のエクスポートで `(command, io)` を受け取る。
+
+```sh
+node npm/cli.js capture stock.no_oversell npm/template/stock.itf.json npm/template/driver.js stock.json
+node npm/cli.js offline stock.json npm/template/driver.js
+```
+
+記録には法則 ID、元の ITF 履歴、テープが入る。再生では現在のドライバーを実行し、観測結果を履歴と照合する。実際に外部操作を行う例は [Vitest のテスト](../examples/oracles/recording.test.ts) を参照。登録していない操作は再生中も実行される。
+
+## 仮想マシン単位で記録する
+
+ドライバーを変更できない場合や、子プロセス、ファイル、時計、TCP 通信をまとめて再現する場合は、Linux x86-64 ゲストで実行する。ホストには `qemu-system-x86_64` が必要。ゲストがシリアルポートに成功時だけ `TENKEI_EXIT=0` と一行出力して電源を切るようにする。
+
+```sh
+cargo build --locked --bin tenkei
+target/debug/tenkei io record session --kernel vmlinuz --initrd initrd --disk data.raw --network
+target/debug/tenkei io replay session
+```
+
+- ゲストは 1 CPU、256 MiB。必要に応じて `--append` でカーネル引数全体、`--expect` で成功行、`--timeout-ms` で制限時間（既定 300000 ミリ秒）を指定する。
+- ディスクと通信は省略可能。記録中のネットワーク操作は実際のサービスに届く。ディスクはスナップショットを使い、書き込みはゲストの終了時に破棄する。
+- 再生には記録時と同じ QEMU と互換性のある環境を使う。入力ファイル、イベント列、シリアル出力の SHA-256 を照合し、一時コピーで再実行する。ゲストから見える結果をシリアル出力に含める。外部サービス自体の状態は復元しない。
+- 記録にはディスクや通信内容が含まれる。信頼できる記録だけを扱う。ハッシュに署名はない。処理が失敗した場合は記録先を確認し、新しいディレクトリ名でやり直す。
+
+[実行例](../scripts/check-machine.sh) は `rustup target add x86_64-unknown-linux-musl`、Node.js、cpio、curl、sha256sum を使う。Alpine Linux に [在庫アプリ](../examples/io/guest.rs) を組み込み、サーバー停止後にも同じ結果を検査する。

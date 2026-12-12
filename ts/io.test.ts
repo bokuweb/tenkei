@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import test from "node:test";
+import { IOReplayError, recordIO, replayIO, type IOContext } from "./io.ts";
+
+const failure = (kind: IOReplayError["kind"]) => (error: unknown) =>
+  error instanceof IOReplayError && error.kind === kind;
+
+test("real fetch replays POST bytes, metadata, null bodies and network failures offline", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+  let hits = 0;
+  const server = createServer(async (req, res) => {
+    hits++;
+    if (req.url === "/broken") return res.destroy();
+    if (req.url === "/empty") return res.writeHead(204).end();
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    assert.deepEqual(Buffer.concat(chunks), Buffer.from([128, 255, 0]));
+    assert.equal(req.headers.authorization, "Bearer hidden");
+    res.writeHead(409, "Conflict", { "x-result": "ok", "set-cookie": "session=private" });
+    res.end(Buffer.from([0, 254, 128, 42]));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const url = origin + "/post?token=redacted";
+  const post = (byte = 128) => fetch(url, {
+    method: "POST", body: new Uint8Array([byte, 255, 0]), headers: { authorization: "Bearer hidden" },
+  });
+  async function driver() {
+    const response = await post();
+    assert.equal(response.status, 409);
+    assert.equal(response.statusText, "Conflict");
+    assert.equal(response.url, url);
+    assert.equal(response.headers.get("x-result"), "ok");
+    assert.equal(response.headers.has("set-cookie"), false);
+    assert.deepEqual([...new Uint8Array(await response.clone().arrayBuffer())], [0, 254, 128, 42]);
+    assert.equal((await fetch(origin + "/empty")).body, null);
+    await assert.rejects(fetch(origin + "/broken"), TypeError);
+    return await response.arrayBuffer();
+  }
+  const recorded = await recordIO(driver).finally(() => new Promise<void>(resolve => server.close(() => resolve())));
+  assert.equal(hits, 3);
+  await assert.rejects(fetch(origin), TypeError);
+  const json = JSON.stringify(recorded.tape);
+  assert.doesNotMatch(json, /hidden|private|redacted|session=|127\.0\.0\.1/);
+  const tape = JSON.parse(json);
+  assert.deepEqual(await replayIO(tape, driver), recorded.value);
+  await assert.rejects(replayIO(tape, () => post(129)), failure("drift"));
+  await assert.rejects(replayIO(tape, () => fetch(url)), failure("drift"));
+  assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, "fetch"), original);
+});
+
+test("concurrent calls replay in recorded completion order, including failures and duplicate keys", async () => {
+  let live = 0;
+  const driver = async (io: IOContext) => {
+    const order: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const first = io.call("lookup", 1, async () => {
+      live++;
+      await gate;
+      return { id: 42n, data: new Uint8Array([255, 0]), absent: undefined };
+    }).then(value => { order.push("first"); return value; });
+    const second = io.call("lookup", 1, () => {
+      live++;
+      throw Object.assign(new RangeError("missing", { cause: new Error("row") }), { code: "EMPTY" });
+    }).catch(error => {
+      assert.ok(error instanceof RangeError);
+      assert.equal(error.message, "missing");
+      assert.equal(Reflect.get(error, "code"), "EMPTY");
+      assert.deepEqual(error.cause, new Error("row"));
+      order.push("second");
+      release();
+    });
+    await second;
+    return { order, value: await first };
+  };
+  const { tape, value } = await recordIO(driver);
+  assert.deepEqual(value.order, ["second", "first"]);
+  assert.deepEqual(await replayIO(JSON.parse(JSON.stringify(tape)), driver), value);
+  assert.equal(live, 2);
+  tape.calls[0].finish = tape.calls[1].finish;
+  await assert.rejects(replayIO(tape, driver), failure("invalid"));
+});
+
+test("typed external operations use a codec and never run a live callback on replay", async () => {
+  let writes = 0;
+  const write = (io: IOContext, id = 5) => io.call("write", { id }, () => {
+    writes++;
+    return new Date(12345);
+  }, {
+    encode: value => value.getTime(),
+    decode(data) {
+      assert.equal(typeof data, "number");
+      return new Date(Number(data));
+    },
+  });
+  const { tape } = await recordIO(io => write(io));
+  assert.equal((await replayIO(tape, io => write(io))).getTime(), 12345);
+  await assert.rejects(replayIO(tape, () => 1), failure("unused"));
+  await assert.rejects(replayIO(tape, io => write(io, 42).catch(() => {})), failure("drift"));
+  await assert.rejects(replayIO(tape, async io => {
+    await write(io);
+    await write(io);
+  }), failure("exhausted"));
+  assert.equal(writes, 1);
+});
+
+test("scopes reject overlap, leaked handles, malformed tapes and detached work", async () => {
+  const original = fetch;
+  const { value, tape } = await recordIO(async io => {
+    await assert.rejects(recordIO(() => {}), failure("busy"));
+    return { io, fetch };
+  });
+  await assert.rejects(value.fetch("https://example.test"), failure("closed"));
+  await assert.rejects(value.io.call("late", null, () => 1), failure("closed"));
+  await assert.rejects(replayIO({ ...tape, version: 2 }, () => {}), failure("invalid"));
+  await assert.rejects(recordIO(io => {
+    void io.call("later", null, () => 1).catch(() => {});
+  }), failure("pending"));
+  await assert.rejects(recordIO(() => { throw new Error("driver failed"); }), /driver failed/);
+  assert.equal(fetch, original);
+});
+
+test("concurrent HTTP requests replay the fast response before the slow one without a server", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const server = createServer(async (req, res) => {
+    if (req.url === "/slow") await gate;
+    res.end(req.url);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const driver = async () => {
+    const order: string[] = [];
+    const slow = fetch(origin + "/slow").then(response => order.push(response.url));
+    const fast = await fetch(origin + "/fast");
+    order.push(fast.url);
+    release();
+    await slow;
+    return order;
+  };
+  const recorded = await recordIO(driver).finally(() => new Promise<void>(resolve => server.close(() => resolve())));
+  assert.deepEqual(recorded.value, [origin + "/fast", origin + "/slow"]);
+  assert.deepEqual(await replayIO(recorded.tape, driver), recorded.value);
+});
+
+test("pre-aborted requests replay DOMException and invalid adapter inputs never start live writes", async () => {
+  const driver = async () => {
+    await assert.rejects(fetch("data:text/plain,ok", { signal: AbortSignal.abort() }),
+      error => error instanceof DOMException && error.name === "AbortError");
+  };
+  const recorded = await recordIO(driver);
+  await replayIO(recorded.tape, driver);
+  let writes = 0;
+  await assert.rejects(recordIO(io => io.call("write", new Map(), () => writes++)), failure("invalid"));
+  assert.equal(writes, 0);
+});
+
+test("replay works with host fetch removed and restores its absence on drift", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+  assert.ok(original);
+  const run = (lang: string) => fetch("data:text/plain,hello", { headers: { "accept-language": lang } });
+  const { tape } = await recordIO(() => run("en"));
+  try {
+    Reflect.deleteProperty(globalThis, "fetch");
+    assert.equal(await (await replayIO(tape, () => run("en"))).text(), "hello");
+    assert.equal(typeof fetch, "undefined");
+    await assert.rejects(replayIO(tape, () => run("ja")), failure("drift"));
+    assert.equal(typeof fetch, "undefined");
+  } finally {
+    Object.defineProperty(globalThis, "fetch", original);
+  }
+});
