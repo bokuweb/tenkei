@@ -137,14 +137,8 @@ impl Libraries {
     }
 
     pub fn field_type(&self, ty: &str, field: &syn::Field) -> Option<String> {
-        let syn::Type::Path(path) = &field.ty else {
-            return None;
-        };
-        if path.qself.is_some() {
-            return None;
-        }
         let module = ty.rsplit_once("::").map_or("", |(module, _)| module);
-        Scope::find(&self.items, module)?.qualify(&path.path)
+        Scope::find(&self.items, module)?.type_name(&field.ty)
     }
 
     pub fn promoted(&self, name: &str) -> Option<(String, String)> {
@@ -210,15 +204,12 @@ impl Libraries {
             let syn::Item::Impl(i) = item else {
                 return false;
             };
-            let syn::Type::Path(receiver) = &*i.self_ty else {
-                return false;
-            };
             let matches_trait = match (&i.trait_, &dispatch) {
                 (None, Dispatch::Inherent | Dispatch::Scoped(_)) => true,
                 (Some((None, path, _)), Dispatch::Trait(name)) => scope.qualify(path).as_deref() == Some(*name),
                 _ => false,
             };
-            matches_trait && scope.qualify(&receiver.path).as_deref() == Some(ty)
+            matches_trait && scope.type_name(&i.self_ty).as_deref() == Some(ty)
                 && i.generics.params.is_empty()
                 && i.items.iter().any(|m| matches!(m, syn::ImplItem::Fn(f)
                     if f.sig.ident == method && f.sig.receiver().is_some() && f.sig.generics.params.is_empty()))

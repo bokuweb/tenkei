@@ -290,7 +290,7 @@ Kani compares the field before and after the call. Anneal proves that the recons
 
 #### Check a rule across modules
 
-The [warehouse example](examples/reservation/checkout/src/warehouse.rs) defines its own `Stock`, `Cart` and `Book` alongside the namesakes at the crate root. The catalog defines `Allocation` through a chain of Rust type aliases and exports `claim` as `reserve`. The prelude re-exports the catalog and exposes `Cart` as `Order`. Both the order module and its sibling implementation module import the prelude with `*`.
+The [warehouse example](examples/reservation/checkout/src/warehouse.rs) defines its own `Stock`, `Cart` and `Book` alongside the namesakes at the crate root. The catalog exports `claim` as `reserve` and defines `Allocation` as `OnHand<Warehouse>`. The alias `OnHand<T>` selects `<T as Supply>::Item`. In the rules module, `impl Supply for Warehouse` sets `Item` to `Stock` and `Flag` to `bool`. The prelude re-exports the catalog and exposes `Cart` as `Order`. Both the order module and its sibling implementation module import the prelude with `*`.
 
 ```sh
 target/debug/tenkei prove-expanded \
@@ -303,7 +303,9 @@ With `--inline-scalar`, Kani calls the requested public path, `original::warehou
 
 Kani builds `original::warehouse::orders::Cart` with `original::warehouse::prelude::Allocation`. Check these paths in `equivalence.harness`. Rust MIR identifies the same type as `warehouse::inventory::Stock`, which lives in a private module. Anneal proves that the availability flag changes exactly when stock was available and the order was new. To check the decision through a trait object, use `--function warehouse::orders::preview` and omit `--changed`.
 
-Tenkei follows `crate`, `self`, `super`, renamed imports, glob imports and chained re-exports within the expanded crate. A non-generic `type` alias can name a supported scalar or record, including the receiver of a method. Generic aliases and associated type projections remain unsupported. A named import takes precedence over glob imports. If two globs supply distinct declarations for the same name, use an explicit import. A restricted export such as `pub(crate) use` cannot supply a constructor for Kani.
+Tenkei follows `crate`, `self`, `super`, renamed imports, glob imports and chained re-exports within the expanded crate. A `type` alias can name a supported scalar or record, including a method receiver. Tenkei substitutes concrete type arguments and follows fully qualified associated types such as `<Warehouse as Supply>::Flag` through a unique local, non-generic implementation. Blanket implementations, generic associated types and alias parameters for lifetimes or constants remain unsupported.
+
+A named import takes precedence over glob imports. If two globs supply distinct declarations for the same name, use an explicit import. A restricted export such as `pub(crate) use` cannot supply a constructor for Kani.
 
 #### Check both sides of a transfer
 

@@ -1,5 +1,11 @@
 mod inventory {
-    pub type Available = bool;
+    pub trait Supply {
+        type Item;
+        type Flag;
+    }
+
+    pub struct Warehouse;
+    pub type Available = <Warehouse as Supply>::Flag;
 
     pub struct Stock {
         pub available: Available,
@@ -7,8 +13,10 @@ mod inventory {
 }
 
 mod catalog {
-    type OnHand = super::inventory::Stock;
-    pub type Allocation = OnHand;
+    use super::inventory::{Supply, Warehouse};
+
+    type OnHand<T> = <T as Supply>::Item;
+    pub type Allocation = OnHand<Warehouse>;
     pub use super::orders::claim as reserve;
 }
 
@@ -45,6 +53,13 @@ pub mod orders {
 
 mod rules {
     use crate::warehouse::prelude::*;
+
+    use super::inventory::{Stock, Supply, Warehouse};
+
+    impl Supply for Warehouse {
+        type Item = Stock;
+        type Flag = bool;
+    }
 
     type Reservation = Order;
 

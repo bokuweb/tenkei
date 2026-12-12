@@ -1,5 +1,7 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use syn::{Item, Path, PathArguments, UseTree, Visibility};
+
+type Bindings = BTreeMap<String, String>;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
@@ -45,29 +47,158 @@ impl<'a> Scope<'a> {
     }
 
     pub fn qualify(&self, path: &Path) -> Option<String> {
-        self.type_path(path, &mut Search::new()).ok().flatten()
+        self.named(path, &Bindings::new(), &mut Search::new())
     }
 
-    fn type_path(&self, path: &Path, search: &mut Search) -> Result<Option<String>, ()> {
-        if path.leading_colon.is_some()
-            || path
-                .segments
-                .iter()
-                .any(|s| !matches!(s.arguments, PathArguments::None))
-        {
-            return Err(());
+    pub fn type_name(&self, ty: &syn::Type) -> Option<String> {
+        self.concrete(ty, &Bindings::new(), &mut Search::new())
+    }
+
+    fn concrete(&self, ty: &syn::Type, bindings: &Bindings, search: &mut Search) -> Option<String> {
+        if search.depth >= 48 {
+            return None;
         }
-        if let Some(name) = path.get_ident()
-            && super::scalar::scalar_type(&name.to_string())
-        {
-            return Ok(Some(name.to_string()));
+        search.remaining = search.remaining.checked_sub(1)?;
+        search.depth += 1;
+        let result = match ty {
+            syn::Type::Path(path) => match &path.qself {
+                None => self.named(&path.path, bindings, search),
+                Some(q) => self.projection(q, &path.path, bindings, search),
+            },
+            syn::Type::Paren(p) => self.concrete(&p.elem, bindings, search),
+            syn::Type::Group(g) => self.concrete(&g.elem, bindings, search),
+            _ => None,
+        };
+        search.depth -= 1;
+        result
+    }
+
+    fn named(&self, path: &Path, bindings: &Bindings, search: &mut Search) -> Option<String> {
+        if let Some(ident) = path.get_ident() {
+            let name = ident.to_string();
+            if let Some(value) = bindings.get(&name) {
+                return Some(value.clone());
+            }
+            if super::scalar::scalar_type(&name) {
+                return Some(name);
+            }
         }
-        let parts = path
-            .segments
-            .iter()
-            .map(|s| s.ident.to_string())
-            .collect::<Vec<_>>();
-        self.resolve(&parts, search, Kind::Type, false)
+        if path.leading_colon.is_some() {
+            return None;
+        }
+        let mut parts = Vec::new();
+        let mut args = Vec::new();
+        for segment in &path.segments {
+            parts.push(segment.ident.to_string());
+            match &segment.arguments {
+                PathArguments::None => (),
+                PathArguments::AngleBracketed(list) if parts.len() == path.segments.len() => {
+                    for argument in &list.args {
+                        let syn::GenericArgument::Type(ty) = argument else {
+                            return None;
+                        };
+                        args.push(self.concrete(ty, bindings, search)?);
+                    }
+                }
+                _ => return None,
+            }
+        }
+        let target = self.resolve(&parts, search, Kind::Type, false).ok()??;
+        self.expand(target, args, search)
+    }
+
+    fn expand(&self, target: String, args: Vec<String>, search: &mut Search) -> Option<String> {
+        let (module, name) = target.rsplit_once("::").unwrap_or(("", &target));
+        let scope = Self::find(self.root, module)?;
+        let alias = scope.items.iter().find_map(|item| match item {
+            Item::Type(t) if t.ident == name => Some(t),
+            _ => None,
+        });
+        let Some(alias) = alias else {
+            return args.is_empty().then_some(target);
+        };
+        let mut args = args.into_iter();
+        let mut bindings = Bindings::new();
+        for param in &alias.generics.params {
+            let syn::GenericParam::Type(param) = param else {
+                return None;
+            };
+            let value = args
+                .next()
+                .or_else(|| scope.concrete(param.default.as_ref()?, &bindings, search))?;
+            bindings.insert(param.ident.to_string(), value);
+        }
+        if args.next().is_some() {
+            return None;
+        }
+        scope.concrete(&alias.ty, &bindings, search)
+    }
+
+    fn projection(
+        &self,
+        q: &syn::QSelf,
+        path: &Path,
+        bindings: &Bindings,
+        search: &mut Search,
+    ) -> Option<String> {
+        if q.as_token.is_none() || q.position + 1 != path.segments.len() {
+            return None;
+        }
+        let mut trait_path = path.clone();
+        let associated = trait_path.segments.pop()?.into_value();
+        if !associated.arguments.is_none() {
+            return None;
+        }
+        trait_path.segments.pop_punct();
+        let contract = self.named(&trait_path, bindings, search)?;
+        let receiver = self.concrete(&q.ty, bindings, search)?;
+        let mut modules = vec![Self::find(self.root, "")?];
+        let mut found = None;
+        while let Some(scope) = modules.pop() {
+            for item in scope.items {
+                if let Item::Mod(m) = item
+                    && let Some((_, items)) = &m.content
+                {
+                    let mut path = scope.path.clone();
+                    path.push(m.ident.to_string());
+                    modules.push(Self {
+                        root: self.root,
+                        items,
+                        path,
+                        public: scope.public && matches!(m.vis, Visibility::Public(_)),
+                    });
+                }
+                let Item::Impl(i) = item else { continue };
+                let Some((None, implemented, _)) = &i.trait_ else {
+                    continue;
+                };
+                if !i.generics.params.is_empty() {
+                    continue;
+                }
+                for member in &i.items {
+                    let syn::ImplItem::Type(t) = member else {
+                        continue;
+                    };
+                    if t.ident != associated.ident
+                        || !t.generics.params.is_empty()
+                        || scope.named(implemented, &Bindings::new(), search).as_ref()
+                            != Some(&contract)
+                        || scope
+                            .concrete(&i.self_ty, &Bindings::new(), search)
+                            .as_ref()
+                            != Some(&receiver)
+                    {
+                        continue;
+                    }
+                    if found.is_some() {
+                        return None;
+                    }
+                    let local = Bindings::from([("Self".into(), receiver.clone())]);
+                    found = Some(scope.concrete(&t.ty, &local, search)?);
+                }
+            }
+        }
+        found
     }
 
     pub fn public_path(root: &'a [Item], ty: &str) -> Option<String> {
@@ -84,7 +215,11 @@ impl<'a> Scope<'a> {
                     continue;
                 };
                 let path = format!("{prefix}{name}");
-                if target == ty {
+                if scope
+                    .expand(target.clone(), vec![], &mut Search::new())
+                    .as_deref()
+                    == Some(ty)
+                {
                     return Some(path);
                 }
                 if Self::find(root, &target).is_some() {
@@ -228,16 +363,7 @@ impl<'a> Scope<'a> {
                     return Ok((!exported || matches!(t.vis, Visibility::Public(_))).then_some(key));
                 }
                 (Kind::Type, Item::Type(t)) if t.ident == name => {
-                    if exported && !matches!(t.vis, Visibility::Public(_)) {
-                        return Ok(None);
-                    }
-                    let syn::Type::Path(target) = &*t.ty else {
-                        return Err(());
-                    };
-                    if target.qself.is_some() || !t.generics.params.is_empty() {
-                        return Err(());
-                    }
-                    return self.type_path(&target.path, search);
+                    return Ok((!exported || matches!(t.vis, Visibility::Public(_))).then_some(key));
                 }
                 (Kind::Type, Item::Enum(e)) if e.ident == name => return Err(()),
                 (Kind::Type, Item::Union(u)) if u.ident == name => return Err(()),
@@ -289,6 +415,7 @@ impl<'a> Scope<'a> {
 
 struct Search {
     active: BTreeSet<(Kind, String)>,
+    depth: usize,
     remaining: usize,
 }
 
@@ -296,6 +423,7 @@ impl Search {
     fn new() -> Self {
         Self {
             active: BTreeSet::new(),
+            depth: 0,
             remaining: 4096,
         }
     }
@@ -464,6 +592,80 @@ mod tests {
     }
 
     #[test]
+    fn bind_alias_arguments_at_use_and_associated_types_at_impl() -> syn::Result<()> {
+        let source = syn::parse_file(
+            "mod model {
+                pub trait Supply { type Item; type Owner; }
+                pub struct Stock;
+                pub struct Store;
+                pub type Of<T> = <T as Supply>::Item;
+                pub type DefaultItem<T = Store> = Of<T>;
+            }
+            mod rules {
+                use crate::model::{Store as Local, Supply, Stock};
+                impl Supply for Local { type Item = Stock; type Owner = Self; }
+                impl Supply for Stock { type Item = bool; type Owner = Self; }
+            }
+            pub use model::Of;
+            pub type Inventory = Of<model::Store>;
+            mod client {
+                use crate::model::{Stock as Store, Supply as Source};
+                type Stock = u32;
+                type Identity<T> = T;
+            }",
+        )?;
+        let scope = Scope::find(&source.items, "client").unwrap();
+        for (ty, expected) in [
+            ("crate::Of<Store>", "bool"),
+            ("Identity<Stock>", "u32"),
+            ("crate::model::DefaultItem", "model::Stock"),
+            ("<crate::model::Store as Source>::Item", "model::Stock"),
+            ("<Store as Source>::Owner", "model::Stock"),
+            ("crate::Of<Identity<crate::model::Store>>", "model::Stock"),
+        ] {
+            assert_eq!(
+                scope.type_name(&syn::parse_str(ty)?).as_deref(),
+                Some(expected),
+                "{ty}"
+            );
+        }
+        assert_eq!(
+            Scope::public_path(&source.items, "model::Stock").as_deref(),
+            Some("Inventory")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reject_ambiguous_recursive_and_unbound_projections() -> syn::Result<()> {
+        let source = syn::parse_file(
+            "trait Supply { type Item; }
+             struct A; struct B; struct C;
+             impl Supply for A { type Item = bool; }
+             impl Supply for A { type Item = u8; }
+             impl Supply for B { type Item = <Self as Supply>::Item; }
+             impl<T> Supply for T { type Item = T; }
+             type Of<T> = <T as Supply>::Item;
+             type Loop<T> = Loop<T>;",
+        )?;
+        let scope = Scope::find(&source.items, "").unwrap();
+        for ty in [
+            "Of<A>",
+            "Of<B>",
+            "Of<C>",
+            "Of",
+            "Of<1>",
+            "Loop<u8>",
+            "<A>::Item",
+            "<A as Supply>::Item<u8>",
+            "<B as Supply>::Missing",
+        ] {
+            assert!(scope.type_name(&syn::parse_str(ty)?).is_none(), "{ty}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn reject_unresolved_aliases_and_ambiguous_functions() -> syn::Result<()> {
         let source = syn::parse_file(
             "mod a { pub fn decide() {} }
@@ -484,7 +686,7 @@ mod tests {
             "Missing",
             "Pair",
             "Generic",
-            "Generic<u8>",
+            "Generic<u8, u16>",
             "Projection",
         ] {
             assert!(scope.qualify(&syn::parse_str(ty)?).is_none(), "{ty}");

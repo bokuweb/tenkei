@@ -88,7 +88,7 @@ Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿
 
 [倉庫の例](../examples/reservation/checkout/src/warehouse.rs) では、型の宣言と実装が異なるモジュールにある。`--function warehouse::prelude::reserve --inline-scalar --changed 0.allocation.available` を使うと、在庫があり新規注文のときだけ在庫フラグが変化することを検証する。Kani は公開名の `reserve` を呼び出す。レポートの `definition` は MIR の宣言元 `warehouse::orders::claim` を示し、Anneal は再構成した `reserve` を証明する。
 
-`equivalence.harness` の型が `original::warehouse::orders::Cart` と `original::warehouse::prelude::Allocation` であることを確認する。後者は非公開モジュールで宣言した `warehouse::inventory::Stock` の公開名である。Kani が外部から構造体を作れるように、各フィールドを公開し、型には公開パスを用意する。`crate`、`self`、`super` のほか、同じクレート内の名前変更、ワイルドカード、再エクスポートの連鎖をたどる。スカラー、構造体、メソッドの実装対象には型エイリアスを使える。ジェネリックな型エイリアスと関連型の射影には未対応。複数のワイルドカードから同名の異なる型が見つかる場合は、使う型を明示的にインポートする。
+`equivalence.harness` の型が `original::warehouse::orders::Cart` と `original::warehouse::prelude::Allocation` であることを確認する。後者は非公開モジュールで宣言した `warehouse::inventory::Stock` の公開名である。Kani が外部から構造体を作れるように、各フィールドを公開し、型には公開パスを用意する。`crate`、`self`、`super` のほか、同じクレート内の名前変更、ワイルドカード、再エクスポートの連鎖をたどる。スカラー、構造体、メソッドの実装対象には型エイリアスを使える。型引数を具体化できる場合は、型エイリアスと完全修飾した関連型をたどれる。倉庫の例では `Allocation` → `OnHand<Warehouse>` → `<Warehouse as Supply>::Item` の順に解決し、`rules` 内の実装から `Stock` を得る。同じクレート内で実装が一意に決まる必要がある。ジェネリックな実装や関連型、ライフタイム引数、定数引数には未対応。複数のワイルドカードから同名の異なる型が見つかる場合は、使う型を明示的にインポートする。
 
 `--function transfer --inline-scalar` は移動元と移動先の在庫を別々の可変参照で受け取る。`--changed 0.ready` と `--changed 1.ready` で、移動元に在庫があり移動先が空のときだけ両方のフラグが変わることを個別に確かめる。`&mut dyn Relocate` の実装が引数の順序を入れ替えてヘルパーに渡しても、更新を元の引数まで追跡する。`callees` で実装と2つのヘルパーを確認できる。呼び出し先を特定でき、各可変参照が別の構造体を指す場合が対象。
 
