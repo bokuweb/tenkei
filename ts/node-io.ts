@@ -5,13 +5,15 @@ import dgram from "node:dgram";
 import dns from "node:dns";
 import fs from "node:fs";
 import type { FileHandle } from "node:fs/promises";
+import https from "node:https";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import net from "node:net";
+import tls from "node:tls";
 import { setImmediate } from "node:timers/promises";
 import { getCallSites, promisify } from "node:util";
 import { IOReplayError, recordSession, replaySession, type IOContext, type IOCodec, type IOTape, type Session } from "./io-session.ts";
 import { Channels } from "./node-channel.ts";
-import { connectSocket, listenServer } from "./node-socket.ts";
+import { connectSocket, connectTLS, listenServer } from "./node-socket.ts";
 import { createDatagram } from "./node-datagram.ts";
 import { launchChild, supportPromisify } from "./node-child.ts";
 
@@ -148,6 +150,7 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
 async function withNodeIO<T>(io: Session, driver: Driver<T>) {
   const undo: (() => void)[] = [];
   const channels = new Channels();
+  const tlsServers = new WeakMap<net.Server, tls.TlsOptions>();
   const handles = new Set<() => Promise<void>>();
   const hooks = registerHooks({
     resolve: (id, context, next) => active.exit(() => next(id, context)),
@@ -162,13 +165,22 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
       const context = active.getStore();
       if (!context) return invoke();
       const { session } = context;
+      if ((owner === tls || owner === https) && key === "createServer") {
+        const server = active.exit(invoke) as tls.Server;
+        tlsServers.set(server, typeof args[0] === "object" ? { ...args[0] } : {});
+        return server;
+      }
+      if (owner === tls) {
+        return connectTLS(session, context.channels, args,
+          params => active.exit(() => Reflect.apply(original, this, params) as tls.TLSSocket));
+      }
       if (owner === dgram) {
         return createDatagram(session, context.channels, args,
           options => active.exit(() => Reflect.apply(original, this, [options]) as dgram.Socket));
       }
       if (owner === net.Server.prototype) {
         return listenServer(session, context.channels, this as net.Server, args,
-          (listener, params) => active.exit(() => Reflect.apply(original, listener, params)));
+          (listener, params) => active.exit(() => Reflect.apply(original, listener, params)), tlsServers.get(this as net.Server));
       }
       if (owner === net.Socket.prototype) {
         return connectSocket(session, context.channels, this as net.Socket, args,
@@ -241,6 +253,9 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         install(api.Resolver.prototype, key, style, prefix + "Resolver." + key, true);
       }
     }
+    install(https, "createServer", "sync", "https.createServer", true);
+    install(tls, "createServer", "sync", "tls.createServer", true);
+    install(tls, "connect", "sync", "tls.connect", true);
     install(dgram, "createSocket", "sync", "dgram.createSocket", true);
     install(net.Server.prototype, "listen", "sync", "net.listen", true);
     install(net.Socket.prototype, "connect", "sync", "net.connect", true);

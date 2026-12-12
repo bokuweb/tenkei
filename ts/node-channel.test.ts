@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { exec, execFile, fork, spawn } from "node:child_process";
+import { exec, execFile, execFileSync, fork, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
+import tls from "node:tls";
+import http from "node:http";
+import https from "node:https";
 import dgram from "node:dgram";
 import dns from "node:dns";
 import { tmpdir } from "node:os";
@@ -318,3 +321,165 @@ test("custom resolvers replay local DNS answers after the nameserver stops", { t
   assert.deepEqual(value, [["192.0.2.1"], ["192.0.2.1"]]);
   assert.deepEqual(await replayNodeIO(tape, driver), value);
 });
+
+function listen(server: net.Server, notify: (port: number) => void) {
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    notify(address.port);
+  });
+}
+
+async function certificate(t: TestContext) {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-tls-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cert = join(dir, "cert.pem");
+  const key = join(dir, "key.pem");
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    "-subj", "/CN=localhost", "-keyout", key, "-out", cert], { stdio: "ignore" });
+  return { cert: await readFile(cert), key: await readFile(key) };
+}
+
+test("TLS replays negotiated protocol, peer identity and plaintext after shutdown", { timeout: 15000 }, async t => {
+  const pair = await certificate(t);
+  const server = tls.createServer({ ...pair, ALPNProtocols: ["orders"] }, peer => {
+    peer.once("data", data => peer.end(Buffer.concat([Buffer.from("ok:"), data])));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const options = { host: address.address, port: address.port, servername: "localhost",
+    ca: pair.cert, ALPNProtocols: ["orders"] };
+  async function driver(order = "a") {
+    const socket = tls.connect(options, () => socket.write(order));
+    const [reply] = await once(socket, "data");
+    const value = {
+      reply: reply.toString(), authorized: socket.authorized, alpn: socket.alpnProtocol,
+      protocol: socket.getProtocol(), subject: socket.getPeerCertificate().subject.CN,
+      cipher: socket.getCipher().name, fingerprint: socket.getPeerX509Certificate()?.fingerprint256,
+    };
+    await once(socket, "close");
+    return value;
+  }
+  const { tape, value } = await recordNodeIO(() => driver()).finally(() => server.close());
+  assert.equal(value.reply, "ok:a");
+  assert.equal(value.authorized, true);
+  assert.equal(value.alpn, "orders");
+  assert.equal(value.subject, "localhost");
+  assert.ok(value.protocol && value.cipher && value.fingerprint);
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver("b")), { kind: "drift" });
+});
+
+test("HTTPS GET replays the response with the server offline", { timeout: 15000 }, async t => {
+  const pair = await certificate(t);
+  const server = https.createServer(pair, (req, res) => res.end("receipt " + req.url));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const options = { host: address.address, port: address.port, servername: "localhost",
+    agent: false, ca: pair.cert, path: "/order" };
+  function driver() {
+    return new Promise<string>((resolve, reject) => {
+      https.get(options, response => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", chunk => { body += chunk; });
+        response.on("end", () => resolve(body));
+        response.on("error", reject);
+      }).on("error", reject);
+    });
+  }
+  const { tape, value } = await recordNodeIO(driver).finally(() => server.close());
+  assert.equal(value, "receipt /order");
+  assert.equal(await replayNodeIO(tape, driver), value);
+});
+
+test("TLS replays certificate rejection and checks the requested server name", { timeout: 15000 }, async t => {
+  const pair = await certificate(t);
+  const server = tls.createServer(pair);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const options = { host: address.address, port: address.port, ca: pair.cert };
+  async function driver(servername: string) {
+    const socket = tls.connect({ ...options, servername });
+    const [error] = await once(socket, "error");
+    return { code: error.code, message: error.message };
+  }
+  const run = () => driver("mismatch.test");
+  const { tape, value } = await recordNodeIO(run).finally(() => server.close());
+  assert.equal(value.code, "ERR_TLS_CERT_ALTNAME_INVALID");
+  assert.deepEqual(await replayNodeIO(tape, run), value);
+  await assert.rejects(replayNodeIO(tape, () => driver("localhost")), { kind: "drift" });
+});
+
+test("a TLS server accepts a recorded request without a live client or listener", { timeout: 15000 }, async t => {
+  const pair = await certificate(t);
+  let notify!: (port: number) => void;
+  const ready = new Promise<number>(resolve => { notify = resolve; });
+  function driver() {
+    return new Promise<string>((resolve, reject) => {
+      const server = tls.createServer(pair, peer => {
+        assert.ok(peer.encrypted && peer.getProtocol());
+        peer.once("data", data => {
+          peer.end("accepted");
+          server.close(() => resolve(data.toString()));
+        });
+      });
+      server.on("error", reject);
+      listen(server, notify);
+    });
+  }
+  const recording = recordNodeIO(driver);
+  const port = await ready;
+  const client = tls.connect({ host: "127.0.0.1", port, ca: pair.cert, servername: "localhost" });
+  client.write("reserve");
+  const [reply] = await once(client, "data");
+  assert.equal(reply.toString(), "accepted");
+  const { value, tape } = await recording;
+  assert.equal(value, "reserve");
+  assert.ok(!JSON.stringify(tape).includes(pair.key.toString("base64")));
+  const occupied = net.createServer();
+  occupied.listen(port, "127.0.0.1");
+  await once(occupied, "listening");
+  try {
+    assert.equal(await replayNodeIO(tape, driver), value);
+  } finally {
+    occupied.close();
+  }
+});
+
+for (const api of [http, https]) {
+  test(`${api === https ? "HTTPS" : "HTTP"} replays an inbound request and checks the response`, { timeout: 15000 }, async t => {
+    const pair = api === https ? await certificate(t) : undefined;
+    let notify!: (port: number) => void;
+    const ready = new Promise<number>(resolve => { notify = resolve; });
+    function driver(body = "accepted") {
+      return new Promise<string | undefined>((resolve, reject) => {
+        const handler: http.RequestListener = (req, res) => {
+          res.sendDate = false;
+          res.end(body);
+          server.close(() => resolve(req.url));
+        };
+        const server = pair ? https.createServer(pair, handler) : http.createServer(handler);
+        server.on("error", reject);
+        listen(server, notify);
+      });
+    }
+    const recording = recordNodeIO(() => driver());
+    const port = await ready;
+    const request = api.get({ host: "127.0.0.1", port, agent: false, path: "/reserve",
+      servername: "localhost", ca: pair?.cert });
+    const [response] = await once(request, "response");
+    const [data] = await once(response, "data");
+    assert.equal(data.toString(), "accepted");
+    const { value, tape } = await recording;
+    assert.equal(value, "/reserve");
+    assert.equal(await replayNodeIO(tape, () => driver()), value);
+    await assert.rejects(replayNodeIO(tape, () => driver("changed")), { kind: "drift" });
+  });
+}

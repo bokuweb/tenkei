@@ -79,7 +79,7 @@ The [Todo tests](examples/todo.oracle.test.ts) use TanStack Oracles with Vitest 
 
 ## Build and test
 
-Use macOS or Linux with Rust, Cargo, Node.js 24 or later and Python 3 with SQLite. The first Quint run may download its evaluator from GitHub Releases.
+Use macOS or Linux with Rust, Cargo, Node.js 24 or later and Python 3 with SQLite. The TLS tests use the OpenSSL CLI to create a temporary localhost certificate. The first Quint run may download its evaluator from GitHub Releases.
 
 ```sh
 npm ci --ignore-scripts
@@ -202,6 +202,7 @@ For Node.js drivers, replace `capture` with `capture-node`. The same `offline` c
 - Synchronous child processes, plus `spawn`, `exec`, `execFile` and `fork`. Replay delivers recorded output, IPC messages and exit events without starting a child.
 - DNS lookups and queries via `node:dns`, including callback and promise resolvers. Use a dedicated `Resolver` to choose a nameserver. Global `setServers` calls are rejected.
 - Plain TCP clients and servers via `node:net` and UDP via `node:dgram`. Replay checks outgoing bytes and delivers incoming data without binding a port or contacting the peer. See the [offline tests](ts/node-channel.test.ts).
+- TLS clients and servers created with `tls.connect` and `tls.createServer`, plus common HTTP/1.1 requests and responses via `node:http` and `node:https`. Replay delivers the recorded handshake outcome, negotiated protocol, peer leaf certificate and application bytes. No new handshake takes place. For deterministic HTTP tests, use `agent: false` and set `res.sendDate = false` when the date is irrelevant. A changed date changes the bytes Tenkei checks.
 
 ```ts
 import { readFile } from "node:fs/promises";
@@ -212,7 +213,7 @@ const { tape } = await recordNodeIO(read);
 const text = await replayNodeIO(tape, read);
 ```
 
-Use a dedicated process, await child exits and close sockets before returning. Raw file descriptors, detached children and IPC handle transfers are unsupported. Cached functions, workers and native extensions can bypass interception. Direct TLS and custom socket classes are outside this adapter’s scope. Keep recordings private. They can include file contents, process arguments, IPC messages and network traffic.
+Use a dedicated process, await child exits and close sockets before returning. Raw file descriptors, detached children and IPC handle transfers are unsupported. Cached functions, workers and native extensions can bypass interception. Custom socket classes, TLS session resumption, certificate chains and custom secure contexts are outside this adapter’s scope. A failed incoming TLS handshake stops recording. Keep recordings private. They can include file contents, process arguments, IPC messages and decrypted network traffic.
 
 For an unmodified static Linux x86-64 executable or a BusyBox shell script, run the helper below. It downloads a checksum-verified Alpine kernel and initramfs. Install `qemu-system-x86_64`, `cpio`, `curl` and `sha256sum` on the host. The guest has no network by default. Pass `--network` to allow real requests during recording. Use test data and keep the recording private.
 

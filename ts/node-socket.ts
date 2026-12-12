@@ -1,4 +1,7 @@
+import { X509Certificate } from "node:crypto";
+import http from "node:http";
 import net from "node:net";
+import tls, { type TLSSocket } from "node:tls";
 import { Channel, type Channels } from "./node-channel.ts";
 import type { Session } from "./io-session.ts";
 
@@ -6,6 +9,7 @@ type Address = { address: string; port: number; family: string };
 type Endpoints = [Address, Address];
 type SocketEvent =
   | ["connect", Address, Address]
+  | ["secureConnect", ReturnType<typeof handshake>]
   | ["data", Buffer] | ["end"] | ["timeout"]
   | ["error", Error] | ["close", boolean];
 type Done = (error?: Error | null) => void;
@@ -34,6 +38,49 @@ export function connectSocket(io: Session, channels: Channels, socket: net.Socke
   });
   socket.setTimeout(0);
   if (ready) socket.once("connect", ready);
+  return bridge(io, channels, events, socket, live);
+}
+
+function handshake(peer: TLSSocket) {
+  return {
+    servername: Reflect.get(peer, "servername"), authorized: peer.authorized, authorizationError: peer.authorizationError,
+    alpnProtocol: peer.alpnProtocol, protocol: peer.getProtocol(), cipher: { ...peer.getCipher() },
+    certificate: peer.getPeerX509Certificate()?.raw,
+  };
+}
+
+function applyHandshake(io: Session, socket: net.Socket, info: ReturnType<typeof handshake>) {
+  const { protocol, cipher, certificate, ...state } = info;
+  const peer = certificate && new X509Certificate(certificate);
+  Object.assign(socket, state, {
+    encrypted: true, secureConnecting: false, getProtocol: () => protocol, getCipher: () => ({ ...cipher }),
+    getPeerX509Certificate: () => peer,
+    getPeerCertificate: (detailed?: boolean) => {
+      if (detailed) return io.unsupported("detailed TLS certificate chain");
+      return peer?.toLegacyObject() ?? {};
+    },
+  });
+}
+
+export function connectTLS(io: Session, channels: Channels, args: unknown[], connect: (args: unknown[]) => TLSSocket) {
+  const ready = typeof args.at(-1) === "function" ? args.pop() as () => void : undefined;
+  const options = args.find((value): value is Record<string, unknown> => !!value && typeof value === "object");
+  if (options?.socket || options?.secureContext || options?.session) return io.unsupported("custom TLS transport or session");
+  const key = args.map(value => options && value === options
+    ? Object.fromEntries(Object.entries(options).filter(([name]) => name !== "_defaultAgent" && name !== "agent"))
+    : value);
+  const events = new Channel<SocketEvent>(io, channels, "tls");
+  let live: TLSSocket | undefined;
+  events.sync("connect", key, () => {
+    const peer = live = connect(args);
+    peer.once("connect", () => events.send(["connect", ...endpoints(peer)]));
+    peer.once("secureConnect", () => events.send(["secureConnect", handshake(peer)]));
+  });
+  const socket = new net.Socket({ allowHalfOpen: options?.allowHalfOpen === true });
+  Object.assign(socket, { encrypted: true, authorized: false, secureConnecting: true, alpnProtocol: null,
+    getProtocol: () => null, getCipher: () => undefined, getPeerCertificate: () => ({}),
+    getPeerX509Certificate: () => undefined });
+  if (ready) socket.once("secureConnect", ready);
   return bridge(io, channels, events, socket, live);
 }
 
@@ -103,6 +150,11 @@ function bridge(io: Session, channels: Channels, events: Channel<SocketEvent>, s
         socket.emit("ready");
         break;
       }
+      case "secureConnect": {
+        applyHandshake(io, socket, frame[1]);
+        socket.emit("secureConnect");
+        break;
+      }
       case "data":
         bytesRead += frame[1].length;
         socket.push(frame[1]);
@@ -124,24 +176,34 @@ function bridge(io: Session, channels: Channels, events: Channel<SocketEvent>, s
 }
 
 type ServerEvent = ["listening", ReturnType<net.Server["address"]>] | ["connection", Endpoints]
+  | ["secureConnection", Endpoints, ReturnType<typeof handshake>]
   | ["error", Error] | ["close"];
 
 export function listenServer(io: Session, channels: Channels, server: net.Server, args: unknown[],
-  listen: (target: net.Server, params: unknown[]) => void) {
-  if (server.constructor !== net.Server || server.listening) return io.unsupported("server type or relisten");
+  listen: (target: net.Server, params: unknown[]) => void, options?: tls.TlsOptions) {
+  const plain = server.constructor === net.Server || server.constructor === http.Server;
+  if ((!options && !plain) || server.listening) return io.unsupported("server type or relisten");
   const ready = typeof args.at(-1) === "function" ? args.pop() as () => void : undefined;
-  const events = new Channel<ServerEvent>(io, channels, "net.server");
+  const events = new Channel<ServerEvent>(io, channels, options ? "tls.server" : "net.server");
   const clients: net.Socket[] = [];
   const allowHalfOpen = Boolean(Reflect.get(server, "allowHalfOpen"));
   let live: net.Server | undefined;
   let address: ReturnType<net.Server["address"]> = null;
-  events.sync("listen", [args, allowHalfOpen], () => {
-    const listener = live = new net.Server({ allowHalfOpen: true, pauseOnConnect: true });
+  events.sync("listen", options ? [args, options] : [args, allowHalfOpen], () => {
+    const listener = live = options ? new tls.Server(options) : new net.Server({ allowHalfOpen: true, pauseOnConnect: true });
     listener.on("listening", () => events.send(["listening", listener.address()]));
-    listener.on("connection", socket => {
-      clients.push(socket);
-      events.send(["connection", endpoints(socket)]);
-    });
+    if (listener instanceof tls.Server) {
+      listener.on("secureConnection", peer => {
+        clients.push(peer.pause());
+        events.send(["secureConnection", endpoints(peer), handshake(peer)]);
+      });
+      listener.on("tlsClientError", error => channels.reject(error));
+    } else {
+      listener.on("connection", socket => {
+        clients.push(socket);
+        events.send(["connection", endpoints(socket)]);
+      });
+    }
     listener.on("close", () => events.send(["close"]));
     listener.on("error", error => events.send(["error", error]));
     listen(listener, args);
@@ -168,11 +230,13 @@ export function listenServer(io: Session, channels: Channels, server: net.Server
         address = frame[1];
         server.emit("listening");
         break;
-      case "connection": {
+      case "connection": case "secureConnection": {
         const peer = clients.shift();
         const socket = bridge(io, channels, new Channel<SocketEvent>(io, channels, "net.inbound"),
           new net.Socket({ allowHalfOpen }), peer, frame[1]);
-        server.emit("connection", socket);
+        if (frame[0] === "secureConnection") applyHandshake(io, socket, frame[2]);
+        Object.assign(socket, { server });
+        server.emit(frame[0], socket);
         peer?.resume();
         break;
       }
