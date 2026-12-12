@@ -220,7 +220,9 @@ The [checkout examples](examples/reservation/checkout/src/lib.rs) also use share
 
 The [Kani test](src/expanded.rs) also checks `inventory` with two `u32` fields. The bundled Lean specification takes two Boolean inputs. Supply a matching specification and proof for other signatures.
 
-When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the compiler output used for that function. Ambiguous or unavailable targets, mutable receivers, nested records, recursion and loops are unsupported. The current limits are 24 nested calls and 128 block visits per reconstruction.
+When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the compiler output used for that function. Ambiguous or unavailable targets, mutable receivers and nested records are unsupported.
+
+The `all_rules` and `recursive` examples check stock and duplicates using a loop and a recursive call, respectively. Tenkei evaluates fixed integer counters and reconstructs each reachable branch. It stops without a proof if reconstruction exceeds 24 nested calls or 128 block visits across all paths, or if counter arithmetic overflows. Kani checks the original traversal against the reconstructed decision. These checks do not establish termination for arbitrary loop bounds.
 
 1. Tenkei recompiles the reconstructed function and requires both MIR bodies to yield the same decision. Compare `expanded_source` and `mir` with `source` and `isolated_mir`.
 2. Kani checks that the original public function and the reconstruction return the same value for symbolic inputs. Inspect `equivalence.harness`. A mismatch stops the command before Anneal runs.

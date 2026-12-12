@@ -5,7 +5,8 @@ struct Projection<'a> {
     libraries: &'a Libraries,
     callees: &'a mut BTreeMap<String, String>,
     budget: usize,
-    active: Vec<String>,
+    depth: usize,
+    failure: &'static str,
 }
 
 #[derive(Clone)]
@@ -179,24 +180,18 @@ fn value(text: &str, locals: &Locals) -> Option<String> {
         });
     }
     if let Some((op, args)) = text.split_once('(') {
-        let symbol = match op {
-            "Gt" => ">",
-            "Ge" => ">=",
-            "Lt" => "<",
-            "Le" => "<=",
-            "Eq" => "==",
-            "Ne" => "!=",
-            "BitAnd" => "&",
-            "BitOr" => "|",
-            "BitXor" => "^",
-            _ => return None,
-        };
         let (lhs, rhs) = args.strip_suffix(')')?.split_once(", ")?;
         let left = operand(lhs, locals)?;
         let right = operand(rhs, locals)?;
         if let (Some((a, ty)), Some((b, other))) = (integer(&left), integer(&right)) {
             if ty != other {
                 return None;
+            }
+            if matches!(op, "Add" | "Sub") {
+                let n = if op == "Add" { a + b } else { a - b };
+                let result = format!("{n}_{ty}");
+                integer(&result)?;
+                return Some(result);
             }
             return Some(
                 match op {
@@ -211,6 +206,18 @@ fn value(text: &str, locals: &Locals) -> Option<String> {
                 .to_string(),
             );
         }
+        let symbol = match op {
+            "Gt" => ">",
+            "Ge" => ">=",
+            "Lt" => "<",
+            "Le" => "<=",
+            "Eq" => "==",
+            "Ne" => "!=",
+            "BitAnd" => "&",
+            "BitOr" => "|",
+            "BitXor" => "^",
+            _ => return None,
+        };
         return Some(match (symbol, left.as_str(), right.as_str()) {
             ("!=", _, "false") | ("==", _, "true") => left,
             ("!=", "false", _) | ("==", "true", _) => right,
@@ -230,7 +237,11 @@ impl Projection<'_> {
         label: &str,
         mut locals: Locals<'a>,
     ) -> Option<String> {
-        self.budget = self.budget.checked_sub(1)?;
+        if self.budget == 0 {
+            self.failure = "scalar reconstruction exceeded 128 block visits";
+            return None;
+        }
+        self.budget -= 1;
         let (end, statements) = blocks.get(label)?.split_last()?;
         for line in statements {
             if let Some(slot) = line
@@ -290,12 +301,13 @@ impl Projection<'_> {
                 .map(|input| operand(input, &locals))
                 .collect::<Option<Vec<_>>>()?;
             let key = format!("{library}::{item}");
-            if self.active.contains(&key) || self.active.len() >= 24 {
+            if self.depth >= 24 {
+                self.failure = "scalar reconstruction exceeded 24 nested calls";
                 return None;
             }
-            self.active.push(key.clone());
+            self.depth += 1;
             let (_, result) = self.function(&library, &mir, Some(args), receiver)?;
-            self.active.pop();
+            self.depth -= 1;
             self.callees.insert(key, mir);
             if result.len() > 8192 {
                 return None;
@@ -306,13 +318,13 @@ impl Projection<'_> {
         let (condition, targets) = end.strip_prefix("switchInt(")?.split_once(") -> [0: ")?;
         let (no, yes) = targets.strip_suffix("];")?.split_once(", otherwise: ")?;
         let test = operand(condition, &locals)?;
-        if test == "true" || test == "false" {
-            return self.expression(
-                current,
-                blocks,
-                if test == "true" { yes } else { no },
-                locals,
-            );
+        let constant = match test.as_str() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => integer(&test).map(|(n, _)| n != 0),
+        };
+        if let Some(taken) = constant {
+            return self.expression(current, blocks, if taken { yes } else { no }, locals);
         }
         let mut positive = locals.clone();
         if let Some(slot) = place(condition)
@@ -323,8 +335,14 @@ impl Projection<'_> {
         }
         let yes = self.expression(current, blocks, yes, positive)?;
         let no = self.expression(current, blocks, no, locals)?;
-        if yes == "true" && no == "false" {
+        if yes == no {
+            return Some(yes);
+        }
+        if (yes == "true" || yes == test) && (no == "false" || no == test) {
             return Some(test);
+        }
+        if let Some(inner) = test.strip_prefix("!(").and_then(|s| s.strip_suffix(')')) {
+            return Some(format!("if {inner} {{ {no} }} else {{ {yes} }}"));
         }
         Some(format!("if {test} {{ {yes} }} else {{ {no} }}"))
     }
@@ -390,7 +408,7 @@ impl Projection<'_> {
 }
 
 pub(super) fn lower(mir: &str, name: &str) -> Option<String> {
-    project(mir, name, &Libraries::default(), &mut BTreeMap::new())
+    project(mir, name, &Libraries::default(), &mut BTreeMap::new()).ok()
 }
 
 pub(super) fn project(
@@ -398,15 +416,18 @@ pub(super) fn project(
     name: &str,
     libraries: &Libraries,
     callees: &mut BTreeMap<String, String>,
-) -> Option<String> {
+) -> Result<String, &'static str> {
     let mut projection = Projection {
         libraries,
         callees,
         budget: 128,
-        active: Vec::new(),
+        depth: 0,
+        failure: "unsupported scalar MIR after inlining",
     };
-    let (args, result) = projection.function(&libraries.root, mir, None, None)?;
-    Some(format!(
+    let (args, result) = projection
+        .function(&libraries.root, mir, None, None)
+        .ok_or(projection.failure)?;
+    Ok(format!(
         "pub fn {name}({}) -> bool {{ {result} }}",
         args.join(", ")
     ))
@@ -433,6 +454,22 @@ mod tests {
             "1_u64, const 1_i64",
         ] {
             assert!(value(&format!("Eq(const {pair})"), &locals).is_none());
+        }
+    }
+
+    #[test]
+    fn counters_must_stay_in_range() {
+        let locals = Locals::new();
+        assert_eq!(
+            value("Sub(const 2_u8, const 1_u8)", &locals).as_deref(),
+            Some("1_u8")
+        );
+        for op in [
+            "Add(const 255_u8, const 1_u8)",
+            "Sub(const 0_u8, const 1_u8)",
+            "Sub(const -128_i8, const 1_i8)",
+        ] {
+            assert!(value(op, &locals).is_none());
         }
     }
 

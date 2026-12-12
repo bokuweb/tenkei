@@ -117,6 +117,32 @@ try {
     error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
   writeFileSync(caller, source);
   console.log("Anneal proved stored order and gate decisions and rejected reversed field reads. Mutable receivers were refused.");
+  for (const [name, counter, callees] of [
+    ["all_rules", "stage < 2", ["checkout::passes"]],
+    ["recursive", "visit(2,", ["checkout::passes", "checkout::visit"]],
+  ]) {
+    const request = { ...checkout, function: name };
+    const complete = await proveExpanded(request);
+    assert.deepEqual(complete.receipt.scope.roots, [name]);
+    assert.deepEqual(Object.keys(complete.callees), callees);
+    writeFileSync(caller, source.replace(counter, counter.replace("2", "1")));
+    await assert.rejects(proveExpanded(request), failed);
+    writeFileSync(caller, source.replace(counter, counter.replace("2", "64")));
+    await assert.rejects(proveExpanded(request),
+      error => error.code === 2 && error.stderr.includes("scalar reconstruction exceeded") && !error.stdout);
+    writeFileSync(caller, source);
+  }
+  writeFileSync(caller, source + `
+    #[inline(never)]
+    fn toggle(n: u8, value: bool) -> bool {
+      if n == 0 { value } else { toggle(n - 1, !value) }
+    }
+    pub fn deep(x: bool, y: bool) -> bool { toggle(25, x && !y) }
+  `);
+  await assert.rejects(proveExpanded({ ...checkout, function: "deep" }),
+    error => error.code === 2 && error.stderr.includes("exceeded 24 nested calls") && !error.stdout);
+  writeFileSync(caller, source);
+  console.log("Anneal proved both bounded traversals, rejected a skipped check and refused incomplete reconstructions.");
   const original = readFileSync(lib, "utf8");
   const externalRule = expression => original.replace("policy::reservation_rule!();",
     `#[inline(never)] pub fn can_reserve(x: bool, y: bool) -> bool { ${expression} }`);

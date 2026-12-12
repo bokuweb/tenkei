@@ -105,3 +105,36 @@ pub fn gate(in_stock: bool, duplicate: bool) -> bool {
     };
     policy.accept(duplicate)
 }
+
+#[inline(never)]
+fn passes(stage: u8, in_stock: bool, duplicate: bool) -> bool {
+    if stage == 0 {
+        in_stock
+    } else {
+        !duplicate
+    }
+}
+
+pub fn all_rules(in_stock: bool, duplicate: bool) -> bool {
+    let mut stage = 0_u8;
+    while stage < 2 {
+        if !passes(stage, in_stock, duplicate) {
+            return false;
+        }
+        stage += 1;
+    }
+    true
+}
+
+#[inline(never)]
+fn visit(remaining: u8, in_stock: bool, duplicate: bool) -> bool {
+    if remaining == 0 {
+        return true;
+    }
+    let stage = remaining - 1;
+    passes(stage, in_stock, duplicate) && visit(stage, in_stock, duplicate)
+}
+
+pub fn recursive(in_stock: bool, duplicate: bool) -> bool {
+    visit(2, in_stock, duplicate)
+}

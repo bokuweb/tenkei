@@ -135,8 +135,7 @@ fn prepare(
     };
     let mut callees = std::collections::BTreeMap::new();
     let source = if inline {
-        scalar::project(expected, name, &libraries, &mut callees)
-            .ok_or("unsupported scalar MIR after inlining")?
+        scalar::project(expected, name, &libraries, &mut callees)?
     } else {
         expanded_source.to_owned()
     };
@@ -291,6 +290,8 @@ mod tests {
             "order",
             "inventory",
             "gate",
+            "all_rules",
+            "recursive",
         ] {
             let path = proofs.join(function);
             fs::create_dir(&path)?;
@@ -302,6 +303,8 @@ mod tests {
                 .map(String::as_str)
                 .collect();
             let expected: &[&str] = match function {
+                "all_rules" => &["checkout::passes"],
+                "recursive" => &["checkout::passes", "checkout::visit"],
                 "order" => &["checkout::<Order as Decision>::allowed"],
                 "inventory" => &["checkout::<Inventory as Policy>::accept"],
                 "gate" => &["checkout::<Gate as Policy>::accept"],
