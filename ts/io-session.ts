@@ -153,10 +153,11 @@ function headersOf(headers: Headers, response = false): [string, string][] {
   return pairs;
 }
 
-function snapshot(response: Response) {
+function snapshot(response: Response, method: string) {
+  const empty = method === "HEAD" || [204, 205, 304].includes(response.status);
   return {
     status: response.status, statusText: response.statusText, headers: headersOf(response.headers, true),
-    body: response.body ? "stream" : null,
+    body: !empty && response.body ? "stream" : null,
     redirected: response.redirected, type: response.type,
     url: response.redirected ? response.url.split(/[?#]/)[0] : null,
   };
@@ -401,7 +402,7 @@ async function scope<T>(
         throw new IOReplayError("closed", "The I/O scope ended");
       }
       if (!response.status) throw fail(new IOReplayError("invalid", "Cannot record opaque responses"));
-      recorded = snapshot(response);
+      recorded = snapshot(response, request.method);
       return restore(recorded, url, responses, () => responseBody(id, request.signal, response.body));
     }, {
       encode: () => recorded,

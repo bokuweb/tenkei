@@ -24,6 +24,8 @@
     };
     const first = await readEvent();
     const reply = await reserve();
+    const ack = await fetch("/stock-ack", { method: "POST", body: reply });
+    if (ack.status !== 204 || ack.body !== null) throw new Error("Unexpected acknowledgement");
     const second = await readEvent();
     if (!(await reader.read()).done) throw new Error("Unexpected stock event");
     return [first, reply, second].join("/");

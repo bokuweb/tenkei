@@ -14,10 +14,16 @@ const chrome = process.env.CHROME_BIN ??
 const run = promisify(execFile);
 let feed;
 let subscriptions = 0;
+let acknowledgements = 0;
 const server = await createServer({
   plugins: [{
     name: "stock-events",
     configureServer(vite) {
+      vite.middlewares.use("/stock-ack", (_request, response) => {
+        acknowledgements++;
+        feed.end("data: sold\n\n");
+        response.writeHead(204).end();
+      });
       vite.middlewares.use("/stock-events", (_request, response) => {
         subscriptions++;
         feed = response;
@@ -70,7 +76,6 @@ try {
   sockets.on("connection", peer => {
     peer.on("message", bytes => {
       calls++;
-      feed.end("data: sold\n\n");
       peer.send(bytes.toString() === "reserve" ? "accepted" : "unexpected");
       peer.close(4001, "done");
     });
@@ -89,8 +94,9 @@ try {
     const expected = "data: ready/accepted/4001/done/data: sold";
     assert.equal(value, expected + " " + expected);
     assert.equal(subscriptions, 1);
+    assert.equal(acknowledgements, 1);
     assert.equal(calls, 1);
-    console.log("Chrome recorded and replayed one live fetch stream and one WebSocket request.");
+    console.log("Chrome recorded and replayed one live fetch stream, a WebSocket request and a 204 acknowledgement.");
   } finally {
     feed?.destroy();
     for (const client of sockets.clients) client.terminate();
