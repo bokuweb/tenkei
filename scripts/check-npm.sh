@@ -40,7 +40,10 @@ TS
 "$root/node_modules/.bin/tsc" --strict --noEmit --target ES2022 --module NodeNext client.mts
 node --input-type=module <<'JS'
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { promisify } from "node:util";
 import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { generateQuintTraces } from "tenkei/quint";
 import { loadTenkei, traceVerdict } from "tenkei";
@@ -72,28 +75,54 @@ writeFileSync("data.txt","offline");
 assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
-writeFileSync("automatic.js", `
-import { readFileSync } from "node:fs";
-import { appendFile } from "node:fs/promises";
-const rows = JSON.parse(readFileSync("input.json", "utf8"));
+writeFileSync("automatic.cjs", `
+const { readFileSync } = require("node:fs");
+const { appendFile } = require("node:fs/promises");
+const { execFileSync } = require("node:child_process");
+const base = readFileSync("origin", "utf8");
 let cursor = 0;
-export default async command => {
+module.exports = async command => {
+  const response = await fetch(base + "/" + cursor++, { method: "POST", body: command });
   await appendFile("audit.txt", command);
-  return rows[cursor++];
+  const reply = execFileSync(process.execPath, ["worker.cjs", await response.text()]);
+  return JSON.parse(reply);
 };`);
-writeFileSync("input.json", JSON.stringify([{remaining:1,accepted:true},{remaining:0,accepted:true},{remaining:0,accepted:false}]));
-const automatic = cli("capture-node", "stock.no_oversell", "stock.itf.json", "automatic.js", "automatic.json");
-assert.equal(automatic.status, 0, automatic.stderr);
+writeFileSync("worker.cjs", `
+require("node:fs").appendFileSync("audit.txt", "child");
+process.stdout.write(process.argv[2]);`);
+const requests = [];
+const server = createServer(async (request, response) => {
+  let command = "";
+  for await (const data of request) command += data;
+  requests.push(command);
+  const index = Number(request.url.slice(1));
+  response.end(JSON.stringify({ remaining: index === 0 ? 1 : 0, accepted: index < 2 }));
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+try {
+  writeFileSync("origin", "http://127.0.0.1:" + server.address().port);
+  await promisify(execFile)("node_modules/.bin/tenkei", [
+    "capture-node", "stock.no_oversell", "stock.itf.json", "automatic.cjs", "automatic.json",
+  ], { timeout: 30000 });
+} finally {
+  server.close();
+  server.closeAllConnections();
+  await once(server, "close");
+}
+assert.deepEqual(requests, JSON.parse(generated).states.map(state => state.command));
 const audit = readFileSync("audit.txt", "utf8");
-unlinkSync("input.json");
-const offline = () => cli("offline", "automatic.json", "automatic.js");
+assert.equal(audit, requests.map(command => command + "child").join(""));
+unlinkSync("origin");
+unlinkSync("worker.cjs");
+const offline = () => cli("offline", "automatic.json", "automatic.cjs");
 const restored = offline();
 assert.equal(restored.status, 0, restored.stderr);
 assert.equal(readFileSync("audit.txt", "utf8"), audit);
-const program = readFileSync("automatic.js", "utf8");
-writeFileSync("automatic.js", program.replace("rows[cursor++]", "{ ...rows[cursor++], accepted: true }"));
+const program = readFileSync("automatic.cjs", "utf8");
+writeFileSync("automatic.cjs", program.replace("JSON.parse(reply)", "{ ...JSON.parse(reply), accepted: true }"));
 assert.equal(offline().status, 1);
-writeFileSync("automatic.js", program.replace('appendFile("audit.txt", command)', 'appendFile("audit.txt", "changed")'));
+writeFileSync("automatic.cjs", program.replace('appendFile("audit.txt", command)', 'appendFile("audit.txt", "changed")'));
 assert.equal(offline().status, 2);
 assert.equal(readFileSync("audit.txt", "utf8"), audit);
 const result = cli("replay", "stock.no_oversell", "stock.itf.json", "driver.js");

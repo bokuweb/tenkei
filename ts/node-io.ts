@@ -4,6 +4,7 @@ import { hash } from "node:crypto";
 import fs from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
+import { getCallSites } from "node:util";
 import { IOReplayError, recordSession, replaySession, type IOContext, type IOCodec, type IOTape, type Session } from "./io-session.ts";
 
 type Driver<T> = (io: IOContext) => T | PromiseLike<T>;
@@ -152,6 +153,9 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
       const context = active.getStore();
       if (!context) return invoke();
       const { session } = context;
+      if (key === "realpathSync" && getCallSites(2)[1]?.scriptName.startsWith("node:internal/modules/")) {
+        return active.exit(invoke);
+      }
       if (key === "createReadStream" || key === "createWriteStream") {
         const options = typeof args[1] === "string" ? { encoding: args[1] } : args[1] ?? {};
         if (typeof options !== "object" || "fs" in options || "fd" in options) return session.unsupported(name);

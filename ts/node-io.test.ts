@@ -163,3 +163,18 @@ test("a portable replay cannot run a Node recording with missing interceptors", 
   await assert.rejects(replayNodeIO({ ...tape, version: 1 }, () => writeFileSync(file, "twice")), { kind: "invalid" });
   assert.equal(readFileSync(file, "utf8"), "once");
 });
+
+test("CommonJS resolution is live while application realpath calls are recorded", async t => {
+  const dir = fixture(t);
+  const file = join(dir, "data");
+  writeFileSync(file, "input");
+  const driver = 'module.exports = require("node:fs").realpathSync(' + JSON.stringify(file) + ')';
+  const first = join(dir, "first.cjs");
+  const second = join(dir, "second.cjs");
+  writeFileSync(first, driver);
+  writeFileSync(second, driver + ' + "-updated"');
+  const { value, tape } = await recordNodeIO(async () => (await import(pathToFileURL(first).href)).default);
+  assert.equal(tape.calls.length, 1);
+  await rm(file);
+  assert.equal(await replayNodeIO(tape, async () => (await import(pathToFileURL(second).href)).default), value + "-updated");
+});
