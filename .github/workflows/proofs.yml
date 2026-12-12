@@ -1,0 +1,33 @@
+name: Rust proofs
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  crate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        id: tools
+        with:
+          path: ~/.cargo/bin/cargo-anneal
+          key: cargo-anneal-linux-amd64-0.2.0-alpha.18
+      - if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-anneal@0.2.0-alpha.18
+      - run: cargo anneal setup
+      - run: ./scripts/check-anneal-crate.sh
+  kani:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo install --locked kani-verifier --version '=0.68.0'
+      - run: cargo kani setup
+      - run: ./scripts/check-kani.sh
