@@ -788,6 +788,29 @@ test("file Web stream cancellation checks the reason and permits further reads b
   }
 });
 
+test("closing a handle cancels a pending BYOB read and leaves later reads at EOF", async t => {
+  const root = fixture(t);
+  const path = join(root, "data");
+  writeFileSync(path, "abcdef");
+  const driver = async () => {
+    const file = await fs.promises.open(path);
+    const stream = file.readableWebStream();
+    stream.getReader({ mode: "byob" }).releaseLock();
+    const reader = stream.getReader({ mode: "byob" });
+    const pending = reader.read(new Uint8Array(2));
+    await file.close();
+    const first = await pending;
+    const next = await reader.read(new Uint8Array(2));
+    return [first.done, first.value, next.done, next.value?.length];
+  };
+  const native = await driver();
+  assert.deepEqual(native, [true, undefined, true, 0]);
+  const { value, tape } = await recordNodeIO(driver);
+  assert.deepEqual(value, native);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(tape, driver), native);
+});
+
 test("explicit handle closure ends a file Web stream without another read", async t => {
   const root = fixture(t);
   const path = join(root, "data");

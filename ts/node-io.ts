@@ -9,7 +9,7 @@ import https from "node:https";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import { createInterface } from "node:readline";
-import { ReadableStream } from "node:stream/web";
+import { ReadableStream, ReadableStreamBYOBReader } from "node:stream/web";
 import tls from "node:tls";
 import { setImmediate } from "node:timers/promises";
 import { getCallSites, promisify } from "node:util";
@@ -142,6 +142,7 @@ const handleMethods = new Set([
 function fileWebStream(io: Session, file: FileHandle, live: FileHandle | undefined, autoClose: boolean) {
   const fd = file.fd;
   let ended = false;
+  let reader: ReadableStreamBYOBReader | undefined;
   let finish: () => void;
   const stream = new ReadableStream({
     type: "bytes",
@@ -179,12 +180,29 @@ function fileWebStream(io: Session, file: FileHandle, live: FileHandle | undefin
       }
     },
     async cancel(reason) {
+      if (ended) return;
       ended = true;
       io.sync("file.web.cancel", [fd, reason], () => {}, digest);
       if (autoClose) await file.close();
     },
   });
-  return { stream, finish: () => finish() };
+  stream.getReader = new Proxy(stream.getReader, {
+    apply(get, receiver, args) {
+      const next = Reflect.apply(get, receiver, args);
+      if (receiver === stream) reader = next instanceof ReadableStreamBYOBReader ? next : undefined;
+      return next;
+    },
+  });
+  function close() {
+    if (ended) return;
+    if (!reader || !stream.locked) return finish();
+    ended = true;
+    void reader.cancel().catch(() => {
+      ended = false;
+      finish();
+    });
+  }
+  return { stream, close };
 }
 
 async function openFile(io: Session, args: unknown[], open: () => Promise<FileHandle>, handles: Handles) {
@@ -204,7 +222,7 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
     handles.set(cleanup, closing);
     for (const stream of streams) stream.destroy();
     streams.clear();
-    web?.finish();
+    web?.close();
     file.emit("close");
     return closing;
   }
