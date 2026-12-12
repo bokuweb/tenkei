@@ -1,0 +1,16 @@
+[package]
+name = "stock"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+adapter = { path = "../adapter", optional = true }
+
+[features]
+default = ["online", "safe-orders"]
+online = ["dep:adapter"]
+safe-orders = ["prevent-duplicates"]
+prevent-duplicates = []
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

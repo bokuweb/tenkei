@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { isDeepStrictEqual, promisify } from "node:util";
 import type { Json } from "../ts/index.ts";
+import { featureArgs, type ProofFeatures } from "./proof-features.ts";
 
 const exec = promisify(execFile);
 export type AnnealReceipt = Record<string, Json> & {
@@ -9,11 +10,9 @@ export type AnnealReceipt = Record<string, Json> & {
 };
 
 type Instance = { path: string; args: string[] };
-export type AnnealRequest = string | {
+export type AnnealRequest = string | ProofFeatures & {
   manifestPath: string;
   proofDir: string;
-  features?: string[];
-  noDefaultFeatures?: boolean;
   select?: string | string[];
   instantiate?: Instance | Instance[];
 };
@@ -36,11 +35,7 @@ export async function proveAnneal(request: AnnealRequest, options: {
     : ["prove", "--manifest-path", request.manifestPath, "--proof-dir", request.proofDir];
   const features = typeof request === "string" ? [] : request.features ?? [];
   const noDefaults = typeof request !== "string" && request.noDefaultFeatures;
-  if (noDefaults) args.push("--no-default-features");
-  for (const feature of features) {
-    if (!feature || /[,\s]/.test(feature) || feature.startsWith("-")) throw new Error("Expected a Cargo feature name");
-    args.push("--features", feature);
-  }
+  if (typeof request !== "string") args.push(...featureArgs(request));
   const roots = typeof request === "string" ? [] : list(request.select);
   const generic = typeof request === "string" ? [] : list(request.instantiate);
   const selected = roots.length + generic.length > 0;

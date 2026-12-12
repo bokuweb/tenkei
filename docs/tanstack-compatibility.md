@@ -58,6 +58,8 @@ Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿
 
 [在庫の検証例](../examples/oracles/stock.test.ts) は `tenkei/oracles` から上流の API と `quintChecks` を使う。Quint と Wasm で履歴を照合し、任意の `proof` にネイティブ版 Tenkei と Anneal のリクエストを指定できる。証明エラー時はテスト登録前に失敗する。公式ツールの検査に合格したレシートを返す。この例の証明範囲は売り切れ状態の Rust 関数が 0 を返すことに限る。JavaScript の予約処理は履歴と変異で検証する。
 
+[予約アプリ](../examples/reservation/stock/src/lib.rs) で外部クレートを使う場合は、同じ関数を構成ごとに検査できる。[`check-anneal-features.sh`](../scripts/check-anneal-features.sh) は外部依存を外して予約条件を証明する。[`check-kani-features.sh`](../scripts/check-kani-features.sh) は外部クレートを有効にし、定員と予約数をそれぞれ `u32`、二重予約の有無を `bool` として全組み合わせを検査する。定員に達した状態で予約を受け付ける誤りを外部クレート側に入れた場合も検出する。
+
 ## 継続している移植
 
 - Rust の変異検査は Cargo のテスト実行単位でベースラインを判定します。明示した法則と libtest の対応から、法則別にベースラインを検査して失敗した法則の候補を保留できます。`--discover-laws` で Cargo のソースから `tenkei::oracle_test!` による登録を検出できます。検出した法則はソースファイルと法則 ID で識別します。Cargo が対象のハーネスに渡す `cfg` を使い、条件付き登録やモジュールを解決します。同一スコープで一意に解決できる `use` の別名を扱います。任意のマクロ展開は継続課題です。

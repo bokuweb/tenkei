@@ -153,6 +153,15 @@ Use `noDefaultFeatures: true` and `features: ["safe-orders"]` in the TypeScript 
 
 For heap-backed Rust, install Kani 0.68.0 and run `./scripts/check-kani.sh`. The [inventory harnesses](examples/kani/inventory.rs) check four consecutive orders and each valid transition for two units and three order IDs. A third harness calls two macro-generated implementations through `&mut dyn Handler`. It checks that submitting the same ID twice returns `Accepted` and then `Replayed`, including when the handler retries internally. Use `tenkei kani path/to/Cargo.toml --harness module::name` or pass `kani: { tenkei, source, harness }` to `quintChecks`. Kani checks the specified bounds independently of Anneal.
 
+To check the [same package](examples/reservation/stock/src/lib.rs) with its [adapter](examples/reservation/adapter/src/lib.rs) enabled, use Kani.
+
+```sh
+tenkei kani examples/reservation/stock/Cargo.toml --harness online_orders \
+  --no-default-features --features online,safe-orders
+```
+
+The harness checks every pair of 32-bit unsigned counts and both values of the duplicate flag. [Run the regression checks](scripts/check-kani-features.sh) to see Kani catch a missing duplicate guard and a capacity error inside the dependency. The TypeScript `kani` option accepts `features` and `noDefaultFeatures` for Cargo manifests. The result reports the flags Tenkei passed to Cargo.
+
 For a project using Vitest, install `@tanstack/oracles@0.0.7`, `vitest@4`, `fast-check@4` and `@informalsystems/quint@0.33.1` alongside Tenkei. Keep a literal `owns` list in the test for `oracle-gaps`. The driver must reset its state for every history. Omit `proof` to run without Anneal.
 
 ```ts

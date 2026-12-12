@@ -3,3 +3,6 @@
 
 /npm/dist/
 /*.tgz
+
+/examples/reservation/*/target/
+/examples/reservation/*/Cargo.lock

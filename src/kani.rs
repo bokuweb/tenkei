@@ -8,21 +8,29 @@ use std::{
 
 use tenkei::process::{Completion, run};
 
-pub const USAGE: &str = "tenkei kani <source.rs|Cargo.toml> --harness <fully-qualified-name>";
+pub const USAGE: &str = "tenkei kani <source.rs|Cargo.toml> --harness <fully-qualified-name> [--no-default-features] [--features NAMES]";
 
 pub fn verify(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
-    let [input, flag, harness] = args else {
+    let [input, flag, harness, options @ ..] = args else {
         return Err(USAGE.into());
     };
     if flag != "--harness" || harness.is_empty() || harness.chars().any(char::is_whitespace) {
         return Err(USAGE.into());
     }
     let path = canonicalize(input)?;
+    let mut features = crate::proof_features::Features::default();
     let mut cmd = if path.ends_with("Cargo.toml") {
         let mut cargo = Command::new("cargo");
         cargo.args(["kani", "--manifest-path"]).arg(&path);
+        let mut flags = options.iter();
+        while let Some(option) = flags.next() {
+            if !features.consume(option, &mut flags)? {
+                return Err(USAGE.into());
+            }
+        }
+        features.apply(&mut cargo);
         cargo
-    } else if path.extension().is_some_and(|ext| ext == "rs") {
+    } else if options.is_empty() && path.extension().is_some_and(|ext| ext == "rs") {
         let mut kani = Command::new("kani");
         kani.arg(&path);
         kani
@@ -53,10 +61,12 @@ pub fn verify(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
         Some(1) if output.lines().any(|line| line == "VERIFICATION:- FAILED") => "failed",
         _ => return Err("Kani did not return a verdict for exactly one harness".into()),
     };
-    println!(
-        "{}",
-        serde_json::json!({"backend":"kani","status":verdict,"harness":harness})
-    );
+    let mut result = serde_json::json!({"backend":"kani","status":verdict,"harness":harness});
+    if !options.is_empty() {
+        result["requested_features"] = serde_json::json!(features.names);
+        result["no_default_features"] = features.no_defaults.into();
+    }
+    println!("{result}");
     Ok(if verdict == "verified" {
         ExitCode::SUCCESS
     } else {

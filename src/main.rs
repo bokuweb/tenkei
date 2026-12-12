@@ -11,6 +11,7 @@ mod kani;
 mod lint;
 mod machine;
 mod node_inputs;
+mod proof_features;
 mod quint_cli;
 mod replay_cli;
 mod runtime_gap;

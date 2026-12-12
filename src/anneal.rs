@@ -73,21 +73,15 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     };
     let mut whole = false;
     let mut selected = Selection::default();
-    let mut features = Vec::new();
-    let mut no_defaults = false;
+    let mut features = crate::proof_features::Features::default();
     let mut args = options.iter();
     while let Some(flag) = args.next() {
-        match flag.as_str() {
-            "--crate" if !whole => {
-                whole = true;
-                continue;
-            }
-            "--no-default-features" if !no_defaults => {
-                no_defaults = true;
-                verify.arg(flag);
-                continue;
-            }
-            _ => {}
+        if flag == "--crate" && !whole {
+            whole = true;
+            continue;
+        }
+        if features.consume(flag, &mut args)? {
+            continue;
         }
         let arg = args.next().ok_or(USAGE)?;
         if arg.trim().is_empty() || arg.starts_with('-') {
@@ -105,14 +99,6 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
                 }
                 selected.instantiations.push(instance);
             }
-            "--features" => {
-                for name in arg.split(',').map(str::trim) {
-                    if name.is_empty() || name.chars().any(char::is_whitespace) {
-                        return Err(USAGE.into());
-                    }
-                    features.push(format!("feature=\"{name}\""));
-                }
-            }
             _ => return Err(USAGE.into()),
         }
         verify.arg(flag).arg(arg);
@@ -121,6 +107,7 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     if whole && has_selection {
         return Err(USAGE.into());
     }
+    features.apply(&mut verify);
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("receipt.json");
     let status = execute(
@@ -145,10 +132,13 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
             .into());
         }
     }
-    if no_defaults || !features.is_empty() {
+    if features.no_defaults || !features.names.is_empty() {
         let cfg: Vec<String> = Vec::deserialize(&receipt["configuration"]["cfg"])?;
-        if features.iter().any(|name| !cfg.contains(name))
-            || (no_defaults && features.is_empty() && !cfg.is_empty())
+        if features
+            .names
+            .iter()
+            .any(|name| !cfg.contains(&format!("feature=\"{name}\"")))
+            || (features.no_defaults && features.names.is_empty() && !cfg.is_empty())
         {
             return Err("Anneal verified a different feature configuration".into());
         }
