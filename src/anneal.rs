@@ -9,7 +9,7 @@ use std::{
 use serde_json::Value;
 use tenkei::process::{Completion, run};
 
-pub const USAGE: &str = "tenkei prove <request.json> [--crate]\ntenkei prove --manifest-path Cargo.toml --proof-dir DIR [--crate]";
+pub const USAGE: &str = "tenkei prove <request.json> [--crate]\ntenkei prove --manifest-path Cargo.toml --proof-dir DIR [--crate | --select FUNCTION]";
 
 fn execute(command: &mut Command) -> Result<Option<i32>, Box<dyn Error>> {
     match run(command, Some(Duration::from_secs(600)))? {
@@ -19,14 +19,19 @@ fn execute(command: &mut Command) -> Result<Option<i32>, Box<dyn Error>> {
 }
 
 pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
-    let (inputs, whole) = match args {
-        [inputs @ .., last] if last == "--crate" => (inputs, true),
-        _ => (args, false),
+    let (inputs, whole, selected) = match args {
+        [inputs @ .., last] if last == "--crate" => (inputs, true, None),
+        [inputs @ .., select, function]
+            if select == "--select" && !function.is_empty() && !function.starts_with('-') =>
+        {
+            (inputs, false, Some(function))
+        }
+        _ => (args, false, None),
     };
     let mut verify = Command::new("cargo");
     verify.args(["anneal", "verify"]);
     match inputs {
-        [file] => {
+        [file] if selected.is_none() => {
             verify.arg("--request").arg(fs::canonicalize(file)?);
         }
         [manifest, file, proof, dir] if manifest == "--manifest-path" && proof == "--proof-dir" => {
@@ -35,6 +40,9 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
                 .arg(fs::canonicalize(file)?)
                 .arg(proof)
                 .arg(fs::canonicalize(dir)?);
+            if let Some(function) = selected {
+                verify.arg("--select").arg(function);
+            }
         }
         _ => return Err(USAGE.into()),
     }
@@ -61,6 +69,12 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
             )
             .into());
         }
+    }
+    if let Some(function) = selected
+        && (receipt["status"] != "selected_unit_verified"
+            || receipt["scope"]["roots"] != serde_json::json!([function]))
+    {
+        return Err("Anneal verified a different selection".into());
     }
     let mut inspect = Command::new("cargo");
     inspect.args([

@@ -21,6 +21,7 @@ jobs:
         run: cargo install --locked cargo-anneal@0.2.0-alpha.18
       - run: cargo anneal setup
       - run: ./scripts/check-anneal-crate.sh
+      - run: ./scripts/check-anneal-memory.sh
   kani:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
