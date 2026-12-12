@@ -1,18 +1,19 @@
-import net from "node:net";
-import dgram from "node:dgram";
-import { createDatagram } from "./node-datagram.ts";
-import { connectSocket, listenServer } from "./node-socket.ts";
-import { Channels } from "./node-channel.ts";
-import { launchChild, supportPromisify } from "./node-child.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import childProcess from "node:child_process";
 import { hash } from "node:crypto";
+import dgram from "node:dgram";
+import dns from "node:dns";
 import fs from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
+import net from "node:net";
 import { setImmediate } from "node:timers/promises";
-import { getCallSites } from "node:util";
+import { getCallSites, promisify } from "node:util";
 import { IOReplayError, recordSession, replaySession, type IOContext, type IOCodec, type IOTape, type Session } from "./io-session.ts";
+import { Channels } from "./node-channel.ts";
+import { connectSocket, listenServer } from "./node-socket.ts";
+import { createDatagram } from "./node-datagram.ts";
+import { launchChild, supportPromisify } from "./node-child.ts";
 
 type Driver<T> = (io: IOContext) => T | PromiseLike<T>;
 type Style = "sync" | "promise" | "callback";
@@ -189,6 +190,17 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
           params => active.exit(() => Reflect.apply(original, this, params) as childProcess.ChildProcess));
       }
       if (!supported) return session.unsupported(name);
+      if (name.startsWith("dns.")) {
+        const input = owner === dns || owner === dns.promises ? args : [(this as dns.Resolver).getServers(), args];
+        if (style === "promise") return session.call(name, input, live);
+        const callback = args.pop();
+        if (typeof callback !== "function") throw new TypeError("Expected DNS callback");
+        session.call(name, input, () => new Promise<unknown[]>((resolve, reject) => {
+          const done = (error: unknown, ...values: unknown[]) => error ? reject(error) : resolve(values);
+          active.exit(() => Reflect.apply(original, this, [...args, done]));
+        })).then(values => callback(null, ...values), error => callback(error));
+        return;
+      }
       const codec = fileCodec(key.replace(/Sync$/, ""), args);
       if (style === "sync") return session.sync(name, args, live, text => hash("sha256", text, "base64"), codec);
       if (style === "promise") return session.call(name, args, live, codec);
@@ -205,6 +217,10 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
       );
     };
     if (owner === childProcess && (key === "execFile" || key === "exec")) supportPromisify(wrapped);
+    if (owner === dns && (key === "lookup" || key === "lookupService")) {
+      Object.defineProperty(wrapped, promisify.custom, { value: (...args: unknown[]) =>
+        Reflect.apply(dns.promises[key], dns.promises, args) });
+    }
     if (typeof original.native === "function") {
       Object.assign(wrapped, { native: original.native });
       install(wrapped, "native", style, name + ".native", supported);
@@ -217,6 +233,14 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
     const fetch = globalThis.fetch;
     globalThis.fetch = (...args) => active.exit(() => fetch(...args));
     undo.push(() => { globalThis.fetch = fetch; });
+    for (const [api, style, prefix] of [[dns, "callback", "dns."], [dns.promises, "promise", "dns.promises."]] as const) {
+      install(api, "setServers", "sync", prefix + "setServers", false);
+      for (const key of Object.keys(api)) {
+        if (!/^(lookup|resolve|reverse)/.test(key)) continue;
+        install(api, key, style, prefix + key, true);
+        install(api.Resolver.prototype, key, style, prefix + "Resolver." + key, true);
+      }
+    }
     install(dgram, "createSocket", "sync", "dgram.createSocket", true);
     install(net.Server.prototype, "listen", "sync", "net.listen", true);
     install(net.Socket.prototype, "connect", "sync", "net.connect", true);

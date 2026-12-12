@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import dgram from "node:dgram";
+import dns from "node:dns";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -276,4 +277,44 @@ test("a driver can replay both ends of one TCP exchange", { timeout: 10000 }, as
   const { value, tape } = await recordNodeIO(driver);
   assert.equal(value, "request");
   assert.equal(await replayNodeIO(JSON.parse(JSON.stringify(tape)), driver), value);
+});
+
+test("DNS lookup replays the address and family and rejects a changed hostname", async () => {
+  const driver = async (name = "localhost") => {
+    const results = await new Promise<[string, number]>((resolve, reject) =>
+      dns.lookup(name, 4, (error, address, family) => error ? reject(error) : resolve([address, family])));
+    return [results, await dns.promises.lookup(name, 4), await promisify(dns.lookup)(name, 4)];
+  };
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.equal(tape.calls.length, 3);
+  assert.deepEqual(value[0], ["127.0.0.1", 4]);
+  assert.deepEqual(value[1], { address: "127.0.0.1", family: 4 });
+  assert.deepEqual(value[2], value[1]);
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver("different.invalid")), { kind: "drift" });
+});
+
+test("custom resolvers replay local DNS answers after the nameserver stops", { timeout: 10000 }, async () => {
+  const server = dgram.createSocket("udp4");
+  server.on("message", (query, sender) => {
+    const reply = Buffer.concat([query, Buffer.from("c00c000100010000003c0004c0000201", "hex")]);
+    reply.writeUInt16BE(0x8180, 2);
+    reply.writeUInt16BE(1, 6);
+    server.send(reply, sender.port, sender.address);
+  });
+  server.bind(0, "127.0.0.1");
+  await once(server, "listening");
+  const servers = [`127.0.0.1:${server.address().port}`];
+  async function driver() {
+    const callbacks = new dns.Resolver();
+    const promises = new dns.promises.Resolver();
+    callbacks.setServers(servers);
+    promises.setServers(servers);
+    const viaCallback = new Promise<string[]>((resolve, reject) =>
+      callbacks.resolve4("app.test", (error, data) => error ? reject(error) : resolve(data)));
+    return Promise.all([viaCallback, promises.resolve4("app.test")]);
+  }
+  const { value, tape } = await recordNodeIO(driver).finally(() => server.close());
+  assert.deepEqual(value, [["192.0.2.1"], ["192.0.2.1"]]);
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
 });

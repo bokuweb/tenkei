@@ -105,3 +105,38 @@ fn every_transition_preserves_inventory() {
         "inventory mismatch"
     );
 }
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(4)]
+fn dynamic_order_handlers() {
+    trait Handler {
+        fn submit(&mut self, id: OrderId) -> Status;
+    }
+
+    struct Retry(Inventory);
+
+    macro_rules! handler {
+        ($name:ty, $submit:expr) => {
+            impl Handler for $name {
+                fn submit(&mut self, id: OrderId) -> Status {
+                    ($submit)(self, id)
+                }
+            }
+        };
+    }
+
+    handler!(Inventory, Inventory::order);
+    handler!(Retry, |retry: &mut Retry, id| {
+        let outcome = retry.0.order(id);
+        assert!(retry.0.order(id) == Status::Replayed, "retry charged twice");
+        outcome
+    });
+
+    let mut direct = Inventory::default();
+    let mut retry = Retry(Inventory::default());
+    let handler: &mut dyn Handler = if kani::any() { &mut direct } else { &mut retry };
+    let id = kani::any();
+    assert!(handler.submit(id) == Status::Accepted);
+    assert!(handler.submit(id) == Status::Replayed);
+}

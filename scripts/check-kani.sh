@@ -18,6 +18,14 @@ cp examples/kani/inventory.rs "$scratch/kani/"
 cd "$scratch/kani"
 "$cli" kani inventory.rs --harness orders_match_model
 "$cli" kani inventory.rs --harness every_transition_preserves_inventory
+"$cli" kani inventory.rs --harness dynamic_order_handlers
+sed 's/assert!(retry.0.order(id)/assert!(retry.0.order(OrderId::B)/' inventory.rs > retry.rs
+code=0
+"$cli" kani retry.rs --harness dynamic_order_handlers > retry.json 2> retry.log || code=$?
+cat retry.log
+test "$code" = 1
+grep -Fq 'Failed Checks: "retry charged twice"' retry.log
+echo 'Kani rejected a retry handler that submitted the wrong order through dynamic dispatch.'
 code=0
 "$cli" kani inventory.rs --harness missing || code=$?
 test "$code" = 2

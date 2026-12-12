@@ -113,6 +113,7 @@ console.log(value, replayed);
 - `createReadStream` と `createWriteStream` は既定のファイルシステムで使い、終了まで待つ。ストリームのデータも記録中はメモリーに残る。
 - `fs.promises.open` のハンドルは必ず閉じる。`read(buffer, offset, length, position)`、`write`、`readFile`、`writeFile`、`stat`、`sync` などを扱う。生のファイル記述子やハンドルのイベント通知は対象外。
 - `execSync`、`execFileSync`、`spawnSync`、`exec`、`execFile`、`spawn`、`fork` は記録時だけ子プロセスを起動する。再生時は標準入力や送信メッセージを照合し、保存した標準出力、標準エラー、IPC メッセージ、終了イベントを返す。親から切り離したプロセスや IPC によるハンドルの転送は対象外。
+- `node:dns` の `lookup`、`lookupService`、`resolve*`、`reverse` はコールバック版と Promise 版を扱う。問い合わせ先を指定するには専用の `Resolver` を使う。グローバルな `setServers` は検査中に使えない。
 - `node:net` の TCP クライアントとサーバー、`node:dgram` の UDP 通信では、再生時にポートを開かずに送信内容を照合し、受信データを返す。子プロセスの終了を待ち、ソケットとサーバーを閉じてからドライバーを終了する。[再生テスト](../ts/node-channel.test.ts) では相手を停止した後の応答や、送信内容を変えたときの失敗を確認できる。
 - Node.js の組み込み関数を一時的に置換する。事前に変数へ保存した関数、別の Worker、ネイティブ拡張は記録を通らず実行され得る。直接の TLS 通信や独自のソケットクラスは対象外。OS 全体を含める場合は次の仮想マシンを使う。
 - 専用のプロセスでテストデータを使う。記録にはファイルの内容、起動引数、プロセスの出力、IPC メッセージ、通信内容が含まれるため、公開しない。
