@@ -66,6 +66,7 @@ jobs:
       - run: cargo install wasm-bindgen-cli --version 0.2.128 --locked
       - run: ./scripts/build-npm.sh
       - run: ./scripts/check-anneal.sh
+      - run: npm run oracle:stock
   mutations:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -73,6 +74,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: rustup component add llvm-tools-preview
+      - run: sudo apt-get update && sudo apt-get install -y strace
+      - run: ./scripts/check-collect.sh --io
       - run: cargo install cargo-mutants --version 27.1.0 --locked
       - run: >-
           cargo test --locked --test gap --test gap_law_baseline --test gap_law_discovery

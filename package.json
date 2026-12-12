@@ -51,7 +51,8 @@
     "oracle:check": "node scripts/check-oracles.mjs",
     "test:playbook": "./scripts/check-playbook.sh",
     "test:apps": "./scripts/build-wasm.sh && node examples/apps/check.ts",
-    "crate:smoke": "./scripts/check-crate.sh"
+    "crate:smoke": "./scripts/check-crate.sh",
+    "oracle:stock": "tsc --strict --allowJs --noEmit --skipLibCheck --target ES2022 --module NodeNext examples/oracles/stock.test.ts && oracle-gaps --package . --config examples/oracles/vitest.stock.mjs --source npm/template/driver.js --contexts 1 --no-store --out target/stock-gaps --seed 42"
   },
   "devDependencies": {
     "@informalsystems/quint": "0.33.1",

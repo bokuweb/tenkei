@@ -913,6 +913,8 @@ fn print_report(report: Report) -> Result<i32, Box<dyn Error>> {
 fn mutants_command(options: &Options) -> Command {
     let mut command = Command::new("cargo");
     command
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_BUILD_TARGET_DIR")
         .args(["mutants", "--no-config"])
         .stdin(Stdio::null());
     options.features.apply(&mut command);

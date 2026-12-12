@@ -234,16 +234,19 @@ export function launchRuntimeDescendant<T>(
   merge: MergeSnapshot,
   budget?: DescendantBudget,
 ): RuntimeDescendantResult<T> | Promise<RuntimeDescendantResult<T>> {
-  const environment = childEnvironment(active);
-  let context: DescendantContext | undefined;
-  try {
-    const owner = { token: randomUUID(), key: structuredClone(key), active, ...(budget === undefined ? {} : { limit: budget.limit }) };
-    context = { directory: mkdtempSync(join(tmpdir(), directoryPrefix)), owner };
-    environment[contextVariable] = JSON.stringify(context);
-  } catch {
-    if (context) remove(context.directory);
-    context = undefined;
-  }
+  const { environment, context } = withoutNodeProgressTracking(() => {
+    const environment = childEnvironment(active);
+    let context: DescendantContext | undefined;
+    try {
+      const owner = { token: randomUUID(), key: structuredClone(key), active, ...(budget === undefined ? {} : { limit: budget.limit }) };
+      context = { directory: mkdtempSync(join(tmpdir(), directoryPrefix)), owner };
+      environment[contextVariable] = JSON.stringify(context);
+    } catch {
+      if (context) remove(context.directory);
+      context = undefined;
+    }
+    return { environment, context };
+  });
 
   const journal = context === undefined ? undefined : collector(context, merge);
   const failure = (error: unknown): never => {

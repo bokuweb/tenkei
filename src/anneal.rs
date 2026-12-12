@@ -54,11 +54,19 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
         "inspect",
         "--require-untainted",
         "--require-containment",
+        "--allow-anneal-unstable=mir_ast,mir_semantics,refinement",
     ]);
     if whole {
         inspect.arg("--require-crate-scope");
     }
-    if execute(inspect.arg(path).stdout(Stdio::null()))? != Some(0) {
+    let diagnostics = tmp.path().join("inspection.txt");
+    if execute(
+        inspect
+            .arg(path)
+            .stdout(Stdio::from(File::create(&diagnostics)?)),
+    )? != Some(0)
+    {
+        eprintln!("{}", fs::read_to_string(diagnostics)?);
         return Err("Anneal receipt did not meet the requested policy".into());
     }
     Ok(ExitCode::SUCCESS)

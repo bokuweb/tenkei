@@ -183,7 +183,34 @@ macro_rules! oracle_test {
         fn $name() $(-> $output)? {
             let _: (&str, &str, &str, &str, &[&str]) =
                 ($id, $statement, $authority, $limits, &[$($owned),+]);
+            #[cfg(not(target_arch = "wasm32"))]
+            if ::std::env::var_os("TENKEI_REGISTRATION_DIR").is_some() {
+                $crate::registry::emit_registration(
+                    env!("CARGO_PKG_NAME"), module_path!(), stringify!($name),
+                    $crate::registry::Law {
+                        id: $id.into(), statement: $statement.into(),
+                        authority: $authority.into(), limits: $limits.into(),
+                        owns: vec![$($owned.into()),+],
+                    },
+                );
+            }
             $body
         }
     };
+}
+
+#[doc(hidden)]
+#[cfg(not(target_arch = "wasm32"))]
+pub fn emit_registration(package: &str, module: &str, name: &str, law: Law) {
+    let Some(directory) = std::env::var_os("TENKEI_REGISTRATION_DIR") else {
+        return;
+    };
+    let test = match module.split_once("::") {
+        Some((_, path)) => format!("{path}::{name}"),
+        None => name.to_owned(),
+    };
+    let record = serde_json::json!({"package": package, "test": test, "law": law});
+    let file = tempfile::NamedTempFile::new_in(directory).expect("create law registration");
+    serde_json::to_writer(&file, &record).expect("write law registration");
+    file.keep().expect("retain law registration");
 }

@@ -1,6 +1,7 @@
 mod anneal;
 mod authored;
 mod cargo_runtime;
+mod collect;
 mod daemon;
 mod driver;
 mod gap;
@@ -28,6 +29,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
 {}
 tenkei trace <trace.itf.json>
 tenkei prove <request.json> [--crate]
+tenkei collect <new-dir> (--lib | --test NAME) [--exact TEST] [--coverage] [--io]
 tenkei compare < observations.json
 tenkei verify | replay | lint | gap | authored-gap | runtime-gap | cargo-runtime-gap | instrument | node-inputs | daemon", init::USAGE, driver::USAGE);
             Ok(ExitCode::SUCCESS)
@@ -37,6 +39,10 @@ tenkei verify | replay | lint | gap | authored-gap | runtime-gap | cargo-runtime
             Ok(ExitCode::SUCCESS)
         }
         [command, args @ ..] if command == "check" => driver::run(args),
+        [command, args @ ..] if command == "collect" => {
+            collect::run(args)?;
+            Ok(ExitCode::SUCCESS)
+        }
         [command, args @ ..] if command == "prove" => anneal::prove(args),
         [command, path] if command == "trace" => {
             let steps = read_trace(&driver::read_json_source(fs::File::open(path)?)?)?;
