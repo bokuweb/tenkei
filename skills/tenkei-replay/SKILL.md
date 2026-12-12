@@ -1,0 +1,40 @@
+---
+name: tenkei-replay
+description: Reproduce a Tenkei mismatch using saved ITF, a reduced campaign, or recorded external I/O. Use for offline drift, cross-runtime differences and regression isolation.
+---
+
+# Reproduce a failure
+
+Identify the artifact before choosing a command. Preserve the original failure, runtime, law, seed and driver revision. Check that the driver runs against isolated resources before invoking it. Recording can perform real writes or send requests. A replay can still execute unsupported operations.
+
+| Input | Command in a Node consumer with an initialized stock fixture |
+| --- | --- |
+| ITF containing `states` | `./node_modules/.bin/tenkei replay stock.no_oversell stock/stock.itf.json stock/driver.js` |
+| Recording containing `law`, `trace` and `tape` | `./node_modules/.bin/tenkei offline recording.json stock/driver.js` |
+
+A reduced campaign belongs to its original runner. For the Tenkei Todo example use `cargo run --locked --example campaign -- --replay target/todo-replay.json`. Preserve the original and reduced histories. When shortening a history, rerun the model for each candidate. Deleting steps from a trace leaves stale expectations.
+
+## Capture a new recording
+
+Use a new output file. In a disposable Node project with the stock fixture, run the following in separate processes.
+
+```sh
+./node_modules/.bin/tenkei capture-node stock.no_oversell stock/stock.itf.json stock/driver.js recording.json
+./node_modules/.bin/tenkei offline recording.json stock/driver.js
+```
+
+Use `capture` for explicit `io.call` effects and supported web APIs. Use `capture-node` for supported Node operations. A pure driver exercises the recording format but provides no evidence for real I/O. For a file-backed test, read a disposable fixture inside the driver, record, remove that fixture and replay in a fresh process. Confirm no new external writes. Change the requested path and expect drift. Avoid saving sensitive payloads in tapes.
+
+For file notifications, start `fs.watch`, `fs.promises.watch` or `fs.watchFile` inside the driver. Have another process update a disposable file during capture. Close the watcher, finish the iterator or call `fs.unwatchFile`. Stop the writer and remove the directory before offline playback. Compare the events the driver received, since an OS can coalesce several writes. Change the watched path and confirm that playback reports drift.
+
+For a filtered copy, put one accepted file and one rejected file in a disposable source directory. Use `await using stage = await fs.promises.mkdtempDisposable(prefix)` and `await fs.promises.cp(source, stage.path, { recursive: true, filter })` inside the driver. Read the result before the scope exits. Remove the source after capture and replay in another process. Swap the two filter decisions while keeping the file count constant. Expect exit 2 and the first changed I/O index. Playback checks the decisions without copying files or removing a live directory.
+
+For binary files, open the descriptor or `FileHandle` inside the driver. Read into a sliced typed array or `DataView` with known bytes on both sides. Compare those bytes, the read count and the remaining data from `fs.promises.readFile(handle)` with a native run. Delete the scratch file and replay. Change one written byte and check for drift. Close the handle in `finally`.
+
+For file uploads, read an index with `FileHandle.readLines()` and pass each payload’s `readableWebStream({ autoClose: true })` to `fetch` with `duplex: "half"`. Confirm the server received the expected bytes during capture. Stop the server, delete the test index and payloads, then replay. Change the index reader’s `highWaterMark` to check that playback detects a different read. Keep files open until their uploads finish. Close handles explicitly if you stop reading lines early.
+
+## Diagnose the first divergence
+
+Node exit 1 indicates an observation mismatch. Inspect `law`, `step`, `path`, `expected` and `actual`. Step zero is reset. An omitted value means the key was missing. A JSON Pointer uses `~1` for a slash and `~0` for a tilde. Exit 2 requires inspecting stderr for malformed input, driver failure, unsupported operations or tape drift. At the drift index, compare the original driver revision with the current one. When the tape contains only an argument hash, recover the inputs from the fixture or a controlled rerun.
+
+For native versus Wasm differences, run identical ITF bytes and compare the first divergent observation. If both implementations match each other, check the model independently. Report a replay command, observed failure and the smallest retained evidence.

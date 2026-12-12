@@ -1,0 +1,10 @@
+{
+  "bindings": [
+    {
+      "law": "itf.valid_projection",
+      "package": "tenkei",
+      "target": "oracle",
+      "test": "rejects_invalid_projections_with_step_context"
+    }
+  ]
+}

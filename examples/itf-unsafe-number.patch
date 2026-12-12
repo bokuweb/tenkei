@@ -1,0 +1,8 @@
+diff --git a/src/itf.rs b/src/itf.rs
+--- a/src/itf.rs
++++ b/src/itf.rs
+@@ -88,3 +88,3 @@
+         Value::Number(ref number) => {
+-            if number.as_i64().is_some_and(is_safe_integer) {
++            if number.as_f64().is_some() {
+                 Ok(value)

@@ -1,0 +1,6 @@
+{
+  "law": "itf.valid_projection",
+  "file": "src/itf.rs",
+  "before": "if number.as_i64().is_some_and(is_safe_integer)",
+  "after": "if number.as_f64().is_some()"
+}

@@ -1,0 +1,46 @@
+---
+name: tenkei-quint
+description: Model state transitions for Tenkei in Quint, generate ITF histories, run bounded Apalache checks and interpret counterexamples. Use when changing the model or exploring new histories.
+---
+
+# Model and check a transition
+
+Give each state a `command` and an `observation`. Initialize both with a reset. An action records its input and the response after the action. Encode refusals as observable transitions when callers can make invalid requests. A guard that disables all invalid commands can hide the behavior being tested.
+
+For a last-unit rule, try the following independent scenario in a new `stock.qnt`.
+
+```quint
+module stock {
+  var command: str
+  var observation: { accepted: bool, remaining: int }
+  action init = all {
+    command' = "start",
+    observation' = { accepted: true, remaining: 1 },
+  }
+  action step = all {
+    command' = "reserve",
+    observation' = if (observation.remaining > 0)
+      { accepted: true, remaining: observation.remaining - 1 }
+    else { accepted: false, remaining: 0 },
+  }
+  val safe = observation.remaining >= 0
+  run reserveTest = init.then(step).then(step)
+    .expect(observation == { accepted: false, remaining: 0 })
+}
+```
+
+Generate a fresh ITF in a scratch directory using Quint 0.33.1.
+
+```sh
+quint test stock.qnt --match='^reserveTest$' --seed=1 --out-itf=stock.itf.json
+```
+
+Check the three observations including reset. Keep keys stable, use JavaScript-safe integers and project unordered sets or maps to deterministically ordered lists. Replay against a driver that only receives commands. When shrinking, regenerate the expected observations for every candidate and retain the same failure class.
+
+For a bounded invariant check, run the native CLI with Quint and the Apalache prerequisites available.
+
+```sh
+tenkei verify stock.qnt --invariant safe --max-steps 3
+```
+
+Record the module, invariant, bounds, seed and tool versions. A verified `safe` only establishes nonnegative stock within the explored bound. It cannot detect a false success that leaves stock at zero. Keep the scenario assertion too. On `violated`, extract the `counterexample` value when present. Preserve the original report and inspect whether the trace has the fields needed for replay before calling the driver. A model violation requires a separate app replay to establish an application failure.

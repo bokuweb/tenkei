@@ -1,0 +1,86 @@
+name: Tenkei
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  RUST_TEST_THREADS: 4
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      CHROME_BIN: google-chrome
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+      - run: cargo install wasm-bindgen-cli --version 0.2.128 --locked
+      - run: npm ci --ignore-scripts
+      - run: ./scripts/install-quint-linux.sh
+      - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: npm test
+        env:
+          TENKEI_VERIFY_CLI: ${{ github.workspace }}/target/debug/tenkei
+      - run: npm run oracle:typecheck
+      - run: npm run oracle:browser:test
+      - run: npm run oracle:check
+      - run: npm run npm:smoke -- --browser
+      - run: npm run crate:smoke
+      - run: cargo test --locked --test quint_verify -- --ignored
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oracle-reports
+          path: |
+            target/oracles/**/summary.md
+            target/oracles/**/results.json
+          if-no-files-found: ignore
+  anneal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo install --locked cargo-anneal@0.2.0-alpha.18
+      - run: cargo anneal setup
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: ./scripts/install-quint-linux.sh
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo install wasm-bindgen-cli --version 0.2.128 --locked
+      - run: ./scripts/build-npm.sh
+      - run: node_modules/.bin/vitest run examples/oracles/recording.test.ts
+      - run: ./scripts/check-anneal.sh
+      - run: npm run oracle:stock
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup component add llvm-tools-preview
+      - run: sudo apt-get update && sudo apt-get install -y strace
+      - run: ./scripts/check-collect.sh --io
+      - run: cargo install cargo-mutants --version 27.1.0 --locked
+      - run: >-
+          cargo test --locked --test gap --test gap_law_baseline --test gap_law_discovery
+          --test gap_rerun --test gap_selection --test gap_timeouts -- --ignored

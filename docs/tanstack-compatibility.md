@@ -1,0 +1,113 @@
+# TanStack Oracles の対応範囲
+
+対応表は TanStack Oracles の公開版 `@tanstack/oracles@0.0.7` と `@tanstack/eslint-plugin-oracles@0.0.1` を基準にします。ソースの確認点は [8b8a3d1](https://github.com/TanStack/oracles/tree/8b8a3d1ee4dcfffcc331069c9d2026e39d054902) です。
+
+Tenkei の Rust API と Wasm は、Quint の ITF と実装の観測値を比較します。[ブラウザーの Todo 例](../examples/browser/) は TypeScript の実装を Wasm で検査します。Rust API、CLI、Node.js の TypeScript API から Quint と Apalache による有界検査を実行し、反例 ITF を取得できます。反例は Rust と Wasm の両方で再生できます。Node.js で TanStack Oracles のパッケージを使う経路では、実行環境に依存する Vitest、ESLint、プロセス単位の変異テストを上流の実装で動かします。
+
+| 機能 | Rust ネイティブ | Node.js 互換経路 |
+| --- | --- | --- |
+| 法則、モデル、ドライバー、チェックポイント | `tenkei::registry` の法則メタデータと `tenkei::campaign` の名前付きチェックポイント、同期と非同期のモデルおよびドライバー、計画と途中観測の決定性検査 | Todo の `oracleProperty` が Quint の期待値を使う。TypeScript からは Wasm のキャンペーンにも接続可能 |
+| 固定、構築、列挙、シード付きの履歴 | `History` と `History::generated`、Quint の `simulate` による固定シードの履歴生成 | 上流の履歴 API。Todo は固定 ITF を列挙された履歴として渡す |
+| 実行設定と再生対象 | `tenkei::config` が接頭辞、法則 ID の登録、廃止変数、シード、倍率、法則・生成器・故障の選択を検証します。ネイティブのプロセス設定は最初に読み取った再生対象を保持します | Tenkei の Wasm はホストから渡した設定を同じ規則で検証します。Vitest の選択と fast-check の再生証拠は上流の API が処理します |
+| 順番に公開される状態 | `campaign::forward_cut` が前回の観測位置以降で最初に一致する状態を探します | TypeScript の `forwardCut` は Wasm を使い、公開状態の後戻りを検出します |
+| 到達と故障校正 | 実装ドライバーの到達報告、変異ドライバー、名前付きチェックポイント。プローブの欠落、強制値、独立した到達予測を比較。観測列を改変して同じ違反を再現する校正と、計測箇所の評価回数の比率上限も検査する | Todo が重複の到達、故障ドライバー、観測列の改変を検査。Wasm のプローブと処理回数検査も利用可能 |
+| 縮小と再現 | 独立モデルで再計算する操作列の削除と引数の縮小、元と縮小後の履歴を持つ JSON。別の失敗を記録し、元の失敗と一致した候補を採用する縮小 API を備える。Todo 例では候補を表す Quint の実行を組み立てて再評価。`tenkei replay` は指定したテストアダプターが履歴と目的のチェックポイントを評価したことを確認 | 上流の縮小と `oracle-replay`。Tenkei の Wasm キャンペーンも候補を Quint で再評価し、Rust ネイティブと再生ファイルを共有する |
+| 時計、順序の摂動、実行の上限 | コールバック版の `Scheduler` と Future を実行する `Runtime`。仮想時刻の上限、ターン数、同時刻の順序、キャンセルを制御する。整数の選択列による I/O ゲートの順序を Rust と Wasm で共有する。Linux の `collect --io` でテストと子プロセスのファイル・ネットワークのシステムコールを集計。Linux ゲストでは [tenkei io](io.md) で通信やディスクを含む実行を記録・再生できる | Tenkei のスコープ内で JavaScript の通常のタイマーと `Date` を進める。Node.js では `captureRuntimeProgress` で登録した経路のタイマーと I/O を追跡し、無進捗の証跡を生成する。上流の時計と `@tanstack/oracles/route` も利用可能 |
+| ソース変異と証拠の管理 | `tenkei gap` が明示した Rust ファイル、関数、および同じクレート内で静的に解決できる関数参照の範囲内の変異を cargo-mutants で実行し、検出、生存、時間切れ、コンパイル不可を区別。明示した法則・チェックポイントをテスト出力から記録。再現経路付きの証拠で判定するモードを備える。`tenkei authored-gap` は著者と意図を記録するカタログ、一意なソース置換、既存ファイルへの unified diff を隔離したコミット済みツリーに適用し、指定した法則の違反を確認。レポート単位と変異単位の再利用、全件・抽出監査、監査不一致時の隔離、Unix ソケットのローカル実行サービスと、生存通知付きの監視。通常の完了レポートから `--gaps-of` で検出漏れを再実行し、一意な変異候補の行移動を追跡。ビルドとテストの時間上限は個別に指定。上流と同じパッチ検出規則、動的なメソッド参照やマクロ展開後の参照の追跡は未移植 | 上流の `oracle-gaps` が Todo の所有ソースを検査 |
+| 変異候補の選択 | `--only` が候補 ID、安定キー、実行ツールの名前で絞り込み、`--sample` と `--sample-seed` がファイル別にサンプルを選びます。`--seed` はテストキャンペーンに渡します。`--diff-base` は Git の差分に重なる候補を選びます。レポートで全候補と実行した候補を確認できます | 上流の `oracle-gaps` は `--only`、`--sample`、`--gaps-of`、`--diff-base` に対応します |
+| 実行時の変異計測と観測による診断 | `runtime-gap` は再現経路単位で観測や処理量を照合します。`cargo-runtime-gap` は Cargo bin/example や登録済み法則をビルドして比較を検査します。法則の自動検出では登録ファイルごとの最大比較回数から実行中の上限を設定します。一つのテストに属する経路の比較回数を通算し、同じ変異を担当する法則間の累積上限も適用します。実行中の上限を超えた場合、未変異実行の一致、時計の記録、変異の作用を検証して検出を判定します | Wasm と TypeScript で同じスイッチ、ダイジェスト、診断器、ライブおよび累積の回数上限を使えます。Node.js のアダプターはタイマーと I/O の状態に基づく無進捗を判定します。実時間、I/O、子プロセスや Worker の起動に依存する実行を比較回数による検出から除外します |
+| 観測値のデータ型 | ITF と通常のキャンペーンで JSON の操作と観測値を比較する | Node.js の `encodeOracleData` で JavaScript 固有の値を Wasm に渡せる。配列・キー順・Map・Set・Error・特殊な数値に対応 |
+| Lint とエージェントスキル | `tenkei lint` で無効・空のテスト、未登録のプロパティテスト、モデルの環境依存、固定シード、プローブの形を構文検査。上流の型解決やモジュール横断の分析に相当する範囲は未移植 | 上流の ESLint プラグイン。上流の同梱スキルは `node_modules/@tanstack/oracles/skills` にある |
+
+## Todo の検査を再現する
+
+依存関係と Wasm のビルド環境を用意し、リポジトリのルートで実行します。
+
+```sh
+node scripts/check-oracles.mjs
+```
+
+[検査スクリプト](../scripts/check-oracles.mjs) は Wasm をビルドし、ESLint、型検査、Vitest を実行します。次に、シード 42、パス 0 で `todo.remove_target` の生成履歴を再生します。最後に `oracle-gaps` を同じシードで 2 回実行します。各回でキャッシュを使わず、変異の識別キーと検出した法則の組み合わせを照合します。
+
+実行ごとに `target/oracles/check-*/` を作り、`first/` と `repeat/` に `summary.md` と `results.json` を保存します。`CARGO_TARGET_DIR` を指定した場合は、その配下の `oracles` に保存します。上流の CLI は検出漏れがあっても処理が完了すると終了コード 0 を返します。Tenkei のスクリプトは暫定結果、非決定的な履歴、除外、検出漏れ、再現できない結果を失敗として扱います。
+
+[Todo の法則](../examples/todo.oracle.test.ts) が対象とするのは `examples/todo.ts` です。
+
+| 法則 | 検査する内容 |
+| --- | --- |
+| `todo.unique_ids` | Quint の履歴を実行し、重複 ID の拒否を含む各応答を Wasm で照合します。 |
+| `todo.reject_invalid` | コマンド全体が JSON オブジェクトでないときは `TodoCommandError.kind` が `shape`、タグや引数が不正なときは `payload` になります。拒否後も既存の Todo を更新できます。 |
+| `todo.remove_target` | 2 つの非同期追加の完了順を入れ替えます。片方の削除で他方が残り、再削除では `missing` を返すことを確認します。 |
+| `todo.duplicate_controls` | CLI と実行時の故障注入機能が、ともにステップ 3 で `/status` の不一致を起こすことを確かめます。 |
+
+不正な入力は形式の検査で打ち切ります。`todo.reject_invalid` では変異によって計測地点の評価回数が増えた場合も検出するため、`work.ratio` を 1 に設定しています。出力末尾の `by work bound alone` は処理量だけで判別した件数です。処理量は実行時間と異なります。検出漏れが 0 件でも、ほかのアプリや未生成の変異については判断できません。
+
+## 上流との比較
+
+[互換性テスト](../examples/oracles/compat.test.ts) は同じ入力を Tenkei と TanStack Oracles に渡し、値の一致判定、前進だけを許す状態照合、再生設定、キューの解放順、仮想時計の挙動を比較します。テストだけを実行するには `npm run oracle:test` を使います。
+
+Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿入順を無視したい場合は、期待値と実測値の両方を `tenkei/data` の `encodeOracleComparison` に渡します。配列の順序、`undefined` とキーの欠落、`-0` と `0` は区別します。挿入順を検証する場合は `encodeOracleData` を使います。どちらも循環参照やアクセサーなど対応外のデータを拒否します。
+
+## コンパイル後の法則と実行記録
+
+[`tenkei collect`](../README.md#collect-rust-runtime-evidence) を使うと、マクロから生成された `oracle_test!` も実行時に登録できる。成功したテスト実行から `laws.json` と `tests.json` を出力し、既存の `gap --manifest ... --law-tests ...` に渡す。登録されなかったテスト、実行されなかった分岐は推測しない。法則 ID は収集する範囲で一意にする。`--exact` で一つのテストに絞ると計測結果をその実行に対応付けられる。
+
+`--coverage` は LLVM の実測結果を `coverage.lcov` に保存する。トレイトオブジェクトの呼び出し先も記録できる。Linux の `--io` は strace の集計を `io.txt` に保存する。どちらも実際に通った経路だけが対象で、静的な所有範囲を広げない。
+
+## Anneal と Quint
+
+[在庫の検証例](../examples/oracles/stock.test.ts) は `tenkei/oracles` から上流の API と `quintChecks` を使う。Quint と Wasm で履歴を照合し、任意の `proof` にネイティブ版 Tenkei と Anneal のリクエストを指定できる。証明エラー時はテスト登録前に失敗する。公式ツールの検査に合格したレシートを返す。この例の証明範囲は売り切れ状態の Rust 関数が 0 を返すことに限る。JavaScript の予約処理は履歴と変異で検証する。
+
+[予約アプリ](../examples/reservation/stock/src/lib.rs) で外部クレートを使う場合は、同じ関数を構成ごとに検査できる。[`check-anneal-features.sh`](../scripts/check-anneal-features.sh) は外部依存を外して予約条件を証明する。[`check-kani-features.sh`](../scripts/check-kani-features.sh) は外部クレートを有効にし、定員と予約数をそれぞれ `u32`、二重予約の有無を `bool` として全組み合わせを検査する。定員に達した状態で予約を受け付ける誤りを外部クレート側に入れた場合も検出する。
+
+## 継続している移植
+
+- Rust の変異検査は Cargo のテスト実行単位でベースラインを判定します。明示した法則と libtest の対応から、法則別にベースラインを検査して失敗した法則の候補を保留できます。`--discover-laws` で Cargo のソースから `tenkei::oracle_test!` による登録を検出できます。検出した法則はソースファイルと法則 ID で識別します。Cargo が対象のハーネスに渡す `cfg` を使い、条件付き登録やモジュールを解決します。同一スコープで一意に解決できる `use` の別名を扱います。任意のマクロ展開は継続課題です。
+- Rust の所有範囲の解決は、同じクレート内で構文から一意に追える経路を扱います。明示した型やフィールドから一意に判別できる inherent メソッドも追跡します。モジュール直下のワイルドカードは、同一クレート内で一意に解決できる場合に追跡します。関数の所有範囲は Cargo 本体ターゲットの `cfg` を使って解決します。cargo-mutants 27.1.0 の候補列挙では `cfg_attr` の `path` だけで到達するファイルが対象から外れます。動的ディスパッチ、一般の型推論、マクロ展開後の参照は引き続き照合しています。
+- TypeScript はスコープ内のグローバルタイマーと `fetch` を制御できます。明示的に連携した子プロセスと Worker から、途中経過と完了時の比較回数や変異の作用を親の経路に取り込みます。計測済みの子は、ラッパーで比較回数の自動公開と独立した打ち切りを有効にできます。入れ子の起動では各親が直近の子の打ち切りを検証し、ルートへ伝えます。Node.js では、ファイルとトークンの位置を指定して子の ESM に比較、論理演算子（`&&`、`||`、`??`）、前置 `!`、真偽値リテラルの変異を挿入できます。親が指定した Node.js 起動引数を使えば、子のエントリーポイントより先に計測を設定し、静的 import も対象にできます。Node.js のファイルとストリームの読み込み、ESM、ファイル属性、ディレクトリ一覧、環境変数をランナーが記録し、記録した入力に変更があるか CLI で確認できます。`runtime-gap --node-cache` を指定すると、入力と実行計画が一致するベースラインと変異実行を個別に再利用します。`--audit-reuse` または `--audit-sample` で再実行と証跡の照合ができ、食い違った実行のキャッシュを隔離します。起動引数も環境も指定できない子への変異設定の伝播、その他の変異演算子とモジュール形式、渡されたファイルディスクリプター経由のアクセスなどの追跡は移植を続けています。
+
+互換経路の公開 API と CLI オプションは、[上流の API リファレンス](https://tanstack.com/oracles/latest/docs/reference/writing-an-oracle) と [Gap check and replay](https://tanstack.com/oracles/latest/docs/reference/gap-check-and-replay) を参照してください。検証範囲は上記の Todo の法則と互換性テストの入力に限られます。
+
+[マクロで生成する予約判定](../examples/anneal/diagnostics.rs) は `node scripts/check-anneal-diagnostics.mjs` で検証する。エラー表示などの実装が証明対象から到達不能だと Anneal が確認できる場合に限り、`--exclude-trait` で `core::fmt::Debug`、`core::fmt::Display`、`core::error::Error` を個別に除外できる。TypeScript では `excludeTrait` に名前または配列を渡す。関数選択や `wholeCrate: true` との併用はできない。結果が `crate_verified` でも除外した実装は未証明なので、`scope.excluded_traits` と `excluded_items` を確認する。
+
+外部依存を有効にしたまま[手続きマクロが生成した関数](../examples/reservation/generated/src/lib.rs)を検証するには、[README の手順](../README.md#prove-a-function-generated-by-a-procedural-macro)で `tenkei prove-expanded` を使う。TypeScript では `quintChecks` の `expandedProof` に設定し、`expansion.receipt` で証明範囲を確認する。信頼できるパッケージで実行する。オフラインでもビルドスクリプトや手続きマクロは動作する。
+
+[別クレートを呼ぶ予約判定](../examples/reservation/checkout/src/lib.rs)には [`--inline-scalar`](../README.md#check-a-rule-that-calls-another-crate) を指定できる。TypeScript は `inlineScalar: true` を渡す。真偽値と 64 ビットまでの固定幅整数を使った判定を MIR から取り出す。生成した関数を再コンパイルし、両方の MIR から同じ式が得られることを確認する。
+
+最適化後も呼び出しが残る場合は Cargo に依存先の MIR を出力させ、呼び出し元の MIR が変わっていないことを確認する。別クレートの `#[inline(never)]` 関数もたどれる。`--function dispatch` の例では、予約済みかどうかで関数ポインターの参照先が変わる。各分岐で選ばれた関数の MIR は `callees` に残る。呼び出しの深さは 24 段、基本ブロックの訪問回数は合計 128 回まで。
+
+`--function cart_route --inline-scalar` は、値を受け取る固有メソッド `Cart::decide` から `fn(&Cart) -> bool` の呼び出しをたどる。重複なら `Cart::reject`、新規なら `<Cart as Book>::pending` を選ぶ。コンパイラがインライン化しなくても、展開後の実装と受け手の型、メソッド名を照合し、特定できた各関数を `callees` に記録する。同じクレート内の非ジェネリックな構造体と実装が対象で、MIR の候補が複数ある場合は証明前に停止する。
+
+`--function policy` の例では、`&dyn Policy` の具体型を分岐ごとに特定し、マクロ展開後の実装と照合する。検証対象のクレート内に構造体と実装があり、メソッドを一意に特定できる場合に対応する。共有参照 `&self` から真偽値や整数の名前付きフィールドを読み出せる。ローカル変数の構造体を `&mut dyn Book` として借りた場合、`&mut self` による入れ子のフィールドへの書き込みも分岐ごとに追跡する。
+
+`optional` と `checked` では、呼び出し元で分岐ごとに組み立てた `Option<bool>` と `Result<bool, u8>` をトレイトのメソッドに渡す。Tenkei は実際のバリアントに対応する `match` の分岐をたどり、中の値を取り出す。中身は対応するスカラー型に限る。検証対象の公開関数の戻り値は真偽値とする。
+
+`cart_owned`、`cart_shared`、`cart_update` は `Cart`、`&Cart`、`&mut Cart` を直接受け取る。公開モジュールまたはクレート直下で定義した型引数のない公開構造体の名前付き公開フィールドを宣言順にたどり、入れ子の `cart.stock.ready` と `cart.duplicate` を証明の引数にする。Kani は同じ値から元の引数を作り、戻り値を比較する。
+
+`--function cart_update --inline-scalar --changed 0.stock.ready` を指定すると、最初の可変参照引数の在庫フラグが呼び出し前後で変化したかを検証する。先頭の番号は展開前の引数を 0 から数える。TypeScript では `inlineScalar: true` と `changed: "0.stock.ready"` を指定する。付属の仕様では、在庫があり重複予約でない場合に限りフラグが変化する。`0.duplicate` も同様に検証できる。戻り値と各フィールドは別々に検証する。`--changed` は整数の変化量や増減の方向を区別しない。
+
+[倉庫の例](../examples/reservation/checkout/src/warehouse.rs) では、型の宣言と実装が異なるモジュールにある。`--function warehouse::prelude::reserve --inline-scalar --changed 0.allocation.available` を使うと、在庫があり新規注文のときだけ在庫フラグが変化することを検証する。Kani は公開名の `reserve` を呼び出す。レポートの `definition` は MIR の宣言元 `warehouse::orders::claim` を示し、Anneal は再構成した `reserve` を証明する。
+
+`equivalence.harness` の型が `original::warehouse::orders::Cart` と `original::warehouse::prelude::Allocation` であることを確認する。後者は非公開モジュールで宣言した `warehouse::inventory::Stock` の公開名である。Kani が外部から構造体を作れるように、各フィールドを公開し、型には公開パスを用意する。`crate`、`self`、`super` のほか、同じクレート内の名前変更、ワイルドカード、再エクスポートの連鎖をたどる。スカラー、構造体、メソッドの実装対象には型エイリアスを使える。型引数を具体化できる場合は、型エイリアスと完全修飾した関連型をたどれる。倉庫の例では `Allocation` → `OnHand<Warehouse>` → `<Warehouse as Supply>::Item` の順に解決し、`rules` 内の実装から `Stock` を得る。同じクレート内で実装が一意に決まる必要がある。ジェネリックな実装や関連型、ライフタイム引数、定数引数には未対応。複数のワイルドカードから同名の異なる型が見つかる場合は、使う型を明示的にインポートする。
+
+`--function transfer --inline-scalar` は移動元と移動先の在庫を別々の可変参照で受け取る。`--changed 0.ready` と `--changed 1.ready` で、移動元に在庫があり移動先が空のときだけ両方のフラグが変わることを個別に確かめる。`&mut dyn Relocate` の実装が引数の順序を入れ替えてヘルパーに渡しても、更新を元の引数まで追跡する。`callees` で実装と2つのヘルパーを確認できる。呼び出し先を特定でき、各可変参照が別の構造体を指す場合が対象。
+
+`--function ship --inline-scalar --delta 0.units=-1 --nonzero` では、成功時に在庫が 1 個減り、拒否時に在庫が変わらないことを Kani で検証する。更新前後の値をそれぞれ `i128` に拡張してから差を求めるため、0 個から 255 個への折り返しも検出できる。`--nonzero` を指定すると、Kani は元の `u8` 全域で戻り値を照合し、Anneal は `units != 0` と重複フラグを受け取る判定式を証明する。増減量の検証は Kani が担当する。数量の大小によって判定が変わる場合は `--nonzero` を外し、整数を受け取る Lean の仕様と証明を用意する。
+
+`stock_option` は値と `None` を選ぶ真偽値、`stock_result` は共通の値と `Err` を選ぶ真偽値を受け取る形に展開する。`stock_code` のように成功値とエラー値の型が異なるときはエラー値を3番目に渡す。対応は `equivalence.harness` で確認できる。各 `Option` または `Result` 引数につき経路数は2倍になり、全経路で128ブロックの上限を共有する。
+
+補助関数はスカラー値、名前付き構造体、スカラーを持つ `Option` と `Result` を返せる。`via_option` と `via_result` は `?` による早期リターンを扱い、在庫がないときは呼び出し元の `unwrap_or(false)` で予約を拒否する。コンパイラが挿入する `assume` の条件がその経路で真だと確認できなければ、証明を停止する。`via_record` は在庫を値渡しし、`via_count` は補助関数が返した予約数がゼロかを判定する。
+
+`twice` は予約後の再予約を拒否できるか、`after` は共有参照から更新後の状態を読めるかを検証する。ローカル変数の更新を確かめるには `observe` のように予約済みフラグと在庫の値を戻り値の条件に含める。任意の参照の別名関係やヒープ上の構造は対象外。
+
+`--function all_rules` はループ、`--function recursive` は再帰で在庫と重複を検査する。固定された整数カウンターの加減算を追跡し、到達する分岐をすべて展開できる場合に検証する。カウンターのオーバーフロー、呼び出しの深さや基本ブロックの訪問回数の上限超過があれば、途中の結果で証明書を発行せずに終了する。任意の反復回数について停止性を証明する機能はない。
+
+[予約の実装例](../examples/reservation/checkout/src/lib.rs)で `--function order` を指定すると、引数とは逆の順序で宣言したフィールドから在庫と予約済みフラグを読み出す。`--function gate` は定数のゲートと入力から構築したゲートを切り替える。`inventory` の整数フィールドは Kani で等価性を検査する。同梱の Lean 仕様は真偽値 2 個を引数に取るため、整数版の証明には別の仕様と証明が必要になる。
+
+このモードでは公開関数を指定し、Kani 0.68.0 もインストールする。元のパッケージを一時プロジェクトから参照し、同じ入力に対する戻り値または指定フィールドの変化の有無を Kani で照合する。生成したコードは `equivalence.harness` で確認できる。不一致があれば Anneal の実行前に終了する。CI では在庫の比較を変更すると不一致になることを確認する。
+
+Lean が証明する対象は再構成した関数に限る。Kani の検査はホスト環境や `cfg(kani)`、一時プロジェクトでの依存解決に影響される。MIR 変換自体の正しさや副作用まで証明するものではない。
+
+Tenkei は Cargo のリリースビルドと展開後の関数を単独でコンパイルし、関数名のモジュール部分を除いてコンパイラーが出力した MIR のテキストを照合する。変数の参照先が変わった場合などに差を検出できる。この照合はコンパイラーの等価性証明ではない。Anneal の証明対象は切り出した関数に限られる。外部呼び出しを含む経路は別途 Kani などで検査する。
+
+[予約判定](../examples/anneal) は Anneal で crate 全体を検証する。[在庫管理](../examples/kani/inventory.rs) は Kani で注文履歴と各遷移を検査する。両者は別の検証で、Kani の成功は Anneal の証明範囲を広げない。記録済みの履歴は [quintChecks](../examples/oracles/recording.test.ts) に渡せる。

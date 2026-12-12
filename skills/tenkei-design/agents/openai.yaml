@@ -1,0 +1,4 @@
+interface:
+  display_name: "Design a Tenkei oracle"
+  short_description: "Build drivers and checks from independent laws"
+  default_prompt: "Use $tenkei-design to turn this requirement into an independent oracle and exercise a real failure."

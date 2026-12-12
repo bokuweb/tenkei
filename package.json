@@ -1,7 +1,94 @@
 {
   "name": "tenkei",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Replay Quint traces against JavaScript and TypeScript applications with WebAssembly.",
   "type": "module",
-  "engines": { "node": ">=24" },
-  "scripts": { "test": "./scripts/check.sh" }
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bokuweb/tenkei.git"
+  },
+  "files": [
+    "npm/dist",
+    "npm/cli.js",
+    "npm/template",
+    "skills",
+    "docs/*.md",
+    "docs/logo.png",
+    "GUIDE.ja.md"
+  ],
+  "bin": {
+    "tenkei": "npm/cli.js"
+  },
+  "types": "./npm/dist/npm/node.d.ts",
+  "exports": {
+    ".": {
+      "node": "./npm/dist/npm/node.js",
+      "default": "./npm/dist/npm/browser.js"
+    },
+    "./browser": "./npm/dist/npm/browser.js",
+    "./campaign": "./npm/dist/ts/campaign.js",
+    "./quint": "./npm/dist/ts/quint.js",
+    "./data": "./npm/dist/ts/data.js",
+    "./tenkei_bg.wasm": "./npm/dist/target/tenkei-wasm/tenkei_bg.wasm",
+    "./clock": "./npm/dist/ts/clock.js",
+    "./oracles": "./npm/dist/npm/oracles.js",
+    "./oracles/route": "./npm/dist/npm/route.js",
+    "./kani": "./npm/dist/npm/kani.js",
+    "./io": "./npm/dist/ts/io.js",
+    "./io/node": "./npm/dist/ts/node-io.js",
+    "./anneal": "./npm/dist/npm/anneal.js"
+  },
+  "scripts": {
+    "test": "./scripts/check.sh",
+    "oracle:test": "./scripts/build-wasm.sh && vitest run --config vitest.oracle.config.ts",
+    "oracle:browser": "./scripts/build-wasm.sh target/tenkei-wasm && vite --config examples/browser/vite.config.mjs --host 127.0.0.1",
+    "oracle:browser:test": "./scripts/build-wasm.sh target/tenkei-wasm && node scripts/browser-smoke.mjs",
+    "oracle:replay": "./scripts/build-wasm.sh && oracle-replay examples/todo.oracle.test.ts --config vitest.oracle.config.ts",
+    "oracle:lint": "eslint examples/todo.ts examples/todo.oracle.test.ts examples/oracles/compat.test.ts",
+    "oracle:gaps": "./scripts/build-wasm.sh && oracle-gaps --package . --config vitest.oracle.config.ts --source examples/todo.ts --contexts 1 --no-store --out target/oracle-gaps --seed 42",
+    "oracle:typecheck": "./scripts/build-wasm.sh target/tenkei-wasm && tsc --noEmit --target ES2022 --lib ES2022,DOM --module NodeNext --allowImportingTsExtensions --strict --skipLibCheck --types node examples/todo.oracle.test.ts examples/todo-observations.ts examples/todo-runtime.ts examples/todo-replay-child.ts examples/todo-call-budget.ts examples/todo-aggregate-work.ts examples/todo-progress.ts examples/replay.ts examples/campaign.ts examples/browser/main.ts examples/quint-campaign.ts ts/campaign.test.ts ts/quint.test.ts ts/queue.test.ts ts/clock.test.ts ts/data.test.ts ts/fetch.test.ts ts/io.test.ts ts/io-websocket.test.ts ts/node-io.test.ts ts/node-channel.test.ts ts/mutation.test.ts ts/node-progress.test.ts ts/node-clock.test.ts ts/observation.test.ts ts/probe.test.ts ts/config.test.ts ts/esm-comparison-transform.test.ts ts/esm-instrumentation.test.ts ts/esm-descendant-plan.test.ts ts/node-input-preload.ts ts/node-input-preload.test.ts ts/node-runtime-cache.test.ts examples/oracles/compat.test.ts examples/apps/*.ts",
+    "prepack": "./scripts/build-npm.sh",
+    "npm:smoke": "./scripts/check-npm.sh",
+    "oracle:check": "node scripts/check-oracles.mjs",
+    "test:playbook": "./scripts/check-playbook.sh",
+    "test:apps": "./scripts/build-wasm.sh && node examples/apps/check.ts",
+    "crate:smoke": "./scripts/check-crate.sh",
+    "oracle:stock": "tsc --strict --allowJs --noEmit --skipLibCheck --target ES2022 --module NodeNext examples/oracles/recording.test.ts examples/oracles/stock.test.ts && oracle-gaps --package . --config examples/oracles/vitest.stock.mjs --source npm/template/driver.js --contexts 1 --no-store --out target/stock-gaps --seed 42"
+  },
+  "devDependencies": {
+    "@informalsystems/quint": "0.33.1",
+    "@sinonjs/fake-timers": "15.0.0",
+    "@tanstack/eslint-plugin-oracles": "0.0.1",
+    "@tanstack/oracles": "0.0.7",
+    "@types/node": "24.19.5",
+    "@types/sinonjs__fake-timers": "15.0.1",
+    "@types/ws": "8.18.2",
+    "@typescript-eslint/parser": "8.72.1",
+    "eslint": "9.39.2",
+    "fast-check": "4.10.2",
+    "typescript": "5.9.3",
+    "vite": "8.4.2",
+    "vitest": "4.1.12",
+    "ws": "8.23.2"
+  },
+  "peerDependencies": {
+    "@sinonjs/fake-timers": "^15.0.0",
+    "@tanstack/oracles": "0.0.7"
+  },
+  "peerDependenciesMeta": {
+    "@sinonjs/fake-timers": {
+      "optional": true
+    },
+    "@tanstack/oracles": {
+      "optional": true
+    }
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  }
 }

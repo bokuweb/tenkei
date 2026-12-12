@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+mkdir -p /lib64 /tmp /usr/bin
+ln -s /inputs/lib/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2
+ln -s /inputs/node /usr/bin/node
+export LD_LIBRARY_PATH=/inputs/lib
+export NODE_DISABLE_COLORS=1
+export HOME=/tmp
+cd /inputs/app
+set --
+while [ -f "/inputs/args/$#" ]; do
+    arg=$(cat "/inputs/args/$#" && printf .)
+    set -- "$@" "${arg%.}"
+done
+exec /usr/bin/node -- "$@"

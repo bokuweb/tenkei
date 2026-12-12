@@ -1,0 +1,50 @@
+{
+  "#meta": {
+    "format": "ITF",
+    "format-description": "https://apalache-mc.org/docs/adr/015adr-trace.html",
+    "source": "stock.qnt",
+    "status": "ok"
+  },
+  "vars": [
+    "command",
+    "observation"
+  ],
+  "states": [
+    {
+      "#meta": {
+        "index": 0
+      },
+      "command": "start",
+      "observation": {
+        "accepted": true,
+        "remaining": {
+          "#bigint": "1"
+        }
+      }
+    },
+    {
+      "#meta": {
+        "index": 1
+      },
+      "command": "reserve",
+      "observation": {
+        "accepted": true,
+        "remaining": {
+          "#bigint": "0"
+        }
+      }
+    },
+    {
+      "#meta": {
+        "index": 2
+      },
+      "command": "reserve",
+      "observation": {
+        "accepted": false,
+        "remaining": {
+          "#bigint": "0"
+        }
+      }
+    }
+  ]
+}

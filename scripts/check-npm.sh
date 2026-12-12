@@ -1,0 +1,260 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+
+root=$PWD
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/tenkei-npm.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+export PATH="$root/node_modules/.bin:$PATH"
+npm pack --silent --pack-destination "$scratch"
+cd "$scratch"
+archive=$(realpath tenkei-*.tgz)
+export npm_config_cache="$scratch/cache" npm_config_offline=true
+mkdir launcher
+cd launcher
+printf '%s\n' '{"private":true}' > package.json
+npm install --ignore-scripts --no-audit --no-fund "$archive"
+node "$root/scripts/check-skills.mjs"
+node_modules/.bin/tenkei init "../new app"
+cd "../new app"
+npm install --ignore-scripts --no-audit --no-fund "$archive"
+npm run replay
+npm test
+cat > client.mts <<'TS'
+import { loadTenkei, replay, createCampaign, type Driver } from "tenkei";
+import { loadTenkei as loadBrowser } from "tenkei/browser";
+import { generateQuintTraces } from "tenkei/quint";
+import { type History } from "tenkei/campaign";
+import { recordNodeIO, replayNodeIO } from "tenkei/io/node";
+
+const { tape } = await recordNodeIO(() => "recorded");
+await replayNodeIO(tape, () => "replayed");
+
+const bindings = await loadTenkei();
+const drive: Driver = async command => command;
+const history: History = { id: "sample", commands: [] };
+createCampaign(bindings, () => [], () => () => ({ value: null, reached: [] }));
+await replay(bindings, "sample", "{}", drive);
+await loadBrowser(new URL("test.wasm", import.meta.url));
+await generateQuintTraces({ spec: "stock.qnt", test: "reserveTest" });
+TS
+"$root/node_modules/.bin/tsc" --strict --noEmit --target ES2022 --module NodeNext client.mts
+node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { execFile, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { promisify } from "node:util";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
+import { generateQuintTraces } from "tenkei/quint";
+import { loadTenkei, traceVerdict } from "tenkei";
+const bindings = await loadTenkei();
+assert.deepEqual(traceVerdict(bindings, "stock", [1], [{checkpoint:"0",value:1}]), {kind:"pass"});
+assert.equal(traceVerdict(bindings, "stock", [1], [{checkpoint:"0",value:undefined}]).kind, "violation");
+
+const [generated] = await generateQuintTraces({spec: "stock.qnt", test: "reserveTest"});
+assert.deepEqual(JSON.parse(generated).states, JSON.parse(readFileSync("stock.itf.json")).states);
+
+const cli = (...args) => spawnSync("node_modules/.bin/tenkei", args, {encoding:"utf8"});
+const driver = readFileSync("driver.js", "utf8");
+writeFileSync("driver.js", driver.replace("remaining > 0", "remaining >= 0"));
+assert.equal(cli("init", ".").status, 2);
+assert.equal(cli("init", "--help").status, 2);
+writeFileSync("external.js", `
+import { readFile } from "node:fs/promises";
+export default async (command, io) => {
+  const source = await io.call("load", {file:"data.txt"}, () => readFile("data.txt", "utf8"));
+  return JSON.parse(source)[command === "start" ? 0 : ++index];
+};
+let index = 0;`);
+writeFileSync("data.txt", JSON.stringify([{remaining:1,accepted:true},{remaining:0,accepted:true},{remaining:0,accepted:false}]));
+const capture = () => cli("capture", "stock.no_oversell", "stock.itf.json", "external.js", "recording.json");
+assert.equal(cli("capture", "stock.no_oversell", "stock.itf.json", "missing.js", "recording.json").status, 2);
+assert.equal(capture().status, 0);
+assert.equal(capture().status, 2);
+writeFileSync("data.txt","offline");
+assert.equal(cli("offline", "recording.json", "external.js").status, 0);
+writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
+assert.equal(cli("offline", "recording.json", "external.js").status, 2);
+mkdirSync("inventory");
+mkdirSync("inventory/archived");
+writeFileSync("inventory/archived/old.txt", "sold");
+writeFileSync("inventory/unit.txt", "available");
+writeFileSync("directory.js", `
+import { glob, opendir } from "node:fs/promises";
+import { watch } from "node:fs";
+import { once } from "node:events";
+let remaining;
+export default async command => {
+  if (command === "start") {
+    const watcher = watch("inventory", { encoding: "utf8" });
+    try {
+      await once(watcher, "change", { signal: AbortSignal.timeout(5000) });
+    } finally {
+      watcher.close();
+    }
+    const available = new Set();
+    for await (const name of glob("**/*.txt", { cwd: "inventory", exclude: name => name === "archived" })) available.add(name);
+    remaining = 0;
+    for await (const entry of await opendir("inventory")) {
+      if (entry.isFile() && available.has(entry.name)) remaining++;
+    }
+    return { remaining, accepted: true };
+  }
+  const accepted = remaining > 0;
+  if (accepted) remaining--;
+  return { remaining, accepted };
+};`);
+const updates = setInterval(() => writeFileSync("inventory/pulse", String(Date.now())), 40);
+try {
+  await promisify(execFile)("node_modules/.bin/tenkei", [
+    "capture-node", "stock.no_oversell", "stock.itf.json", "directory.js", "scan.json",
+  ], { timeout: 15000 });
+} finally {
+  clearInterval(updates);
+}
+rmSync("inventory", { recursive: true });
+const replayScan = cli("offline", "scan.json", "directory.js");
+assert.equal(replayScan.status, 0, replayScan.stderr);
+const directory = readFileSync("directory.js", "utf8");
+writeFileSync("directory.js", directory.replace('watch("inventory"', 'watch("other"'));
+const changedWatcher = cli("offline", "scan.json", "directory.js");
+assert.equal(changedWatcher.status, 2);
+assert.match(changedWatcher.stderr, /I\/O input changed/);
+assert.throws(() => readFileSync("inventory/unit.txt"), { code: "ENOENT" });
+console.log("Replayed a file notification offline and detected a different watch path.");
+writeFileSync("directory.js", directory.replace("archived", "active"));
+const changedFilter = cli("offline", "scan.json", "directory.js");
+assert.equal(changedFilter.status, 2);
+assert.match(changedFilter.stderr, /I\/O input changed/);
+writeFileSync("directory.js", directory.replace("*.txt", "*.csv"));
+const drift = cli("offline", "scan.json", "directory.js");
+assert.equal(drift.status, 2);
+assert.match(drift.stderr, /I\/O input changed/);
+console.log("Replayed a deleted inventory directory and detected changes to both the glob and its predicate.");
+mkdirSync("incoming");
+writeFileSync("incoming/unit", "available");
+writeFileSync("incoming/old", "sold");
+writeFileSync("copy.js", `
+import { cp, mkdtempDisposable, readFile, readdir, stat } from "node:fs/promises";
+let remaining;
+export default async command => {
+  if (command === "start") {
+    await using stage = await mkdtempDisposable("stage-");
+    await cp("incoming", stage.path, {
+      recursive: true,
+      async filter(source) {
+        if ((await stat(source)).isDirectory()) return true;
+        return await readFile(source, "utf8") === "available";
+      },
+    });
+    remaining = (await readdir(stage.path)).length;
+    return { remaining, accepted: true };
+  }
+  const accepted = remaining > 0;
+  if (accepted) remaining--;
+  return { remaining, accepted };
+};`);
+const captureCopy = cli("capture-node", "stock.no_oversell", "stock.itf.json", "copy.js", "copy.json");
+assert.equal(captureCopy.status, 0, captureCopy.stderr);
+rmSync("incoming", { recursive: true });
+const replayCopy = cli("offline", "copy.json", "copy.js");
+assert.equal(replayCopy.status, 0, replayCopy.stderr);
+writeFileSync("copy.js", readFileSync("copy.js", "utf8").replace('"available"', '"sold"'));
+const changedCopy = cli("offline", "copy.json", "copy.js");
+assert.equal(changedCopy.status, 2);
+assert.match(changedCopy.stderr, /I\/O input changed/);
+console.log("Replayed a filtered copy into a disposable directory and detected a changed selection.");
+const commands = JSON.parse(generated).states.map(state => state.command);
+mkdirSync("uploads");
+const names = commands.map((command, index) => {
+  const name = "uploads/" + index;
+  writeFileSync(name, command);
+  return name;
+});
+writeFileSync("uploads/list", names.join("\r\n"));
+writeFileSync("automatic.cjs", `
+const { readFileSync } = require("node:fs");
+const { appendFile, open } = require("node:fs/promises");
+const run = require("node:util").promisify(require("node:child_process").execFile);
+const { Worker } = require("node:worker_threads");
+const { once } = require("node:events");
+const base = readFileSync("origin", "utf8");
+let cursor = 0;
+const uploads = [];
+module.exports = async command => {
+  if (!cursor) {
+    const list = await open("uploads/list");
+    for await (const path of list.readLines({ highWaterMark: 2 })) uploads.push(path);
+  }
+  const file = await open(uploads[cursor]);
+  const body = file.readableWebStream({ autoClose: true });
+  const response = await fetch(base + "/" + cursor++, { method: "POST", body, duplex: "half" });
+  await appendFile("audit.txt", command);
+  const { stdout } = await run(process.execPath, ["worker.cjs", await response.text()]);
+  const worker = new Worker("./thread.cjs", { workerData: stdout });
+  const [reply] = await once(worker, "message");
+  await once(worker, "exit");
+  return JSON.parse(reply);
+};`);
+writeFileSync("thread.cjs", `
+const { parentPort, workerData } = require("node:worker_threads");
+require("node:fs").appendFileSync("audit.txt", "thread");
+parentPort.postMessage(workerData);`);
+writeFileSync("worker.cjs", `
+require("node:fs").appendFileSync("audit.txt", "child");
+process.stdout.write(process.argv[2]);`);
+const requests = [];
+const server = createServer(async (request, response) => {
+  let command = "";
+  for await (const data of request) command += data;
+  requests.push(command);
+  const index = Number(request.url.slice(1));
+  response.end(JSON.stringify({ remaining: index === 0 ? 1 : 0, accepted: index < 2 }));
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+try {
+  writeFileSync("origin", "http://127.0.0.1:" + server.address().port);
+  await promisify(execFile)("node_modules/.bin/tenkei", [
+    "capture-node", "stock.no_oversell", "stock.itf.json", "automatic.cjs", "automatic.json",
+  ], { timeout: 30000 });
+} finally {
+  server.close();
+  server.closeAllConnections();
+  await once(server, "close");
+}
+assert.deepEqual(requests, commands);
+rmSync("uploads", { recursive: true });
+const audit = readFileSync("audit.txt", "utf8");
+assert.equal(audit, requests.map(command => command + "childthread").join(""));
+unlinkSync("origin");
+unlinkSync("worker.cjs");
+unlinkSync("thread.cjs");
+const offline = () => cli("offline", "automatic.json", "automatic.cjs");
+const restored = offline();
+assert.equal(restored.status, 0, restored.stderr);
+assert.equal(readFileSync("audit.txt", "utf8"), audit);
+const program = readFileSync("automatic.cjs", "utf8");
+writeFileSync("automatic.cjs", program.replace("highWaterMark: 2", "highWaterMark: 5"));
+const changedRead = offline();
+assert.equal(changedRead.status, 2);
+assert.match(changedRead.stderr, /I\/O input changed/);
+console.log("Replayed file uploads offline after deleting the line index and payloads and stopping the server.");
+writeFileSync("automatic.cjs", program.replace("JSON.parse(reply)", "{ ...JSON.parse(reply), accepted: true }"));
+assert.equal(offline().status, 1);
+writeFileSync("automatic.cjs", program.replace('appendFile("audit.txt", command)', 'appendFile("audit.txt", "changed")'));
+assert.equal(offline().status, 2);
+assert.equal(readFileSync("audit.txt", "utf8"), audit);
+const result = cli("replay", "stock.no_oversell", "stock.itf.json", "driver.js");
+assert.equal(result.status, 1, result.stderr);
+assert.deepEqual(JSON.parse(result.stderr), {
+  law:"stock.no_oversell", step:2, path:"/accepted", expected:false, actual:true
+});
+assert.equal(cli("check", "stock.no_oversell", "stock.qnt", "missingTest", "driver.js").status, 2);
+writeFileSync("driver.js", driver);
+JS
+echo 'Installed and tested the npm tarball, stock project, driver fault and TypeScript declarations.'
+if [ "${1:-}" = "--browser" ]; then
+  node "$root/scripts/browser-npm.mjs" "$PWD"
+fi
