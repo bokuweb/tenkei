@@ -281,8 +281,10 @@ mod tests {
                 .arg(&manifest),
         )?;
         let features = Features::default();
-        for function in ["accept", "reserve_online", "dispatch"] {
-            let path = dir.join(function);
+        let proofs = dir.join("proofs");
+        fs::create_dir(&proofs)?;
+        for function in ["accept", "reserve_online", "dispatch", "policy"] {
+            let path = proofs.join(function);
             fs::create_dir(&path)?;
             let report = prepare(&path, &manifest, &features, function, true)?;
             let calls: Vec<_> = report["callees"]
@@ -292,6 +294,10 @@ mod tests {
                 .map(String::as_str)
                 .collect();
             let expected: &[&str] = match function {
+                "policy" => &[
+                    "checkout::<Available as Policy>::accept",
+                    "checkout::<Reject as Policy>::accept",
+                ],
                 "dispatch" => &["checkout::check_stock", "checkout::deny"],
                 "reserve_online" => &["adapter::available", "generated::reserve_online"],
                 _ => &[],
@@ -306,7 +312,7 @@ mod tests {
             fs::read_to_string(&adapter)?.replace("total > reserved", "total >= reserved"),
         )?;
         let changed = equivalence::check(
-            &dir.join("reserve_online"),
+            &proofs.join("reserve_online"),
             &manifest,
             &features,
             "reserve_online",

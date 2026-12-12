@@ -11,6 +11,7 @@ use std::{
 pub(super) struct Libraries {
     pub root: String,
     paths: BTreeMap<String, Vec<PathBuf>>,
+    expanded: PathBuf,
 }
 
 impl Libraries {
@@ -31,7 +32,10 @@ impl Libraries {
                 .args(["--", "-Ztrim-diagnostic-paths=no", "--emit=mir"])
                 .stdout(fs::File::create(&messages)?),
         )?;
-        let mut libraries = Self::default();
+        let mut libraries = Self {
+            expanded: root.join("expanded.rs"),
+            ..Self::default()
+        };
         for line in fs::read_to_string(messages)?.lines() {
             let artifact: Value = serde_json::from_str(line)?;
             if artifact["reason"] != "compiler-artifact" {
@@ -79,6 +83,67 @@ impl Libraries {
             return None;
         };
         fs::read_to_string(path).ok()
+    }
+
+    pub fn method(
+        &self,
+        current: &str,
+        promoted: &str,
+        interface: &str,
+        method: &str,
+    ) -> Option<(String, String, String)> {
+        if current != self.root {
+            return None;
+        }
+        let mir = self.read(current)?;
+        let prefix = format!("const {promoted}: &");
+        let mut receivers = mir
+            .lines()
+            .filter_map(|line| line.strip_prefix(&prefix)?.strip_suffix(" = {"));
+        let ty = receivers.next()?;
+        if receivers.next().is_some() {
+            return None;
+        }
+        let source = syn::parse_file(&fs::read_to_string(&self.expanded).ok()?).ok()?;
+        let unit = source.items.iter().any(|item| {
+            matches!(item, syn::Item::Struct(s) if s.ident == ty && matches!(s.fields, syn::Fields::Unit))
+        });
+        if !unit {
+            return None;
+        }
+        let implemented = source.items.iter().any(|item| {
+            let syn::Item::Impl(i) = item else {
+                return false;
+            };
+            let Some((_, path, _)) = &i.trait_ else {
+                return false;
+            };
+            let syn::Type::Path(receiver) = &*i.self_ty else {
+                return false;
+            };
+            path.is_ident(interface)
+                && receiver.path.is_ident(ty)
+                && i.items
+                    .iter()
+                    .any(|m| matches!(m, syn::ImplItem::Fn(f) if f.sig.ident == method))
+        });
+        if !implemented {
+            return None;
+        }
+        let signature = format!(">::{method}(_1: &{ty}, ");
+        let mut matches = mir
+            .lines()
+            .filter(|line| line.starts_with("fn <impl at ") && line.contains(&signature));
+        let (name, _) = matches.next()?.strip_prefix("fn ")?.rsplit_once("(_1: ")?;
+        if matches.next().is_some() {
+            return None;
+        }
+        let source = body(&mir, name).ok()?;
+        Some((
+            format!("<{ty} as {interface}>::{method}"),
+            format!("&{ty}"),
+            source.into(),
+        ))
     }
 
     pub fn resolve(&self, current: &str, path: &str) -> Option<(String, String, String)> {

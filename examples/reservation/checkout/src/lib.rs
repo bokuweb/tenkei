@@ -20,3 +20,27 @@ pub fn dispatch(in_stock: bool, duplicate: bool) -> bool {
     let rule: fn(bool) -> bool = if duplicate { deny } else { check_stock };
     rule(in_stock)
 }
+
+trait Policy {
+    fn accept(&self, in_stock: bool) -> bool;
+}
+
+struct Reject;
+struct Available;
+
+impl Policy for Reject {
+    fn accept(&self, _: bool) -> bool {
+        false
+    }
+}
+
+impl Policy for Available {
+    fn accept(&self, in_stock: bool) -> bool {
+        in_stock
+    }
+}
+
+pub fn policy(in_stock: bool, duplicate: bool) -> bool {
+    let rule: &dyn Policy = if duplicate { &Reject } else { &Available };
+    rule.accept(in_stock)
+}

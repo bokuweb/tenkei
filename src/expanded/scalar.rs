@@ -12,6 +12,7 @@ struct Projection<'a> {
 enum Local {
     Scalar(String),
     Function(String),
+    Object { promoted: String, interface: String },
 }
 
 type Locals<'a> = BTreeMap<&'a str, Local>;
@@ -28,7 +29,7 @@ fn operand(text: &str, locals: &Locals) -> Option<String> {
         "const false" => Some("false".into()),
         _ => match locals.get(place(text)?)? {
             Local::Scalar(expr) => Some(expr.clone()),
-            Local::Function(_) => None,
+            Local::Function(_) | Local::Object { .. } => None,
         },
     }
 }
@@ -44,6 +45,14 @@ fn assignment(rhs: &str, locals: &Locals) -> Option<Local> {
             return Some(Local::Function(path.to_owned()));
         }
         return None;
+    }
+    if let Some((promoted, cast)) = rhs.split_once(" as &dyn ") {
+        return Some(Local::Object {
+            promoted: promoted.strip_prefix("const ")?.to_owned(),
+            interface: cast
+                .strip_suffix(" (PointerCoercion(Unsize, Implicit))")?
+                .to_owned(),
+        });
     }
     let result = value(rhs, locals)?;
     (result.len() <= 8192).then_some(Local::Scalar(result))
@@ -108,7 +117,7 @@ impl Projection<'_> {
         if *end == "return;" {
             return match locals.remove("_0")? {
                 Local::Scalar(expr) => Some(expr),
-                Local::Function(_) => None,
+                Local::Function(_) | Local::Object { .. } => None,
             };
         }
         if let Some(target) = end.strip_prefix("goto -> ") {
@@ -118,24 +127,41 @@ impl Projection<'_> {
             let next = next.strip_suffix(", unwind continue];")?;
             let (slot, invocation) = call.split_once(" = ")?;
             let (path, inputs) = invocation.strip_suffix(')')?.split_once('(')?;
+            let mut inputs = inputs.split(", ");
+            let (library, item, mir, receiver) = if path.starts_with("<dyn ") {
+                let Local::Object {
+                    promoted,
+                    interface,
+                } = locals.get(place(inputs.next()?)?)?
+                else {
+                    return None;
+                };
+                let method = path.strip_prefix(&format!("<dyn {interface} as {interface}>::"))?;
+                let (item, receiver, mir) = self
+                    .libraries
+                    .method(current, promoted, interface, method)?;
+                (current.to_owned(), item, mir, Some(receiver))
+            } else {
+                let target = if let Some(slot) = place(path) {
+                    let Local::Function(target) = locals.get(slot)? else {
+                        return None;
+                    };
+                    target
+                } else {
+                    path
+                };
+                let (library, item, mir) = self.libraries.resolve(current, target)?;
+                (library, item, mir, None)
+            };
             let args = inputs
-                .split(", ")
                 .map(|input| operand(input, &locals))
                 .collect::<Option<Vec<_>>>()?;
-            let target = match place(path) {
-                Some(slot) => match locals.get(slot)? {
-                    Local::Function(target) => target.as_str(),
-                    Local::Scalar(_) => return None,
-                },
-                None => path,
-            };
-            let (library, item, mir) = self.libraries.resolve(current, target)?;
             let key = format!("{library}::{item}");
             if self.active.contains(&key) || self.active.len() >= 24 {
                 return None;
             }
             self.active.push(key.clone());
-            let (_, result) = self.function(&library, &mir, Some(args))?;
+            let (_, result) = self.function(&library, &mir, Some(args), receiver.as_deref())?;
             self.active.pop();
             self.callees.insert(key, mir);
             if result.len() > 8192 {
@@ -157,6 +183,7 @@ impl Projection<'_> {
         current: &str,
         mir: &str,
         inputs: Option<Vec<String>>,
+        receiver: Option<&str>,
     ) -> Option<(Vec<String>, String)> {
         let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
         let (_, signature) = lines.next()?.split_once('(')?;
@@ -165,6 +192,9 @@ impl Projection<'_> {
         let mut args = Vec::new();
         for (i, param) in params.split(", ").enumerate() {
             let (slot, ty) = param.split_once(": ")?;
+            if i == 0 && receiver == Some(ty) && slot == "_1" {
+                continue;
+            }
             if slot != format!("_{}", i + 1)
                 || !matches!(
                     ty,
@@ -174,7 +204,7 @@ impl Projection<'_> {
                 return None;
             }
             let arg = match &inputs {
-                Some(values) => values.get(i)?.clone(),
+                Some(values) => values.get(args.len())?.clone(),
                 None => format!("arg{i}"),
             };
             locals.insert(slot, Local::Scalar(arg));
@@ -220,7 +250,7 @@ pub(super) fn project(
         budget: 128,
         active: Vec::new(),
     };
-    let (args, result) = projection.function(&libraries.root, mir, None)?;
+    let (args, result) = projection.function(&libraries.root, mir, None, None)?;
     Some(format!(
         "pub fn {name}({}) -> bool {{ {result} }}",
         args.join(", ")

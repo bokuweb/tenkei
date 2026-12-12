@@ -85,6 +85,21 @@ try {
   await assert.rejects(proveExpanded(dispatch), failed);
   writeFileSync(caller, source);
   console.log("Anneal proved the runtime function choice and rejected swapped targets.");
+  const policyCheck = { ...checkout, function: "policy" };
+  const selected = await proveExpanded(policyCheck);
+  assert.match(selected.mir, /<dyn Policy as Policy>::accept/);
+  assert.deepEqual(Object.keys(selected.callees), [
+    "checkout::<Available as Policy>::accept", "checkout::<Reject as Policy>::accept",
+  ]);
+  assert.deepEqual(selected.receipt.scope.roots, ["policy"]);
+  writeFileSync(caller, source.replace("if duplicate { &Reject } else { &Available }",
+    "if duplicate { &Available } else { &Reject }"));
+  await assert.rejects(proveExpanded(policyCheck), failed);
+  writeFileSync(caller, source + "\nimpl Available { fn accept(&self, x: bool) -> bool { !x } }\n");
+  await assert.rejects(proveExpanded(policyCheck),
+    error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
+  writeFileSync(caller, source);
+  console.log("Anneal proved a trait object selection, rejected swapped implementations and refused an ambiguous method.");
   const original = readFileSync(lib, "utf8");
   const externalRule = expression => original.replace("policy::reservation_rule!();",
     `#[inline(never)] pub fn can_reserve(x: bool, y: bool) -> bool { ${expression} }`);
