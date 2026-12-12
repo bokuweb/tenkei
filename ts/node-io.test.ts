@@ -4,6 +4,7 @@ import fs, { readFileSync, statSync, writeFileSync } from "node:fs";
 import { appendFile, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
 import { IOReplayError, replayIO, type IOContext } from "./io.ts";
@@ -140,6 +141,94 @@ test("descriptor reads preserve the cursor across errors, short buffers and reop
   assert.equal(fs.existsSync(file), false);
 });
 
+test("callback descriptors preserve completion order, read ranges and buffer identity offline", async t => {
+  const file = join(fixture(t), "input");
+  writeFileSync(file, Buffer.from([0, 1, 255, 3, 4]));
+  const driver = async (position = 2) => {
+    const fd = await promisify(fs.open)(file, "r");
+    const order: number[] = [];
+    const read = (start: number) => new Promise<Buffer>((resolve, reject) => {
+      const bytes = Buffer.alloc(5, 9);
+      fs.read(fd, bytes, 1, 3, start, (error, count, returned) => {
+        if (error) return reject(error);
+        order.push(start);
+        if (returned !== bytes || count !== Math.min(3, 5 - start)) return reject(new Error("wrong read result"));
+        resolve(bytes);
+      });
+    });
+    const pending = [read(4), read(0), read(position)];
+    const info = fs.fstatSync(fd);
+    const chunks = await Promise.all(pending);
+    const target = Buffer.alloc(4, 8);
+    const result = await promisify(fs.read)(fd, { buffer: target, offset: 1, length: 2, position: 1 });
+    assert.equal(result.buffer, target);
+    assert.equal(result.bytesRead, 2);
+    await promisify(fs.close)(fd);
+    return { chunks, order, target, size: info.size };
+  };
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value.chunks.map(b => [...b]), [[9, 4, 9, 9, 9], [9, 0, 1, 255, 9], [9, 255, 3, 4, 9]]);
+  assert.deepEqual([...value.target], [8, 1, 255, 8]);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver(1)), { kind: "drift" });
+});
+
+test("vectored and scalar descriptor writes mix with synchronous reads without touching the replay host", async t => {
+  const file = join(fixture(t), "output");
+  const driver = async (byte = 255) => {
+    const fd = fs.openSync(file, "wx+");
+    try {
+      const vectors = [Buffer.of(0, byte), Buffer.from("abc")];
+      const written = await promisify(fs.writev)(fd, vectors);
+      assert.equal(written.bytesWritten, 5);
+      const buffer = Buffer.from("xyz");
+      const result = await promisify(fs.write)(fd, buffer, 1, 1, 3);
+      assert.equal(result.buffer, buffer);
+      assert.equal(result.bytesWritten, 1);
+      await promisify(fs.fsync)(fd);
+      const targets = [Buffer.alloc(2, 7), Buffer.alloc(3, 7)];
+      const read = await promisify(fs.readv)(fd, targets, 1);
+      assert.equal(read.buffers, targets);
+      assert.equal(read.bytesRead, 4);
+      const copy = [Buffer.alloc(1), Buffer.alloc(4)];
+      assert.equal(fs.readvSync(fd, copy, 0), 5);
+      assert.equal(fs.writevSync(fd, [Buffer.of(42)], 0), 1);
+      await promisify(fs.ftruncate)(fd, 2);
+      const info = await promisify(fs.fstat)(fd);
+      return [Buffer.concat(targets), Buffer.concat(copy), info.isFile(), info.size];
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, [Buffer.of(255, 97, 121, 99, 7), Buffer.of(0, 255, 97, 121, 99), true, 2]);
+  assert.deepEqual(readFileSync(file), Buffer.of(42, 255));
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver(254)), { kind: "drift" });
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("callback errors retain their original buffer and failed opens allocate no descriptor", async t => {
+  const file = join(fixture(t), "readonly");
+  const driver = async () => {
+    await assert.rejects(promisify(fs.open)(file + ".missing", "r"), { code: "ENOENT" });
+    const fd = await promisify(fs.open)(file, "r");
+    const input = Buffer.of(23);
+    const failure = await new Promise(resolve => fs.write(fd, input, (error, count, returned) =>
+      resolve([error?.code, count, returned === input])));
+    const { buffer, bytesRead } = await promisify(fs.read)(fd, { length: 3 });
+    await promisify(fs.close)(fd);
+    return [failure, bytesRead, buffer.subarray(0, bytesRead)];
+  };
+  writeFileSync(file, "abc");
+  const { tape, value } = await recordNodeIO(driver);
+  assert.deepEqual(value, [["EBADF", 0, true], 3, Buffer.from("abc")]);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+});
+
 test("leaked descriptors are closed after recording and never closed on the replay host", async t => {
   const file = join(fixture(t), "bytes");
   let fd = -1;
@@ -219,6 +308,34 @@ test("FileHandle replays positional reads into the caller's buffer and skips wri
   assert.equal(readFileSync(file, "utf8"), "hello!");
   await rm(file);
   assert.deepEqual(await replayNodeIO(tape, driver), value);
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("FileHandle options and vectored transfers replay only the bytes read", async t => {
+  const file = join(fixture(t), "vectors");
+  const driver = async (byte = 255) => {
+    const handle = await fs.promises.open(file, "wx+");
+    try {
+      const outgoing = [Buffer.of(1, 2), Uint8Array.of(byte, 4)];
+      const written = await handle.writev(outgoing, 0);
+      assert.equal(written.buffers, outgoing);
+      const incoming = [Uint8Array.of(8), Buffer.alloc(4, 7)];
+      const read = await handle.readv(incoming, 1);
+      assert.equal(read.buffers, incoming);
+      const target = Buffer.alloc(4, 6);
+      const part = await handle.read({ buffer: target, position: 2, offset: 1, length: 2 });
+      assert.equal(part.buffer, target);
+      const allocated = await handle.read({ length: 1, position: 0 });
+      return [written.bytesWritten, read.bytesRead, Buffer.concat(incoming), target, allocated.buffer[0]];
+    } finally {
+      await handle.close();
+    }
+  };
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, [4, 3, Buffer.of(2, 255, 4, 7, 7), Buffer.of(6, 255, 4, 6), 1]);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver(254)), { kind: "drift" });
   assert.equal(fs.existsSync(file), false);
 });
 

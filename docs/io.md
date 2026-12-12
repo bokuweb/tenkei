@@ -131,8 +131,8 @@ console.log(value, replayed);
 
 - 同期、コールバック、Promise のファイル操作を扱う。読み書き、コピー、移動、削除、属性取得、ディレクトリ一覧などの対応範囲は [実装](../ts/node-io.ts) と [テスト](../ts/node-io.test.ts) を参照。
 - `createReadStream` と `createWriteStream` は既定のファイルシステムで使い、終了まで待つ。ストリームのデータも記録中はメモリーに残る。
-- `fs.promises.open` のハンドルは必ず閉じる。`read(buffer, offset, length, position)`、`write`、`readFile`、`writeFile`、`stat`、`sync` などを扱う。ハンドルのイベント通知は対象外。
-- ドライバー内で `fs.openSync` したファイルは `closeSync` で閉じる。`readSync` と `writeSync` は Buffer と Uint8Array に対応し、範囲は数値で指定できる。文字列の書き込み、`fstatSync`、`ftruncateSync`、`fsyncSync`、`fdatasyncSync` も記録できる。再生時はファイルを開かず、読み込んだ範囲だけを復元し、書き込み範囲と内容を照合する。コールバック版の記述子操作は対象外。
+- `fs.promises.open` のハンドルは必ず閉じる。`read`、`write`、`readv`、`writev`、`readFile`、`writeFile`、`stat`、`sync` などを扱う。ハンドルのイベント通知は対象外。
+- ドライバー内で `fs.open` または `fs.openSync` したファイルは、終了前に `close` または `closeSync` で閉じる。`read`、`write`、`readv`、`writev`、`fstat`、`ftruncate`、`fsync`、`fdatasync` のコールバック版と同期版を混在させられる。再生時はファイルを開かず、記録された完了順でコールバックを呼ぶ。Buffer と Uint8Array は実際に読み込んだ範囲だけを復元し、書き込むバイト列を照合する。文字列の書き込みにも対応する。
 - `execSync`、`execFileSync`、`spawnSync`、`exec`、`execFile`、`spawn`、`fork` は記録時だけ子プロセスを起動する。再生時は標準入力や送信メッセージを照合し、保存した標準出力、標準エラー、IPC メッセージ、終了イベントを返す。親から切り離したプロセスや IPC によるハンドルの転送は対象外。
 - ドライバー内で起動した `node:worker_threads` の `Worker` は、親から見える入出力を記録する。再生時はスレッドを起動せず、`workerData`、`postMessage`、標準入力を照合し、受信メッセージ、標準出力、標準エラー、例外、終了コードを再現する。Worker 内の処理を変更した場合は記録を取り直す。
 - 転送した `ArrayBuffer` は再生時も送信元から切り離す。バッファーの一部を指すビューはその範囲だけを保存するため、オフセットやビュー間のメモリー共有は保持されない。親から `workerData` や `postMessage` で渡す `MessagePort` は、ポートごとに送信内容を照合し、受信メッセージを順に再生する。共有メモリー、Worker から親へのポート転送、別のポート経由でのポート転送は対象外。

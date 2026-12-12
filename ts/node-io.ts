@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import childProcess from "node:child_process";
-import { hash } from "node:crypto";
 import dgram from "node:dgram";
 import dns from "node:dns";
 import fs from "node:fs";
@@ -12,6 +11,7 @@ import tls from "node:tls";
 import { setImmediate } from "node:timers/promises";
 import { getCallSites, promisify } from "node:util";
 import threads from "node:worker_threads";
+import { Descriptors, descriptorOps, digest, fileRead, fileVector } from "./node-descriptor.ts";
 import { launchWorker } from "./node-worker.ts";
 import { IOReplayError, recordSession, replaySession, type IOContext, type IOCodec, type IOTape, type Session } from "./io-session.ts";
 import { Channels } from "./node-channel.ts";
@@ -125,9 +125,10 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
     get(target, key) {
       if (key === "then") return undefined;
       if (Object.hasOwn(target, key)) return Reflect.get(target, key);
-      if (key === "read") return async (buffer: Uint8Array, offset = 0, length = buffer.length - offset,
-        position: number | null = null) => {
-        if (!(buffer instanceof Uint8Array) || typeof offset !== "number") return io.unsupported("file.read overload");
+      if (key === "readv" || key === "writev") return (...args: unknown[]) =>
+        fileVector(io, key, fd, args, () => Reflect.apply(handle![key], handle, args));
+      if (key === "read") return async (...args: unknown[]) => {
+        const { buffer, offset, length, position } = fileRead(io, args);
         const bytes = await io.call("file.read", [fd, offset, length, position], async () => {
           const { bytesRead } = await handle!.read(buffer, offset, length, position);
           return Buffer.from(buffer.subarray(offset, offset + bytesRead));
@@ -149,63 +150,11 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
   });
 }
 
-const descriptorOps = new Set([
-  "openSync", "closeSync", "readSync", "writeSync", "fstatSync", "ftruncateSync", "fsyncSync", "fdatasyncSync",
-]);
-
-function digest(text: string) {
-  return hash("sha256", text, "base64");
-}
-
-type Descriptors = Map<number, (() => Promise<void>) | null>;
-
-function descriptorCall(io: Session, descriptors: Descriptors, key: string, args: unknown[], live: () => unknown) {
-  const name = "fs." + key;
-  if (key === "openSync") {
-    let cleanup = null;
-    const fd = io.sync(name, args, () => {
-      const opened = live() as number;
-      cleanup = async () => fs.closeSync(opened);
-      return opened;
-    }, digest);
-    if (!Number.isSafeInteger(fd) || fd < 0 || descriptors.has(fd)) return io.unsupported(name);
-    descriptors.set(fd, cleanup);
-    return fd;
-  }
-  const [fd, buffer, offset = 0, requested] = args;
-  if (typeof fd !== "number" || !descriptors.has(fd)) return io.unsupported(name);
-  if (key === "closeSync") {
-    if (args.length !== 1) return io.unsupported(name);
-    try {
-      return io.sync(name, args, live, digest);
-    } finally {
-      descriptors.delete(fd);
-    }
-  }
-  if (key === "readSync" || (key === "writeSync" && typeof buffer !== "string")) {
-    if (!(buffer instanceof Uint8Array) || typeof offset !== "number" || args.length > 5) return io.unsupported(name);
-    const length = requested === undefined ? buffer.byteLength - offset : requested;
-    if (typeof length !== "number") return io.unsupported(name);
-    const input = [fd, buffer.byteLength, ...args.slice(2)];
-    if (key === "writeSync") {
-      return io.sync(name, [...input, buffer.subarray(offset, offset + length)], live, digest);
-    }
-    const bytes = io.sync(name, input, () => {
-      const count = live() as number;
-      return Buffer.from(buffer.subarray(offset, offset + count));
-    }, digest);
-    if (!(bytes instanceof Uint8Array) || bytes.length > length) return io.unsupported(name);
-    buffer.set(bytes, offset);
-    return bytes.length;
-  }
-  return io.sync(name, args, live, digest, key === "fstatSync" ? fileCodec("stat", args) : undefined);
-}
-
 async function withNodeIO<T>(io: Session, driver: Driver<T>) {
   const undo: (() => void)[] = [];
   const channels = new Channels();
   const tlsServers = new WeakMap<net.Server, tls.TlsOptions>();
-  const descriptors: Descriptors = new Map();
+  const descriptors = new Descriptors();
   const handles = new Set<() => Promise<void>>();
   const hooks = registerHooks({
     resolve: (id, context, next) => active.exit(() => next(id, context)),
@@ -256,7 +205,10 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         return launchChild(session, context.channels, key, args,
           params => active.exit(() => Reflect.apply(original, this, params) as childProcess.ChildProcess));
       }
-      if (owner === fs && descriptorOps.has(key)) return descriptorCall(session, descriptors, key, args, live);
+      if (owner === fs && descriptorOps.has(key.replace(/Sync$/, ""))) {
+        return descriptors.call(session, key, args, params => active.exit(() => Reflect.apply(original, this, params)),
+          key === "fstat" || key === "fstatSync" ? fileCodec("stat", args) : undefined);
+      }
       if (!supported) return session.unsupported(name);
       if (name.startsWith("dns.")) {
         const input = owner === dns || owner === dns.promises ? args : [(this as dns.Resolver).getServers(), args];
@@ -284,6 +236,11 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         error => callback(error),
       );
     };
+    if (owner === fs && descriptorOps.has(key)) {
+      for (const symbol of Object.getOwnPropertySymbols(original)) {
+        if (symbol.description === "customPromisifyArgs") Object.defineProperty(wrapped, symbol, { value: original[symbol] });
+      }
+    }
     if (owner === childProcess && (key === "execFile" || key === "exec")) supportPromisify(wrapped);
     if (owner === dns && (key === "lookup" || key === "lookupService")) {
       Object.defineProperty(wrapped, promisify.custom, { value: (...args: unknown[]) =>
@@ -348,7 +305,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
     for (const restore of undo.reverse()) restore();
     syncBuiltinESMExports();
     hooks.deregister();
-    for (const cleanup of descriptors.values()) if (cleanup) handles.add(cleanup);
+    descriptors.dispose();
     await Promise.allSettled([...handles].map(cleanup => cleanup()));
   }
 }
