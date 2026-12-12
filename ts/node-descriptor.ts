@@ -3,11 +3,15 @@ import fs from "node:fs";
 import type { IOCodec, Session } from "./io-session.ts";
 
 export const descriptorOps = new Set([
-  "open", "close", "read", "write", "readv", "writev", "fstat", "ftruncate", "fsync", "fdatasync",
+  "open", "close", "read", "write", "readv", "writev", "fstat", "fchmod", "fchown", "futimes", "ftruncate", "fsync", "fdatasync",
 ]);
 
 export function digest(text: string) {
   return hash("sha256", text, "base64");
+}
+
+export function byteView(view: ArrayBufferView) {
+  return view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
 }
 
 type Transfer = { input: unknown[]; buffer: unknown; read?: Uint8Array[] };
@@ -15,20 +19,21 @@ type Transfer = { input: unknown[]; buffer: unknown; read?: Uint8Array[] };
 function transfer(io: Session, op: string, args: unknown[]): Transfer {
   const [fd, data, ...params] = args;
   if (op === "readv" || op === "writev") {
-    if (!Array.isArray(data) || !data.every(b => b instanceof Uint8Array)) return io.unsupported(op);
-    if (op === "writev") return { input: args, buffer: data };
-    return { input: [fd, data.map(b => b.byteLength), ...params], buffer: data, read: data };
+    if (!Array.isArray(data) || !data.every(ArrayBuffer.isView)) return io.unsupported(op);
+    const views = data.map(byteView);
+    if (op === "writev") return { input: [fd, views, ...params], buffer: data };
+    return { input: [fd, views.map(b => b.byteLength), ...params], buffer: data, read: views };
   }
   if (op === "write" && typeof data === "string") return { input: args, buffer: data };
-  if (!(data instanceof Uint8Array) || params.length > 3) return io.unsupported(op);
+  if (!ArrayBuffer.isView(data) || params.length > 3) return io.unsupported(op);
   const { offset, length } = byteRange(io, data, params);
   const input = [fd, data.byteLength, ...params];
-  const range = data.subarray(offset, offset + length);
+  const range = byteView(data).subarray(offset, offset + length);
   if (op === "write") return { input: [...input, range], buffer: data };
   return { input, buffer: data, read: [range] };
 }
 
-function byteRange(io: Session, data: Uint8Array, params: unknown[]) {
+function byteRange(io: Session, data: ArrayBufferView, params: unknown[]) {
   const [first, size, start] = params;
   const options = params.length === 1 && typeof first === "object" && first !== null ? first as fs.ReadOptions : undefined;
   const offset = (options ? options.offset : first) ?? 0;
@@ -55,18 +60,18 @@ function restore(io: Session, buffers: Uint8Array[], bytes: unknown) {
 }
 
 function readArgs(io: Session, args: unknown[]) {
-  if (args[0] instanceof Uint8Array) return args;
+  if (ArrayBuffer.isView(args[0])) return args;
   const options = args[0] ?? {};
   if (typeof options !== "object" || args.length > 1) return io.unsupported("read options");
   const { buffer = Buffer.alloc(16384), ...range } = options as fs.ReadOptionsWithBuffer<Uint8Array>;
-  if (!(buffer instanceof Uint8Array)) return io.unsupported("read buffer");
+  if (!ArrayBuffer.isView(buffer)) return io.unsupported("read buffer");
   return [buffer, range];
 }
 
 export function fileRead(io: Session, args: unknown[]) {
   const [buffer, ...params] = readArgs(io, args);
-  if (!(buffer instanceof Uint8Array)) return io.unsupported("file.read buffer");
-  return { buffer, ...byteRange(io, buffer, params) };
+  if (!ArrayBuffer.isView(buffer)) return io.unsupported("file.read buffer");
+  return { buffer, bytes: byteView(buffer), ...byteRange(io, buffer, params) };
 }
 
 export async function fileVector(io: Session, op: "readv" | "writev", fd: number, args: unknown[],

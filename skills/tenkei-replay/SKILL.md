@@ -29,6 +29,8 @@ For file notifications, start `fs.watch`, `fs.promises.watch` or `fs.watchFile` 
 
 For a filtered copy, put one accepted file and one rejected file in a disposable source directory. Use `await using stage = await fs.promises.mkdtempDisposable(prefix)` and `await fs.promises.cp(source, stage.path, { recursive: true, filter })` inside the driver. Read the result before the scope exits. Remove the source after capture and replay in another process. Swap the two filter decisions while keeping the file count constant. Expect exit 2 and the first changed I/O index. Playback checks the decisions without copying files or removing a live directory.
 
+For binary files, open the descriptor or `FileHandle` inside the driver. Read into a sliced typed array or `DataView` with known bytes on both sides. Compare those bytes, the read count and the remaining data from `fs.promises.readFile(handle)` with a native run. Delete the scratch file and replay. Change one written byte and check for drift. Close the handle in `finally`.
+
 For file uploads, read an index with `FileHandle.readLines()` and pass each payload’s `readableWebStream({ autoClose: true })` to `fetch` with `duplex: "half"`. Confirm the server received the expected bytes during capture. Stop the server, delete the test index and payloads, then replay. Change the index reader’s `highWaterMark` to check that playback detects a different read. Keep files open until their uploads finish. Close handles explicitly if you stop reading lines early.
 
 ## Diagnose the first divergence

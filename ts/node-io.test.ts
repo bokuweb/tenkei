@@ -967,6 +967,98 @@ test("FileHandle replays positional reads into the caller's buffer and skips wri
   assert.equal(fs.existsSync(file), false);
 });
 
+test("file metadata and typed whole-file writes replay without recreating the file", async t => {
+  const file = join(fixture(t), "metadata");
+  const driver = async (time = 1234567890) => {
+    const raw = Uint8Array.of(0, 1, 2, 3, 4, 5);
+    writeFileSync(file, new Uint16Array(raw.buffer, 2, 2));
+    await promisify(fs.writeFile)(file, new DataView(raw.buffer, 1, 2), { flag: "a" });
+    const fd = fs.openSync(file, "r+");
+    try {
+      fs.fchmodSync(fd, 0o600);
+      await promisify(fs.futimes)(fd, time, time);
+      const info = fs.fstatSync(fd);
+      return [info.mtimeMs, ...readFileSync(file)];
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  const { value, tape } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, [1234567890000, 2, 3, 4, 5, 1, 2]);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver(1234567891)), { kind: "drift" });
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("binary views preserve byte offsets and partial reads across descriptor APIs", async t => {
+  const file = join(fixture(t), "views");
+  const driver = async (byte = 5) => {
+    const fd = fs.openSync(file, "w+");
+    try {
+      const raw = Uint8Array.of(90, 1, 2, 3, 4, byte, 6, 91);
+      const view = new DataView(raw.buffer, 1, 6);
+      const written = await promisify(fs.write)(fd, view, 1, 4, 0);
+      assert.equal(written.buffer, view);
+      const target = new Uint8Array(10).fill(99);
+      const words = new Uint16Array(target.buffer, 2, 3);
+      assert.equal(fs.readSync(fd, words, 1, 3, 0), 3);
+      const vectors = [new DataView(target.buffer, 1, 2), new Int16Array(target.buffer, 6, 2)];
+      const read = await promisify(fs.readv)(fd, vectors, 1);
+      assert.equal(read.buffers, vectors);
+      return [read.bytesRead, ...target];
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  const native = await driver();
+  const { value, tape } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, native);
+  assert.deepEqual(value, [3, 99, 3, 4, 2, 3, 4, 5, 99, 99, 99]);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), native);
+  await assert.rejects(replayNodeIO(tape, () => driver(6)), { kind: "drift" });
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("whole-file operations and typed views share a FileHandle cursor on replay", async t => {
+  const file = join(fixture(t), "bulk");
+  const driver = async (byte = 4) => {
+    const raw = Uint8Array.of(44, 45, 1, 2, 3, byte, 5, 46);
+    const words = new Uint16Array(raw.buffer, 2, 2);
+    const tail = new DataView(raw.buffer, 6, 1);
+    const output = await fs.promises.open(file, "w");
+    try {
+      await fs.promises.writeFile(output, words);
+      await fs.promises.appendFile(output, tail);
+      const written = await output.writev([tail, words]);
+      assert.equal(written.buffers[0], tail);
+      assert.equal((await output.write(words, 1, 2)).buffer, words);
+    } finally {
+      await output.close();
+    }
+    const input = await fs.promises.open(file, "r");
+    try {
+      const dst = new Uint8Array(10).fill(99);
+      const first = new DataView(dst.buffer, 1, 4);
+      assert.equal((await input.read({ buffer: first, offset: 1, length: 2 })).buffer, first);
+      const vectors = [new Uint16Array(dst.buffer, 4, 2), new DataView(dst.buffer, 8, 1)];
+      assert.equal((await input.readv(vectors)).buffers, vectors);
+      return [[...dst], [...await fs.promises.readFile(input)]];
+    } finally {
+      await input.close();
+    }
+  };
+  const native = await driver();
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.deepEqual(value, native);
+  assert.deepEqual(value, [[99, 99, 1, 2, 3, 4, 5, 5, 1, 99], [2, 3, 4, 2, 3]]);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), native);
+  await assert.rejects(replayNodeIO(tape, () => driver(8)), { kind: "drift" });
+  assert.equal(fs.existsSync(file), false);
+});
+
 test("FileHandle options and vectored transfers replay only the bytes read", async t => {
   const file = join(fixture(t), "vectors");
   const driver = async (byte = 255) => {

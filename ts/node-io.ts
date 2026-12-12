@@ -14,7 +14,7 @@ import tls from "node:tls";
 import { setImmediate } from "node:timers/promises";
 import { getCallSites, promisify } from "node:util";
 import threads from "node:worker_threads";
-import { Descriptors, descriptorOps, digest, fileRead, fileVector } from "./node-descriptor.ts";
+import { Descriptors, byteView, descriptorOps, digest, fileRead, fileVector } from "./node-descriptor.ts";
 import { Watchers } from "./node-watch.ts";
 import { Directories } from "./node-directory.ts";
 import { launchWorker } from "./node-worker.ts";
@@ -110,7 +110,7 @@ function streamFileSystem(io: Session) {
 }
 
 type FileStream = fs.ReadStream | fs.WriteStream;
-const fileStreams = new WeakMap<FileHandle, { session: Session; streams: Set<FileStream> }>();
+const fileHandles = new WeakMap<FileHandle, { session: Session; streams: Set<FileStream>; live?: FileHandle }>();
 
 function handleFileSystem(file: FileHandle) {
   return {
@@ -132,6 +132,15 @@ function handleFileSystem(file: FileHandle) {
       file.writev(buffers, position ?? undefined).then(result => done(null, result.bytesWritten), done);
     },
   };
+}
+
+function fileParams(key: string, params: unknown[], index = 0) {
+  if ((key === "writeFile" || key === "appendFile") && ArrayBuffer.isView(params[index])) {
+    const input = params.slice();
+    input[index] = byteView(params[index]);
+    return input;
+  }
+  return params;
 }
 
 const handleMethods = new Set([
@@ -255,27 +264,28 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
       if (key === "readv" || key === "writev") return (...args: unknown[]) =>
         fileVector(io, key, fd, args, () => Reflect.apply(handle![key], handle, args));
       if (key === "read") return async (...args: unknown[]) => {
-        const { buffer, offset, length, position } = fileRead(io, args);
+        const { buffer, bytes: target, offset, length, position } = fileRead(io, args);
         const bytes = await io.call("file.read", [fd, offset, length, position], async () => {
-          const { bytesRead } = await handle!.read(buffer, offset, length, position);
-          return Buffer.from(buffer.subarray(offset, offset + bytesRead));
+          const { bytesRead } = await handle!.read(target, offset, length, position);
+          return Buffer.from(target.subarray(offset, offset + bytesRead));
         });
-        buffer.set(bytes, offset);
+        target.set(bytes, offset);
         return { buffer, bytesRead: bytes.length };
       };
-      if (key === "write") return async (buffer: string | Uint8Array, ...options: unknown[]) => {
-        const bytesWritten = await io.call("file.write", [fd, buffer, ...options], async () => {
+      if (key === "write") return async (buffer: string | ArrayBufferView, ...options: unknown[]) => {
+        const data = ArrayBuffer.isView(buffer) ? byteView(buffer) : buffer;
+        const bytesWritten = await io.call("file.write", [fd, data, ...options], async () => {
           const result = await Reflect.apply(handle!.write, handle, [buffer, ...options]);
           return result.bytesWritten;
         });
         return { buffer, bytesWritten };
       };
       if (typeof key !== "string" || !handleMethods.has(key)) return io.unsupported("file." + String(key));
-      return (...params: unknown[]) => io.call("file." + key, [fd, ...params],
+      return (...params: unknown[]) => io.call("file." + key, [fd, ...fileParams(key, params)],
         () => active.exit(() => Reflect.apply(Reflect.get(handle!, key), handle, params)), fileCodec(key, params));
     },
   }) as unknown as FileHandle & EventEmitter;
-  fileStreams.set(file, { session: io, streams });
+  fileHandles.set(file, { session: io, streams, live: handle });
   return file;
 }
 
@@ -337,7 +347,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
             return invoke();
           }
           const handle = file as FileHandle;
-          const owner = fileStreams.get(handle);
+          const owner = fileHandles.get(handle);
           if (!owner || owner.session !== session || handle.fd < 0) return session.unsupported(name);
           args[1] = { ...options, fd: handle.fd, fs: handleFileSystem(handle) };
           const stream = invoke() as FileStream;
@@ -369,6 +379,16 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         if (predicate) filter = directories.filter(args, predicate);
       }
       if (name === "fs.promises.open") return openFile(session, args, () => live() as Promise<FileHandle>, context.handles);
+      if (owner === fs.promises && (key === "readFile" || key === "writeFile" || key === "appendFile")) {
+        const file = args[0] as FileHandle;
+        const owner = fileHandles.get(file);
+        if (owner) {
+          if (owner.session !== session) return session.unsupported(name);
+          const params = args.slice(1);
+          return session.call(name, [file.fd, ...fileParams(key, params)],
+            () => active.exit(() => Reflect.apply(original, this, [owner.live, ...params])));
+        }
+      }
       if (owner === childProcess && !key.endsWith("Sync")) {
         return launchChild(session, context.channels, key, args,
           params => active.exit(() => Reflect.apply(original, this, params) as childProcess.ChildProcess));
@@ -389,24 +409,26 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         })).then(values => callback(null, ...values), error => callback(error));
         return;
       }
-      const codec = fileCodec(key.replace(/Sync$/, ""), args);
+      const op = key.replace(/Sync$/, "");
+      const codec = fileCodec(op, args);
+      const callback = style === "callback" ? args.pop() : undefined;
+      const input = filter?.input ?? fileParams(op, args, 1);
       if (style === "sync") {
         try {
-          return session.sync(name, filter?.input ?? args, live, digest, codec);
+          return session.sync(name, input, live, digest, codec);
         } finally {
           filter?.stop();
         }
       }
       if (style === "promise") {
-        const promise = session.call(name, filter?.input ?? args, live, codec);
+        const promise = session.call(name, input, live, codec);
         if (!filter) return promise;
         session.dispatchFirst();
         return promise.finally(filter.stop);
       }
-      const callback = args.pop();
       if (typeof callback !== "function") throw new TypeError("Expected file callback");
       const exists = key === "exists";
-      const promise = session.call(name, filter?.input ?? args, () => new Promise((resolve, reject) => {
+      const promise = session.call(name, input, () => new Promise((resolve, reject) => {
         args.push(exists ? resolve : (error: unknown, value: unknown) => error ? reject(error) : resolve(value));
         live();
       }), codec);
