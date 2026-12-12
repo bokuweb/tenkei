@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, VecDeque};
 use syn::{Item, UseTree, Visibility};
 
 mod types;
+pub(super) use types::Record;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
@@ -9,6 +10,7 @@ enum Kind {
     Function,
 }
 
+#[derive(Clone)]
 pub(super) struct Scope<'a> {
     root: &'a [Item],
     pub items: &'a [Item],
@@ -60,10 +62,11 @@ impl<'a> Scope<'a> {
                     continue;
                 };
                 let path = format!("{prefix}{name}");
-                if scope
-                    .expand(target.clone(), vec![], &mut Search::new())
-                    .as_deref()
-                    == Some(ty)
+                if ty.split_once('<').is_some_and(|(base, _)| target == base)
+                    || scope
+                        .expand(target.clone(), vec![], &mut Search::new())
+                        .as_deref()
+                        == Some(ty)
                 {
                     return Some(path);
                 }
@@ -259,6 +262,7 @@ impl<'a> Scope<'a> {
 }
 
 struct Search {
+    obligations: Vec<types::Projection>,
     active: BTreeSet<(Kind, String)>,
     depth: usize,
     remaining: usize,
@@ -267,6 +271,7 @@ struct Search {
 impl Search {
     fn new() -> Self {
         Self {
+            obligations: Vec::new(),
             active: BTreeSet::new(),
             depth: 0,
             remaining: 4096,
@@ -555,6 +560,74 @@ mod tests {
                 scope.type_name(&syn::parse_str(ty)?).as_deref(),
                 expected,
                 "{ty}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn check_local_trait_bounds_and_associated_equalities() -> syn::Result<()> {
+        let source = syn::parse_file(
+            "mod model {
+                pub trait Source { type Output; }
+                pub trait Registered {}
+                pub trait Ready {}
+                pub trait Zone<const N: usize> { type Value<T>; }
+                pub struct Store;
+                pub struct Wrong;
+                pub struct Missing;
+                impl Registered for Store {}
+                impl Registered for Wrong {}
+                impl<T: Registered> Ready for T {}
+                impl Zone<2> for Store { type Value<T> = T; }
+                impl Zone<2> for Missing { type Value<T> = T; }
+                impl Zone<2> for Wrong { type Value<T> = bool; }
+            }
+            mod rules {
+                use super::model::{Zone as Storage, Ready, Source};
+                type Expected = u8;
+                impl<W: Ready> Source for W where W: Storage<2, Value<Expected> = Expected> {
+                    type Output = <W as Storage<2>>::Value<Expected>;
+                }
+            }
+            use model::*;
+            type Expected = bool;",
+        )?;
+        let scope = Scope::find(&source.items, "").unwrap();
+        for (ty, expected) in [
+            ("<Store as Source>::Output", Some("u8")),
+            ("<Wrong as Source>::Output", None),
+            ("<Missing as Source>::Output", None),
+        ] {
+            assert_eq!(
+                scope.type_name(&syn::parse_str(ty)?).as_deref(),
+                expected,
+                "{ty}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reject_recursive_and_ambiguous_obligations() -> syn::Result<()> {
+        for implementations in [
+            "impl<W: B> A for W {} impl<W: A> B for W {}",
+            "impl A for Store {} impl A for Store {}",
+            "impl A for Store {}",
+            "impl A for Store {} impl B for Store {} impl B for Store {}",
+        ] {
+            let source = syn::parse_file(&format!(
+                "trait A {{}} trait B {{}} trait Supply {{ type Item; }}
+                 struct Store;
+                 impl<W: A + B> Supply for W {{ type Item = bool; }}
+                 {implementations}"
+            ))?;
+            let scope = Scope::find(&source.items, "").unwrap();
+            assert!(
+                scope
+                    .type_name(&syn::parse_str("<Store as Supply>::Item")?)
+                    .is_none(),
+                "{implementations}"
             );
         }
         Ok(())

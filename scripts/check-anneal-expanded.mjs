@@ -189,7 +189,11 @@ try {
     "checkout::warehouse::rules::<impl warehouse::orders::Cart>::take",
   ]);
   assert.ok(claimed.equivalence.harness.includes("original::warehouse::prelude::Allocation { available: arg0 }"));
-  assert.deepEqual((await proveExpanded(preview)).receipt.scope.roots, ["preview"]);
+  const take = claimed.callees["checkout::warehouse::rules::<impl warehouse::orders::Cart>::take"];
+  assert.ok(take.includes("warehouse::inventory::Stock<bool>"));
+  const previewed = await proveExpanded(preview);
+  assert.deepEqual(previewed.receipt.scope.roots, ["preview"]);
+  assert.ok(previewed.mir.includes("warehouse::inventory::Stock::<bool>"));
   writeFileSync(warehouse, inventory.replace("self.allocation.available = false;", ""));
   await assert.rejects(proveExpanded(claim), failed);
   writeFileSync(warehouse, inventory.replace("&& !self.duplicate", "&& self.duplicate"));

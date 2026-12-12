@@ -83,6 +83,8 @@ impl Record {
                 fields: Vec::new(),
             });
         };
+        let canonical = ty.replacen("::<", "<", 1);
+        let ty = canonical.as_str();
         let syn::Fields::Named(declared) = libraries.fields(ty)? else {
             return None;
         };

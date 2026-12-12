@@ -4,18 +4,28 @@ mod inventory {
         type Flag;
     }
 
+    pub trait Registered {}
+    pub trait Tracking<const ZONE: usize> {
+        type State;
+    }
+
     pub struct Warehouse;
+    impl Registered for Warehouse {}
+    impl Tracking<0> for Warehouse {
+        type State = bool;
+    }
+
     pub type Available = <Warehouse as Supply<0>>::Flag;
 
-    pub struct Stock {
-        pub available: Available,
+    pub struct Stock<Flag> {
+        pub available: Flag,
     }
 }
 
 mod catalog {
-    use super::inventory::{Stock, Supply, Warehouse};
+    use super::inventory::{Available, Stock, Supply, Warehouse};
 
-    type OnHand<T, const ZONE: usize> = <T as Supply<ZONE>>::Item<Stock>;
+    type OnHand<T, const ZONE: usize> = <T as Supply<ZONE>>::Item<Stock<Available>>;
     pub type Allocation = OnHand<Warehouse, 0>;
     pub use super::orders::claim as reserve;
 }
@@ -52,12 +62,15 @@ pub mod orders {
 }
 
 mod rules {
-    use super::inventory::{Supply, Warehouse};
+    use super::inventory::{Registered, Supply, Tracking, Warehouse};
     use crate::warehouse::prelude::*;
 
-    impl<W> Supply<0> for W {
+    impl<W: Registered> Supply<0> for W
+    where
+        W: Tracking<0, State = bool>,
+    {
         type Item<DefaultStock> = DefaultStock;
-        type Flag = bool;
+        type Flag = <W as Tracking<0>>::State;
     }
 
     impl Supply<1> for Warehouse {

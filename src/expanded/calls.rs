@@ -22,7 +22,8 @@ pub(super) struct Libraries {
 
 impl Libraries {
     pub fn input_record(&self, ty: &str) -> Option<(String, &syn::FieldsNamed)> {
-        let (item, public) = self.structure(ty)?;
+        let record = self.structure(ty)?;
+        let item = record.item;
         let syn::Fields::Named(fields) = &item.fields else {
             return None;
         };
@@ -39,8 +40,8 @@ impl Libraries {
         {
             return None;
         }
-        let constructor = if public {
-            ty.to_owned()
+        let constructor = if record.public {
+            ty.split_once('<').map_or(ty, |(base, _)| base).to_owned()
         } else {
             Scope::public_path(&self.items, ty)?
         };
@@ -122,23 +123,15 @@ impl Libraries {
     }
 
     pub fn fields(&self, ty: &str) -> Option<&syn::Fields> {
-        Some(&self.structure(ty)?.0.fields)
+        Some(&self.structure(ty)?.item.fields)
     }
 
-    fn structure(&self, ty: &str) -> Option<(&syn::ItemStruct, bool)> {
-        let (module, name) = ty.rsplit_once("::").unwrap_or(("", ty));
-        let scope = Scope::find(&self.items, module)?;
-        scope.items.iter().find_map(|item| match item {
-            syn::Item::Struct(s) if s.ident == name && s.generics.params.is_empty() => {
-                Some((s, scope.public))
-            }
-            _ => None,
-        })
+    fn structure(&self, ty: &str) -> Option<super::modules::Record<'_>> {
+        Scope::record(&self.items, ty)
     }
 
     pub fn field_type(&self, ty: &str, field: &syn::Field) -> Option<String> {
-        let module = ty.rsplit_once("::").map_or("", |(module, _)| module);
-        Scope::find(&self.items, module)?.type_name(&field.ty)
+        self.structure(ty)?.field_type(field)
     }
 
     pub fn promoted(&self, name: &str) -> Option<(String, String)> {
@@ -268,7 +261,15 @@ impl Libraries {
         if current == self.root
             && let Some((receiver, method)) = path.rsplit_once("::")
         {
-            let target = if let Some(inner) = receiver.strip_suffix('>') {
+            let canonical;
+            let target = if let Some((base, args)) = receiver.split_once("::<")
+                && !base.contains('<')
+                && !args.starts_with("impl ")
+            {
+                canonical = format!("{base}<{args}");
+                self.structure(&canonical)
+                    .map(|_| (canonical.as_str(), Dispatch::Inherent))
+            } else if let Some(inner) = receiver.strip_suffix('>') {
                 if let Some((prefix, ty)) = inner.split_once("<impl ") {
                     Some((ty, Dispatch::Scoped(prefix)))
                 } else {
@@ -361,6 +362,52 @@ mod tests {
     }
 
     #[test]
+    fn specialize_nested_records_before_flattening_arguments() -> Result<(), Failure> {
+        let libraries = Libraries {
+            items: syn::parse_file(
+                "mod model {
+                    pub struct Batch<T, const N: usize> { pub value: T }
+                    pub struct Pair<T, U = bool> { pub left: T, pub right: U }
+                    pub struct Private<T> { value: T }
+                 }
+                 pub use model::{Batch as Group, Pair, Private};",
+            )?
+            .items,
+            ..Libraries::default()
+        };
+        let mir = "fn decide(_1: &model::Batch<model::Pair<bool>, 3>) -> bool {
+            bb0: {
+                _0 = copy (((*_1).0: model::Pair<bool>).1: bool);
+                return;
+            }
+        }";
+        let (decision, inputs) = super::super::scalar::project(
+            mir,
+            "decide",
+            &libraries,
+            &mut BTreeMap::new(),
+            super::super::scalar::Observation::Return,
+        )?;
+        assert_eq!(
+            decision,
+            "pub fn decide(arg0: bool, arg1: bool) -> bool { arg1 }"
+        );
+        assert_eq!(
+            inputs.original,
+            ["&original::Group { value: original::Pair { left: arg0, right: arg1 } }"]
+        );
+        for ty in [
+            "model::Private<bool>",
+            "model::Batch<bool>",
+            "model::Pair<u8, bool, bool>",
+            "model::Batch<Unknown, 3>",
+        ] {
+            assert!(libraries.input_record(ty).is_none(), "{ty}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn keep_qualified_receivers_and_impl_modules_distinct() -> Result<(), Failure> {
         let dir = tempfile::tempdir()?;
         let file = dir.path().join("store.mir");
@@ -396,6 +443,41 @@ mod tests {
             "Cart::take",
         ] {
             assert!(libraries.resolve("store", wrong).is_none(), "{wrong}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn match_direct_and_scoped_generic_receivers() -> Result<(), Failure> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("store.mir");
+        fs::write(
+            &file,
+            "fn model::<impl at src/lib.rs:2:1: 2:45>::take(_1: &mut model::Batch<bool, 3>) -> bool {\n}\n",
+        )?;
+        let libraries = Libraries {
+            root: "store".into(),
+            paths: BTreeMap::from([("store".into(), vec![file])]),
+            items: syn::parse_file(
+                "mod model {
+                    pub struct Batch<T, const N: usize> { pub value: T }
+                    impl Batch<bool, 3> { pub fn take(&mut self) -> bool { self.value } }
+                }",
+            )?
+            .items,
+        };
+        for valid in [
+            "model::Batch::<bool, 3>::take",
+            "model::<impl model::Batch<bool, 3>>::take",
+        ] {
+            assert!(libraries.resolve("store", valid).is_some(), "{valid}");
+        }
+        for invalid in [
+            "model::Batch::<bool, 4>::take",
+            "model::Batch::<u8, 3>::take",
+            "model::Batch::take",
+        ] {
+            assert!(libraries.resolve("store", invalid).is_none(), "{invalid}");
         }
         Ok(())
     }

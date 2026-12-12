@@ -149,7 +149,9 @@ impl Inputs {
             let arg = self.scalar(ty);
             self.original.push(arg.clone());
             locals.insert(slot, Local::Scalar(arg));
-        } else if let Some((family, types)) = ty.strip_suffix('>').and_then(|t| t.split_once('<')) {
+        } else if let Some((family, types)) = ty.strip_suffix('>').and_then(|t| t.split_once('<'))
+            && matches!(family, "std::option::Option" | "std::result::Result")
+        {
             let (value_ty, error_ty) = match family {
                 "std::option::Option" if scalar_type(types) => (types, None),
                 "std::result::Result" => {
