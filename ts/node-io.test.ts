@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs, { readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFile, readFile, readdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import test, { type TestContext } from "node:test";
+import { IOReplayError, replayIO, type IOContext } from "./io.ts";
+import { recordNodeIO, replayNodeIO } from "./node-io.ts";
+
+function fixture(t: TestContext) {
+  const dir = fs.mkdtempSync(join(tmpdir(), "tenkei-node-"));
+  t.after(() => rm(dir, { force: true, recursive: true }));
+  return dir;
+}
+
+test("replay a deleted directory, metadata, buffers, callbacks, and OS failures", async t => {
+  const dir = fixture(t);
+  const file = join(dir, "input");
+  writeFileSync(file, Buffer.from([0, 255, 127]));
+  const driver = async () => {
+    const info = statSync(file);
+    const big = await stat(file, { bigint: true });
+    const entries = await readdir(dir, { withFileTypes: true });
+    const data = await new Promise<Buffer>((resolve, reject) =>
+      fs.readFile(file, (error, bytes) => error ? reject(error) : resolve(bytes)));
+    assert.throws(() => readFileSync(join(dir, "missing")), {
+      code: "ENOENT", path: join(dir, "missing"), syscall: "open",
+    });
+    return [fs.existsSync(file), info.size, info.mtime.getTime(), info.isFile(),
+      big.size, big.isDirectory(), big.mtimeNs, data.readUInt16LE(),
+      entries.map(item => [item.name, item.isFile()]), await readFile(pathToFileURL(file))];
+  };
+  const { value, tape } = await recordNodeIO(driver);
+  assert.equal(tape.calls.length, 7);
+  await rm(dir, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), driver), value);
+});
+
+test("replay skips writes and child launches, including nonzero exits", async t => {
+  const dir = fixture(t);
+  const log = join(dir, "side-effects");
+  const driver = async () => {
+    writeFileSync(log, "a", { flag: "ax" });
+    await appendFile(log, "b");
+    const script = "require('node:fs').appendFileSync(process.argv[1], 'c');console.log('ok')";
+    const reply = execFileSync(process.execPath, ["-e", script, log], { encoding: "utf8" });
+    const child = spawnSync(process.execPath, ["-e", script + ";process.exit(9)", log]);
+    assert.throws(() => execFileSync(process.execPath, ["-e", "process.exit(4)"]), { status: 4 });
+    return [reply, child.status, child.stdout.toString(), child.pid];
+  };
+  const { value, tape } = await recordNodeIO(driver);
+  assert.equal(readFileSync(log, "utf8"), "abcc");
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+  assert.equal(readFileSync(log, "utf8"), "abcc");
+});
+
+test("mixed sync and async effects share order and explicit calls remain atomic", async t => {
+  const dir = fixture(t);
+  const file = join(dir, "input");
+  writeFileSync(file, "ready");
+  const driver = async (io: IOContext) => {
+    const pending = readFile(file, "utf8");
+    const sync = readFileSync(file, "utf8");
+    const explicit = await io.call("driver", file, () => readFile(file, "utf8"));
+    return [sync, await pending, explicit];
+  };
+  const { value, tape } = await recordNodeIO(driver);
+  assert.equal(tape.calls.length, 3);
+  assert.equal(tape.calls[1].finish, 0);
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+  await assert.rejects(replayNodeIO(tape, () => readFileSync(file)), { kind: "drift" });
+});
+
+test("driver import reads current code and replays top-level application reads", async t => {
+  const dir = fixture(t);
+  const file = join(dir, "input");
+  const entry = join(dir, "driver.mjs");
+  const url = pathToFileURL(entry);
+  const source = 'import {readFileSync} from "node:fs";export default readFileSync(' + JSON.stringify(file) + ',"utf8")';
+  writeFileSync(file, "live");
+  writeFileSync(entry, source);
+  const { value, tape } = await recordNodeIO(async () => (await import(url.href)).default);
+  assert.equal(tape.calls.length, 1);
+  assert.equal(value, "live");
+  await rm(file);
+  writeFileSync(entry, source + ' + "-changed"');
+  assert.equal(await replayNodeIO(tape, async () => (await import(url.href + "?v=2")).default), "live-changed");
+});
+
+test("unsupported raw descriptors fail closed even if caught and builtins are restored", async t => {
+  const file = join(fixture(t), "never");
+  const original = fs.openSync;
+  await assert.rejects(recordNodeIO(() => {
+    assert.throws(() => fs.openSync(file, "w"), IOReplayError);
+  }), { kind: "invalid" });
+  assert.equal(fs.openSync, original);
+  assert.equal(fs.existsSync(file), false);
+  const { tape } = await recordNodeIO(() => writeFileSync(file, "once"));
+  await assert.rejects(replayNodeIO(tape, () => {
+    assert.throws(() => writeFileSync(file, "twice"), { kind: "drift" });
+  }), { kind: "drift" });
+  assert.equal(readFileSync(file, "utf8"), "once");
+});
+
+test("streams replay chunk boundaries, ranges, vectored writes and flush without files", async t => {
+  const dir = fixture(t);
+  const source = join(dir, "source");
+  const destination = join(dir, "output");
+  writeFileSync(source, Buffer.from([255, 65, 0, 66, 255, 67, 0]));
+  const driver = async () => {
+    const chunks: Buffer[] = [];
+    for await (const bytes of fs.createReadStream(source, { highWaterMark: 2, start: 1, end: 5 })) {
+      chunks.push(bytes);
+    }
+    await new Promise<void>((resolve, reject) => {
+      const stream = fs.createWriteStream(destination, { flags: "wx", flush: true });
+      stream.on("error", reject).on("close", resolve);
+      for (const bytes of chunks) stream.write(bytes);
+      stream.end();
+    });
+    return chunks.map(bytes => [...bytes]);
+  };
+  const { value, tape } = await recordNodeIO(driver);
+  assert.deepEqual(value, [[65, 0], [66, 255], [67]]);
+  assert.deepEqual([...readFileSync(destination)], value.flat());
+  await rm(dir, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), driver), value);
+  assert.equal(fs.existsSync(dir), false);
+});
+
+test("FileHandle replays positional reads into the caller's buffer and skips writes", async t => {
+  const file = join(fixture(t), "data");
+  writeFileSync(file, "hello");
+  const driver = async () => {
+    const handle = await fs.promises.open(file, "r+");
+    try {
+      const dst = Buffer.alloc(5, 45);
+      const result = await handle.read(dst, 1, 3, 1);
+      assert.equal(result.buffer, dst);
+      const written = await handle.write(Buffer.from("!"), 0, 1, 5);
+      await handle.sync();
+      const info = await handle.stat();
+      return [dst.toString(), result.bytesRead, written.bytesWritten, info.size, info.isFile()];
+    } finally {
+      await handle.close();
+    }
+  };
+  const { value, tape } = await recordNodeIO(driver);
+  assert.deepEqual(value, ["-ell-", 3, 1, 6, true]);
+  assert.equal(readFileSync(file, "utf8"), "hello!");
+  await rm(file);
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("a portable replay cannot run a Node recording with missing interceptors", async t => {
+  const file = join(fixture(t), "once");
+  const { tape } = await recordNodeIO(() => writeFileSync(file, "once"));
+  await assert.rejects(replayIO(tape, () => writeFileSync(file, "twice")), { kind: "invalid" });
+  await assert.rejects(replayNodeIO({ ...tape, version: 1 }, () => writeFileSync(file, "twice")), { kind: "invalid" });
+  assert.equal(readFileSync(file, "utf8"), "once");
+});

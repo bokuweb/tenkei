@@ -4,12 +4,15 @@ import { copyFile, mkdir, open, readFile, unlink, writeFile } from "node:fs/prom
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadTenkei, replay } from "./dist/npm/node.js";
-import { recordIO, replayIO } from "./dist/ts/io.js";
+import { recordIO } from "./dist/ts/io.js";
+import { recordNodeIO } from "./dist/ts/node-io.js";
+import { recordingReplay } from "./dist/npm/recording.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
 const usage = `Usage: tenkei init <new-directory>
        tenkei replay <law> <trace.itf.json> <driver.js>
        tenkei capture <law> <trace.itf.json> <driver.js> <new-recording.json>
+       tenkei capture-node <law> <trace.itf.json> <driver.js> <new-recording.json>
        tenkei offline <recording.json> <driver.js>
        tenkei check <law> <spec.qnt> <test> <driver.js>`;
 
@@ -36,17 +39,18 @@ async function main([command, ...args]) {
   if (command === "--help" || command === "-h") return console.log(usage);
   if (args.some(value => !value || value.startsWith("-"))) throw new Error(usage);
   if (command === "init" && args.length === 1) return init(args[0]);
-  const count = { replay: 3, check: 4, capture: 4, offline: 2 };
+  const count = { replay: 3, check: 4, capture: 4, "capture-node": 4, offline: 2 };
   if (!Object.hasOwn(count, command) || args.length !== count[command]) throw new Error(usage);
   const offline = command === "offline";
   const saved = offline ? JSON.parse(await readFile(args[0], "utf8")) : undefined;
-  if (offline && (saved?.version !== 1 || typeof saved.law !== "string" || !saved.law.trim()
-      || typeof saved.trace !== "string")) throw new Error("Invalid Tenkei recording");
+  const node = command === "capture-node";
+  const capture = command === "capture" || node;
+  const playback = offline && recordingReplay(saved);
   const law = offline ? saved.law : args[0];
   const source = offline ? saved.trace : command === "check"
     ? (await generateQuintTraces({ spec: args[1], test: args[2], timeoutMs: 60_000 }))[0]
     : await readFile(args[1], "utf8");
-  const driver = command === "capture" ? args[2] : args.at(-1);
+  const driver = capture ? args[2] : args.at(-1);
   const wasm = await loadTenkei();
   const run = async io => {
     const { default: drive } = await import(pathToFileURL(driver).href);
@@ -54,11 +58,11 @@ async function main([command, ...args]) {
     return replay(wasm, law, source, io ? command => drive(command, io) : drive);
   };
   let result;
-  if (command === "capture") {
+  if (capture) {
     const file = await open(args[3], "wx", 0o600);
     try {
-      const { value, tape } = await recordIO(run);
-      await file.writeFile(JSON.stringify({ version: 1, law, trace: source, tape }));
+      const { value, tape } = await (node ? recordNodeIO : recordIO)(run);
+      await file.writeFile(JSON.stringify({ version: tape.version, law, trace: source, tape }));
       result = value;
     } catch (error) {
       await unlink(args[3]);
@@ -67,7 +71,7 @@ async function main([command, ...args]) {
       await file.close();
     }
   } else {
-    result = offline ? await replayIO(saved.tape, run) : await run();
+    result = playback ? await playback(saved.tape, run) : await run();
   }
   const { steps, mismatch } = result;
   if (mismatch) {

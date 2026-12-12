@@ -24,6 +24,10 @@ import { loadTenkei, replay, createCampaign, type Driver } from "tenkei";
 import { loadTenkei as loadBrowser } from "tenkei/browser";
 import { generateQuintTraces } from "tenkei/quint";
 import { type History } from "tenkei/campaign";
+import { recordNodeIO, replayNodeIO } from "tenkei/io/node";
+
+const { tape } = await recordNodeIO(() => "recorded");
+await replayNodeIO(tape, () => "replayed");
 
 const bindings = await loadTenkei();
 const drive: Driver = async command => command;
@@ -37,7 +41,7 @@ TS
 node --input-type=module <<'JS'
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { generateQuintTraces } from "tenkei/quint";
 import { loadTenkei, traceVerdict } from "tenkei";
 const bindings = await loadTenkei();
@@ -68,6 +72,30 @@ writeFileSync("data.txt","offline");
 assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
+writeFileSync("automatic.js", `
+import { readFileSync } from "node:fs";
+import { appendFile } from "node:fs/promises";
+const rows = JSON.parse(readFileSync("input.json", "utf8"));
+let cursor = 0;
+export default async command => {
+  await appendFile("audit.txt", command);
+  return rows[cursor++];
+};`);
+writeFileSync("input.json", JSON.stringify([{remaining:1,accepted:true},{remaining:0,accepted:true},{remaining:0,accepted:false}]));
+const automatic = cli("capture-node", "stock.no_oversell", "stock.itf.json", "automatic.js", "automatic.json");
+assert.equal(automatic.status, 0, automatic.stderr);
+const audit = readFileSync("audit.txt", "utf8");
+unlinkSync("input.json");
+const offline = () => cli("offline", "automatic.json", "automatic.js");
+const restored = offline();
+assert.equal(restored.status, 0, restored.stderr);
+assert.equal(readFileSync("audit.txt", "utf8"), audit);
+const program = readFileSync("automatic.js", "utf8");
+writeFileSync("automatic.js", program.replace("rows[cursor++]", "{ ...rows[cursor++], accepted: true }"));
+assert.equal(offline().status, 1);
+writeFileSync("automatic.js", program.replace('appendFile("audit.txt", command)', 'appendFile("audit.txt", "changed")'));
+assert.equal(offline().status, 2);
+assert.equal(readFileSync("audit.txt", "utf8"), audit);
 const result = cli("replay", "stock.no_oversell", "stock.itf.json", "driver.js");
 assert.equal(result.status, 1, result.stderr);
 assert.deepEqual(JSON.parse(result.stderr), {

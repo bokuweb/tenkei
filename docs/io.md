@@ -80,6 +80,41 @@ node npm/cli.js offline stock.json npm/template/driver.js
 
 記録には法則 ID、元の ITF 履歴、テープが入る。再生では現在のドライバーを実行し、観測結果を履歴と照合する。実際に外部操作を行う例は [Vitest のテスト](../examples/oracles/recording.test.ts) を参照。登録していない操作は再生中も実行される。
 
+## Node.js の既存ドライバーを記録する
+
+Node.js 24 以降で `capture-node` を使うと、ドライバーが直接呼ぶファイル操作も記録できる。ドライバーに `io.call` を追加する必要はない。
+
+```sh
+node npm/cli.js capture-node stock.no_oversell npm/template/stock.itf.json npm/template/driver.js node.json
+node npm/cli.js offline node.json npm/template/driver.js
+```
+
+`offline` と `quintChecks` は記録形式を判別する。通常の記録はバージョン 1、Node.js 専用はバージョン 2。API では `tenkei/io/node` の `recordNodeIO` と `replayNodeIO` を組み合わせる。
+
+```ts
+import { readFileSync } from "node:fs";
+import { appendFile } from "node:fs/promises";
+import { recordNodeIO, replayNodeIO } from "tenkei/io/node";
+
+async function run() {
+  const input = readFileSync("package.json", "utf8");
+  await appendFile("audit.log", "read\n");
+  return JSON.parse(input).name;
+}
+
+const { value, tape } = await recordNodeIO(run);
+const replayed = await replayNodeIO(JSON.parse(JSON.stringify(tape)), run);
+console.log(value, replayed);
+```
+
+`audit.log` への追記は記録中の一度だけ。再生時の読み取りは記録から値を返す。操作の引数や順序が変わると照合に失敗する。ソースの読み込みは対象外なので、コードを変更した後の検査には新しいプロセスで `offline` を実行する。
+
+- 同期、コールバック、Promise のファイル操作を扱う。読み書き、コピー、移動、削除、属性取得、ディレクトリ一覧などの対応範囲は [実装](../ts/node-io.ts) と [テスト](../ts/node-io.test.ts) を参照。
+- `createReadStream` と `createWriteStream` は既定のファイルシステムで使い、終了まで待つ。ストリームのデータも記録中はメモリーに残る。
+- `fs.promises.open` のハンドルは必ず閉じる。`read(buffer, offset, length, position)`、`write`、`readFile`、`writeFile`、`stat`、`sync` などを扱う。生のファイル記述子やハンドルのイベント通知は対象外。
+- `execSync`、`execFileSync`、`spawnSync` は記録時だけ起動する。実行結果や失敗に含まれる出力も保存される。非同期の子プロセスやファイル監視など、未対応の操作を検出したら検査を中止する。
+- Node.js の組み込み関数を一時的に置換する。事前に変数へ保存した関数、別の Worker、ネイティブ拡張、直接のソケットなどは記録を通らず実行され得る。専用のプロセスでテストデータを使う。OS 全体を含める場合は次の仮想マシンを使う。
+
 ## 仮想マシン単位で記録する
 
 ドライバーを変更できない場合や、子プロセス、ファイル、時計、TCP 通信をまとめて再現する場合は、Linux x86-64 ゲストで実行する。ホストには `qemu-system-x86_64` が必要。静的リンクした Linux x86-64 バイナリか BusyBox のシェルスクリプトを直接指定する場合は次のように実行する。

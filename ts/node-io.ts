@@ -1,0 +1,225 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import childProcess from "node:child_process";
+import { hash } from "node:crypto";
+import fs from "node:fs";
+import type { FileHandle } from "node:fs/promises";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
+import { IOReplayError, recordSession, replaySession, type IOContext, type IOCodec, type IOTape, type Session } from "./io-session.ts";
+
+type Driver<T> = (io: IOContext) => T | PromiseLike<T>;
+type Style = "sync" | "promise" | "callback";
+const files = new Set([
+  "access", "appendFile", "chmod", "chown", "copyFile", "cp", "exists", "lchmod", "lchown",
+  "link", "lstat", "lutimes", "mkdir", "mkdtemp", "readFile", "readdir", "readlink", "realpath",
+  "rename", "rm", "rmdir", "stat", "statfs", "symlink", "truncate", "unlink", "utimes", "writeFile",
+]);
+const predicates = ["isFile", "isDirectory", "isSymbolicLink", "isBlockDevice",
+  "isCharacterDevice", "isFIFO", "isSocket"] as const;
+
+function describe(item: fs.Stats | fs.Dirent) {
+  const kind = predicates.find(name => item[name]());
+  const fields = { ...item };
+  if ("atimeMs" in item) {
+    Object.assign(fields, { atime: item.atime, mtime: item.mtime, ctime: item.ctime, birthtime: item.birthtime });
+  }
+  return { kind, fields: Object.fromEntries(Object.entries(fields)) };
+}
+
+function restore(data: unknown, prototype: object) {
+  if (!data || typeof data !== "object" || !("kind" in data) || !("fields" in data)
+      || !data.fields || typeof data.fields !== "object") throw new Error("Invalid file metadata");
+  const restored = Object.setPrototypeOf(data.fields, prototype);
+  for (const name of predicates) Object.defineProperty(restored, name, { value: () => data.kind === name });
+  return restored;
+}
+
+function fileCodec(name: string, args: unknown[]): IOCodec<unknown> | undefined {
+  if (name === "stat" || name === "lstat") return {
+    encode: item => item && describe(item as fs.Stats),
+    decode: data => data && restore(data, fs.Stats.prototype),
+  };
+  if (name === "statfs") return { encode: item => ({ ...item as object }), decode: data => data };
+  const options = args[1];
+  if (name === "readdir" && options && typeof options === "object" && "withFileTypes" in options && options.withFileTypes) {
+    return {
+      encode: items => (items as fs.Dirent[]).map(describe),
+      decode: data => (data as unknown[]).map(item => restore(item, fs.Dirent.prototype)),
+    };
+  }
+}
+
+type Handles = Set<() => Promise<void>>;
+const active = new AsyncLocalStorage<{ session: Session; handles: Handles }>();
+
+type Done<T> = (error: NodeJS.ErrnoException | null, result?: T) => void;
+
+function streamFileSystem(io: Session) {
+  function operation<T>(name: string, input: unknown[], start: (done: Done<T>) => void, callback: Done<T>) {
+    const call = io.call("stream." + name, input, () => active.exit(() => new Promise<T>((resolve, reject) =>
+      start((error, value) => error ? reject(error) : resolve(value as T)))));
+    call.then(value => callback(null, value), callback);
+  }
+  return {
+    open(path: fs.PathLike, flags: string, mode: number, callback: Done<number>) {
+      operation("open", [path, flags, mode], done => fs.open(path, flags, mode, done), callback);
+    },
+    close(fd: number, callback: Done<void>) {
+      operation("close", [fd], done => fs.close(fd, done), callback);
+    },
+    fsync(fd: number, callback: Done<void>) {
+      operation("fsync", [fd], done => fs.fsync(fd, done), callback);
+    },
+    read(fd: number, buffer: Buffer, offset: number, length: number, position: number | null,
+      callback: (error: NodeJS.ErrnoException | null, count: number, data: Buffer) => void) {
+      operation<Buffer>("read", [fd, offset, length, position], done => {
+        fs.read(fd, buffer, offset, length, position, (error, count) =>
+          done(error, Buffer.from(buffer.subarray(offset, offset + count))));
+      }, (error, bytes) => {
+        if (error || !bytes) return callback(error, 0, buffer);
+        bytes.copy(buffer, offset);
+        callback(null, bytes.length, buffer);
+      });
+    },
+    write(fd: number, buffer: Buffer, offset: number, length: number, position: number | null,
+      callback: Done<number>) {
+      operation("write", [fd, buffer.subarray(offset, offset + length), position],
+        done => fs.write(fd, buffer, offset, length, position, done), callback);
+    },
+    writev(fd: number, buffers: Buffer[], position: number | null, callback: Done<number>) {
+      operation("writev", [fd, buffers, position], done => fs.writev(fd, buffers, position, done), callback);
+    },
+  };
+}
+
+const handleMethods = new Set([
+  "appendFile", "chmod", "chown", "datasync", "readFile", "stat", "sync",
+  "truncate", "utimes", "writeFile",
+]);
+
+async function openFile(io: Session, args: unknown[], open: () => Promise<FileHandle>, handles: Handles) {
+  let handle: FileHandle | undefined;
+  const fd = await io.call("fs.promises.open", args, async () => {
+    handle = await open();
+    return handle.fd;
+  });
+  const cleanup = async () => { await handle?.close(); };
+  handles.add(cleanup);
+  async function close() {
+    await io.call("file.close", fd, cleanup);
+    handles.delete(cleanup);
+  }
+  return new Proxy({ close, [Symbol.asyncDispose]: close }, {
+    get(target, key) {
+      if (key === "then") return undefined;
+      if (Object.hasOwn(target, key)) return Reflect.get(target, key);
+      if (key === "read") return async (buffer: Uint8Array, offset = 0, length = buffer.length - offset,
+        position: number | null = null) => {
+        if (!(buffer instanceof Uint8Array) || typeof offset !== "number") return io.unsupported("file.read overload");
+        const bytes = await io.call("file.read", [fd, offset, length, position], async () => {
+          const { bytesRead } = await handle!.read(buffer, offset, length, position);
+          return Buffer.from(buffer.subarray(offset, offset + bytesRead));
+        });
+        buffer.set(bytes, offset);
+        return { buffer, bytesRead: bytes.length };
+      };
+      if (key === "write") return async (buffer: string | Uint8Array, ...options: unknown[]) => {
+        const bytesWritten = await io.call("file.write", [fd, buffer, ...options], async () => {
+          const result = await Reflect.apply(handle!.write, handle, [buffer, ...options]);
+          return result.bytesWritten;
+        });
+        return { buffer, bytesWritten };
+      };
+      if (typeof key !== "string" || !handleMethods.has(key)) return io.unsupported("file." + String(key));
+      return (...params: unknown[]) => io.call("file." + key, [fd, ...params],
+        () => active.exit(() => Reflect.apply(Reflect.get(handle!, key), handle, params)), fileCodec(key, params));
+    },
+  });
+}
+
+async function withNodeIO<T>(io: Session, driver: Driver<T>) {
+  const undo: (() => void)[] = [];
+  const handles = new Set<() => Promise<void>>();
+  const hooks = registerHooks({
+    resolve: (id, context, next) => active.exit(() => next(id, context)),
+    load: (url, context, next) => active.exit(() => next(url, context)),
+  });
+
+  function install(owner: object, key: string, style: Style, name: string, supported: boolean) {
+    const original = Reflect.get(owner, key);
+    if (typeof original !== "function") return;
+    const wrapped = function(this: unknown, ...args: unknown[]) {
+      const invoke = () => Reflect.apply(original, this, args);
+      const context = active.getStore();
+      if (!context) return invoke();
+      const { session } = context;
+      if (key === "createReadStream" || key === "createWriteStream") {
+        const options = typeof args[1] === "string" ? { encoding: args[1] } : args[1] ?? {};
+        if (typeof options !== "object" || "fs" in options || "fd" in options) return session.unsupported(name);
+        args[1] = { ...options, fs: streamFileSystem(session) };
+        return invoke();
+      }
+      const live = () => active.exit(invoke);
+      if (name === "fs.promises.open") return openFile(session, args, () => live() as Promise<FileHandle>, context.handles);
+      if (!supported) return session.unsupported(name);
+      const codec = fileCodec(key.replace(/Sync$/, ""), args);
+      if (style === "sync") return session.sync(name, args, live, text => hash("sha256", text, "base64"), codec);
+      if (style === "promise") return session.call(name, args, live, codec);
+      const callback = args.pop();
+      if (typeof callback !== "function") throw new TypeError("Expected file callback");
+      const exists = key === "exists";
+      const promise = session.call(name, args, () => new Promise((resolve, reject) => {
+        args.push(exists ? resolve : (error: unknown, value: unknown) => error ? reject(error) : resolve(value));
+        live();
+      }), codec);
+      promise.then(
+        value => exists ? callback(value) : callback(null, value),
+        error => callback(error),
+      );
+    };
+    if (typeof original.native === "function") {
+      Object.assign(wrapped, { native: original.native });
+      install(wrapped, "native", style, name + ".native", supported);
+    }
+    Object.assign(owner, { [key]: wrapped });
+    undo.push(() => Object.assign(owner, { [key]: original }));
+  }
+
+  try {
+    for (const key of Object.keys(fs)) {
+      if (!/^[a-z]/.test(key) || key === "promises") continue;
+      const op = key.replace(/Sync$/, "");
+      install(fs, key, key.endsWith("Sync") ? "sync" : "callback", "fs." + key, files.has(op));
+    }
+    for (const key of Object.keys(fs.promises)) {
+      install(fs.promises, key, "promise", "fs.promises." + key, files.has(key));
+    }
+    for (const key of ["spawnSync", "execFileSync", "execSync", "spawn", "execFile", "exec", "fork"]) {
+      install(childProcess, key, "sync", "child_process." + key, key.endsWith("Sync"));
+    }
+    syncBuiltinESMExports();
+    const value = await active.run({ session: io, handles }, () => driver({
+      call: (name, input, live, codec) => io.call(name, input, () => active.exit(live), codec),
+    }));
+    if (handles.size) return io.unsupported("unclosed FileHandle");
+    return value;
+  } finally {
+    for (const restore of undo.reverse()) restore();
+    syncBuiltinESMExports();
+    hooks.deregister();
+    await Promise.allSettled([...handles].map(cleanup => cleanup()));
+  }
+}
+
+export type NodeIOTape = { version: 2; calls: IOTape["calls"] };
+
+export async function recordNodeIO<T>(driver: Driver<T>): Promise<{ value: T; tape: NodeIOTape }> {
+  const { value, tape } = await recordSession(io => withNodeIO(io, driver));
+  return { value, tape: { version: 2, calls: tape.calls } };
+}
+
+export async function replayNodeIO<T>(tape: unknown, driver: Driver<T>): Promise<T> {
+  if (!tape || typeof tape !== "object" || !("version" in tape) || tape.version !== 2 || !("calls" in tape)) {
+    throw new IOReplayError("invalid", "Expected a Node I/O recording");
+  }
+  return replaySession({ version: 1, calls: tape.calls }, io => withNodeIO(io, driver));
+}
