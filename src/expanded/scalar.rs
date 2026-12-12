@@ -344,6 +344,72 @@ fn value(text: &str, locals: &Locals) -> Option<String> {
     operand(text, locals)
 }
 
+fn parameter(index: usize, param: &str) -> Option<(&str, &str)> {
+    let (slot, ty) = param.split_once(": ")?;
+    (slot == format!("_{}", index + 1)).then_some((slot, ty))
+}
+
+impl Inputs {
+    fn from_params<'a>(
+        params: &'a str,
+        libraries: &Libraries,
+        observation: Observation,
+        locals: &mut Locals<'a>,
+        choices: &mut Vec<inputs::Choice<'a>>,
+    ) -> Result<Self, &'static str> {
+        let mut args = Self::default();
+        for (index, param) in arguments(params).filter(|_| !params.is_empty()).enumerate() {
+            let (slot, ty) = parameter(index, param).ok_or("invalid MIR parameter")?;
+            args.bind(libraries, locals, choices, slot, ty)
+                .ok_or("unsupported scalar MIR input")?;
+        }
+        args.change = args.observe(libraries, locals, observation)?;
+        Ok(args)
+    }
+
+    pub(super) fn for_synthesis(
+        mir: &str,
+        libraries: &Libraries,
+        observation: Observation,
+        nonzero: bool,
+    ) -> Result<Self, &'static str> {
+        let params = mir
+            .lines()
+            .next()
+            .and_then(|line| line.split_once('('))
+            .and_then(|(_, sig)| sig.strip_suffix(") -> bool {"))
+            .ok_or("synthesis requires a Boolean return")?;
+        let mut args = Self::from_params(
+            params,
+            libraries,
+            observation,
+            &mut Locals::new(),
+            &mut Vec::new(),
+        )?;
+        if nonzero {
+            for param in &mut args.parameters {
+                param.nonzero = param.ty != "bool";
+            }
+        }
+        if args.parameters.len() > 7 || args.parameters.iter().any(|p| p.subject_type() != "bool") {
+            return Err("synthesis requires at most seven Boolean inputs after projection");
+        }
+        Ok(args)
+    }
+
+    pub(super) fn source(&self, name: &str, result: &str) -> String {
+        let parameters = self
+            .parameters
+            .iter()
+            .map(|param| format!("{}: {}", param.name, param.subject_type()))
+            .collect::<Vec<_>>();
+        format!(
+            "pub fn {name}({}) -> bool {{ {result} }}",
+            parameters.join(", ")
+        )
+    }
+}
+
 impl Projection<'_> {
     fn expression<'a>(
         &mut self,
@@ -579,36 +645,31 @@ impl Projection<'_> {
         let mut lines = mir.lines().map(str::trim).filter(|s| !s.is_empty());
         let (_, signature) = lines.next()?.split_once('(')?;
         let (params, output) = signature.strip_suffix(" {")?.split_once(") -> ")?;
-        if inputs.is_none() && output != "bool" {
+        let entry = inputs.is_none();
+        if entry && output != "bool" {
             return None;
         }
         let mut locals = Locals::new();
-        let mut args = Inputs::default();
         let mut choices = Vec::new();
-        let mut supplied = inputs.as_ref().map(|values| values.iter());
-        for (i, param) in arguments(params).enumerate() {
-            let (slot, ty) = param.split_once(": ")?;
-            if slot != format!("_{}", i + 1) {
+        if let Some(values) = inputs {
+            let mut values = values.into_iter();
+            for (i, param) in arguments(params).enumerate() {
+                let (slot, ty) = parameter(i, param)?;
+                locals.insert(slot, values.next().filter(|v| v.matches(ty))?);
+            }
+            if values.next().is_some() {
                 return None;
             }
-            if let Some(values) = &mut supplied {
-                locals.insert(slot, values.next().filter(|v| v.matches(ty))?.clone());
-            } else {
-                args.bind(self.libraries, &mut locals, &mut choices, slot, ty)?;
-            }
-        }
-        if supplied.is_some_and(|mut values| values.next().is_some()) {
-            return None;
-        }
-        if inputs.is_none() {
-            args.change = match args.observe(self.libraries, &locals, self.observation) {
-                Ok(change) => change,
-                Err(message) => {
-                    self.failure = message;
-                    return None;
-                }
-            };
-            self.inputs = args;
+        } else {
+            self.inputs = Inputs::from_params(
+                params,
+                self.libraries,
+                self.observation,
+                &mut locals,
+                &mut choices,
+            )
+            .map_err(|message| self.failure = message)
+            .ok()?;
         }
         if choices.len() > 7 {
             self.failure = "scalar reconstruction exceeded 128 input cases";
@@ -638,7 +699,7 @@ impl Projection<'_> {
             }
         }
         let mut result = self.cases(current, &blocks, locals, &choices)?;
-        if inputs.is_none()
+        if entry
             && let Some(change) = &self.inputs.change
             && change.delta.is_none()
         {
@@ -683,18 +744,7 @@ pub(super) fn project(
     let Outcome::Return(Local::Scalar(result), _) = result else {
         return Err("unresolved mutable state");
     };
-    let parameters = args
-        .parameters
-        .iter()
-        .map(|param| format!("{}: {}", param.name, param.subject_type()))
-        .collect::<Vec<_>>();
-    Ok((
-        format!(
-            "pub fn {name}({}) -> bool {{ {result} }}",
-            parameters.join(", ")
-        ),
-        args,
-    ))
+    Ok((args.source(name, &result), args))
 }
 
 #[cfg(test)]

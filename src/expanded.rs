@@ -23,7 +23,7 @@ use scalar::Observation;
 type Failure = Box<dyn Error>;
 const TOOLCHAIN: &str = "nightly-2026-08-21";
 const TARGET: &str = "x86_64-unknown-linux-gnu";
-pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH[::<ARGS>] [--inline-scalar [--changed INDEX.FIELD | --delta INDEX.FIELD=AMOUNT [--nonzero]]] [--no-default-features] [--features NAMES]";
+pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH[::<ARGS>] [--inline-scalar | --synthesize] [--changed INDEX.FIELD | --delta INDEX.FIELD=AMOUNT] [--nonzero] [--no-default-features] [--features NAMES]";
 
 fn compile(command: &mut Command) -> Result<(), Failure> {
     match run(command, Some(Duration::from_secs(600)))? {
@@ -99,7 +99,7 @@ fn entry_path(function: &str) -> &str {
         .map_or(function, |(path, _)| path)
 }
 
-fn entry_arguments(function: &str, inline: bool) -> Result<Option<syn::PathArguments>, Failure> {
+fn entry_arguments(function: &str, projected: bool) -> Result<Option<syn::PathArguments>, Failure> {
     let path = entry_path(function);
     if path
         .split("::")
@@ -111,8 +111,10 @@ fn entry_arguments(function: &str, inline: bool) -> Result<Option<syn::PathArgum
     if suffix.is_empty() {
         return Ok(None);
     }
-    if !inline || !suffix.ends_with('>') || suffix.contains("//") {
-        return Err("expected concrete generic arguments with --inline-scalar".into());
+    if !projected || !suffix.ends_with('>') || suffix.contains("//") {
+        return Err(
+            "expected concrete generic arguments with --inline-scalar or --synthesize".into(),
+        );
     }
     let args = syn::parse_str::<syn::AngleBracketedGenericArguments>(suffix)?;
     if args.args.is_empty() {
@@ -121,8 +123,8 @@ fn entry_arguments(function: &str, inline: bool) -> Result<Option<syn::PathArgum
     Ok(Some(syn::PathArguments::AngleBracketed(args)))
 }
 
-fn subject_name<'a>(function: &'a str, definition: &'a str, inline: bool) -> &'a str {
-    let path = if inline {
+fn subject_name<'a>(function: &'a str, definition: &'a str, projected: bool) -> &'a str {
+    let path = if projected {
         entry_path(function)
     } else {
         definition
@@ -130,15 +132,23 @@ fn subject_name<'a>(function: &'a str, definition: &'a str, inline: bool) -> &'a
     path.rsplit("::").next().unwrap()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Direct,
+    Inline,
+    Synthesize { nonzero: bool },
+}
+
 fn prepare(
     root: &Path,
     manifest: &Path,
     features: &Features,
     function: &str,
-    inline: bool,
+    mode: Mode,
     observation: Observation,
 ) -> Result<(Value, scalar::Inputs), Failure> {
-    let supplied = entry_arguments(function, inline)?;
+    let projected = mode != Mode::Direct;
+    let supplied = entry_arguments(function, projected)?;
     let cargo = || {
         let mut command = Command::new("rustup");
         command
@@ -183,11 +193,11 @@ fn prepare(
     let syntax = syn::parse_file(&file)?;
     let definition = match modules::Scope::function(&syntax.items, entry_path(function)) {
         Some(path) => path,
-        None if !inline => function.to_owned(),
+        None if !projected => function.to_owned(),
         None => return Err("missing or ambiguous public function in the expanded crate".into()),
     };
     let expanded_source = extract(&file, &syntax, &definition, supplied.is_some())?;
-    let name = subject_name(function, &definition, inline);
+    let name = subject_name(function, &definition, projected);
     let mir = fs::read_to_string(original)?;
     let expected = body(&mir, &definition)?;
     let selection = supplied
@@ -207,24 +217,40 @@ fn prepare(
         })
         .transpose()?;
     let mut callees = std::collections::BTreeMap::new();
-    let (source, mut inputs) = if inline {
-        let libraries = calls::Libraries::collect(
-            cargo(),
-            root,
-            manifest,
-            &definition,
-            expected,
-            syntax.items,
-        )?;
-        scalar::project(
-            entry.as_ref().map_or(expected, calls::Callee::decision),
-            name,
-            &libraries,
-            &mut callees,
-            observation,
-        )?
-    } else {
-        (expanded_source.to_owned(), scalar::Inputs::default())
+    let decision = entry.as_ref().map_or(expected, calls::Callee::decision);
+    let selected = selection
+        .as_ref()
+        .map(|s| format!("{}{}", entry_path(function), s.arguments.to_token_stream()));
+    let mut synthesis = None;
+    let (source, inputs) = match mode {
+        Mode::Direct => (expanded_source.to_owned(), scalar::Inputs::default()),
+        Mode::Inline => {
+            let libraries = calls::Libraries::collect(
+                cargo(),
+                root,
+                manifest,
+                &definition,
+                expected,
+                syntax.items,
+            )?;
+            let (source, mut inputs) =
+                scalar::project(decision, name, &libraries, &mut callees, observation)?;
+            inputs.selected = selected;
+            (source, inputs)
+        }
+        Mode::Synthesize { nonzero } => {
+            let mut inputs = scalar::Inputs::for_synthesis(
+                decision,
+                &calls::Libraries::inputs(syntax.items),
+                observation,
+                nonzero,
+            )?;
+            inputs.selected = selected;
+            let (candidate, evidence) =
+                equivalence::synthesize(root, manifest, features, function, &inputs)?;
+            synthesis = Some(evidence);
+            (candidate, inputs)
+        }
     };
     let isolated = root.join("isolated.mir");
     let dir = root.join("subject");
@@ -255,12 +281,13 @@ fn prepare(
     )?;
     let isolated_mir = fs::read_to_string(isolated)?;
     let actual = body(&isolated_mir, name)?;
-    if inline {
+    if mode == Mode::Inline {
         if scalar::lower(actual, name).as_ref() != Some(&source) {
             return Err("isolated scalar expression differs from Cargo MIR".into());
         }
-    } else if expected.split_once('(').map(|(_, rest)| rest)
-        != actual.split_once('(').map(|(_, rest)| rest)
+    } else if mode == Mode::Direct
+        && expected.split_once('(').map(|(_, rest)| rest)
+            != actual.split_once('(').map(|(_, rest)| rest)
     {
         return Err("expanded function differs from Cargo MIR".into());
     }
@@ -269,12 +296,10 @@ fn prepare(
         "features": features.names, "no_default_features": features.no_defaults,
         "source": source, "mir": expected
     });
+    if let Some(evidence) = synthesis {
+        report["synthesis"] = evidence;
+    }
     if let Some(selected) = selection {
-        inputs.selected = Some(format!(
-            "{}{}",
-            entry_path(function),
-            selected.arguments.to_token_stream()
-        ));
         report["selected_item"] = selected.item.into();
     }
     if let Some(entry) = entry {
@@ -283,22 +308,22 @@ fn prepare(
     if definition != function {
         report["definition"] = definition.into();
     }
-    if inline {
+    if projected {
         match observation {
             Observation::Return => {}
             Observation::Changed(field) => report["changed"] = field.into(),
-            Observation::Delta {
-                field,
-                amount,
-                nonzero,
-            } => {
+            Observation::Delta { field, amount, .. } => {
                 report["delta"] = format!("{field}={amount}").into();
-                if nonzero {
-                    report["nonzero"] = true.into();
-                }
             }
         }
-        report["inline_scalar"] = true.into();
+        if mode == Mode::Inline {
+            report["inline_scalar"] = true.into();
+        }
+        if matches!(mode, Mode::Synthesize { nonzero: true })
+            || matches!(observation, Observation::Delta { nonzero: true, .. })
+        {
+            report["nonzero"] = true.into();
+        }
         let mut originals = serde_json::Map::new();
         let mut specializations = serde_json::Map::new();
         for (name, callee) in callees {
@@ -325,14 +350,16 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
         return Err(USAGE.into());
     }
     let mut features = Features::default();
-    let mut inline = false;
+    let mut mode = Mode::Direct;
     let mut changed = None;
     let mut delta = None;
     let mut nonzero = false;
     let mut iter = flags.iter();
     while let Some(flag) = iter.next() {
-        if flag == "--inline-scalar" && !inline {
-            inline = true;
+        if flag == "--inline-scalar" && mode == Mode::Direct {
+            mode = Mode::Inline;
+        } else if flag == "--synthesize" && mode == Mode::Direct {
+            mode = Mode::Synthesize { nonzero: false };
         } else if flag == "--changed" && changed.is_none() {
             changed = Some(iter.next().ok_or(USAGE)?.as_str());
         } else if flag == "--delta" && delta.is_none() {
@@ -343,10 +370,16 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
             return Err(USAGE.into());
         }
     }
-    let observation = match (changed, delta, nonzero) {
-        (None, None, false) => Observation::Return,
-        (Some(field), None, false) if inline => Observation::Changed(field),
-        (None, Some(spec), _) if inline => {
+    let projected = mode != Mode::Direct;
+    if let Mode::Synthesize { nonzero: project } = &mut mode {
+        *project = nonzero;
+    } else if nonzero && delta.is_none() {
+        return Err(USAGE.into());
+    }
+    let observation = match (changed, delta) {
+        (None, None) => Observation::Return,
+        (Some(field), None) if projected => Observation::Changed(field),
+        (None, Some(spec)) if projected => {
             let (field, value) = spec.split_once('=').ok_or(USAGE)?;
             let amount = value.parse::<i128>().map_err(|_| USAGE)?;
             if amount.to_string() != value {
@@ -367,10 +400,10 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
         &original,
         &features,
         function,
-        inline,
+        mode,
         observation,
     )?;
-    if inline {
+    if projected {
         let check = equivalence::check(root.path(), &original, &features, function, &inputs)?;
         let passed = check["status"] == "verified";
         report["equivalence"] = check;
@@ -388,7 +421,7 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
             proof.clone(),
             dir.clone(),
             "--select".into(),
-            subject_name(function, definition, inline).into(),
+            subject_name(function, definition, projected).into(),
         ],
         &mut receipt,
     )?;
@@ -451,19 +484,29 @@ mod tests {
         assert!(bind("decide::<bool, 1, 2>").is_none());
     }
 
-    #[test]
-    #[ignore = "requires pinned nightly, x86_64 Linux std and cargo-kani"]
-    fn rustc_checks_entry_bounds_and_constant_expressions() -> Result<(), Failure> {
-        let temp = tempfile::tempdir()?;
-        let dir = temp.path();
+    fn stock_crate(dir: &Path, source: &str) -> Result<std::path::PathBuf, Failure> {
         let manifest = dir.join("stock/Cargo.toml");
         fs::create_dir_all(dir.join("stock/src"))?;
         fs::write(
             &manifest,
             "[package]\nname = \"stock\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n",
         )?;
-        fs::write(
-            dir.join("stock/src/lib.rs"),
+        fs::write(dir.join("stock/src/lib.rs"), source)?;
+        compile(
+            Command::new("cargo")
+                .args(["generate-lockfile", "--offline", "--manifest-path"])
+                .arg(&manifest),
+        )?;
+        Ok(manifest)
+    }
+
+    #[test]
+    #[ignore = "requires pinned nightly, x86_64 Linux std and cargo-kani"]
+    fn rustc_checks_entry_bounds_and_constant_expressions() -> Result<(), Failure> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        let manifest = stock_crate(
+            dir,
             "
             pub const fn floor() -> i32 { -5 }
             pub fn permits<T, const LIMIT: i32>(_: T, count: i32) -> bool
@@ -472,11 +515,6 @@ mod tests {
             }
         ",
         )?;
-        compile(
-            Command::new("cargo")
-                .args(["generate-lockfile", "--offline", "--manifest-path"])
-                .arg(&manifest),
-        )?;
         let features = Features::default();
         let function = "permits::<bool, { floor() + 1 }>";
         let (report, inputs) = prepare(
@@ -484,7 +522,7 @@ mod tests {
             &manifest,
             &features,
             function,
-            true,
+            Mode::Inline,
             Observation::Return,
         )?;
         assert_eq!(report["selected_item"], "stock::permits::<bool, -4>");
@@ -496,6 +534,59 @@ mod tests {
         );
         let check = equivalence::check(dir, &manifest, &features, function, &inputs)?;
         assert_eq!(check["status"], "verified");
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires pinned nightly, x86_64 Linux std and cargo-kani"]
+    fn synthesis_rechecks_the_candidate_and_rejects_ambiguous_rows() -> Result<(), Failure> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        let manifest = stock_crate(
+            dir,
+            "
+            pub fn permit(units: u8, duplicate: bool) -> bool { units > 0 && !duplicate }
+            pub fn threshold(units: u8) -> bool { units > 1 }
+        ",
+        )?;
+        let features = Features::default();
+        let mode = Mode::Synthesize { nonzero: true };
+        let (report, inputs) = prepare(
+            dir,
+            &manifest,
+            &features,
+            "permit",
+            mode,
+            Observation::Return,
+        )?;
+        assert_eq!(
+            report["synthesis"]["outcomes"],
+            json!([false, false, true, false])
+        );
+        assert_eq!(report["synthesis"]["inputs"], json!(["arg0 != 0", "arg1"]));
+        let check = || equivalence::check(dir, &manifest, &features, "permit", &inputs);
+        assert_eq!(check()?["status"], "verified");
+        fs::write(
+            dir.join("subject/src/lib.rs"),
+            "pub fn permit(a: bool, b: bool) -> bool { a && b }",
+        )?;
+        assert_eq!(check()?["status"], "failed");
+        let other = dir.join("ambiguous");
+        fs::create_dir(&other)?;
+        let failure = prepare(
+            &other,
+            &manifest,
+            &features,
+            "threshold",
+            mode,
+            Observation::Return,
+        )
+        .err()
+        .unwrap();
+        assert!(
+            failure.to_string().contains("both outcomes reachable"),
+            "{failure}"
+        );
         Ok(())
     }
 
@@ -574,7 +665,7 @@ mod tests {
                 &manifest,
                 &features,
                 function,
-                true,
+                Mode::Inline,
                 Observation::Return,
             )?;
             let calls: Vec<_> = report["callees"]
@@ -692,7 +783,14 @@ mod tests {
         ] {
             let path = proofs.join(name);
             fs::create_dir(&path)?;
-            let (report, inputs) = prepare(&path, &manifest, &features, "ship", true, observation)?;
+            let (report, inputs) = prepare(
+                &path,
+                &manifest,
+                &features,
+                "ship",
+                Mode::Inline,
+                observation,
+            )?;
             let check = equivalence::check(&path, &manifest, &features, "ship", &inputs)?;
             assert_eq!(check["status"], "verified");
             if name == "exact" {
@@ -721,7 +819,7 @@ mod tests {
                 &manifest,
                 &features,
                 function,
-                true,
+                Mode::Inline,
                 Observation::Changed(field),
             )?;
             assert_eq!(report["changed"], field);

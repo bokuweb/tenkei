@@ -108,6 +108,13 @@ pub(super) struct Libraries {
 }
 
 impl Libraries {
+    pub fn inputs(items: Vec<syn::Item>) -> Self {
+        Self {
+            items,
+            ..Self::default()
+        }
+    }
+
     pub fn input_record(&self, ty: &str) -> Option<(String, &syn::FieldsNamed)> {
         let record = self.structure(ty)?;
         let item = record.item;
@@ -143,10 +150,7 @@ impl Libraries {
         original: &str,
         items: Vec<syn::Item>,
     ) -> Result<Self, Failure> {
-        let mut libraries = Self {
-            items,
-            ..Self::default()
-        };
+        let mut libraries = Self::inputs(items);
         if !original.contains(" -> [return: ") {
             return Ok(libraries);
         }

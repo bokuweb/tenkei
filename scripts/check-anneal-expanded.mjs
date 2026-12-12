@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import { join, resolve } from "node:path";
 import { proveExpanded } from "../npm/anneal.ts";
 
@@ -79,6 +80,29 @@ try {
   assert.match(linked.isolated_mir, /^fn accept/);
   const failed = error => error.code === 1 && JSON.parse(error.stdout).receipt.status === "proof_failed";
   await assert.rejects(proveExpanded({ ...checkout, noDefaultFeatures: true }), failed);
+  const finalize = { ...checkout, function: "finalize", inlineScalar: false, synthesize: true };
+  const changedStock = { ...finalize, changed: "0.ready" };
+  await assert.rejects(proveExpanded({ ...checkout, function: "finalize" }),
+    error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
+  const committed = await proveExpanded(changedStock);
+  assert.deepEqual(committed.synthesis.inputs, ["arg0", "arg1"]);
+  assert.deepEqual(committed.synthesis.outcomes, [false, false, true, false]);
+  assert.deepEqual(committed.receipt.scope.roots, ["finalize"]);
+  assert.match(committed.synthesis.harness, /kani::cover!/);
+  assert.match(committed.equivalence.harness, /subject::finalize/);
+  const dependency = readFileSync(lib, "utf8");
+  writeFileSync(lib, dependency.replace("*self.0 = false;", "let _ = self.0;"));
+  const unchangedReturn = await proveExpanded(finalize);
+  assert.deepEqual(unchangedReturn.synthesis.outcomes, committed.synthesis.outcomes);
+  await assert.rejects(proveExpanded(changedStock), error => {
+    const result = JSON.parse(error.stdout);
+    return failed(error) && result.equivalence.status === "verified"
+      && isDeepStrictEqual(result.synthesis.outcomes, [false, false, false, false]);
+  });
+  writeFileSync(lib, dependency);
+  await assert.rejects(proveExpanded({ ...finalize, function: "reserve_online", nonzero: true }),
+    error => error.code === 2 && error.stderr.includes("both outcomes reachable") && !error.stdout);
+  console.log("Kani synthesized an external trait call. Anneal rejected a missing Drop update although the return rule passed. Ambiguous integer rows stopped synthesis.");
   const dispatch = { ...checkout, function: "dispatch" };
   const routed = await proveExpanded(dispatch);
   assert.match(routed.mir, /ReifyFnPointer/);

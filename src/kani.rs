@@ -56,8 +56,24 @@ pub fn verify(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
 }
 
 pub fn check(cmd: &mut Command, harness: &str) -> Result<bool, Box<dyn Error>> {
+    run_harness(cmd, harness, "terse").map(|(verified, _)| verified)
+}
+
+pub fn cover(cmd: &mut Command, harness: &str) -> Result<String, Box<dyn Error>> {
+    let (passed, output) = run_harness(cmd, harness, "regular")?;
+    if !passed {
+        return Err("Kani failed while exploring the original rule".into());
+    }
+    Ok(output)
+}
+
+fn run_harness(
+    cmd: &mut Command,
+    harness: &str,
+    format: &str,
+) -> Result<(bool, String), Box<dyn Error>> {
     let mut log: File = tempfile::tempfile()?;
-    cmd.args(["--harness", harness, "--exact", "--output-format", "terse"])
+    cmd.args(["--harness", harness, "--exact", "--output-format", format])
         .stdout(log.try_clone()?);
     let Completion::Exited(status) = run(cmd, Some(Duration::from_secs(600)))? else {
         return Err("Kani timed out after 600 seconds".into());
@@ -75,9 +91,11 @@ pub fn check(cmd: &mut Command, harness: &str) -> Result<bool, Box<dyn Error>> {
                     .lines()
                     .any(|line| line == "VERIFICATION:- SUCCESSFUL") =>
         {
-            Ok(true)
+            Ok((true, output))
         }
-        Some(1) if output.lines().any(|line| line == "VERIFICATION:- FAILED") => Ok(false),
+        Some(1) if output.lines().any(|line| line == "VERIFICATION:- FAILED") => {
+            Ok((false, output))
+        }
         _ => Err("Kani did not return a verdict for exactly one harness".into()),
     }
 }

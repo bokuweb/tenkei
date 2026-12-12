@@ -4,13 +4,15 @@ use serde_json::{Value, json};
 
 use super::{Failure, Features, compile};
 
-pub(super) fn check(
+mod synthesis;
+pub(super) use synthesis::synthesize;
+
+fn project(
     root: &Path,
     manifest: &Path,
     features: &Features,
-    function: &str,
-    inputs: &super::scalar::Inputs,
-) -> Result<Value, Failure> {
+    compare: bool,
+) -> Result<std::path::PathBuf, Failure> {
     let metadata = root.join("metadata.json");
     compile(
         Command::new("cargo")
@@ -38,7 +40,12 @@ pub(super) fn check(
             .as_str()
             .ok_or("missing workspace root")?,
     );
-    let dir = root.join("equivalence");
+    let dir = root.join(if compare { "equivalence" } else { "synthesis" });
+    let subject = if compare {
+        r#"subject = { path = "../subject" }"#
+    } else {
+        ""
+    };
     fs::create_dir_all(dir.join("src"))?;
     fs::copy(workspace.join("Cargo.lock"), dir.join("Cargo.lock"))?;
     let project = dir.join("Cargo.toml");
@@ -53,7 +60,7 @@ edition = "2021"
 [workspace]
 
 [dependencies]
-subject = {{ path = "../subject" }}
+{subject}
 original = {{ package = {}, path = {}, default-features = {}, features = {} }}
 "#,
             package["name"],
@@ -63,8 +70,17 @@ original = {{ package = {}, path = {}, default-features = {}, features = {} }}
         ),
     )?;
 
-    let name = super::entry_path(function).rsplit("::").next().unwrap();
-    let mut harness = String::from("#[kani::proof]\nfn compare_returns() {\n");
+    Ok(dir)
+}
+
+struct Harness {
+    source: String,
+    observed: String,
+    args: Vec<String>,
+}
+
+fn harness(function: &str, inputs: &super::scalar::Inputs, name: &str) -> Result<Harness, Failure> {
+    let mut harness = format!("#[kani::proof]\nfn {name}() {{\n");
     let target = if let Some(selected) = &inputs.selected {
         harness.push_str(&format!(
             "    fn same_item<F>(item: F, _: F) -> F {{ item }}\n    let selected = {{ use ::original::*; same_item(::original::{function}, ::original::{selected}) }};\n"
@@ -107,18 +123,42 @@ original = {{ package = {}, path = {}, default-features = {}, features = {} }}
     } else {
         invoke(&inputs.original)
     };
+    Ok(Harness {
+        source: harness,
+        observed,
+        args,
+    })
+}
+
+fn kani(dir: &Path) -> Command {
+    let mut command = Command::new("cargo");
+    command
+        .env("CARGO_NET_OFFLINE", "true")
+        .args(["kani", "--manifest-path"])
+        .arg(dir.join("Cargo.toml"));
+    command
+}
+
+pub(super) fn check(
+    root: &Path,
+    manifest: &Path,
+    features: &Features,
+    function: &str,
+    inputs: &super::scalar::Inputs,
+) -> Result<Value, Failure> {
+    let dir = project(root, manifest, features, true)?;
+    let name = super::entry_path(function).rsplit("::").next().unwrap();
+    let Harness {
+        source: mut harness,
+        observed,
+        args,
+    } = harness(function, inputs, "compare_returns")?;
     let args = args.join(", ");
     harness.push_str(&format!(
         "    assert!({observed} == subject::{name}({args}));\n}}\n"
     ));
     fs::write(dir.join("src/lib.rs"), &harness)?;
-    let verified = crate::kani::check(
-        Command::new("cargo")
-            .env("CARGO_NET_OFFLINE", "true")
-            .args(["kani", "--manifest-path"])
-            .arg(project),
-        "compare_returns",
-    )?;
+    let verified = crate::kani::check(&mut kani(&dir), "compare_returns")?;
     Ok(json!({
         "backend": "kani",
         "status": if verified { "verified" } else { "failed" },

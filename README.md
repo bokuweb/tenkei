@@ -235,7 +235,7 @@ target/debug/tenkei prove-expanded \
 
 Pass `inlineScalar: true` to `proveExpanded` in TypeScript. Choose a public function returning a Boolean. Tenkei supports a subset of decisions over booleans and fixed-width integers up to 64 bits. Direct calls can cross crates, including functions marked `#[inline(never)]`. If a re-export shortens a dependency path in the caller’s MIR, Tenkei compares matching dependency declarations with calls in the root crate’s LLVM IR. This check also applies when a shortened path matches a different function at the crate root. Extraction requires exactly one matching call target. For a runtime choice between named functions, use `--function dispatch` in the example above. The two branches assign different targets to a safe Rust function pointer. Tenkei follows the target selected by each branch.
 
-The [checkout examples](examples/reservation/checkout/src/lib.rs) use inherent methods, trait methods and trait objects. Tenkei follows calls that survive optimization, including safe function pointers to methods. It checks the expanded implementation and requires a unique MIR body for the receiver type and method name. The struct and implementation must be non-generic. They can live in different modules of the selected crate. A method can consume `self`, read fields through `&self` or update nested fields through `&mut self`.
+The [checkout examples](examples/reservation/checkout/src/lib.rs) use inherent methods, trait methods and trait objects. Tenkei follows calls that survive optimization, including safe function pointers to methods. It checks the expanded implementation and requires a unique MIR body for the receiver type and method name. The struct and implementation can live in different modules of the selected crate. Generic methods require concrete arguments. A method can consume `self`, read fields through `&self` or update nested fields through `&mut self`.
 
 Try `--function cart_route --inline-scalar` with the checkout manifest above. The `callees` report lists `Cart::decide` and both targets of its `fn(&Cart) -> bool` pointer. A duplicate selects `Cart::reject`. A new order selects `<Cart as Book>::pending`, which reads the stock flag and checks the duplicate flag again. The result must agree with the original Rust call in Kani and the reservation rule in Lean.
 
@@ -331,9 +331,29 @@ In TypeScript, use the same string for `function` and set `inlineScalar: true` i
 
 You can supply a Rust constant expression in braces. For example, use `--function 'warehouse::prelude::accept::<bool, { warehouse::prelude::is_retry(1 + 1) }>'` to check the retry policy. The compiler evaluates the public `const fn` and records `true` in `selected_item`. Check the exact request in `function`, the definition in `definition` and the evaluated arguments in `selected_item`. Rust may print a different module path for a re-export. The Kani harness uses `same_item` to require the requested and resolved function items to have the same type. A value that changes under `cfg!(kani)` stops the check before a proof.
 
-Use trusted expressions and public paths from the crate root. The pinned compiler checks the entry point's bounds, including higher-ranked bounds and external traits. The resulting types and integer or Boolean values must fit the MIR reader. Calls inside the rule still require resolvable bodies. The local resolver cannot evaluate arbitrary expressions in helpers or follow arbitrary external trait implementations. Destructor cleanup paths remain unsupported. The Lean proof covers the reconstructed decision for the selected calls. Other instantiations need their own check.
+Use trusted expressions and public paths from the crate root. The pinned compiler checks the entry point's bounds, including higher-ranked bounds and external traits. The resulting types and integer or Boolean values must fit the MIR reader. Calls inside the rule still require resolvable bodies. The local resolver cannot evaluate arbitrary expressions in helpers or follow arbitrary external trait implementations. Direct MIR reconstruction stops at destructor cleanup paths. For decisions with a small Boolean interface, use the synthesis mode below. The Lean proof covers the reconstructed decision for the selected calls. Other instantiations need their own check.
 
 A named import takes precedence over glob imports. If two globs supply distinct declarations for the same name, use an explicit import. A restricted export such as `pub(crate) use` cannot supply a constructor for Kani.
+
+#### Check an external trait call and a destructor
+
+Use `--synthesize` when the public inputs are simple but the implementation contains operations the MIR reader cannot reconstruct. The [checkout](examples/reservation/checkout/src/lib.rs) passes a stock flag through `&mut dyn generated::Reserve`. On success a [guard in another crate](examples/reservation/generated/src/lib.rs) clears that flag in `Drop`.
+
+```sh
+target/debug/tenkei prove-expanded \
+  --manifest-path examples/reservation/checkout/Cargo.toml \
+  --proof-dir examples/anneal --function finalize --synthesize --changed 0.ready
+```
+
+Omit `--changed 0.ready` to check the return value separately. In TypeScript use `synthesize: true` in `proveExpanded` or the `expandedProof` option of `quintChecks`. Choose one of `--synthesize` and `--inline-scalar`.
+
+1. Kani explores both possible outcomes for every Boolean input row. Inspect `synthesis.harness`, `synthesis.inputs` and `synthesis.outcomes`. The first input is the high bit. For stock and duplicate flags, the rows are `00`, `01`, `10`, `11`. Only `10` changes the stock flag.
+2. Tenkei builds a Rust decision from these rows. A separate Kani harness compares that decision with the original function over symbolic inputs. A missing, unreachable or ambiguous row, a failed assertion or an inconclusive result stops the proof.
+3. Anneal checks the generated decision against the supplied Lean specification. Delete the guard's write in a scratch checkout. The return value still passes, but the field check now reports four false outcomes and fails the specification.
+
+Synthesis accepts up to seven Boolean inputs after flattening. Use `--nonzero` to group **each** supported integer input by whether it is zero. Kani still explores its original type. A threshold such as `units > 1` gives both outcomes in the nonzero group and stops synthesis. You can combine `--delta 0.units=-1` with `--nonzero` on `ship` to check the exact update.
+
+The result covers the selected observation under Kani's build configuration, assumptions and unwind bounds. It cannot establish arbitrary cleanup on panic, termination beyond those bounds or unrelated I/O effects. The `callees` map is empty in this mode because the checker uses Kani to execute calls symbolically.
 
 #### Check both sides of a transfer
 
@@ -366,9 +386,9 @@ In TypeScript, pass `inlineScalar: true, delta: "0.units=-1", nonzero: true` to 
 - **Kani** calls the original function with a symbolic `u8` quantity and a Boolean duplicate flag. It widens both quantities to `i128` before subtracting, so wrapping from 0 to 255 fails the check. It also compares the return value with the reconstructed decision. A failed assertion stops the run before Anneal.
 - **Anneal** proves the reconstructed decision against your Lean specification. With `--nonzero`, the selected quantity becomes a Boolean input to that decision. Kani passes `units != 0` and checks equivalence across the full integer range. The bundled specification then requires stock and a new order. The arithmetic assertion belongs to the Kani harness.
 
-Use `--nonzero` only with `--delta` and a decision that treats every nonzero quantity alike. Omit it to keep the integer input and supply a matching Lean specification and proof.
+With `--inline-scalar`, use `--nonzero` only with `--delta` and a decision that treats every nonzero quantity alike. Omit it to keep the integer input and supply a matching Lean specification and proof.
 
-#### Verification steps
+#### Verification steps for MIR reconstruction
 
 When calls remain, Tenkei asks Cargo for dependency MIR and checks that the caller still matches the original build. The `callees` field maps each resolved path to the original compiler MIR. For generic calls, `specializations` shows the MIR after Tenkei substitutes the arguments for that call. Tenkei rejects ambiguous or unavailable targets.
 

@@ -13,6 +13,12 @@ Write the claim first. Separate the return value, state after the call and any e
 - Use `tenkei prove --manifest-path PATH --proof-dir DIR --select NAME` with a matching Lean specification and proof for a selected function.
 - Use `prove-expanded` for supported compiler-expanded Rust. With `--inline-scalar`, Kani compares the public function to a reconstructed decision. Anneal proves that decision against the supplied Lean specification. The comparison and the Lean proof have different scopes.
 
+## Check behavior across a call or destructor
+
+Choose `--synthesize` for a public Boolean rule whose implementation Kani supports but direct MIR reconstruction cannot follow. Use up to seven Boolean inputs after flattening. With `--nonzero`, every integer input contributes a zero or nonzero flag. Reject a projection if either outcome is possible for the same row. A missing or unreachable row also stops the proof.
+
+Run `--function finalize --synthesize --changed 0.ready` on the checkout example below. Inspect the first Kani harness in `synthesis.harness`. Read `synthesis.inputs` with the first input as the high bit. Expect `synthesis.outcomes` to be `[false, false, true, false]`. Inspect the second harness in `equivalence.harness` for the comparison with `subject::finalize`, then check the receipt. In a scratch copy, remove `*self.0 = false;` from `Commit::drop` in the generated dependency. Repeat with and without `--changed 0.ready`. Expect the return rule to pass, the changed field to be false on every row and the field specification to fail. Report the selected observation and Kani bounds. Keep conclusions about panic paths and unrelated effects separate.
+
 ## Exercise a mutation
 
 In the Tenkei checkout on Linux, use the pinned toolchain and installed proof tools from the README. Check a shipment with two inputs, whether inventory is nonzero and whether the request is a duplicate.

@@ -89,6 +89,7 @@ export type ExpandedCheck = ProofFeatures & {
   proofDir: string;
   function: string;
   inlineScalar?: boolean;
+  synthesize?: boolean;
   changed?: string;
   delta?: string;
   nonzero?: boolean;
@@ -107,6 +108,7 @@ export type ExpandedProof = {
   selected_item?: string;
   specialized_mir?: string;
   inline_scalar?: true;
+  synthesis?: { backend: "kani"; harness: string; inputs: string[]; outcomes: boolean[] };
   changed?: string;
   delta?: string;
   nonzero?: true;
@@ -122,6 +124,7 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
   const args = ["prove-expanded", "--manifest-path", check.manifestPath, "--proof-dir", check.proofDir,
     "--function", check.function, ...featureArgs(check)];
   if (check.inlineScalar) args.push("--inline-scalar");
+  if (check.synthesize) args.push("--synthesize");
   if (check.changed !== undefined) args.push("--changed", check.changed);
   if (check.delta !== undefined) args.push("--delta", check.delta);
   if (check.nonzero) args.push("--nonzero");
@@ -133,18 +136,24 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
     throw new Error("Invalid expanded function definition");
   }
   const [entry] = check.function.split("::<", 1);
-  const name = (check.inlineScalar ? entry : definition).split("::").at(-1);
+  const compare = check.inlineScalar || check.synthesize;
+  const name = (compare ? entry : definition).split("::").at(-1);
   const call = entry === check.function ? `original::${entry}(` : `same_item(::original::${check.function},`;
+  const table = report?.synthesis;
   const receipt = report?.receipt;
   if (report?.kind !== "expanded_function" || report.function !== check.function
-    || (entry !== check.function && (!check.inlineScalar || typeof report.specialized_mir !== "string"
+    || (entry !== check.function && (!compare || typeof report.specialized_mir !== "string"
       || !report.specialized_mir.startsWith(`fn ${definition}(`)
       || typeof report.selected_item !== "string"
       || !report.selected_item.includes(`::${definition.split("::").at(-1)}::<`)))
     || report.changed !== check.changed || report.delta !== check.delta
     || report.nonzero !== (check.nonzero ? true : undefined)
     || report.inline_scalar !== (check.inlineScalar ? true : undefined)
-    || (check.inlineScalar && (typeof report.expanded_source !== "string" || !report.expanded_source
+    || (check.synthesize ? (table?.backend !== "kani" || typeof table.harness !== "string" || !table.harness.includes(call)
+      || !Array.isArray(table.inputs) || table.inputs.length > 7 || !table.inputs.every((x: unknown) => typeof x === "string")
+      || !Array.isArray(table.outcomes) || table.outcomes.length !== 2 ** table.inputs.length
+      || !table.outcomes.every((x: unknown) => typeof x === "boolean")) : table !== undefined)
+    || (compare && (typeof report.expanded_source !== "string" || !report.expanded_source
       || report.equivalence?.backend !== "kani" || report.equivalence.status !== "verified"
       || typeof report.equivalence.harness !== "string" || !report.equivalence.harness.includes(call)
       || typeof report.isolated_mir !== "string" || !report.isolated_mir.startsWith(`fn ${name}(`)))

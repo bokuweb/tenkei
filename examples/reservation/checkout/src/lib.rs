@@ -381,3 +381,8 @@ pub fn transfer(source: &mut Stock, destination: &mut Stock) -> bool {
 }
 
 pub mod warehouse;
+
+pub fn finalize(stock: &mut Stock, duplicate: bool) -> bool {
+    let policy: &mut dyn generated::Reserve = &mut stock.ready;
+    policy.reserve(duplicate)
+}
