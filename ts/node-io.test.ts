@@ -120,6 +120,175 @@ test("directory open failures survive a new filesystem and leaked handles invali
   await assert.rejects(replayNodeIO(recorded.tape, () => fs.promises.opendir(root)), { kind: "invalid" });
 });
 
+test("disposable copy destinations replay without creating or removing live directories", async t => {
+  const root = fixture(t);
+  const source = join(root, "input");
+  writeFileSync(source, "capture");
+  const driver = async (prefix = "stage-", include = true) => {
+    using first = fs.mkdtempDisposableSync(join(root, prefix));
+    await using second = await fs.promises.mkdtempDisposable(join(root, "async-"));
+    fs.cpSync(source, join(first.path, "item"), { filter: () => include });
+    await fs.promises.cp(first.path, second.path, { recursive: true, filter: async () => true });
+    return [first.path, second.path, await readFile(join(second.path, "item"), "utf8")];
+  };
+  const { tape, value } = await recordNodeIO(() => driver());
+  assert.equal(value[2], "capture");
+  fs.unlinkSync(source);
+  assert.deepEqual(fs.readdirSync(root), []);
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), value);
+  assert.deepEqual(fs.readdirSync(root), []);
+  for (const path of value.slice(0, 2)) {
+    fs.mkdirSync(path);
+    writeFileSync(join(path, "item"), "keep");
+  }
+  assert.deepEqual(await replayNodeIO(tape, () => driver()), value);
+  await assert.rejects(replayNodeIO(tape, () => driver("stage-", false)), { kind: "drift" });
+  for (const path of value.slice(0, 2)) assert.equal(readFileSync(join(path, "item"), "utf8"), "keep");
+  await assert.rejects(replayNodeIO(tape, () => driver("changed-")), { kind: "drift" });
+});
+
+test("failed capture still disposes temporary directories", async t => {
+  const root = fixture(t);
+  await assert.rejects(recordNodeIO(async () => {
+    using first = fs.mkdtempDisposableSync(join(root, "first-"));
+    await using second = await fs.promises.mkdtempDisposable(join(root, "second-"));
+    fs.cpSync(first.path, second.path, { filter: () => Promise.resolve(true) as unknown as boolean });
+  }), { kind: "invalid" });
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test("explicit temporary removal checks which directory is removed", async t => {
+  const root = fixture(t);
+  const driver = async (reverse = false) => {
+    const first = fs.mkdtempDisposableSync(join(root, "first-"));
+    first.remove();
+    const dirs = await Promise.all(["a-", "b-"].map(prefix => fs.promises.mkdtempDisposable(join(root, prefix))));
+    if (reverse) dirs.reverse();
+    for (const dir of dirs) await dir.remove();
+  };
+  const { tape } = await recordNodeIO(() => driver());
+  assert.deepEqual(fs.readdirSync(root), []);
+  await rm(root, { recursive: true });
+  await replayNodeIO(tape, () => driver());
+  await assert.rejects(replayNodeIO(tape, () => driver(true)), { kind: "drift" });
+  assert.equal(fs.existsSync(root), false);
+});
+
+test("recursive copies recheck filters, nested reads and destinations without writing", async t => {
+  const root = fixture(t);
+  const source = join(root, "source");
+  fs.mkdirSync(join(source, "skip"), { recursive: true });
+  writeFileSync(join(source, "skip", "hidden"), "keep");
+  writeFileSync(join(source, "a"), "keep");
+  writeFileSync(join(source, "b"), "omit");
+  const driver = async (change = "") => {
+    const visits: string[][] = [];
+    for (const api of ["sync", "callback", "promise"]) {
+      const target = join(root, change === "path" ? "other" : api);
+      const filter = (src: string, dest: string) => {
+        visits.push([api, src, dest]);
+        if (statSync(src).isDirectory()) return src !== join(source, "skip");
+        return readFileSync(src, "utf8") === "keep" || change === api;
+      };
+      const asyncFilter = async (src: string, dest: string) => {
+        await stat(change === "read" ? target : src);
+        return filter(src, dest);
+      };
+      if (api === "sync") fs.cpSync(source, target, { recursive: true, filter });
+      if (api === "callback") await new Promise<void>((resolve, reject) => {
+        fs.cp(source, target, { recursive: true, filter: asyncFilter }, error => error ? reject(error) : resolve());
+      });
+      if (api === "promise") await fs.promises.cp(source, target, { recursive: true, filter: asyncFilter });
+    }
+    return visits;
+  };
+  const { value, tape } = await recordNodeIO(() => driver());
+  for (const api of ["sync", "callback", "promise"]) {
+    assert.deepEqual(fs.readdirSync(join(root, api)), ["a"]);
+    assert.ok(value.some(([method, src, dest]) => method === api && src === join(source, "b") && dest === join(root, api, "b")));
+  }
+  assert.ok(value.every(([, src]) => src !== join(source, "skip", "hidden")));
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver()), value);
+  for (const change of ["sync", "callback", "promise", "path", "read"]) {
+    await assert.rejects(replayNodeIO(tape, () => driver(change)), { kind: "drift" });
+  }
+  assert.equal(fs.existsSync(root), false);
+});
+
+test("async copy visits only the root before returning to its caller", async t => {
+  const root = fixture(t);
+  const source = join(root, "source");
+  fs.mkdirSync(source);
+  writeFileSync(join(source, "item"), "data");
+  const driver = async () => {
+    const log: string[] = [];
+    const copy = fs.promises.cp(source, join(root, "target"), {
+      recursive: true,
+      filter(src) {
+        log.push(src);
+        return true;
+      },
+    });
+    log.push("returned");
+    await copy;
+    return log;
+  };
+  const { value, tape } = await recordNodeIO(driver);
+  assert.deepEqual(value, [source, "returned", join(source, "item")]);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+});
+
+test("concurrent copies enter the root filter before returning and preserve completion order", async t => {
+  const root = fixture(t);
+  const file = join(root, "input");
+  writeFileSync(file, "data");
+  const driver = async () => {
+    const log: string[] = [];
+    const copy = (label: string) => fs.promises.cp(file, join(root, label), {
+      async filter(src) {
+        log.push(label);
+        await readFile(src);
+        return true;
+      },
+    }).then(() => log.push(label + " done"));
+    const copies = [copy("a"), copy("b")];
+    log.push("started");
+    await Promise.all(copies);
+    return log;
+  };
+  const { tape, value } = await recordNodeIO(driver);
+  assert.deepEqual(value.slice(0, 3), ["a", "b", "started"]);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(tape, driver), value);
+  assert.equal(fs.existsSync(root), false);
+});
+
+test("copy filters check thrown and rejected errors even when caught by the driver", async t => {
+  const root = fixture(t);
+  const target = join(root, "unused");
+  const driver = async (message: string) => {
+    const errors: string[] = [];
+    for (const copy of [
+      () => fs.cpSync(root, target, { filter() { throw new Error(message); } }),
+      () => fs.promises.cp(root, target, { async filter() { throw new Error(message); } }),
+    ]) {
+      try {
+        await copy();
+      } catch (error) {
+        errors.push((error as Error).message);
+      }
+    }
+    return errors;
+  };
+  const { tape, value } = await recordNodeIO(() => driver("stop"));
+  assert.deepEqual(value, ["stop", "stop"]);
+  await rm(root, { recursive: true });
+  assert.deepEqual(await replayNodeIO(tape, () => driver("stop")), value);
+  await assert.rejects(replayNodeIO(tape, () => driver("changed")), { kind: "drift" });
+});
+
 test("glob replay matches callback Dirents, patterns, exclusions and async iterator cancellation", async t => {
   const root = fixture(t);
   fs.mkdirSync(join(root, "sub"));

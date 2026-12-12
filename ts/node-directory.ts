@@ -92,6 +92,80 @@ export class Directories {
     }, fs.Dir.prototype);
   }
 
+  temporary(name: string, args: unknown[], sync: boolean) {
+    const { io, outside } = this;
+    const id = this.next++;
+    if (sync) {
+      let live: fs.DisposableTempDir;
+      const path = io.sync(name, args, () => outside(() => {
+        live = Reflect.apply(fs.mkdtempDisposableSync, fs, args);
+        return live.path;
+      }), digest);
+      function remove(action: "remove" | typeof Symbol.dispose) {
+        const run = () => outside(() => live?.[action]());
+        if (io.failed) return run();
+        return io.sync(action === "remove" ? "temp.removeSync" : "temp.dispose", id, run, digest);
+      }
+      return { path, remove: () => remove("remove"), [Symbol.dispose]: () => remove(Symbol.dispose) };
+    }
+    let live: fs.promises.DisposableTempDir;
+    async function remove(action: "remove" | typeof Symbol.asyncDispose) {
+      const run = () => outside(() => live?.[action]());
+      if (io.failed) return run();
+      return io.call(action === "remove" ? "temp.remove" : "temp.asyncDispose", id, run);
+    }
+    return io.call(name, args, () => outside(async () => {
+      live = await Reflect.apply(fs.promises.mkdtempDisposable, fs.promises, args);
+      return live.path;
+    })).then(path => ({
+      __proto__: null,
+      path,
+      remove: () => remove("remove"),
+      [Symbol.asyncDispose]: () => remove(Symbol.asyncDispose),
+    }));
+  }
+
+  copyFilter(args: unknown[], sync: boolean,
+    predicate: (source: string, destination: string) => boolean | Promise<boolean>) {
+    const { io } = this;
+    const id = this.next++;
+    const options = args[2] as fs.CopyOptions;
+    const input = [args[0], args[1], { ...options, filter: { predicate: id } }];
+    type Pair = [string, string];
+    let next = 0;
+    function decide(paths: Pair, replay: boolean) {
+      const index = next++;
+      function accept(value: boolean) {
+        if (typeof value !== "boolean") return io.unsupported("non-boolean copy filter result");
+        io.sync("cp.decision", [id, index, value], () => {}, digest);
+        return value;
+      }
+      function reject(error: unknown) {
+        io.sync("cp.throw", [id, index, error], () => {}, digest);
+        if (!replay) throw error;
+        return false;
+      }
+      let result;
+      try {
+        result = predicate(...paths);
+      } catch (error) {
+        return reject(error);
+      }
+      if (typeof result === "boolean") return accept(result);
+      if (sync) {
+        void Promise.resolve(result).catch(() => {});
+        return io.unsupported("async copy filter in cpSync");
+      }
+      return Promise.resolve(result).then(accept, reject);
+    }
+    function filter(...paths: Pair) {
+      return decide(io.sync("cp.candidate", input, () => paths, digest), false);
+    }
+    args[2] = { ...options, filter };
+    const stop = io.onSync<Pair>("cp.candidate", input, digest, paths => decide(paths, true));
+    return { input, stop };
+  }
+
   filter(args: unknown[], predicate: (item: string | fs.Dirent) => boolean) {
     const { io, codec } = this;
     const id = this.next++;

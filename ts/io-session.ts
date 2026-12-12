@@ -21,8 +21,10 @@ export type IOContext = {
 };
 
 export type Session = IOContext & {
+  readonly failed: boolean;
+  dispatchFirst(): void;
   sync<T>(name: string, input: unknown, live: () => T, hash: (text: string) => string, codec?: IOCodec<T>): T;
-  onSync<T>(name: string, input: unknown, hash: (text: string) => string, receive: (value: T) => void, codec?: IOCodec<T>): () => void;
+  onSync<T>(name: string, input: unknown, hash: (text: string) => string, receive: (value: T) => unknown, codec?: IOCodec<T>): () => void;
   unsupported(name: string): never;
 };
 
@@ -255,7 +257,7 @@ async function scope<T>(
 
   let scheduled = false;
 
-  function dispatch() {
+  function dispatch(firstOnly = false) {
     if (!("replay" in mode) || closed || failure) return;
     while (listeners.size) {
       const next = mode.replay[started];
@@ -263,6 +265,19 @@ async function scope<T>(
       const receive = listeners.get(next.key);
       if (!receive) return;
       receive();
+      if (firstOnly) return;
+    }
+  }
+
+  function callbackFailed(error: unknown) {
+    fail(error instanceof IOReplayError ? error : new IOReplayError("invalid", "Invalid replay callback"));
+  }
+
+  function resume(firstOnly = false) {
+    try {
+      dispatch(firstOnly);
+    } catch (error) {
+      callbackFailed(error);
     }
   }
 
@@ -277,11 +292,7 @@ async function scope<T>(
       scheduled = true;
       queueMicrotask(() => {
         scheduled = false;
-        try {
-          dispatch();
-        } catch (error) {
-          fail(error instanceof IOReplayError ? error : new IOReplayError("invalid", "Invalid replay callback"));
-        }
+        resume();
       });
     }
     return result;
@@ -496,10 +507,15 @@ async function scope<T>(
   try {
     Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: intercept });
     const session: Session = {
+      get failed() { return !closed && failure !== undefined; },
       sync,
+      dispatchFirst: () => resume(true),
       onSync(name, input, hash, receive, codec) {
         const key = hash(encode(["sync", name, input]));
-        if ("replay" in mode) listeners.set(key, () => receive(sync(name, input, invalid, hash, codec)));
+        if ("replay" in mode) listeners.set(key, () => {
+          const result = receive(sync(name, input, invalid, hash, codec));
+          if (result instanceof Promise) void result.catch(callbackFailed);
+        });
         return () => listeners.delete(key);
       },
       unsupported(name) {

@@ -132,6 +132,39 @@ const drift = cli("offline", "scan.json", "directory.js");
 assert.equal(drift.status, 2);
 assert.match(drift.stderr, /I\/O input changed/);
 console.log("Replayed a deleted inventory directory and detected changes to both the glob and its predicate.");
+mkdirSync("incoming");
+writeFileSync("incoming/unit", "available");
+writeFileSync("incoming/old", "sold");
+writeFileSync("copy.js", `
+import { cp, mkdtempDisposable, readFile, readdir, stat } from "node:fs/promises";
+let remaining;
+export default async command => {
+  if (command === "start") {
+    await using stage = await mkdtempDisposable("stage-");
+    await cp("incoming", stage.path, {
+      recursive: true,
+      async filter(source) {
+        if ((await stat(source)).isDirectory()) return true;
+        return await readFile(source, "utf8") === "available";
+      },
+    });
+    remaining = (await readdir(stage.path)).length;
+    return { remaining, accepted: true };
+  }
+  const accepted = remaining > 0;
+  if (accepted) remaining--;
+  return { remaining, accepted };
+};`);
+const captureCopy = cli("capture-node", "stock.no_oversell", "stock.itf.json", "copy.js", "copy.json");
+assert.equal(captureCopy.status, 0, captureCopy.stderr);
+rmSync("incoming", { recursive: true });
+const replayCopy = cli("offline", "copy.json", "copy.js");
+assert.equal(replayCopy.status, 0, replayCopy.stderr);
+writeFileSync("copy.js", readFileSync("copy.js", "utf8").replace('"available"', '"sold"'));
+const changedCopy = cli("offline", "copy.json", "copy.js");
+assert.equal(changedCopy.status, 2);
+assert.match(changedCopy.stderr, /I\/O input changed/);
+console.log("Replayed a filtered copy into a disposable directory and detected a changed selection.");
 writeFileSync("automatic.cjs", `
 const { readFileSync } = require("node:fs");
 const { appendFile } = require("node:fs/promises");

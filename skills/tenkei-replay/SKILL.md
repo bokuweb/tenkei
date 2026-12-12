@@ -27,6 +27,8 @@ Use `capture` for explicit `io.call` effects and supported web APIs. Use `captur
 
 For file notifications, start `fs.watch`, `fs.promises.watch` or `fs.watchFile` inside the driver. Have another process update a disposable file during capture. Close the watcher, finish the iterator or call `fs.unwatchFile`. Stop the writer and remove the directory before offline playback. Compare the events the driver received, since an OS can coalesce several writes. Change the watched path and confirm that playback reports drift.
 
+For a filtered copy, put one accepted file and one rejected file in a disposable source directory. Use `await using stage = await fs.promises.mkdtempDisposable(prefix)` and `await fs.promises.cp(source, stage.path, { recursive: true, filter })` inside the driver. Read the result before the scope exits. Remove the source after capture and replay in another process. Swap the two filter decisions while keeping the file count constant. Expect exit 2 and the first changed I/O index. Playback checks the decisions without copying files or removing a live directory.
+
 ## Diagnose the first divergence
 
 Node exit 1 indicates an observation mismatch. Inspect `law`, `step`, `path`, `expected` and `actual`. Step zero is reset. An omitted value means the key was missing. A JSON Pointer uses `~1` for a slash and `~0` for a tilde. Exit 2 requires inspecting stderr for malformed input, driver failure, unsupported operations or tape drift. At the drift index, compare the original driver revision with the current one. When the tape contains only an argument hash, recover the inputs from the fixture or a controlled rerun.

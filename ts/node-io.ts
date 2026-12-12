@@ -261,8 +261,17 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
       const live = () => active.exit(invoke);
       if (key === "watch") return style === "promise" ? watchers.changes(args) : watchers.watch(args);
       if (key === "watchFile" || key === "unwatchFile") return watchers.poll(args, key === "unwatchFile");
+      if (key === "mkdtempDisposableSync" || key === "mkdtempDisposable") {
+        return directories.temporary(name, args, style === "sync");
+      }
       if (key === "opendir" || key === "opendirSync") return directories.open(name, args, style);
       let filter;
+      if (key === "cp" || key === "cpSync") {
+        const options = args[2] as fs.CopyOptions | undefined;
+        if (typeof options?.filter === "function") {
+          filter = directories.copyFilter(args, style === "sync", AsyncLocalStorage.bind(options.filter));
+        }
+      }
       if (key === "glob" || key === "globSync") {
         const options = args[1] as fs.GlobOptions | undefined;
         const predicate = typeof options?.exclude === "function"
@@ -299,7 +308,12 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
           filter?.stop();
         }
       }
-      if (style === "promise") return session.call(name, args, live, codec);
+      if (style === "promise") {
+        const promise = session.call(name, filter?.input ?? args, live, codec);
+        if (!filter) return promise;
+        session.dispatchFirst();
+        return promise.finally(filter.stop);
+      }
       const callback = args.pop();
       if (typeof callback !== "function") throw new TypeError("Expected file callback");
       const exists = key === "exists";
@@ -307,7 +321,10 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>) {
         args.push(exists ? resolve : (error: unknown, value: unknown) => error ? reject(error) : resolve(value));
         live();
       }), codec);
-      if (filter) promise.then(filter.stop, filter.stop);
+      if (filter) {
+        if (key === "cp") session.dispatchFirst();
+        promise.then(filter.stop, filter.stop);
+      }
       promise.then(
         value => exists ? callback(value) : callback(null, value),
         error => callback(error),
