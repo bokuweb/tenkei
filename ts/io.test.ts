@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { createServer, type ServerResponse } from "node:http";
 import test from "node:test";
+import { recordNodeIO, replayNodeIO } from "./node-io.ts";
 import { IOReplayError, recordIO, replayIO, type IOContext } from "./io.ts";
 
 const failure = (kind: IOReplayError["kind"]) => (error: unknown) =>
@@ -183,4 +185,178 @@ test("Node Buffer results preserve binary methods during offline replay", async 
     io.call<Buffer>("bytes", null, () => assert.fail("unexpected read")));
   assert.ok(Buffer.isBuffer(bytes));
   assert.equal(bytes.readUInt16LE(), 65280);
+});
+
+test("legacy fetch tapes still replay buffered bodies", async () => {
+  const tape = JSON.parse(readFileSync(new URL("../fixtures/io-v1-fetch.json", import.meta.url), "utf8"));
+  const response = await replayIO(tape, () => fetch("data:text/plain,legacy"));
+  assert.equal(await response.clone().text(), "legacy");
+  assert.equal(await response.text(), "legacy");
+});
+
+for (const node of [false, true]) {
+  test(`${node ? "Node" : "portable"} fetch replays an event stream gated by a second request`, async () => {
+    let stream: ServerResponse;
+    const hits: string[] = [];
+    const server = createServer((req, res) => {
+      hits.push(req.url!);
+      if (req.url === "/events") {
+        stream = res;
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write("data: first\n\n");
+      } else {
+        stream.end("data: second\n\n");
+        res.writeHead(204).end();
+      }
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const origin = `http://127.0.0.1:${address.port}`;
+    const driver = async () => {
+      const response = await fetch(origin + "/events", { signal: AbortSignal.timeout(5000) });
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      const first = decoder.decode((await reader.read()).value);
+      const next = reader.read();
+      const ack = await fetch(origin + "/ack", { method: "POST", body: first });
+      const second = decoder.decode((await next).value);
+      return [first, ack.status, second, (await reader.read()).done];
+    };
+    const recorded = await (node ? recordNodeIO(driver) : recordIO(driver)).finally(() => {
+      server.closeAllConnections();
+      return new Promise<void>(resolve => server.close(() => resolve()));
+    });
+    assert.deepEqual(hits, ["/events", "/ack"]);
+    assert.deepEqual(recorded.value, ["data: first\n\n", 204, "data: second\n\n", true]);
+    const tape = JSON.parse(JSON.stringify(recorded.tape));
+    assert.deepEqual(await (node ? replayNodeIO(tape, driver) : replayIO(tape, driver)), recorded.value);
+    const early = async () => (await fetch(origin + "/events")).body!.cancel();
+    await assert.rejects(node ? replayNodeIO(tape, early) : replayIO(tape, early), failure("drift"));
+  });
+}
+
+test("cancel a pending fetch read, match the reason and never reopen the live stream", async () => {
+  let closed!: () => void;
+  const stopped = new Promise<void>(resolve => { closed = resolve; });
+  const server = createServer((_req, res) => {
+    res.on("close", closed);
+    res.write(Buffer.of(0, 255));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const driver = async (reason: string) => {
+    const response = await fetch(`http://127.0.0.1:${address.port}`, { signal: AbortSignal.timeout(5000) });
+    const reader = response.body!.getReader();
+    const first = await reader.read();
+    const pending = reader.read();
+    await Promise.resolve();
+    await reader.cancel(reason);
+    return [[...first.value!], (await pending).done];
+  };
+  const { value, tape } = await recordIO(() => driver("stop-private")).finally(async () => {
+    await stopped;
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  assert.deepEqual(value, [[0, 255], true]);
+  assert.doesNotMatch(JSON.stringify(tape), /stop-private/);
+  assert.deepEqual(await replayIO(tape, () => driver("stop-private")), value);
+  await assert.rejects(replayIO(tape, () => driver("another")), failure("drift"));
+});
+
+test("fetch replays an error after a successful partial read", async () => {
+  let stream: ServerResponse;
+  const server = createServer((_req, res) => {
+    stream = res;
+    res.write("part");
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const driver = async (io: IOContext) => {
+    const response = await fetch(`http://127.0.0.1:${address.port}`, { signal: AbortSignal.timeout(5000) });
+    const reader = response.body!.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    await io.call("disconnect", null, () => { stream.destroy(); });
+    await assert.rejects(reader.read(), TypeError);
+    return first;
+  };
+  const { value, tape } = await recordIO(driver).finally(() => new Promise<void>(resolve => server.close(() => resolve())));
+  assert.equal(value, "part");
+  assert.equal(await replayIO(tape, driver), value);
+});
+
+test("fetch replays BYOB reads and clones", async () => {
+  const driver = async () => {
+    const response = await fetch("data:text/plain,abc");
+    const copy = response.clone();
+    const reader = response.body!.getReader({ mode: "byob" });
+    const result = [];
+    for (;;) {
+      const chunk = await reader.read(new Uint8Array(2));
+      if (chunk.done) break;
+      result.push(...chunk.value);
+    }
+    assert.equal(await copy.text(), "abc");
+    return result;
+  };
+  const { value, tape } = await recordIO(driver);
+  assert.deepEqual(value, [97, 98, 99]);
+  assert.deepEqual(await replayIO(tape, driver), value);
+});
+
+test("a fetch signal aborted between reads rejects the stream and a missing abort changes replay", async () => {
+  const server = createServer((_req, res) => { res.write("start"); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const driver = async (abort: boolean, inFlight = false, reason?: Error) => {
+    const controller = new AbortController();
+    const response = await fetch(`http://127.0.0.1:${address.port}`, {
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+    });
+    const reader = response.body!.getReader();
+    assert.equal(new TextDecoder().decode((await reader.read()).value), "start");
+    const pending = inFlight ? reader.read() : undefined;
+    if (pending) await Promise.resolve();
+    if (abort) controller.abort(reason);
+    return (pending ?? reader.read()).catch(error => error.name);
+  };
+  const during = await recordIO(() => driver(true, true));
+  const { value, tape } = await recordIO(() => driver(true)).finally(() => {
+    server.closeAllConnections();
+    return new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  assert.equal(value, "AbortError");
+  assert.equal(await replayIO(tape, () => driver(true)), "AbortError");
+  await assert.rejects(replayIO(tape, () => driver(false)), failure("drift"));
+  assert.equal(during.value, "AbortError");
+  assert.equal(await replayIO(during.tape, () => driver(true, true)), "AbortError");
+  await assert.rejects(replayIO(during.tape, () => driver(true, true, new Error("different"))), failure("drift"));
+});
+
+test("leaving a fetch body unread or cancelling with an unsupported value closes the peer", { timeout: 10000 }, async () => {
+  let count = 0;
+  let allClosed!: () => void;
+  const closed = new Promise<void>(resolve => { allClosed = resolve; });
+  const server = createServer((_req, res) => {
+    res.on("close", () => { if (++count === 2) allClosed(); });
+    res.write("open");
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const open = () => fetch(`http://127.0.0.1:${address.port}`);
+  try {
+    const { value, tape } = await recordIO(async () => (await open()).status);
+    assert.equal(value, 200);
+    assert.equal(await replayIO(tape, async () => (await open()).status), 200);
+    await assert.rejects(recordIO(async () => (await open()).body!.cancel(new Map())), failure("invalid"));
+    await closed;
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

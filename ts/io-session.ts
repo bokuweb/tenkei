@@ -153,31 +153,32 @@ function headersOf(headers: Headers, response = false): [string, string][] {
   return pairs;
 }
 
-async function snapshot(response: Response) {
+function snapshot(response: Response) {
   return {
     status: response.status, statusText: response.statusText, headers: headersOf(response.headers, true),
-    body: response.body ? await response.arrayBuffer() : null,
+    body: response.body ? "stream" : null,
     redirected: response.redirected, type: response.type,
     url: response.redirected ? response.url.split(/[?#]/)[0] : null,
   };
 }
 
-function restore(data: unknown, url: string): Response {
+function restore(data: unknown, url: string, responses: WeakSet<Response>, stream: () => ReadableStream<Uint8Array>): Response {
   if (!data || typeof data !== "object" || !("status" in data) || typeof data.status !== "number" ||
       !("statusText" in data) || typeof data.statusText !== "string" ||
       !("headers" in data) || !Array.isArray(data.headers) ||
-      !("body" in data) || !(data.body === null || data.body instanceof ArrayBuffer) ||
+      !("body" in data) || !(data.body === null || data.body === "stream" || data.body instanceof ArrayBuffer) ||
       !("redirected" in data) || typeof data.redirected !== "boolean" ||
       !("type" in data) || typeof data.type !== "string" ||
       !("url" in data) || !(data.url === null || typeof data.url === "string")) invalid();
-  const response = new Response(data.body, { status: data.status, statusText: data.statusText, headers: data.headers });
-  return Object.defineProperties(response, {
-    url: { value: data.url ?? url }, redirected: { value: data.redirected }, type: { value: data.type },
-    clone: { value: () => {
-      if (response.bodyUsed || response.body?.locked) throw new TypeError("Response body already used");
-      return restore(data, url);
-    } },
-  });
+  const body = data.body === "stream" ? stream() : data.body;
+  const decorate = (response: Response): Response => {
+    if (data.body === "stream") responses.add(response);
+    return Object.defineProperties(response, {
+      url: { value: data.url ?? url }, redirected: { value: data.redirected }, type: { value: data.type },
+      clone: { value: () => decorate(Response.prototype.clone.call(response)) },
+    });
+  };
+  return decorate(new Response(body, { status: data.status, statusText: data.statusText, headers: data.headers }));
 }
 
 type Result<R> = { outcome: "return"; value: R } | { outcome: "throw"; error: unknown };
@@ -190,7 +191,7 @@ async function invoke<R>(live: () => R | PromiseLike<R>): Promise<Result<R>> {
   }
 }
 
-function socketTurn(): Promise<void> {
+function eventTurn(): Promise<void> {
   return new Promise(resolve => {
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = () => {
@@ -313,10 +314,77 @@ async function scope<T>(
     return result.value;
   }
 
+  const responses = new WeakSet<Response>();
+  const streams = new Set<() => void>();
+  const aborts = new Set<Promise<void>>();
+  function responseBody(id: number, signal: AbortSignal, live?: ReadableStream<Uint8Array> | null) {
+    const reader = live?.getReader();
+    const abort = () => {
+      const result = performEffect(() => fingerprint(["fetch.abort", id, signal.reason]), () => {});
+      aborts.add(result);
+      result.then(() => aborts.delete(result), () => aborts.delete(result));
+    };
+    const finish = () => {
+      signal.removeEventListener("abort", abort);
+      streams.delete(stop);
+    };
+    const stop = () => {
+      finish();
+      void reader?.cancel().catch(() => {});
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    streams.add(stop);
+    let cancelled = false;
+    let pending: Promise<Uint8Array<ArrayBuffer> | null> | undefined;
+    return new ReadableStream({
+      type: "bytes",
+      async pull(controller) {
+        pending = performEffect(() => fingerprint(["fetch.read", id, signal.aborted]), async () => {
+          const chunk = await reader!.read();
+          return chunk.done ? null : new Uint8Array(chunk.value);
+        }, {
+          encode: bytes => bytes,
+          decode(data) {
+            if (data === null) return null;
+            if (!(data instanceof Uint8Array) || !data.length) invalid();
+            return new Uint8Array(data);
+          },
+        }, deliveryTurn ?? eventTurn);
+        try {
+          const bytes = await pending;
+          if (cancelled) return;
+          if (bytes) controller.enqueue(bytes);
+          else {
+            finish();
+            controller.close();
+            controller.byobRequest?.respond(0);
+          }
+        } catch (error) {
+          stop();
+          throw error;
+        } finally {
+          pending = undefined;
+        }
+      },
+      async cancel(reason) {
+        cancelled = true;
+        try {
+          await performEffect(() => fingerprint(["fetch.cancel", id, reason]), () => reader!.cancel(reason));
+          await pending;
+          finish();
+        } catch (error) {
+          stop();
+          throw error;
+        }
+      },
+    });
+  }
+
   const intercept: typeof fetch = (input, init) => {
     let request: Request;
     let url: string;
-    let recorded: Awaited<ReturnType<typeof snapshot>>;
+    const id = started;
+    let recorded: ReturnType<typeof snapshot>;
     return performEffect(() => {
       request = new Request(input, init);
       url = request.url.split("#")[0];
@@ -328,12 +396,16 @@ async function scope<T>(
       return upload.arrayBuffer().then(body => fingerprint([...fields, body]));
     }, async () => {
       const response = await liveFetch.call(globalThis, request);
+      if (closed) {
+        void response.body?.cancel().catch(() => {});
+        throw new IOReplayError("closed", "The I/O scope ended");
+      }
       if (!response.status) throw fail(new IOReplayError("invalid", "Cannot record opaque responses"));
-      recorded = await snapshot(response);
-      return restore(recorded, url);
+      recorded = snapshot(response);
+      return restore(recorded, url, responses, () => responseBody(id, request.signal, response.body));
     }, {
       encode: () => recorded,
-      decode: data => restore(data, url),
+      decode: data => restore(data, url, responses, () => responseBody(id, request.signal)),
     });
   };
 
@@ -350,7 +422,11 @@ async function scope<T>(
     const value = await withWebSockets(() => driver(session), (name, input, live) =>
       performEffect(() => input instanceof Blob
         ? input.arrayBuffer().then(bytes => fingerprint(["websocket", name, bytes]))
-        : fingerprint(["websocket", name, input]), live, undefined, deliveryTurn ?? socketTurn), outside);
+        : fingerprint(["websocket", name, input]), live, undefined, deliveryTurn ?? eventTurn), outside);
+    if (value instanceof Response && responses.has(value) && !value.bodyUsed && !value.body?.locked) {
+      await value.clone().arrayBuffer();
+    }
+    if (aborts.size) await Promise.allSettled(aborts);
     if (failure) throw failure;
     if (started !== finished) throw new IOReplayError("pending", "The driver left I/O pending");
     if ("replay" in mode && started !== mode.replay.length) {
@@ -359,6 +435,7 @@ async function scope<T>(
     return value;
   } finally {
     closed = true;
+    for (const stop of streams) stop();
     fail(new IOReplayError("closed", "The I/O scope ended"));
     active = false;
     if (original) Object.defineProperty(globalThis, "fetch", original);

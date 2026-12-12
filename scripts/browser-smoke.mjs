@@ -12,7 +12,20 @@ import { WebSocketServer } from "ws";
 const chrome = process.env.CHROME_BIN ??
   (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "chromium");
 const run = promisify(execFile);
+let feed;
+let subscriptions = 0;
 const server = await createServer({
+  plugins: [{
+    name: "stock-events",
+    configureServer(vite) {
+      vite.middlewares.use("/stock-events", (_request, response) => {
+        subscriptions++;
+        feed = response;
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write("data: ready\n\n");
+      });
+    },
+  }],
   configFile: fileURLToPath(new URL("../examples/browser/vite.config.mjs", import.meta.url)),
   logLevel: "error",
   server: { host: "127.0.0.1", port: 0, strictPort: true },
@@ -57,6 +70,7 @@ try {
   sockets.on("connection", peer => {
     peer.on("message", bytes => {
       calls++;
+      feed.end("data: sold\n\n");
       peer.send(bytes.toString() === "reserve" ? "accepted" : "unexpected");
       peer.close(4001, "done");
     });
@@ -72,10 +86,13 @@ try {
   const exited = once(browser, "exit");
   try {
     const value = await Promise.race([result.promise, exited]);
-    assert.equal(value, "accepted/4001/done accepted/4001/done");
+    const expected = "data: ready/accepted/4001/done/data: sold";
+    assert.equal(value, expected + " " + expected);
+    assert.equal(subscriptions, 1);
     assert.equal(calls, 1);
-    console.log("Chrome recorded and replayed the WebSocket exchange with one live request.");
+    console.log("Chrome recorded and replayed one live fetch stream and one WebSocket request.");
   } finally {
+    feed?.destroy();
     for (const client of sockets.clients) client.terminate();
     sockets.close();
     browser.kill();
