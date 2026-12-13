@@ -24,6 +24,9 @@ cat > client.mts <<'TS'
 import { loadTenkei, replay, createCampaign, type Driver } from "tenkei";
 import { loadTenkei as loadBrowser } from "tenkei/browser";
 import { generateQuintTraces } from "tenkei/quint";
+import { arbitrary, type Arbitrary, type OracleLaw } from "tenkei/oracles";
+const flag: Arbitrary<boolean> = arbitrary.boolean();
+const law: OracleLaw = { statement: "Accept once", authority: "stock.qnt", limits: "one item" };
 import { type History } from "tenkei/campaign";
 import { recordNodeIO, replayNodeIO, type NodeIOOptions } from "tenkei/io/node";
 

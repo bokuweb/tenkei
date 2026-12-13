@@ -23,7 +23,7 @@ flowchart LR
 | Rust のプロジェクトを生成する。他言語の実装と接続する | [Rust CLI と配布用 crate](docs/rust.md) |
 | 在庫、予約、共同編集、楽観的更新、承認を試す | [5 つのアプリの実装と故障注入](docs/apps.md) |
 | 書き込み権限と再送のルールを追加する | [Playbook 開発手順](docs/development.md) |
-| 既存の Vitest に組み込む | [TanStack Oracles との連携と検証範囲](docs/tanstack-compatibility.md) |
+| 既存の Vitest に組み込む | [Tenkei の検証範囲](docs/tanstack-compatibility.md) |
 
 最初は在庫予約を試せます。Rust と Cargo をインストールし、リポジトリのルートで実行します。新規ディレクトリに小さなアプリと仕様ができます。固定トレースを使うため Quint は不要です。
 
@@ -127,20 +127,20 @@ node examples/replay.ts target/histories/run0.itf.json target/tenkei-wasm
 
 固定テストには `{ spec: "specs/todo.qnt", test: "todoLifecycleTest" }` を使います。シミュレーションは `samples`、`maxSteps`、`count` を指定します。`seed` を保存しておくと、同じ版の Quint と仕様で操作列を再生成できます。仕様が変わった後も同じ操作と期待値を再生する場合は、元の ITF を保存してください。
 
-## TanStack Oracles と使う
+## Tenkei の法則を実行する
 
-`npm ci` で固定版の TanStack Oracles、Vitest、ESLint をインストールします。[Todo の oracleProperty](examples/todo.oracle.test.ts) は Quint の ITF を履歴として使います。Wasm で期待値と観測値を比較し、重複 ID に到達したことと、誤った応答が規則違反になることを確かめます。
+リポジトリで `npm ci` を実行すると開発ツールが入ります。アプリの検査には Tenkei と Node.js 24 以上を使います。[Todo の oracleProperty](examples/todo.oracle.test.ts) は Quint の ITF を履歴として使います。Wasm で期待値と観測値を比較し、重複 ID に到達したことと、誤った応答が規則違反になることを確かめます。
 
 ```sh
 npm ci
 npm run oracle:test
 npm run oracle:lint
-npm run oracle:replay -- -t "Quint lifecycle"
+ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=todo.remove_target ORACLE_UNIT='random seed: generated' npm run oracle:replay
 npm run oracle:gaps
 npm run oracle:check
 ```
 
-`oracle:gaps` は単発の調査用です。`oracle:check` は [Todo の法則](examples/todo.oracle.test.ts) と [上流との比較](examples/oracles/compat.test.ts) を実行し、同じシードでの再生と 2 回の変異検査を行います。未検出や判定の不一致があれば失敗します。レポートは `target/oracles/check-*/` に保存されます。互換経路と Rust ネイティブ側の対応範囲は [TanStack Oracles の対応表](docs/tanstack-compatibility.md) を参照してください。
+`oracle:gaps` は単発の調査用です。`oracle:check` は [Todo の法則](examples/todo.oracle.test.ts) と [Wasm の動作検査](examples/oracles/compat.test.ts) を実行し、同じシードでの再生と 2 回の変異検査を行います。未検出や判定の不一致があれば失敗します。レポートは `target/oracles/check-*/` に保存されます。Node.js と Rust ネイティブ側の対応範囲は [TanStack Oracles の対応表](docs/tanstack-compatibility.md) を参照してください。
 
 ## ブラウザーで Todo の照合を実行する
 

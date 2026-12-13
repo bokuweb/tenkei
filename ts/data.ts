@@ -75,7 +75,7 @@ export function encodeOracleData(value: unknown): EncodedOracleData {
   return snapshot(value, true);
 }
 
-/** Match TanStack differs for supported data. Arrays remain ordered. */
+/** Compare supported data. Arrays remain ordered. */
 export function encodeOracleComparison(value: unknown): EncodedOracleData {
   return snapshot(value, false);
 }

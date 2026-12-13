@@ -6,10 +6,13 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
-const config = ["--config", "vitest.oracle.config.ts"];
+const cli = "npm/cli.js";
 const source = "examples/todo.ts";
 const owner = "examples/todo.oracle.test.ts";
 const compatibility = "examples/oracles/compat.test.ts";
+const tests = [
+  "laws", "history", "gap-daemon", "gap-store", "work-bound", "gap-analysis",
+].map(name => `examples/oracles/${name}.test.ts`);
 const seed = "42";
 const root = resolve(process.env.CARGO_TARGET_DIR ?? "target", "oracles");
 mkdirSync(root, { recursive: true });
@@ -22,9 +25,9 @@ function run(program, args, env = {}) {
 
 function checkGaps(name) {
   const out = resolve(directory, name);
-  run("node_modules/.bin/oracle-gaps", [
-    "--package", ".", ...config, "--source", source, "--no-store",
-    "--contexts", "1", "--seed", seed, "--out", out,
+  run(process.execPath, [cli, "oracle-gaps",
+    "--package", ".", "--test", owner, "--source", source, "--no-store",
+    "--contexts", "3", "--seed", seed, "--out", out,
   ]);
   const report = JSON.parse(readFileSync(resolve(out, "results.json"), "utf8"));
   assert.equal(report.provisional, false);
@@ -43,14 +46,16 @@ function checkGaps(name) {
   return verdicts;
 }
 
-run("./scripts/build-wasm.sh", []);
-run("node_modules/.bin/eslint", [source, owner, compatibility]);
+run("./scripts/build-npm.sh", []);
+run(process.execPath, [cli, "lint", source, owner]);
 run("node_modules/.bin/tsc", [
-  "--noEmit", "--target", "ES2022", "--lib", "ES2022,DOM", "--module", "NodeNext",
-  "--allowImportingTsExtensions", "--strict", "--skipLibCheck", "--types", "node", owner, compatibility,
+  "--noEmit", "--target", "ES2022", "--lib", "ES2022,ES2024.SharedMemory,DOM", "--module", "NodeNext",
+  "--allowImportingTsExtensions", "--strict", "--skipLibCheck", "--types", "node", owner, compatibility, ...tests,
 ]);
-run("node_modules/.bin/vitest", ["run", ...config], { ORACLE_SEED: seed });
-run("node_modules/.bin/oracle-replay", [owner, ...config], {
+run("node_modules/.bin/vitest", ["run", compatibility]);
+run(process.execPath, ["--test", ...tests]);
+run(process.execPath, ["--test", owner], { ORACLE_SEED: seed });
+run(process.execPath, [cli, "oracle-replay", owner], {
   ORACLE_SEED: seed, ORACLE_PATH: "0",
   ORACLE_PROPERTY: "todo.remove_target", ORACLE_UNIT: "random seed: generated",
 });

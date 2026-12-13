@@ -2,9 +2,9 @@
   <img src="docs/logo.png" width="144" alt="Tenkei">
 </h1>
 
-Tenkei checks whether your application behaves as its [Quint](https://quint-lang.org/) specification predicts. Quint records commands and expected results in a JSON trace (ITF). A driver runs each command against your application. The same Rust code compares the results in native programs, Node.js and browsers via WebAssembly.
+Tenkei turns design decisions into executable laws. A law names the behavior, the source of the requirement and the limits of the check. Tenkei generates histories, compares the application's responses with an independent model and mutates the implementation to find gaps in the laws.
 
-Use [Tenkei with TanStack Oracles](#start-a-tanstack-oracles-project) to run Quint histories in Vitest, replay generated failures, check mutations and optionally prove the Rust policy with Anneal.
+[Start a Tenkei project](#start-a-tenkei-project) with Node.js 24 or later. The npm package ships the Rust engine as WebAssembly and has no runtime or peer dependencies. The starter uses the Node test runner. You can also [check a Quint model](#check-the-model-and-replay-a-counterexample) and [prove a Rust policy](#run-the-implementation-checks).
 
 For example, if two customers try to reserve the last item and both succeed, Tenkei reports the first incorrect response.
 
@@ -25,37 +25,27 @@ cargo run --manifest-path target/stock/Cargo.toml
 
 Expect `stock.no_oversell passed (3 observations)`. The three observations cover initialization and two reservations. Open `target/stock/stock.qnt` to see the rule and `target/stock/src/main.rs` to see the implementation.
 
-### Node.js and TypeScript
+## Start a Tenkei project
 
-Start in an empty directory containing the local npm archive. The package includes Wasm and requires Node.js 24 or later. To build the archive from source, see [Build and test](#build-and-test).
+Start in an empty directory with the local archive. To build it from source, see [Build and test](#build-and-test). The generated project has one development dependency, Tenkei.
 
 ```sh
 npm init -y
 npm install --save-dev ./tenkei-0.1.0.tgz
-./node_modules/.bin/tenkei init stock
-cd stock
-npm install --save-dev ../tenkei-0.1.0.tgz
-npm run replay
-```
-
-Expect `verified 2 steps (stock.no_oversell)`. The Node.js CLI counts commands after initialization. In `driver.js`, change `remaining > 0` to `remaining >= 0` and run `npm run replay` again. You should see the mismatch above. Revert the change before testing your own rule.
-
-## Start a TanStack Oracles project
-
-From the directory containing the archive and local Tenkei installation above, create a fresh project. The starter pins the tested versions of TanStack Oracles, its ESLint plugin, fast-check, Vitest and Quint. The first Quint run may download its evaluator.
-
-```sh
-./node_modules/.bin/tenkei init --oracles orders
+./node_modules/.bin/tenkei init orders
 cd orders
 npm install --save-dev ../tenkei-0.1.0.tgz
 npm run verify:oracles
+npm run replay
 ```
 
-Open [the test](npm/template/oracles/stock.oracle.test.js). The first law runs the Quint reservation history through `driver.js`. The second uses fast-check to generate unknown commands and checks that rejecting one preserves the last item.
+The stock example includes a saved [Quint](https://quint-lang.org/) history in ITF format. The default checks run offline. Expect `verified 2 steps (stock.no_oversell)` from replay. In `driver.js`, change `remaining > 0` to `remaining >= 0` and run replay again. Expect the mismatch above. Restore the driver before continuing.
 
-Use `npm run verify:oracles` for a repeatable decision in CI or an agent loop. It clears replay selectors, runs ESLint, runs the laws with seed 42 and checks fresh mutations with the same seed. It rejects provisional results, exclusions, nondeterminism, an empty mutation set and mutations without a detecting law. Inspect `gaps/summary.md` and `gaps/results.json`. Keep [laws.json](npm/template/oracles/laws.json) under version control.
+Open [the test](npm/template/oracles/stock.oracle.test.js). The first law runs the Quint reservation history through `driver.js`. The second uses Tenkei’s seeded string generator to produce unknown commands and checks that rejecting one preserves the last item.
 
-During verification, Tenkei compares the registrations reported by TanStack Oracles with the law IDs, test files, authorities and history counts in `laws.json`. Reducing `stock.unknown` from 20 generated runs to one fails this check even if every mutation is detected. Update the file when you deliberately change the contract. Review assertions and calibrations separately. Registration counts alone cannot establish that they still enforce the rule.
+Use `npm run verify:oracles` for a repeatable decision in CI or an agent loop. It clears replay selectors, checks JS and TS syntax and law rules in Wasm, runs the laws with seed 42 and checks fresh mutations with the same seed. It rejects provisional results, exclusions, nondeterminism, an empty mutation set and mutations without a detecting law. Inspect `gaps/summary.md` and `gaps/results.json`. Keep [laws.json](npm/template/oracles/laws.json) under version control.
+
+During verification, Tenkei compares the registrations reported by the test process with the law IDs, test files, authorities and history counts in `laws.json`. Reducing `stock.unknown` from 20 generated runs to one fails this check even if every mutation is detected. Update the file when you deliberately change the contract. Review assertions and calibrations separately. Registration counts alone cannot establish that they still enforce the rule.
 
 Use `npm test` to explore fresh inputs. Keep a failing history as a regression case and run it against the proposed fix. The raw command `npm run gaps -- --seed 42` can exit successfully with surviving mutations.
 
@@ -71,6 +61,8 @@ To reproduce an I/O-dependent failure, run `npm run test:record` in the generate
 ### Check the model and replay a counterexample
 
 The generated `stock.qnt` counts accepted reservations in `sold`. Its `noOversell` invariant requires at most one sale, nonnegative stock and a total of one sale plus remaining stock. This catches a false success even if the stock counter stays at zero.
+
+To run the current specification, put Quint 0.33.1 on PATH and run `npm run test:quint`. The default `npm test` reads the checked-in trace. The full `npm run verify` regenerates histories from the specification.
 
 Build the native CLI with `cargo build --locked --bin tenkei` in the Tenkei checkout. Use Java 21 for Apalache. The first check may download Apalache. From the generated project, run
 
@@ -108,7 +100,7 @@ You can also open `node_modules/tenkei/skills/<name>/SKILL.md` directly. If you 
 | [`$tenkei-poteto`](skills/tenkei-poteto/SKILL.md) | Verify a retry fix in pstack poteto-mode with the same history before and after. |
 | [`$tenkei-explore`](skills/tenkei-explore/SKILL.md) | Find a rule that would catch a duplicate reservation and show the shortest failing history. |
 | [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) | Connect this package to Tenkei and run a passing and failing example. |
-| [`$tenkei-design`](skills/tenkei-design/SKILL.md) | Write a Vitest oracle for a rejected order that must leave stock intact. |
+| [`$tenkei-design`](skills/tenkei-design/SKILL.md) | Write a Tenkei law for a rejected order that must leave stock intact. |
 | [`$tenkei-quint`](skills/tenkei-quint/SKILL.md) | Model the inventory transitions and check a bounded invariant. |
 | [`$tenkei-replay`](skills/tenkei-replay/SKILL.md) | Replay this recording offline and locate the first changed request. |
 | [`$tenkei-prove`](skills/tenkei-prove/SKILL.md) | Check the Rust return value and inventory adjustment. |
@@ -156,7 +148,7 @@ cargo run --locked --example campaign -- fixtures/todo-lifecycle.itf.json target
 cargo run --locked --example campaign -- --replay target/todo-replay.json
 ```
 
-The [Todo tests](examples/todo.oracle.test.ts) use TanStack Oracles with Vitest and the Wasm comparator. Run `npm run oracle:check` to check compatibility, replay a seeded case and compare two mutation runs. A clean report covers the selected laws, inputs and mutations. It does not establish full API parity or prove correctness for every input.
+The [Todo tests](examples/todo.oracle.test.ts) use the Node test runner and the Tenkei Wasm engine. Run `npm run oracle:check` to check compatibility, replay a seeded case and compare two mutation runs. A clean report covers the selected laws, inputs and mutations. It does not establish full API parity or prove correctness for every input.
 
 ## Build and test
 
@@ -191,9 +183,13 @@ The suite regenerates the [Todo fixture](fixtures/todo-lifecycle.itf.json), comp
 - [Playbook development workflow](docs/development.md)
 - [TanStack Oracles compatibility and limits](docs/tanstack-compatibility.md)
 
-## TanStack Oracles, Quint and Anneal
+## Tenkei laws, Quint and Anneal
 
-Use `tenkei/oracles` with Vitest and `@tanstack/oracles@0.0.7` to keep the upstream exports and add [Quint checks](examples/oracles/stock.test.ts). Use `tenkei/oracles/route` for route helpers in ESM or CommonJS. Each entry forwards the corresponding TanStack module. The npm commands `tenkei oracle-gaps` and `tenkei oracle-replay` forward arguments and exit codes to the installed upstream tools. The starter uses the upstream ESLint plugin and static analysis.
+Import `oracleProperty`, `arbitrary`, `differs` and `quintChecks` from `tenkei/oracles`. The [Todo example](examples/todo.oracle.test.ts) combines generated, constructed and fixed histories with a queue schedule. The [stock example](npm/template/oracles/stock.oracle.test.js) passes a saved ITF string as `source: { trace }` or generates a history with `source: { spec, test }`.
+
+Rust compiled to Wasm provides the seeded random stream, history selection, integer shrinking, state coverage, replay configuration, comparison, queue and clock operations, source analysis and mutation verdicts. JavaScript binds the application callbacks, records observations, runs tests and starts isolated Node processes. `tenkei lint`, `tenkei oracle-replay` and `tenkei oracle-gaps` ship with the package.
+
+Use the seed, unit and path reported by the same generator version. If you migrate from a different generator, preserve failing inputs as fixed histories. See [migration notes](docs/tanstack-compatibility.md).
 
 The optional `proof` setting runs the native `tenkei prove request.json` command before registering histories. It requires [Anneal](https://github.com/google/anneal/blob/main/docs/alpha.md) on x86-64 Linux and a supplied Rust program, Lean specification and proof. The returned receipt identifies the exact verified scope. A passing proof does not establish that an unrelated driver implements the Quint model.
 
@@ -280,9 +276,9 @@ tenkei kani examples/reservation/stock/Cargo.toml --harness online_orders \
 
 The harness checks every pair of 32-bit unsigned counts and both values of the duplicate flag. [Run the regression checks](scripts/check-kani-features.sh) to see Kani catch a missing duplicate guard and a capacity error inside the dependency. The TypeScript `kani` option accepts `features` and `noDefaultFeatures` for Cargo manifests. The result reports the flags Tenkei passed to Cargo.
 
-### Register checks in Vitest
+### Register checks in a Node test
 
-For a project using Vitest, install `@tanstack/oracles@0.0.7`, `vitest@4`, `fast-check@4` and `@informalsystems/quint@0.33.1` alongside Tenkei. Keep a literal `owns` list in the test for `oracle-gaps`. The driver must reset its state for every history. Omit `proof` to run without Anneal.
+Use Node’s built-in test runner and put Quint on PATH for this example. For an existing Vitest suite, [set the registration function](examples/oracles/compat.test.ts) with `setOracleTest((name, body, timeout) => test(name, body, timeout))` before registering laws. The CLI runs Node test files. Keep a literal `owns` list for mutation analysis. Reset state for every history and omit `proof` to run without Anneal.
 
 ```ts
 import { oracleProperty, quintChecks } from "tenkei/oracles";
@@ -324,7 +320,7 @@ LLVM coverage records executed lines, including calls through trait objects. On 
 
 ### Record a failing Quint history
 
-In an existing Vitest test, opt in to recording on the same `quintChecks` call you use for `oracleProperty`.
+In a Tenkei test, opt in to recording on the same `quintChecks` call you use for `oracleProperty`.
 
 ```ts
 const { checks } = await quintChecks({
@@ -339,7 +335,7 @@ Choose `"node"` for supported Node operations or `"web"` for web APIs and explic
 
 Node captures also save failures from tracked callbacks, including timer and abort handlers, file operations, DNS lookups and child process callbacks. If the handler throws or returns a rejected promise, `failure.exception.step` is `"callback"`. This applies to `quintChecks` and `capture-node`. A driver exception takes precedence if both fail. Tenkei saves the tape only after tracked I/O settles. Replay runs the current handler so you can check a fix against the same tape.
 
-To replay in Vitest, load the JSON and pass `{ id, recording, createDriver }` to `quintChecks`. To replay from the npm CLI, use `tenkei offline <recording.json> <driver.js>`. For failure recordings the CLI accepts a named `createDriver(io)` factory or the default `(command, io)` driver. It runs the entire saved history, including I/O after the first mismatch. A thrown command stops the history. Its tape can include I/O completed during settlement. If a fix needs additional I/O, replay stops at the missing call. Run the live test again to exercise that path. Exit 1 reports the first mismatch, exit 2 reports a replay or setup error, and exit 0 means the current driver matches the saved expectations. The [integration tests](examples/oracles/recording.test.ts) remove the input file, reproduce a failure and check the corrected driver.
+To replay in a test, load the JSON and pass `{ id, recording, createDriver }` to `quintChecks`. To replay from the npm CLI, use `tenkei offline <recording.json> <driver.js>`. For failure recordings the CLI accepts a named `createDriver(io)` factory or the default `(command, io)` driver. It runs the entire saved history, including I/O after the first mismatch. A thrown command stops the history. Its tape can include I/O completed during settlement. If a fix needs additional I/O, replay stops at the missing call. Run the live test again to exercise that path. Exit 1 reports the first mismatch, exit 2 reports a replay or setup error, and exit 0 means the current driver matches the saved expectations. The [integration tests](examples/oracles/recording.test.ts) remove the input file, reproduce a failure and check the corrected driver.
 
 ### Record and replay external I/O
 

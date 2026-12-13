@@ -2,14 +2,14 @@
 
 Node.js 24 以上と npm を使う。配布用の `.tgz` には Wasm を含めている。インストール先での Rust ビルドは不要。
 
-## TanStack Oracles と Quint を組み合わせる
+## Tenkei と Quint を組み合わせる
 
 空の作業ディレクトリに配布用アーカイブを置き、Node.js 24 以上で実行する。
 
 ```sh
 npm init -y
 npm install --save-dev ./tenkei-0.1.0.tgz
-./node_modules/.bin/tenkei init --oracles orders
+./node_modules/.bin/tenkei init orders
 cd orders
 npm install --save-dev ../tenkei-0.1.0.tgz
 npm run verify:oracles
@@ -17,11 +17,19 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
   ORACLE_UNIT='random seed: generated' npm run oracle:replay
 ```
 
-`stock.oracle.test.js` には 2 つの法則がある。`stock.no_oversell` は Quint が生成した予約履歴を Wasm で照合し、`stock.unknown` は fast-check が生成した未知のコマンドで在庫が減らないことを検査する。失敗時の再生には出力されたシード、パス、法則、実行単位を使う。`tenkei oracle-gaps` と `tenkei oracle-replay` はインストール済みの上流 CLI を実行する。変異検査は終了コードに加えて `gaps/summary.md` の検出漏れや暫定結果を確認する。
+`stock.oracle.test.js` には 2 つの法則がある。`stock.no_oversell` は Quint が生成した予約履歴を Wasm で照合し、`stock.unknown` は Tenkei がシードから生成した未知のコマンドで在庫が減らないことを検査する。失敗時の再生には出力されたシード、パス、法則、実行単位を使う。`tenkei oracle-gaps` と `tenkei oracle-replay` は Tenkei に同梱される。スターターの依存は Tenkei だけで、Node.js の標準テストランナーを使う。変異検査は終了コードに加えて `gaps/summary.md` の検出漏れや暫定結果を確認する。
 
-`npm run verify:oracles` は再生対象の指定を解除し、ESLint、シード 42 の法則検査と変異検査を順に実行する。暫定結果、除外、非決定的な結果、変異がゼロ件の場合、検出した法則がない変異を失敗とする。法則の ID、テストファイル、根拠、履歴数を `laws.json` に保存し、実行時の登録内容と照合する。設計を変更するときは、このファイルもレビューする。判定内容や校正の妥当性は別途確認する。新しい入力を探索するときは `npm test` を使う。
+`npm run verify:oracles` は再生対象の指定を解除し、Wasm での構文と法則の検査、シード 42 の法則検査と変異検査を順に実行する。暫定結果、除外、非決定的な結果、変異がゼロ件の場合、検出した法則がない変異を失敗とする。法則の ID、テストファイル、根拠、履歴数を `laws.json` に保存し、実行時の登録内容と照合する。設計を変更するときは、このファイルもレビューする。判定内容や校正の妥当性は別途確認する。新しい入力を探索するときは `npm test` を使う。
 
-Java 21 を用意し、`TENKEI_NATIVE` にネイティブ版 Tenkei の絶対パスを設定する。`npm run --silent verify:model >model.json` は予約を 3 回まで調べる。違反時は `./node_modules/.bin/tenkei replay-counterexample stock.no_oversell model.json driver.js` で反例と実装を比較する。一致しても仕様の違反は残る。Anneal も準備すると `npm run verify` でモデル検査、上記の法則と変異の検査、Rust の履歴照合と直接証明を順に実行できる。
+通常の Node.js テストも変異検査に使える。たとえば次のコマンドは、価格計算を変えたときにテストが同じ失敗を 2 回報告するか調べる。
+
+```sh
+tenkei oracle-gaps --ordinary --test price.test.js --source price.js --seed 42 --no-store
+```
+
+`--no-store` を外すと検査結果を再利用する。パッケージ外の入力や `target` ディレクトリ内のファイルの変更は追跡しない。これらを使う場合は `--no-store` を指定する。`--audit-reuse 1` は再利用対象を全件検査する。Unix の `--daemon` は Wasm とソース解析結果を保持する。テストは個別の子プロセスで実行する。解析プロセスは `tenkei oracle-gaps --stop-daemon` または 60 秒間の待機で終了する。独自の環境変数名を使う場合は `configureOracles({ envPrefix: "SHOP" })` に合わせ、`oracle-gaps` と `oracle-replay` に `--env-prefix SHOP` を指定する。
+
+Quint 0.33.1 を PATH に追加し、Java 21 を用意して、`TENKEI_NATIVE` にネイティブ版 Tenkei の絶対パスを設定する。`npm run --silent verify:model >model.json` は予約を 3 回まで調べる。違反時は `./node_modules/.bin/tenkei replay-counterexample stock.no_oversell model.json driver.js` で反例と実装を比較する。一致しても仕様の違反は残る。Anneal も準備すると `npm run verify` でモデル検査、上記の法則と変異の検査、Rust の履歴照合と直接証明を順に実行できる。
 
 `npm run test:record` は Quint の履歴を実行し、観測値が一致しなかった場合やドライバーが例外を投げた場合に `.tenkei/failures/` に記録を残す。対象の JSON ファイルを指定して `./node_modules/.bin/tenkei offline <記録ファイル> driver.js` を実行する。修正前は同じ不一致や例外が再現し、修正後は同じ履歴で成功することを確認する。[既存のテストへの組み込み](io.md#oracles-で失敗した履歴を記録する)も参照。
 
@@ -58,14 +66,14 @@ npm run replay
 
 ```sh
 npm install --save-dev --save-exact @informalsystems/quint@0.33.1
-npm test
+npm run test:quint
 ```
 
 初回に Quint が GitHub Releases から評価器をダウンロードする場合がある。
 
 1. `stock.qnt` の `command` に操作を、`observation` に期待する結果を記録する。初期状態にも両方を置く。
 2. `driver.js` のデフォルトエクスポートで操作を受け取り、実装から読み取った JSON 値またはその Promise を返す。テスト専用のデータを用意し、初期操作で状態をリセットする。
-3. `npm test` で現在の仕様を実行する。これは `tenkei check stock.no_oversell stock.qnt reserveTest driver.js` を呼ぶ。Quint が出力した一時トレースを検査し、最初の差分で止まる。
+3. `npm run test:quint` で現在の仕様を実行する。`npm test` は保存済みの ITF を使う。
 4. `npm run replay` には固定の `stock.itf.json` を使う。期待値を意図的に変更したときは、次のコマンドで更新し、差分を確認する。
 
 ```sh
@@ -110,17 +118,17 @@ npm pack --pack-destination target/packages
 
 ブラウザー検査には Chrome が必要になる。必要に応じて `CHROME_BIN` で実行ファイルを指定する。`npm run npm:smoke` だけなら Chrome は不要。検査では npm のキャッシュを空にした一時ディレクトリに配布物をオフラインでインストールし、CLI、型定義、意図的な不具合の検出を確認する。
 
-## TanStack Oracles と併用する
+## 観測値を照合する
 
-`@tanstack/oracles` で各操作の結果を `observe(String(step), value)` として順番に記録する。ステップ 0 は初期状態。モデルは ITF から取り出した期待値の配列を返す。`oracleProperty` の `check` から `tenkei` が公開する `traceVerdict` を呼ぶ。
+`tenkei/oracles` で各操作の結果を `observe(String(step), value)` として順番に記録する。ステップ 0 は初期状態。モデルは ITF から取り出した期待値の配列を返す。`oracleProperty` の `check` から `tenkei` が公開する `traceVerdict` を呼ぶ。
 
 ```ts
 import { loadTenkei, traceVerdict, type Json } from "tenkei";
-import type { Observation } from "@tanstack/oracles";
+import type { Observation } from "tenkei/oracles";
 
 const bindings = await loadTenkei();
 const check = (_history: unknown, observations: readonly Observation[], expected: Json[]) =>
   traceVerdict(bindings, "stock.no_oversell", expected, observations);
 ```
 
-到達報告用の `reach` はステップ番号から除く。重複や欠番、`undefined` の応答は違反として返す。通常の JSON 以外を比較する場合は [比較用エンコーダー](tanstack-compatibility.md) を使う。仮想時計が必要な場合は `@sinonjs/fake-timers@15` をアプリに追加し、`tenkei/clock` から `withOracleClock` を読み込む。
+到達報告用の `reach` はステップ番号から除く。重複や欠番、`undefined` の応答は違反として返す。通常の JSON 以外を比較する場合は [比較用エンコーダー](tanstack-compatibility.md) を使う。仮想時計が必要な場合は `tenkei/clock` から `withOracleClock` を読み込む。

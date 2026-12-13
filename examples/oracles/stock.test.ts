@@ -1,15 +1,7 @@
 import drive from "../../npm/template/driver.js";
-import { expect, test } from "vitest";
-import * as upstream from "@tanstack/oracles";
-import * as route from "@tanstack/oracles/route";
-import * as tenkei from "tenkei/oracles";
-import * as tenkeiRoute from "tenkei/oracles/route";
+import assert from "node:assert/strict";
+import { test } from "node:test";
 import { differs, pass, oracleProperty, quintChecks } from "tenkei/oracles";
-
-test("preserves upstream exports", () => {
-  for (const [name, value] of Object.entries(upstream)) expect(Reflect.get(tenkei, name)).toBe(value);
-  for (const [name, value] of Object.entries(route)) expect(Reflect.get(tenkeiRoute, name)).toBe(value);
-});
 
 function dispatch(command: unknown) {
   try {
@@ -31,10 +23,10 @@ const { checks, receipt, rustChecks } = await quintChecks({
 });
 
 test("records the proof scope when requested", () => {
-  expect(rustChecks).toEqual(receipt ? [{
+  assert.deepEqual(rustChecks, receipt ? [{
     backend: "anneal", subject: "direct_request", status: receipt.status, detail: JSON.stringify(receipt.scope),
   }] : []);
-  expect(receipt?.status).toBe(process.env.ANNEAL_REQUEST ? "selected_unit_verified" : undefined);
+  assert.equal(receipt?.status, process.env.ANNEAL_REQUEST ? "selected_unit_verified" : undefined);
 });
 
 oracleProperty({

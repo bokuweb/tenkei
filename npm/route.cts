@@ -1,7 +1,7 @@
-import type * as upstream from "@tanstack/oracles/route" with { "resolution-mode": "import" };
+import type * as api from "./route.js" with { "resolution-mode": "import" };
 
-const route: typeof upstream = require("@tanstack/oracles/route");
-namespace route {
-  export type OracleRoute = upstream.OracleRoute;
+declare const route: typeof api;
+declare namespace route {
+  type OracleRoute = api.OracleRoute;
 }
 export = route;

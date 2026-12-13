@@ -12,7 +12,7 @@ sed -i 's/"zero"/"sold_out_remaining"/' "$request"
 "$cli" prove "$request" > "$scratch/verified.json"
 grep -q 'selected_unit_verified' "$scratch/verified.json"
 export PATH="$PWD/node_modules/.bin:$PATH"
-ANNEAL_REQUEST="$request" vitest run examples/oracles/stock.test.ts
+ANNEAL_REQUEST="$request" node --test examples/oracles/stock.test.ts
 code=0
 "$cli" prove "$request" --crate > "$scratch/scope.json" || code=$?
 test "$code" = 2

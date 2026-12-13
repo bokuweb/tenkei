@@ -15,9 +15,9 @@ Inspect the consuming package, lockfiles, test runner and existing agent instruc
 
 Exercise a failing control on a disposable copy. In the stock driver allow `remaining >= 0`. Expect the second reservation to fail comparison at `/accepted`. Re-run the correct driver on the same ITF.
 
-## Set up TanStack Oracles with Quint
+## Set up Tenkei laws with Quint
 
-For a new Vitest project, run `./node_modules/.bin/tenkei init --oracles orders` from a directory with the local installation and archive. Inside `orders`, install the same archive with `npm install --save-dev ../tenkei-0.1.0.tgz`. Run `npm run verify:oracles` to lint, test and check mutations with seed 42. Commit `laws.json` alongside the test. Compare its IDs, test paths, authorities and history counts with the intended design before updating it. Use `npm test` for fresh inputs. Check `gaps/results.json` for provisional status, excluded files, nondeterminism and survivors. Keep the literal `owns` paths when adapting the laws to the application.
+For a new Node project, run `./node_modules/.bin/tenkei init orders` from a directory with the local installation and archive. Inside `orders`, install the same archive with `npm install --save-dev ../tenkei-0.1.0.tgz`. Run `npm run verify:oracles` to lint, test and check mutations with seed 42. Commit `laws.json` alongside the test. Compare its IDs, test paths, authorities and history counts with the intended design before updating it. Use `npm test` for fresh inputs. Check `gaps/results.json` for provisional status, excluded files, nondeterminism and survivors. Keep the literal `owns` paths when adapting the laws to the application.
 
 Run `ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown ORACLE_UNIT='random seed: generated' npm run oracle:replay` and check that the named property ran. For an actual failure use the values printed by that run. Keep `npm run replay` for the recorded ITF.
 
@@ -27,7 +27,7 @@ If Rust is in scope, run `npm run test:rust` on macOS or Linux. On x86-64 Linux 
 
 ## Add only the requested integrations
 
-For generated scenarios, put Quint 0.33.1 on PATH. For Vitest, the tested combination is `@tanstack/oracles@0.0.7`, Vitest 4 and fast-check 4. Register a test with `oracleProperty` and `quintChecks` from `tenkei/oracles`. Keep the owned source paths literal. Include the test in the project's Vitest config and verify discovery before using `oracle-gaps`. Preserve unrelated lint and test settings. Check the installed Oracles setup instructions when configuring its plugin.
+The generated project needs only Tenkei for seeded tests, lint, mutation checks and replay. It uses Node’s built-in test runner and a saved ITF. Use `npm run test:quint` with Quint 0.33.1 on PATH to check the current specification. Use `arbitrary` from `tenkei/oracles` to generate histories. For existing Vitest suites register `setOracleTest((name, body, timeout) => test(name, body, timeout))` before declaring properties. Keep tests for CLI mutation and replay compatible with the Node runner.
 
 For project-local skill discovery, run [link.mjs](scripts/link.mjs) from the consuming project root with `.agents` for Codex or `.claude` for Claude Code. For example, `node node_modules/tenkei/skills/tenkei-setup/scripts/link.mjs .agents`. It creates relative links to this package's skills. Existing unrelated entries are preserved. If symlinks are unavailable, reference the installed SKILL.md paths directly in the project's agent instructions.
 

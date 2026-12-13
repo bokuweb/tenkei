@@ -8,24 +8,23 @@ archive=$(npm pack --ignore-scripts --silent --pack-destination "$scratch")
 cd "$scratch"
 printf '%s\n' '{"private":true}' > package.json
 npm install --ignore-scripts --no-audit --no-fund "./$archive"
-node_modules/.bin/tenkei init --oracles "stock app"
+node_modules/.bin/tenkei init "stock app"
 cd "stock app"
 npm install --ignore-scripts --no-audit --no-fund --save-dev "../$archive"
 node --no-experimental-require-module <<'JS'
 const assert = require("node:assert/strict");
-const upstream = require("@tanstack/oracles/route");
+const packages = Object.keys(require("./package-lock.json").packages);
+assert.deepEqual(packages.filter(name => name.startsWith("node_modules/")), ["node_modules/tenkei"]);
+console.log("The starter installed only Tenkei.");
 const route = require("tenkei/oracles/route");
-for (const key of Object.keys(upstream)) assert.equal(route[key], upstream[key]);
 assert.equal(route.oracleRouteOf(route.oracleFixedSeed(42)), "fixed seed");
-console.log("CommonJS routes match TanStack Oracles without require(esm).");
+console.log("CommonJS routes work without require(esm).");
 JS
 node --input-type=module <<'JS'
 import assert from "node:assert/strict";
-import * as upstream from "@tanstack/oracles/route";
 import * as route from "tenkei/oracles/route";
 import { createRequire } from "node:module";
 const common = createRequire(import.meta.url)("tenkei/oracles/route");
-for (const key of Object.keys(upstream)) assert.equal(route[key], upstream[key]);
 assert.equal(route.oracleRouteOf(common.oracleFixedSeed(42)), "fixed seed");
 assert.equal(common.oracleRouteOf(route.oracleFixedSeed(42, { path: "0" })), "fixed history");
 JS
@@ -34,9 +33,35 @@ import route = require("tenkei/oracles/route");
 const label: route.OracleRoute = route.oracleRouteOf(route.oracleFixedSeed(42));
 route.oracleRoute(label);
 TS
-node_modules/.bin/tsc --strict --noEmit --target ES2022 --module NodeNext consumer.cts
+"$root/node_modules/.bin/tsc" --strict --noEmit --target ES2022 --module NodeNext consumer.cts
+(
+  mkdir ordinary
+  cd ordinary
+  echo 'export const total = n => n + 1;' > price.js
+  cat > price.test.js <<'JS'
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { total } from "./price.js";
+test("includes one fee", () => assert.equal(total(3), 4));
+JS
+  cat > mutations.json <<'JSON'
+{"id":"omit-fee","source":"price.js","find":"n + 1","replace":"n","intent":"omit fee","author":"test"}
+JSON
+  ../node_modules/.bin/tenkei oracle-gaps --ordinary --daemon --seed 42 --mutants mutations.json --only authored:omit-fee
+  ../node_modules/.bin/tenkei oracle-gaps --stop-daemon
+  node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const { results } = JSON.parse(readFileSync("gaps/results.json"));
+assert.equal(results.length, 1);
+assert.equal(results[0].outcome, "killed");
+assert.match(results[0].laws[0], /includes one fee/);
+assert.match(readFileSync("price.js", "utf8"), /n \+ 1/);
+JS
+)
 npm run lint
 npm test
+PATH="$root/node_modules/.bin:$PATH" npm run test:quint
 npm run test:rust
 npm run test:record
 test ! -e .tenkei/failures
@@ -57,6 +82,12 @@ node_modules/.bin/tenkei offline "$failure" driver.js
 echo 'The recorded oracle replayed the double reservation and passed with the restored driver.'
 npm run replay
 ORACLE_PROPERTY=stock.unknown ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_UNIT="random seed: generated" npm run oracle:replay
+sed '/^const id =/i\
+import { configureOracles } from "tenkei/oracles"; configureOracles({ envPrefix: "SHOP" });
+' stock.oracle.test.js > shop.test.js
+SHOP_PROPERTY=stock.unknown SHOP_SEED=42 SHOP_PATH=0 SHOP_UNIT="random seed: generated" \
+  node_modules/.bin/tenkei oracle-replay --env-prefix SHOP shop.test.js
+rm shop.test.js
 if ORACLE_PROPERTY=stock.missing ORACLE_SEED=42 ORACLE_PATH=0 npm run oracle:replay >missing.log 2>&1; then
   echo "Replay accepted a missing property" >&2
   exit 1
@@ -107,6 +138,7 @@ fi
 grep -q 'Set TENKEI_NATIVE' missing-model.log
 if [ "${1:-}" = "--anneal" ] || [ "${1:-}" = "--model" ]; then
   export TENKEI_NATIVE="$root/target/debug/tenkei"
+  export PATH="$root/node_modules/.bin:$PATH"
   cp stock.qnt original.qnt
   sed 's/else { remaining: 0, accepted: false }/else { remaining: 0, accepted: true }/' original.qnt >stock.qnt
   code=0

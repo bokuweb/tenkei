@@ -39,7 +39,10 @@ function verifyLaws(script) {
   }
 }
 
-if (full) run("verify:model");
+if (full) {
+  run("verify:model");
+  env.TENKEI_QUINT = "live";
+}
 run("lint");
 verifyLaws("test");
 run("gaps", ["--", "--seed", seed]);

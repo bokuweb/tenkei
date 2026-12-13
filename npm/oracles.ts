@@ -1,4 +1,4 @@
-import type { OraclePropertyOptions } from "@tanstack/oracles";
+import type { OraclePropertyOptions } from "./laws.ts";
 import { generateQuintTraces, type QuintHistorySource } from "../ts/quint.ts";
 import { loadTenkei, traceVerdict, type Driver, type Json, type Step } from "./node.ts";
 import { runRustChecks, type RustChecks } from "./rust-checks.ts";
@@ -6,7 +6,8 @@ import type { NodeIOOptions } from "../ts/node-io.ts";
 import type { IOContext } from "../ts/io.ts";
 import { captureFailure, defaultSettleTimeoutMs, recordingReplay, runHistory, type FailureCapture, type Recording } from "./recording.ts";
 
-export * from "@tanstack/oracles";
+export * from "./laws.ts";
+export * from "./controls.ts";
 export type { FailureCapture, Recording } from "./recording.ts";
 export { runRustChecks, type RustChecks } from "./rust-checks.ts";
 export { verifyKani } from "./kani.ts";
@@ -18,9 +19,10 @@ export { generateQuintTraces, verifyQuint, createQuintModel } from "../ts/quint.
 type Plan = { index: number; steps: Step[] };
 type Checks = Pick<OraclePropertyOptions<Plan, Json[]>, "histories" | "label" | "model" | "driver" | "check">;
 
+type HistoryInput = QuintHistorySource | { trace: string; seed?: string };
 type Source =
-  | { source: QuintHistorySource; capture?: never; createDriver: () => Driver | Promise<Driver> }
-  | { source: QuintHistorySource; capture: FailureCapture; createDriver: (io: IOContext) => Driver | Promise<Driver> }
+  | { source: HistoryInput; capture?: never; createDriver: () => Driver | Promise<Driver> }
+  | { source: HistoryInput; capture: FailureCapture; createDriver: (io: IOContext) => Driver | Promise<Driver> }
   | {
       recording: Recording;
       capture?: never;
@@ -42,7 +44,9 @@ export async function quintChecks(input: Source & RustChecks & { id: string }) {
   const playback = "recording" in input ? recordedDriver(input) : undefined;
   const rust = await runRustChecks(input);
   const wasm = await loadTenkei();
-  const traces = "recording" in input ? [input.recording.trace] : await generateQuintTraces(input.source);
+  const traces = "recording" in input ? [input.recording.trace]
+    : "trace" in input.source ? [input.source.trace]
+    : await generateQuintTraces(input.source);
   const histories: Plan[] = traces.map((trace, index) => ({
     index: "recording" in input ? input.recording.failure?.historyIndex ?? index : index,
     steps: JSON.parse(wasm.parseTrace(trace)),

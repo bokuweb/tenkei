@@ -1,7 +1,7 @@
 import type { Json, Mismatch, OracleBindings } from "./index.ts";
 import { encodeObservation } from "./json.ts";
 
-/** Convert numbered observations from an oracleProperty driver into a TanStack verdict. */
+/** Convert numbered observations from an oracleProperty driver into a verdict. */
 export function traceVerdict(
   bindings: Pick<OracleBindings, "compareObservations">,
   law: string,
