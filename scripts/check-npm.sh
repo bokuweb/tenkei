@@ -77,6 +77,29 @@ writeFileSync("data.txt","offline");
 assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
+const delayedDriver = `
+import { appendFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+export default () => {
+  void delay(25, "rejected", { ref: false }).then(value => appendFile("audit.log", value)).catch(() => {});
+  throw Error("reservation failed");
+};`;
+writeFileSync("delayed.js", delayedDriver);
+const delayed = cli("capture-node", "stock.no_oversell", "stock.itf.json", "delayed.js", "delayed.json");
+assert.equal(delayed.status, 2);
+assert.equal(delayed.stderr.trim(), "reservation failed");
+assert.equal(readFileSync("audit.log", "utf8"), "rejected");
+assert.equal(JSON.parse(readFileSync("delayed.json", "utf8")).tape.calls.length, 1);
+unlinkSync("audit.log");
+const delayedReplay = cli("offline", "delayed.json", "delayed.js");
+assert.equal(delayedReplay.status, 2);
+assert.equal(delayedReplay.stderr, delayed.stderr);
+writeFileSync("delayed.js", delayedDriver.replace('"rejected"', '"changed"'));
+const changedReplay = cli("offline", "delayed.json", "delayed.js");
+assert.equal(changedReplay.status, 2);
+assert.match(changedReplay.stderr, /I\/O input changed at index 0/);
+assert.throws(() => readFileSync("audit.log"), { code: "ENOENT" });
+console.log("Replayed a delayed reservation audit without writing the file and detected a changed payload.");
 const sharedDriver = `
 import { once } from "node:events";
 import { MessageChannel, Worker } from "node:worker_threads";

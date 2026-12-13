@@ -5,6 +5,7 @@ import fs, { readFileSync, statSync, writeFileSync } from "node:fs";
 import { appendFile, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
@@ -1296,4 +1297,99 @@ test("a replay error keeps the fallback write inside the failed session", async 
   await assert.rejects(replay, { kind: "drift" });
   await assert.rejects(write, { kind: "drift" });
   assert.equal(fs.existsSync(output), false);
+});
+
+test("driver timers keep nested reads and writes inside the recording even after return", async t => {
+  const root = fixture(t);
+  const input = join(root, "stock");
+  const output = join(root, "audit");
+  writeFileSync(input, "2");
+  const options = { settleTimeoutMs: 1000 };
+  const events: string[] = [];
+  const driver = (path = input) => {
+    setTimeout(() => {
+      void readFile(path, "utf8").then(value => {
+        setImmediate(() => {
+          void delay(10, value, { ref: false })
+            .then(n => appendFile(output, n))
+            .then(() => events.push(value), error => events.push(error.kind));
+        });
+      }, error => events.push(error.kind));
+    }, 20).unref();
+  };
+  const { tape } = await recordNodeIO(() => driver(), options);
+  assert.equal(tape.calls.length, 2);
+  assert.deepEqual(events, ["2"]);
+  assert.equal(readFileSync(output, "utf8"), "2");
+  await rm(input);
+  await rm(output);
+  await replayNodeIO(tape, () => driver(), options);
+  assert.deepEqual(events, ["2", "2"]);
+  await assert.rejects(replayNodeIO(tape, () => driver(output), options), { kind: "drift" });
+  await delay(60);
+  assert.deepEqual(events, ["2", "2", "drift"]);
+  assert.equal(fs.existsSync(output), false);
+});
+
+test("driver timers honor cancellation, refresh and self-clearing intervals without waiting for the host", async () => {
+  const heartbeat = setInterval(() => {}, 1000);
+  try {
+    const events: string[] = [];
+    const { tape } = await recordNodeIO(() => {
+      clearImmediate(setImmediate(() => events.push("cancelled")));
+      clearTimeout(setTimeout(() => events.push("cancelled"), 5000));
+      const timer = setTimeout(() => {
+        events.push("tick");
+        if (events.length === 1) timer.refresh();
+        else {
+          const interval = setInterval(() => {
+            events.push("interval");
+            if (events.length === 4) clearInterval(interval);
+          }, 10);
+        }
+      }, 10);
+    }, { settleTimeoutMs: 500 });
+    assert.deepEqual(tape.calls, []);
+    assert.deepEqual(events, ["tick", "tick", "interval", "interval"]);
+    assert.ok(heartbeat.hasRef());
+  } finally {
+    clearInterval(heartbeat);
+  }
+});
+
+test("driver timers past the deadline cannot run after interception ends", async t => {
+  const output = join(fixture(t), "escaped");
+  const options = { settleTimeoutMs: 25 };
+  let ticks = 0;
+  const run = () => {
+    setInterval(() => ticks++, 5).unref();
+    setTimeout(() => writeFileSync(output, "late"), 80).unref();
+  };
+  await assert.rejects(recordNodeIO(run, options), { kind: "pending" });
+  const atTimeout = ticks;
+  await delay(120);
+  assert.equal(ticks, atTimeout);
+  assert.equal(fs.existsSync(output), false);
+  await assert.rejects(replayNodeIO({ version: 2, calls: [] }, run, options), { kind: "pending" });
+  const afterReplay = ticks;
+  await delay(120);
+  assert.equal(ticks, afterReplay);
+  assert.equal(fs.existsSync(output), false);
+});
+
+test("a host callback can cancel a driver timer before the settlement deadline", async () => {
+  let timer: NodeJS.Timeout | undefined;
+  const cancel = setTimeout(() => clearTimeout(timer), 25);
+  let expired = false;
+  const sentinel = setTimeout(() => { expired = true; }, 1000);
+  try {
+    await recordNodeIO(() => {
+      timer = setTimeout(() => assert.fail("cancelled timer fired"), 5000);
+    }, { settleTimeoutMs: 2000 });
+    assert.equal(expired, false);
+  } finally {
+    clearTimeout(timer);
+    clearTimeout(cancel);
+    clearTimeout(sentinel);
+  }
 });

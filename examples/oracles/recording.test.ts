@@ -518,3 +518,50 @@ test("a capture deadline leaves no partial file and never runs an invalid config
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a failed reservation records a delayed audit and detects input drift without writing offline", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-timer-"));
+  try {
+    const id = "stock.no_oversell";
+    const output = join(dir, "audit");
+    const failure = Error("reservation rejected");
+    const createDriver = () => () => {
+      setTimeout(() => void writeFile(output, "rejected").catch(() => {}), 25);
+      throw failure;
+    };
+    const { checks } = await quintChecks({
+      id, source: { spec: "npm/template/stock.qnt", test: "reserveTest" },
+      capture: { mode: "node", directory: dir }, createDriver,
+    });
+    if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
+    const [plan] = checks.histories;
+    await expect(checks.driver(plan, () => {})).rejects.toBe(failure);
+    expect(await readFile(output, "utf8")).toBe("rejected");
+    await rm(output);
+    const [file] = await readdir(dir);
+    const path = join(dir, file);
+    const recording = JSON.parse(await readFile(path, "utf8"));
+    expect(recording.tape.calls).toHaveLength(1);
+    expect(recording.failure.exception).toMatchObject({ step: 0, message: failure.message });
+    const { checks: offline } = await quintChecks({ id, recording, createDriver });
+    await expect(offline.driver(plan, () => {})).rejects.toBe(failure);
+    const driver = join(dir, "driver.mjs");
+    const program = `
+      import { writeFile } from "node:fs/promises";
+      export default () => {
+        setTimeout(() => void writeFile(${JSON.stringify(output)}, "rejected").catch(() => {}), 25);
+        throw Error("reservation rejected");
+      }
+    `;
+    const run = () => promisify(execFile)(process.execPath, [resolve("npm/cli.js"), "offline", path, driver]);
+    await writeFile(driver, program);
+    await expect(run()).rejects.toMatchObject({ code: 2, stderr: "reservation rejected\n" });
+    await writeFile(driver, program.replace('"rejected"', '"changed"'));
+    await expect(run()).rejects.toMatchObject({
+      code: 2, stderr: expect.stringContaining("I/O input changed at index 0"),
+    });
+    await expect(stat(output)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30000);

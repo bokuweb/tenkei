@@ -24,6 +24,7 @@ export type IOContext = {
 
 export type Session = IOContext & {
   readonly failed: boolean;
+  track(promise: Promise<unknown>): void;
   run<T>(driver: () => T | PromiseLike<T>): Promise<Result<T>>;
   dispatchFirst(): void;
   sync<T>(name: string, input: unknown, live: () => T, hash: (text: string) => string, codec?: IOCodec<T>): T;
@@ -332,16 +333,19 @@ async function scope<T>(
     return result.value;
   }
 
+  function track(promise: Promise<unknown>) {
+    if (!pending) return;
+    pending.add(promise);
+    const release = () => pending.delete(promise);
+    promise.then(release, release);
+  }
+
   function performEffect<R>(
     identify: () => Promise<string>, live: () => R | PromiseLike<R>, codec?: IOCodec<R>,
     replayTurn = deliveryTurn ?? (pending ? eventTurn : undefined),
   ): Promise<R> {
     const effect = executeEffect(identify, live, codec, replayTurn);
-    if (pending) {
-      pending.add(effect);
-      const release = () => pending.delete(effect);
-      effect.then(release, release);
-    }
+    track(effect);
     return effect;
   }
 
@@ -553,6 +557,7 @@ async function scope<T>(
       get failed() { return !closed && failure !== undefined; },
       sync,
       run,
+      track,
       dispatchFirst: () => resume(true),
       onSync(name, input, hash, receive, codec) {
         const key = hash(encode(["sync", name, input]));
