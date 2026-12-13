@@ -1,10 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import fc from "fast-check";
-import { afterAll } from "vitest";
-import { differs, oracleProperty, pass, quintChecks } from "tenkei/oracles";
+import { after } from "node:test";
+import { arbitrary, differs, oracleProperty, pass, quintChecks } from "tenkei/oracles";
 import drive from "./driver.js";
 
 const id = "stock.no_oversell";
@@ -24,7 +23,7 @@ function dispatch(command) {
 
 function rustDriver() {
   let dir;
-  afterAll(() => {
+  after(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
   return () => {
@@ -44,7 +43,9 @@ function rustDriver() {
 
 const { checks, rustChecks, receipt } = await quintChecks({
   id,
-  source: { spec: "stock.qnt", test: "reserveTest" },
+  source: process.env.TENKEI_QUINT === "live"
+    ? { spec: "stock.qnt", test: "reserveTest" }
+    : { trace: readFileSync("stock.itf.json", "utf8") },
   capture: process.env.TENKEI_RECORD_DIR
     ? { mode: "node", directory: process.env.TENKEI_RECORD_DIR }
     : undefined,
@@ -86,7 +87,7 @@ oracleProperty({
   },
   owns: ["driver.js"],
   histories: {
-    arbitrary: fc.string().filter(text => text !== "start" && text !== "reserve"),
+    arbitrary: arbitrary.string().filter(text => text !== "start" && text !== "reserve"),
     runs: 20,
     fixedSeeds: [17],
     fixed: [{ name: "empty command", history: "" }],

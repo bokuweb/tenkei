@@ -1,5 +1,8 @@
-import { install } from "@sinonjs/fake-timers";
-import type { GlobalTimers, InstalledClock, TimerId } from "@sinonjs/fake-timers";
+import { load } from "../npm/load.ts";
+
+const wasm = await load(() => typeof process !== "undefined" && process.versions?.node
+  ? import("node:fs/promises").then(fs => fs.readFile(new URL("../target/tenkei-wasm/tenkei_bg.wasm", import.meta.url)))
+  : undefined);
 
 export type OracleClockOptions = {
   /** Starting Unix time, in milliseconds. */
@@ -38,7 +41,6 @@ type Completion<T> =
   | { kind: "threw"; error: unknown };
 
 const ambientMethods = ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] as const;
-type SchedulingClock = Pick<GlobalTimers<TimerId>, "setTimeout" | "setInterval">;
 
 let inUse = false;
 
@@ -86,76 +88,166 @@ export function withinTurns(promise: PromiseLike<unknown>, turns: number): Promi
   return Promise.race([observed, deadline()]);
 }
 
-function observeTimers(clock: SchedulingClock, scheduled: () => void, failed: (error: unknown) => void): void {
-  for (const method of ["setTimeout", "setInterval"] as const) {
-    const schedule = clock[method].bind(clock);
-    clock[method] = (callback: (...args: unknown[]) => unknown, delay: number, ...args: unknown[]) => {
-      // The timer engine also accepts string callbacks on hosts that support them.
-      const wrapped = typeof callback === "function" ? function (this: unknown, ...params: unknown[]) {
-        try {
-          const work = callback.apply(this, params);
-          void Promise.resolve(work).catch(failed);
-        } catch (error) {
-          failed(error);
-        }
-      } : callback;
-      const timer = schedule(wrapped, delay, ...args);
-      scheduled();
-      return timer;
-    };
-  }
-}
-
-/** Drive ambient timers and Date within one exclusive, asynchronous test scope. */
-export async function withOracleClock<T>(
-  body: () => T | PromiseLike<T>,
-  { now = 0, maxTimers = 1000, maxIdleTurns }: OracleClockOptions = {},
-): Promise<T> {
+function installClock(
+  { now = 0, maxTimers = 1000 }: OracleClockOptions,
+  scheduled: () => void,
+  failed: (error: unknown) => void,
+) {
   if (!Number.isSafeInteger(now) || Math.abs(now) > 8_640_000_000_000_000) {
     throw new RangeError("Oracle clock now must be a valid Unix time in milliseconds");
   }
   if (!Number.isSafeInteger(maxTimers) || maxTimers < 0) {
     throw new RangeError("Oracle clock maxTimers must be a nonnegative safe integer");
   }
+  if (inUse) throw new Error("An ambient oracle clock scope is already active");
+
+  const original = ambientMethods.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+  const timers = new wasm.OracleClock(BigInt(maxTimers));
+  let timerId = 0;
+  let releasedAt: bigint | undefined;
+  const elapsed = () => releasedAt ?? timers.elapsed();
+  const time = () => now + Number(elapsed());
+  function release() {
+    if (releasedAt !== undefined) return;
+    releasedAt = timers.elapsed();
+    try {
+      for (const [name, descriptor] of original) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        else Reflect.deleteProperty(globalThis, name);
+      }
+    } finally {
+      timers.free();
+      inUse = false;
+    }
+  }
+  function cancel(timer: unknown) {
+    const id = Number(timer);
+    if (releasedAt === undefined && Number.isInteger(id) && id > 0 && id <= 0xffffffff) timers.cancel(id);
+  }
+  const schedule = (repeat: boolean) => (callback: Function, delay = 0, ...args: unknown[]) => {
+    if (releasedAt !== undefined) throw new Error("The oracle clock was released");
+    if (typeof callback !== "function") throw new TypeError("Timer callback must be a function");
+    const milliseconds = Math.trunc(Number(delay));
+    const wait = milliseconds > 0x7fffffff ? 1 : Math.max(0, milliseconds || 0);
+    timerId = timerId % 0xffffffff + 1;
+    const id = timerId;
+    let referenced = true;
+    const handle = typeof process === "undefined" ? id : {
+      [Symbol.toPrimitive]: () => id,
+      [Symbol.dispose]: () => cancel(id),
+      ref() { referenced = true; return this; },
+      unref() { referenced = false; return this; },
+      hasRef: () => referenced,
+      refresh() { arm(); return this; },
+    };
+    function arm() {
+      if (releasedAt !== undefined) return;
+      timers.schedule(id, wait, repeat, () => {
+        const result = callback.apply(handle, args);
+        void Promise.resolve(result).catch(failed);
+      });
+      scheduled();
+    }
+    arm();
+    return handle;
+  };
+
+  inUse = true;
+  try {
+    globalThis.Date = new Proxy(Date, {
+      apply: target => new target(time()).toString(),
+      construct: (target, args, ctor) => Reflect.construct(target, args.length ? args : [time()], ctor),
+      get: (target, key, receiver) => key === "now" ? time : Reflect.get(target, key, receiver),
+    });
+    globalThis.setTimeout = schedule(false) as unknown as typeof setTimeout;
+    globalThis.setInterval = schedule(true) as unknown as typeof setInterval;
+    globalThis.clearTimeout = cancel;
+    globalThis.clearInterval = cancel;
+  } catch (error) {
+    release();
+    throw error;
+  }
+
+  return {
+    release,
+    elapsed,
+    pending: () => timers.pending(),
+    next(until?: bigint) {
+      if (releasedAt !== undefined) throw new Error("The oracle clock was released");
+      let fire;
+      try {
+        fire = timers.next(until);
+      } catch (error) {
+        if (error instanceof Error && error.message === "bounded clock") throw new OracleClockLimitError(maxTimers);
+        throw error;
+      }
+      if (!fire) return false;
+      fire();
+      return true;
+    },
+  };
+}
+
+export function useOracleClock(options: Omit<OracleClockOptions, "maxIdleTurns"> = {}) {
+  let failure: { error: unknown } | undefined;
+  const clock = installClock(options, () => {}, error => { failure ??= { error }; });
+  let advancing = false;
+  async function advance(milliseconds?: number) {
+    if (advancing) throw new Error("An oracle clock advance is already in progress");
+    advancing = true;
+    try {
+      const until = milliseconds === undefined ? undefined : clock.elapsed() + BigInt(milliseconds);
+      await nextHostTurn();
+      while (!failure && clock.next(until)) await nextHostTurn();
+      if (failure) throw failure.error;
+    } finally {
+      advancing = false;
+    }
+  }
+  return {
+    release: clock.release,
+    advanceBy(milliseconds: number) {
+      if (!Number.isSafeInteger(milliseconds) || milliseconds < 0) throw new RangeError("Invalid clock duration");
+      return advance(milliseconds);
+    },
+    runAll: () => advance(),
+  };
+}
+
+export async function withOracleClock<T>(
+  body: () => T | PromiseLike<T>,
+  options: OracleClockOptions = {},
+): Promise<T> {
+  const { maxIdleTurns } = options;
   if (maxIdleTurns !== undefined && (!Number.isSafeInteger(maxIdleTurns) || maxIdleTurns < 0)) {
     throw new RangeError("Oracle clock maxIdleTurns must be a nonnegative safe integer");
   }
-  if (inUse) throw new Error("An ambient oracle clock scope is already active");
-
-  const descriptors = ambientMethods.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
-  inUse = true;
-  let clock: InstalledClock | undefined;
+  const state: { completion: Completion<T> } = { completion: { kind: "pending" } };
+  let resume: (() => void) | undefined;
+  const wake = () => {
+    resume?.();
+    resume = undefined;
+  };
+  const settle = (completion: Completion<T>) => {
+    if (state.completion.kind === "pending") {
+      state.completion = completion;
+      wake();
+    }
+  };
+  const fail = (error: unknown) => settle({ kind: "threw", error });
+  const clock = installClock(options, wake, fail);
   try {
-    clock = install({ now, toFake: [...ambientMethods] });
-    const state: { completion: Completion<T> } = { completion: { kind: "pending" } };
-    let resume: (() => void) | undefined;
-    const wake = () => {
-      resume?.();
-      resume = undefined;
-    };
-    const settle = (completion: Completion<T>) => {
-      if (state.completion.kind === "pending") {
-        state.completion = completion;
-        wake();
-      }
-    };
-    const fail = (error: unknown) => settle({ kind: "threw", error });
-    observeTimers(clock, wake, fail);
     const runBody = async (): Promise<T> => body();
-    void runBody().then((value) => settle({ kind: "returned", value }), fail);
+    void runBody().then(value => settle({ kind: "returned", value }), fail);
 
-    let fired = 0;
     let idleTurns = 0;
     await nextHostTurn();
     while (state.completion.kind === "pending") {
-      if (clock.countTimers() > 0) {
-        if (fired === maxTimers) throw new OracleClockLimitError(maxTimers);
+      if (clock.pending()) {
         clock.next();
-        fired++;
         idleTurns = 0;
       } else if (maxIdleTurns === undefined) {
-        // Real I/O can schedule more work without making an idle clock spin.
-        await new Promise<void>((resolve) => { resume = resolve; });
+        await new Promise<void>(resolve => { resume = resolve; });
       } else {
         if (idleTurns === maxIdleTurns) throw new OracleClockIdleError(maxIdleTurns);
         idleTurns++;
@@ -165,17 +257,6 @@ export async function withOracleClock<T>(
     if (state.completion.kind === "threw") throw state.completion.error;
     return state.completion.value;
   } finally {
-    try {
-      try {
-        clock?.uninstall();
-      } finally {
-        for (const [name, descriptor] of descriptors) {
-          if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-          else Reflect.deleteProperty(globalThis, name);
-        }
-      }
-    } finally {
-      inUse = false;
-    }
+    clock.release();
   }
 }

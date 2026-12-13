@@ -1,0 +1,331 @@
+import { appendFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { getCallSites, inspect, isDeepStrictEqual } from "node:util";
+import { OracleClockLimitError } from "../ts/clock.ts";
+import { encodeOracleComparison, encodeOracleData, OracleDataError } from "../ts/data.ts";
+import { createProbes, type ProbeControl } from "../ts/probe.ts";
+import { loadTenkei } from "./node.ts";
+import { withLawWork } from "./gap-work.ts";
+import { oracleRoute } from "./route.ts";
+import { assertRegisteredOracleProperty, oraclePropertyOptions, oracleReplaySkips, prefix, recordOracleFiniteReplay, runConfig } from "./law-config.ts";
+import { OracleCheckpointFailure, OracleModelError, OracleViolation } from "./law-errors.ts";
+import { examples, type CalibrationHistory, type Example, type ProbeHistories, type Source } from "./law-histories.ts";
+
+export { OracleDataError };
+export * from "./law-arbitrary.ts";
+export * from "./law-errors.ts";
+export { configureOracles, validateOraclePropertyRegistry, assertRegisteredOracleProperty, readOracleRunConfig,
+  oracleRandomParameters, withOracleFixedHistories, oracleReplayRequested, oracleReplaySkips, oracleReplayTest,
+  oracleCalibrationTest, oracleRuns, oraclePropertyOptions, recordOracleReplay, recordOracleFiniteReplay,
+  oracleReplayReporter, type OracleConfigurationOptions, type OracleReplayConfig, type OracleReplayWitness } from "./law-config.ts";
+export type { DeclaredState, ReadonlyHistory, ConstructedHistory, FixedHistory, GeneratedHistories,
+  EnumeratedHistories, CalibrationHistory, ProbeHistories } from "./law-histories.ts";
+
+const wasm = await loadTenkei();
+
+export type OracleLaw = { statement: string; authority: string; limits: string };
+export type Observation = { checkpoint: string; value: unknown };
+type Difference = {
+  kind: "violation"; checkpoint: string; difference: string; law?: string;
+  values?: { actual: unknown; expected: unknown }; cause?: unknown;
+};
+export type Verdict = { kind: "pass" } | Difference;
+export const pass = Object.freeze({ kind: "pass" } as const);
+
+export function violation(checkpoint: string, difference: string, law?: string, values?: Difference["values"]): Difference {
+  return { kind: "violation", checkpoint, difference, law, values };
+}
+
+export function differs(checkpoint: string, law: string, actual: unknown, expected: unknown, difference = "values differ") {
+  const result = wasm.compareObservations(JSON.stringify({
+    law, expected: [encodeOracleComparison(expected)], actual: [encodeOracleComparison(actual)],
+  }));
+  if (JSON.parse(result) !== null) return violation(checkpoint, difference, law, { actual, expected });
+}
+
+type Driver<P> = (plan: P, observe: (checkpoint: string, value: unknown) => void) => void | Promise<void>;
+export type Calibration<H, P> = {
+  name: string; law: string; difference?: string | RegExp; history?: CalibrationHistory;
+} & ({ corrupt: (trace: readonly Observation[], plan: P) => readonly Observation[] | undefined } | { driver: Driver<P> });
+
+export type OraclePropertyOptions<H, E, P = H> = {
+  id: string;
+  law: OracleLaw;
+  histories: readonly H[] | Source<H>;
+  label?: (history: H) => string;
+  resolve?: (history: H) => P;
+  model: (plan: P, trace: readonly Observation[]) => E;
+  driver: Driver<P>;
+  check: (plan: P, observations: readonly Observation[], expected: E) => Verdict;
+  reached?: (plan: P, trace: readonly Observation[], expected: E) => Iterable<string>;
+  predict?: (plan: P) => Readonly<Record<string, boolean>>;
+  probeHistories?: Readonly<Record<string, ProbeHistories>>;
+  calibrations?: readonly Calibration<H, P>[];
+  owns?: readonly string[];
+  timeout?: number;
+  work?: { ratio: number };
+};
+
+declare global {
+  var __oracleProbe: ((name: string, condition: unknown) => void) | undefined;
+  var __oracleObserve: ((checkpoint: string, value: unknown) => void) | undefined;
+  var __oracleVerdict: ((verdict: { property: string; law: string; checkpoint: string }) => void) | undefined;
+  var __oracleWorkBound: ((ratio: number) => void) | undefined;
+}
+
+type Register = (name: string, body: () => Promise<void>, timeout: number) => unknown;
+let register: Register = (name, body, timeout) => test(name, { timeout }, body);
+export function setOracleTest(runner: Register) {
+  register = runner;
+}
+
+function matches(ref: CalibrationHistory | undefined, example: Example<unknown>, label?: string) {
+  if (!ref) return true;
+  if (!example.ref) return false;
+  return "enumerated" in ref && typeof ref.enumerated === "string"
+    ? "enumerated" in example.ref && ref.enumerated === label
+    : isDeepStrictEqual(ref, example.ref);
+}
+
+function sourceFile() {
+  const caller = getCallSites().find(site => site.scriptName && site.scriptName !== import.meta.url &&
+    site.scriptName !== fileURLToPath(import.meta.url) && !site.scriptName.startsWith("node:"));
+  if (!caller) throw new Error("Unable to identify the oracle test file");
+  return caller.scriptName.startsWith("file:") ? fileURLToPath(caller.scriptName) : caller.scriptName;
+}
+
+type Evidence = { seed: number; path: string; unit?: string; law?: string; checkpoint?: string; difference?: string };
+type Event = (kind: "registered" | "failed" | "passed" | "replay", evidence?: Evidence) => void;
+
+const registrations = new Map<string, Set<string>>();
+export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions<H, E, P>) {
+  const { id, owns = [], work, law, histories } = options;
+  assertRegisteredOracleProperty(id);
+  const file = sourceFile();
+  const ids = registrations.get(file) ?? new Set<string>();
+  if (ids.has(id)) throw new Error("Duplicate oracle property " + id + " in " + file);
+  ids.add(id);
+  registrations.set(file, ids);
+  if (![law.statement, law.authority, law.limits].every(value => value?.trim())) {
+    throw new Error(id + " requires a statement, authority and limits");
+  }
+  if (work && (!Number.isFinite(work.ratio) || work.ratio < 1)) throw new Error("Invalid work ratio");
+  const source: Source<H> = "enumerated" in histories || "arbitrary" in histories ? histories : { enumerated: histories };
+  const manifest = process.env.ORACLE_MANIFEST;
+  if (manifest) {
+    const budget = "enumerated" in source ? source.enumerated.length : { runs: source.runs };
+    appendFileSync(manifest, JSON.stringify({ id, file, authority: law.authority, histories: budget }) + "\n");
+  }
+  const channel = process.env.TENKEI_ORACLE_EVENTS;
+  const event: Event = (kind, evidence) => {
+    if (channel) appendFileSync(channel, JSON.stringify({ id, file, owns, kind, work, ...evidence }) + "\n");
+  };
+  event("registered");
+  if (!oracleReplaySkips(id)) {
+    const timeout = channel && process.env.TENKEI_ORACLE_TEST_TIMEOUT
+      ? Number(process.env.TENKEI_ORACLE_TEST_TIMEOUT) : options.timeout ?? 120_000;
+    register(id, () => campaign(options, source, event, file), timeout);
+  }
+}
+
+async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source: Source<H>, event: Event, file: string) {
+  const { id, calibrations = [], work } = options;
+  const config = runConfig();
+  const replay = config.selection.kind === "replay";
+  const seed = "arbitrary" in source ? oraclePropertyOptions(source.runs, id).seed : config.selection.seed ?? 0;
+  const states = [...source.states ?? [], ...source.measured ?? []];
+  const names = states.map(state => typeof state === "string" ? state : state.name);
+  const probes = states.filter(state => typeof state !== "string");
+  const required = source.states?.length ?? 0;
+  using coverage = new wasm.LawCoverage(names.slice(0, required), names.slice(required), calibrations.map(f => f.name));
+  const checkedProbes = new Set<string>();
+  for (const name of Object.keys(options.probeHistories ?? {})) {
+    if (!probes.some(state => state.name === name)) throw new OracleModelError("Unknown probe state " + name);
+  }
+  if (work) globalThis.__oracleWorkBound?.(work.ratio);
+
+  async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl) {
+    const history = structuredClone(example.history);
+    const plan = options.resolve ? options.resolve(history) : history as unknown as P;
+    const driver = calibration && "driver" in calibration ? calibration.driver : options.driver;
+    const trace: Observation[] = [];
+    const recorder = createProbes(wasm, control);
+    const previous = globalThis.__oracleProbe;
+    const observe = (checkpoint: string, value: unknown) => {
+      encodeOracleData(value);
+      trace.push({ checkpoint, value: structuredClone(value) });
+      globalThis.__oracleObserve?.(checkpoint, value);
+    };
+    try {
+      globalThis.__oracleProbe = (name, condition) => recorder.record(name, Boolean(condition));
+      let driverFailure: Difference | undefined;
+      try {
+        await driver(structuredClone(plan), observe);
+      } catch (cause) {
+        if (cause instanceof OracleDataError || cause instanceof OracleModelError) throw cause;
+        const { law, checkpoint } = cause instanceof OracleClockLimitError || cause instanceof OracleCheckpointFailure
+          ? cause : { law: id, checkpoint: "driver" };
+        driverFailure = { kind: "violation", checkpoint, difference: String(cause), law, cause };
+      } finally {
+        if (previous) globalThis.__oracleProbe = previous;
+        else delete globalThis.__oracleProbe;
+      }
+      const observations = calibration && "corrupt" in calibration
+        ? calibration.corrupt(structuredClone(trace), structuredClone(plan)) : trace;
+      if (!observations) return;
+      let expected: E;
+      let verdict: Verdict;
+      try {
+        expected = options.model(structuredClone(plan), structuredClone(trace));
+        verdict = driverFailure ?? options.check(structuredClone(plan), structuredClone(observations), expected);
+      } catch (cause) {
+        const error = new OracleModelError(id + " model or check failed: " + String(cause), { cause });
+        if (driverFailure) error.driverError = driverFailure.cause;
+        throw error;
+      }
+      if (verdict?.kind !== "pass" && verdict?.kind !== "violation") throw new OracleModelError(id + " returned an invalid verdict");
+      const reached = new Set(options.reached?.(plan, observations, expected) ??
+        observations.filter(o => o.checkpoint === "reach").map(o => String(o.value)));
+      let failure = verdict.kind === "violation" ? verdict : undefined;
+      if (probes.length && !failure) {
+        const predicted = options.predict?.(plan);
+        if (!predicted) throw new OracleModelError(id + " requires probe predictions");
+        const entries: Record<string, boolean> = Object.create(null);
+        for (const { name, probe } of probes) {
+          if (typeof predicted[name] !== "boolean") throw new OracleModelError("Missing prediction for " + name);
+          entries[probe] = predicted[name];
+          if (recorder.count(probe)?.entries) reached.add(name);
+          else reached.delete(name);
+        }
+        const mismatch = recorder.compare(entries);
+        if (mismatch) failure = violation("states", JSON.stringify(mismatch), id);
+      }
+      return { failure, observations, reached, plan, expected };
+    } finally {
+      recorder.free();
+    }
+  }
+
+  type Result = NonNullable<Awaited<ReturnType<typeof evaluate>>>;
+  function replayCommand({ seed, path, unit }: Example<H>, calibration?: string) {
+    const env = prefix();
+    const args = [env + "_PROPERTY=" + id, env + "_SEED=" + seed, env + "_PATH=" + path];
+    if (unit) args.push(env + "_UNIT=" + JSON.stringify(unit));
+    if (config.multiplier !== 1) args.push(env + "_RUNS_MULTIPLIER=" + config.multiplier);
+    if (calibration) args.push(env + "_CALIBRATION=" + JSON.stringify(calibration));
+    return "Replay: " + args.join(" ");
+  }
+
+  async function fail(example: Example<H>, initial: Difference): Promise<never> {
+    let current = example;
+    let failure = initial;
+    let attempts = 0;
+    const different = new Set<string>();
+    if (!replay) {
+      reduce: while (current.candidates) {
+        for (const next of current.candidates()) {
+          if (++attempts > 1000) break reduce;
+          const other = (await evaluate(next))?.failure;
+          if (!other) continue;
+          if (other.checkpoint !== initial.checkpoint || other.law !== initial.law || other.difference !== initial.difference) {
+            different.add(JSON.stringify([other.law, other.checkpoint, other.difference]));
+            continue;
+          }
+          current = next;
+          failure = other;
+          continue reduce;
+        }
+        break;
+      }
+    }
+    const { checkpoint, difference, values, cause } = failure;
+    const law = failure.law ?? id;
+    const { seed, path, unit } = current;
+    globalThis.__oracleVerdict?.({ property: id, checkpoint, law });
+    event("failed", { seed, path, unit, checkpoint, difference, law });
+    if (replay) recordOracleFiniteReplay(id, { seed, path, failed: true, file });
+    const error = new OracleViolation([
+      law + " at " + checkpoint + ": " + difference,
+      options.law.statement,
+      "Original: " + inspect(example.history),
+      "Reduced: " + inspect(current.history),
+      ...Array.from(different, item => "Different failure: " + item),
+      ...(values ? [inspect(values, { depth: null })] : []),
+      replayCommand(current),
+    ].join("\n"), { cause });
+    if (values) Object.assign(error, values, { showDiff: true });
+    throw error;
+  }
+
+  async function calibrate(example: Example<H>, result: Result) {
+    for (const fault of calibrations) {
+      if (replay && config.calibration !== fault.name) continue;
+      if (!coverage.pending(fault.name) || !matches(fault.history, example, options.label?.(example.history))) continue;
+      oracleRoute("calibration");
+      const changed = await evaluate(example, fault);
+      if (!changed && !fault.history) continue;
+      const failure = changed?.failure;
+      const difference = fault.difference;
+      if (!failure || (failure.law ?? id) !== fault.law || failure.cause ||
+          (difference instanceof RegExp ? !difference.test(failure.difference) :
+            difference !== undefined && difference !== failure.difference)) {
+        throw new OracleModelError(id + " failed calibration " + fault.name + "\n" + replayCommand(example, fault.name));
+      }
+      coverage.calibrated(fault.name);
+    }
+    for (const { name, probe } of probes) {
+      const controls = options.probeHistories?.[name];
+      const entered = result.reached.has(name);
+      const ref = entered ? controls?.entered : controls?.notEntered;
+      if (!matches(ref, example, options.label?.(example.history))) continue;
+      const key = "probe:" + name + ":" + entered;
+      if (checkedProbes.has(key)) continue;
+      const controlsToCheck: ProbeControl[] = [
+        { kind: "force", detail: { name: probe, entered: !entered } },
+        { kind: "omit", detail: probe },
+      ];
+      for (const control of controlsToCheck) {
+        const mutant = await evaluate(example, undefined, control);
+        if (mutant?.failure?.checkpoint !== "states") throw new OracleModelError("Probe calibration failed for " + name);
+      }
+      checkedProbes.add(key);
+    }
+  }
+
+  let first = true;
+  for (const example of examples(source, config.selection, seed)) {
+    oracleRoute(example.route);
+    const result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
+    if (!result) throw new OracleModelError("No driver trace for " + id);
+    if (result.failure) await fail(example, result.failure);
+    if (replay) {
+      if (config.calibration !== null) {
+        const selected = calibrations.find(fault => fault.name === config.calibration);
+        if (!selected || !matches(selected.history, example, options.label?.(example.history))) {
+          throw new OracleModelError("Replay does not select calibration " + config.calibration);
+        }
+        await calibrate(example, result);
+        if (coverage.pending(selected.name)) throw new OracleModelError("Calibration never ran: " + selected.name);
+      }
+      const evidence = { seed, path: example.path, unit: example.unit };
+      event("replay", evidence);
+      recordOracleFiniteReplay(id, { seed, path: example.path, failed: false, file });
+      return;
+    }
+    if (first) {
+      first = false;
+      const repeated = await evaluate(example);
+      if (!isDeepStrictEqual(result, repeated)) throw new OracleModelError(id + " was nondeterministic");
+    }
+    coverage.observe([...result.reached], [...example.enters ?? []]);
+    await calibrate(example, result);
+  }
+  for (const [name, refs] of Object.entries(options.probeHistories ?? {})) {
+    if (!checkedProbes.has("probe:" + name + ":false") || (refs.entered && !checkedProbes.has("probe:" + name + ":true"))) {
+      throw new OracleModelError("Missing probe calibration history for " + name);
+    }
+  }
+  coverage.finish(id);
+  event("passed");
+}

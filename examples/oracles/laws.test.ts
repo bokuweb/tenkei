@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  arbitrary, atOracleCheckpoint, createOracleFailureFidelity, differs, oracleProperty, pass, violation,
+} from "../../npm/laws.ts";
+
+const file = fileURLToPath(import.meta.url);
+const scenario = process.env.TENKEI_LAW_FIXTURE;
+
+function run(fixture: string, extra: Record<string, string> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "tenkei-replay-test-"));
+  const events = join(dir, "events.jsonl");
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  for (const key of Object.keys(env)) if (key.startsWith("ORACLE_")) delete env[key];
+  try {
+    const result = spawnSync(process.execPath, ["--test", file], {
+      encoding: "utf8",
+      env: { ...env, TENKEI_LAW_FIXTURE: fixture, TENKEI_ORACLE_EVENTS: events, ORACLE_SEED: "42", ...extra },
+    });
+    if (result.error) throw result.error;
+    const records = readFileSync(events, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    assert.equal(records[0].file, file);
+    return { output: result.stdout + result.stderr, status: result.status, event: records.at(-1) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+if (scenario === "probe" || scenario === "missing-probe") {
+  oracleProperty({
+    id: "stock.capacity",
+    law: { statement: "Stock reaches zero", authority: "stock", limits: "one unit" },
+    histories: {
+      arbitrary: arbitrary.boolean(),
+      states: [{ name: "empty", probe: "stock#reserve" }],
+      fixed: [{ name: "sold", history: true }, { name: "available", history: false }],
+      runs: 4,
+    },
+    predict: reserved => ({ empty: reserved }),
+    probeHistories: { empty: { entered: { fixed: "sold" }, notEntered: { fixed: "available" } } },
+    model: reserved => reserved ? 0 : 1,
+    driver: (reserved, observe) => {
+      if (scenario === "probe") globalThis.__oracleProbe?.("stock#reserve", reserved);
+      const result = { remaining: reserved ? 0 : 1 };
+      observe("view", result);
+      result.remaining = 2;
+    },
+    check: (_, trace, remaining) => differs("view", "stock.capacity", trace[0].value, { remaining }) ?? pass,
+  });
+} else if (scenario) {
+  const id = "limits.quantity";
+  const indexed = arbitrary.constant(0);
+  indexed.sample = (_, i = 0) => i;
+  oracleProperty<number, number>({
+    id,
+    law: { statement: "Reject invalid quantities", authority: "quantity policy", limits: "up to 100" },
+    histories: scenario === "finite" || scenario === "calibration" ? [1, 3] : {
+      arbitrary: scenario === "scaled" ? indexed : arbitrary.integer({ min: 0, max: 100 }),
+      fixed: scenario === "fixed" ? [{ name: "out of bounds", history: 7 }] : [],
+      constructed: scenario === "constructed" ? [{ name: "double", enters: [], build: n => n + 200 }] : [],
+      runs: scenario === "scaled" ? 1 : 20,
+    },
+    model: n => {
+      if (scenario === "model") throw new Error("unavailable specification");
+      return n;
+    },
+    driver: (n, observe) => observe("quantity", n),
+    check: (_, trace, n) => {
+      if (scenario === "scaled") return n === 1 ? violation("quantity", "invalid", id) : pass;
+      if (scenario === "repaired" || scenario === "calibration") return differs("quantity", id, trace[0].value, n) ?? pass;
+      if (scenario === "constructed") return n >= 200 ? violation("overflow", "duplicate", id) : pass;
+      if (n === 0) return violation("zero", "missing", id);
+      return n >= 2 ? violation("quantity", "invalid", id) : pass;
+    },
+    calibrations: scenario === "calibration" ? [{
+      name: "missed fault", law: id, history: { enumerated: 1 }, corrupt: trace => trace,
+    }] : [],
+  });
+} else {
+  test("replay includes the budget that made a later history reachable", () => {
+    const first = run("scaled", { ORACLE_RUNS_MULTIPLIER: "2" });
+    assert.equal(first.event.path, "1", first.output);
+    assert.match(first.output, /Replay: .*ORACLE_RUNS_MULTIPLIER=2/);
+    const replay = run("scaled", {
+      ORACLE_PROPERTY: first.event.id, ORACLE_UNIT: first.event.unit, ORACLE_PATH: first.event.path,
+      ORACLE_RUNS_MULTIPLIER: "2",
+    });
+    assert.deepEqual(replay.event, first.event);
+    assert.match(run("calibration", { ORACLE_RUNS_MULTIPLIER: "2" }).output, /Replay: .*ORACLE_RUNS_MULTIPLIER=2/);
+  });
+
+  test("a generated violation shrinks to the same checkpoint and replays one case after repair", () => {
+    const first = run("generated");
+    assert.equal(first.status, 1, first.output);
+    assert.equal(first.event.kind, "failed");
+    assert.equal(first.event.checkpoint, "quantity");
+    assert.match(first.event.path, /^0:/);
+    assert.match(first.output, /Reduced: 2\b/);
+    assert.match(first.output, /Different failure: .*zero/);
+    const replay = { ORACLE_PROPERTY: first.event.id, ORACLE_UNIT: first.event.unit, ORACLE_PATH: first.event.path };
+    const failed = run("generated", replay);
+    assert.equal(failed.status, 1);
+    assert.deepEqual(failed.event, first.event);
+    assert.match(failed.output, /Original: 2\b/);
+    const fixed = run("repaired", replay);
+    assert.equal(fixed.status, 0, fixed.output);
+    assert.equal(fixed.event.kind, "replay");
+    assert.equal(fixed.event.path, first.event.path);
+    const wrong = run("repaired", { ...replay, ORACLE_PATH: "0:9999" });
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.output, /absent shrink candidate/);
+    assert.equal(wrong.event.kind, "registered");
+  });
+
+  for (const kind of ["finite", "fixed", "constructed"]) {
+    test(kind + " failure replays the original law, checkpoint and input", () => {
+      const original = run(kind);
+      assert.equal(original.status, 1, original.output);
+      assert.equal(original.event.kind, "failed");
+      const replay = run(kind, {
+        ORACLE_PROPERTY: original.event.id, ORACLE_PATH: original.event.path,
+        ...(original.event.unit ? { ORACLE_UNIT: original.event.unit } : {}),
+      });
+      assert.equal(replay.status, 1);
+      assert.deepEqual(replay.event, original.event);
+      assert.equal(replay.output.match(/Original: (\d+)/)?.[1], original.output.match(/Reduced: (\d+)/)?.[1]);
+    });
+  }
+
+  test("a missing probe fails a correct observation and later writes leave checkpoints intact", () => {
+    const clean = run("probe");
+    assert.equal(clean.status, 0, clean.output);
+    const absent = run("missing-probe");
+    assert.equal(absent.status, 1);
+    assert.equal(absent.event.checkpoint, "states");
+    assert.match(absent.event.difference, /missing/);
+  });
+
+  test("a broken model never supplies mutation evidence", () => {
+    const invalid = run("model");
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.output, /unavailable specification/);
+    assert.equal(invalid.event.kind, "registered");
+  });
+
+  test("a surviving calibration stays a harness failure on replay", () => {
+    const result = run("calibration", {
+      ORACLE_PROPERTY: "limits.quantity", ORACLE_PATH: "1", ORACLE_CALIBRATION: "missed fault",
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.output, /failed calibration missed fault/);
+    assert.equal(result.event.kind, "registered");
+  });
+
+  test("a different failing checkpoint cannot replace the original failure", async () => {
+    const fidelity = createOracleFailureFidelity<number>();
+    const fail = (checkpoint: string) => atOracleCheckpoint("stock", checkpoint, () => { throw new Error("failed"); });
+    await assert.rejects(fidelity.run(10, () => fail("reserve")));
+    await fidelity.run(0, () => fail("empty"));
+    await assert.rejects(fidelity.assert(() => fidelity.run(1, () => fail("reserve"))), /Different failure .*empty/);
+  });
+}

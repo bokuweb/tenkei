@@ -16,7 +16,10 @@ export async function browserResult(server, profile, page) {
     if (url.pathname === "/tenkei-result") result.resolve(url.searchParams.get("value"));
   };
   server.prependListener("request", report);
-  const browser = spawn(chrome, [...chromeFlags(profile), page], { stdio: "ignore", timeout: 30_000 });
+  const browser = spawn(chrome, [
+    ...chromeFlags(profile), "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", page,
+  ], { stdio: "ignore", timeout: 30_000 });
   const exited = once(browser, "exit");
   try {
     return await Promise.race([result.promise, exited.then(([code, signal]) => {

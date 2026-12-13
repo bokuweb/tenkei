@@ -1,18 +1,21 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { constants } from "node:fs";
-import { copyFile, mkdir, open, readFile, unlink, writeFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { constants, realpathSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, open, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { loadTenkei, replay, replayCounterexample } from "./dist/npm/node.js";
 import { recordIO } from "./dist/ts/io.js";
 import { recordNodeSession } from "./dist/ts/node-io.js";
 import { defaultSettleTimeoutMs, describeException, recordingReplay, runHistory } from "./dist/npm/recording.js";
+import { readOracleConfig } from "./dist/ts/config.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
-const usage = `Usage: tenkei init [--oracles] <new-directory>
+const usage = `Usage: tenkei init <new-directory>
+       tenkei lint <file>...
        tenkei oracle-gaps [options]
-       tenkei oracle-replay [options] <test-file>
+       tenkei oracle-replay [--env-prefix <name>] <test-file>
        tenkei verify <spec.qnt> --invariant <name> --max-steps <n> [native verify options] (requires TENKEI_NATIVE)
        tenkei replay-counterexample [--unit-path <pointer>] <law> <verification.json> <driver.js>
        tenkei replay <law> <trace.itf.json> <driver.js>
@@ -21,14 +24,25 @@ const usage = `Usage: tenkei init [--oracles] <new-directory>
        tenkei offline [--worker-memory] [--settle-timeout-ms N] <recording.json> <driver.js>
        tenkei check <law> <spec.qnt> <test> <driver.js>`;
 
-async function init(directory, oracles) {
-  const { version, devDependencies } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+async function init(directory) {
+  const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const test = "node --test stock.oracle.test.js";
   const manifest = {
     private: true,
     type: "module",
     scripts: {
-      test: "tenkei check stock.no_oversell stock.qnt reserveTest driver.js",
+      test,
       replay: "tenkei replay stock.no_oversell stock.itf.json driver.js",
+      "test:record": `TENKEI_RECORD_DIR=.tenkei/failures ${test}`,
+      "test:rust": `TENKEI_RUST=run ${test}`,
+      "test:quint": `TENKEI_QUINT=live ${test}`,
+      "verify:model": "tenkei verify stock.qnt --invariant noOversell --step reserve --max-steps 3 --timeout-ms 120000",
+      "verify:oracles": "node verify-oracles.js",
+      verify: "node verify-oracles.js --full",
+      prove: `TENKEI_RUST=prove ${test}`,
+      lint: "tenkei lint driver.js stock.oracle.test.js",
+      gaps: "tenkei oracle-gaps --package . --source driver.js --no-store --out gaps",
+      "oracle:replay": "tenkei oracle-replay stock.oracle.test.js",
     },
     devDependencies: { tenkei: version },
   };
@@ -36,36 +50,46 @@ async function init(directory, oracles) {
   for (const file of ["stock.qnt", "stock.itf.json", "driver.js"]) {
     await copyFile(new URL(`./template/${file}`, import.meta.url), join(directory, file), constants.COPYFILE_EXCL);
   }
-  if (oracles) {
-    await writeFile(join(directory, ".gitignore"), "node_modules/\ngaps/\n.tenkei/\n", { flag: "wx" });
-    const proof = join(directory, "proof");
-    await mkdir(proof);
-    for (const file of ["lib.rs", "Spec.lean", "Proof.lean", "LICENSE-MIT", "request.json"]) {
-      await copyFile(new URL(`../examples/anneal/${file}`, import.meta.url), join(proof, file), constants.COPYFILE_EXCL);
-    }
-    for (const file of ["stock.oracle.test.js", "stock.rs", "eslint.config.js", "laws.json", "verify-oracles.js"]) {
-      await copyFile(new URL(`./template/oracles/${file}`, import.meta.url), join(directory, file), constants.COPYFILE_EXCL);
-    }
-    for (const name of ["@tanstack/oracles", "@tanstack/eslint-plugin-oracles", "@informalsystems/quint",
-      "eslint", "fast-check", "typescript", "vitest"]) {
-      manifest.devDependencies[name] = devDependencies[name];
-    }
-    Object.assign(manifest.scripts, {
-      test: "vitest run stock.oracle.test.js",
-      "test:record": "TENKEI_RECORD_DIR=.tenkei/failures vitest run stock.oracle.test.js",
-      "test:rust": "TENKEI_RUST=run vitest run stock.oracle.test.js",
-      "verify:model": "tenkei verify stock.qnt --invariant noOversell --step reserve --max-steps 3 --timeout-ms 120000",
-      "verify:oracles": "node verify-oracles.js",
-      verify: "node verify-oracles.js --full",
-      prove: "TENKEI_RUST=prove vitest run stock.oracle.test.js",
-      lint: "eslint driver.js stock.oracle.test.js",
-      gaps: "tenkei oracle-gaps --package . --source driver.js --contexts 1 --no-store --out gaps",
-      "oracle:replay": "tenkei oracle-replay stock.oracle.test.js",
-    });
+  await writeFile(join(directory, ".gitignore"), "node_modules/\ngaps/\n.tenkei/\n", { flag: "wx" });
+  const proof = join(directory, "proof");
+  await mkdir(proof);
+  for (const file of ["lib.rs", "Spec.lean", "Proof.lean", "LICENSE-MIT", "request.json"]) {
+    await copyFile(new URL(`../examples/anneal/${file}`, import.meta.url), join(proof, file), constants.COPYFILE_EXCL);
+  }
+  for (const file of ["stock.oracle.test.js", "stock.rs", "laws.json", "verify-oracles.js"]) {
+    await copyFile(new URL(`./template/oracles/${file}`, import.meta.url), join(directory, file), constants.COPYFILE_EXCL);
   }
   await writeFile(join(directory, "package.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
-  if (oracles) return console.log(`Created ${directory}. Install dependencies and run npm run verify:oracles. Set TENKEI_NATIVE to the native binary for npm run verify:model.`);
-  console.log(`Created ${directory}. Install Tenkei there and run npm run replay. To regenerate the trace, install Quint 0.33.1 and run npm test.`);
+  console.log(`Created ${directory}. Install Tenkei and run npm run verify:oracles.`);
+}
+
+async function replayProperty(file, prefix = "ORACLE") {
+  const wasm = await loadTenkei();
+  const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith(prefix + "_")));
+  const { selection } = readOracleConfig(wasm, environment, { prefix });
+  if (selection.kind !== "replay") throw new Error(`Set ${prefix}_PROPERTY, ${prefix}_SEED and ${prefix}_PATH for replay`);
+  const directory = await mkdtemp(join(tmpdir(), "tenkei-replay-"));
+  try {
+    const events = join(directory, "events.jsonl");
+    await writeFile(events, "");
+    const result = spawnSync(process.execPath, ["--test", resolve(file)], {
+      stdio: "inherit", env: { ...process.env, TENKEI_ORACLE_EVENTS: events },
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0) {
+      process.exitCode = result.status ?? 2;
+      return;
+    }
+    const records = (await readFile(events, "utf8")).split("\n").filter(Boolean).map(line => JSON.parse(line));
+    if (!records.some(event => event.kind === "replay" && event.id === selection.property && realpathSync(event.file) === realpathSync(file)
+        && event.seed === selection.seed && event.path === selection.path
+        && (!selection.unit || event.unit === selection.unit))) {
+      throw new Error(`Replay never ran: ${selection.property}`);
+    }
+    console.log(`Replayed ${selection.property} with seed ${selection.seed} and path ${selection.path}`);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 class CommandFailure {
@@ -104,22 +128,13 @@ async function main([command, ...args]) {
     process.exitCode = result.status ?? 2;
     return;
   }
-  if (command === "oracle-gaps" || command === "oracle-replay") {
-    let manifest;
-    try {
-      manifest = new URL(import.meta.resolve("@tanstack/oracles/package.json"));
-    } catch {
-      throw new Error("Install @tanstack/oracles@0.0.7, vitest@4 and fast-check@4 to run " + command);
-    }
-    const { bin } = JSON.parse(await readFile(manifest, "utf8"));
-    const cli = fileURLToPath(new URL(bin[command], manifest));
-    const result = spawnSync(process.execPath, [cli, ...args], { stdio: "inherit" });
-    if (result.error) throw result.error;
-    process.exitCode = result.status ?? 1;
-    return;
+  if (command === "oracle-gaps" || command === "lint") {
+    const { runGaps, runLint } = await import("./dist/npm/gaps.js");
+    return command === "lint" ? runLint(args) : runGaps(args);
   }
-  const oracles = command === "init" && args[0] === "--oracles";
-  if (oracles) args.shift();
+  if (command === "oracle-replay" && args.length === 3 && args[0] === "--env-prefix") return replayProperty(args[2], args[1]);
+  if (command === "oracle-replay" && args.length === 1) return replayProperty(args[0]);
+  if (command === "init" && args[0] === "--oracles") args.shift();
   const options = { settleTimeoutMs: defaultSettleTimeoutMs };
   if (["capture", "capture-node", "offline"].includes(command)) {
     while (args[0]?.startsWith("--")) {
@@ -140,7 +155,7 @@ async function main([command, ...args]) {
     }
   }
   if (args.some(value => !value || value.startsWith("-"))) throw new Error(usage);
-  if (command === "init" && args.length === 1) return init(args[0], oracles);
+  if (command === "init" && args.length === 1) return init(args[0]);
   const count = { replay: 3, "replay-counterexample": 3, check: 4, capture: 4, "capture-node": 4, offline: 2 };
   if (!Object.hasOwn(count, command) || args.length !== count[command]) throw new Error(usage);
   const offline = command === "offline";

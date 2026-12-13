@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import fc from "fast-check";
-import { differs, oracleProperty, pass, scheduleFrom } from "@tanstack/oracles";
+import { arbitrary as fc, differs, oracleProperty, pass, scheduleFrom } from "tenkei/oracles";
 import type { Json, Mismatch, OracleBindings, Step } from "../ts/index.ts";
 import { traceVerdict } from "../ts/oracles.ts";
 import { TodoApp, TodoCommandError } from "./todo.ts";
@@ -21,7 +20,7 @@ function dispatch(app: TodoApp, command: Json, duplicate?: (present: boolean) =>
   try {
     return app.dispatch(command, duplicate);
   } catch (error) {
-    return { error: error instanceof TodoCommandError ? error.kind : "unexpected" };
+    return error instanceof TodoCommandError ? { error: error.kind, message: error.message } : { error: "unexpected" };
   }
 }
 
@@ -83,7 +82,7 @@ const invalid: InvalidCommand[] = [
 oracleProperty({
   id: "todo.reject_invalid",
   law: {
-    statement: "A malformed command reports its category and leaves the list untouched.",
+    statement: "A malformed command reports its category and message and leaves the list untouched.",
     authority: "docs/tanstack-compatibility.md",
     limits: "JSON values at the TypeScript driver boundary.",
   },
@@ -92,7 +91,7 @@ oracleProperty({
   work: { ratio: 1 },
   label: ({ input }) => `reject ${JSON.stringify(input)}`,
   model: ({ kind }) => [
-    { error: kind },
+    { error: kind, message: kind === "shape" ? "Expected a Todo command" : "Invalid Todo command" },
     { status: "toggled", todos: [{ id: 1, title: "existing", done: true }] },
   ],
   driver: ({ input }, observe) => {

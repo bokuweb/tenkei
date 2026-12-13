@@ -11,10 +11,12 @@ function driver() {
   }, 25);
 }
 
+let phase = "record timeout";
 try {
   const { tape } = await recordIO(driver, options);
+  phase = "replay timeout";
   await replayIO(tape, driver, options);
-  postMessage({ events, scheduled: await scheduledAudits("worker") });
+  postMessage({ events, scheduled: await scheduledAudits("worker", step => { phase = step; }) });
 } catch (error) {
-  postMessage(String(error));
+  postMessage({ error: phase + " " + (error.stack ?? error) });
 }

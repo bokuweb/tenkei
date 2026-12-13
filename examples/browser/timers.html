@@ -23,8 +23,10 @@
       }, 20);
     }, 20, payload);
   };
+  let phase = "record interval";
   try {
     const { tape } = await recordIO(() => driver(), options);
+    phase = "replay interval";
     await replayIO(tape, () => driver(), options);
     try {
       await replayIO(tape, () => driver("changed"), options);
@@ -53,16 +55,18 @@
     }
     await new Promise(resolve => setTimeout(resolve, 180));
     const restored = [setTimeout, clearTimeout, setInterval, clearInterval].every((fn, i) => fn === originals[i]);
-    const page = await scheduledAudits("page");
+    const page = await scheduledAudits("page", step => { phase = step; });
+    phase = "worker";
     const worker = new Worker("./timer-worker.js", { type: "module" });
     const workerEvents = await new Promise((resolve, reject) => {
       worker.onmessage = event => resolve(event.data);
       worker.onerror = event => reject(Error(event.message));
     });
     worker.terminate();
+    if (workerEvents.error) throw Error(workerEvents.error);
     output.textContent = JSON.stringify({ calls: tape.calls.length, events, restored, page, workerEvents });
   } catch (error) {
-    output.textContent = String(error);
+    output.textContent = JSON.stringify({ error: phase + " " + (error.stack ?? error), events });
   }
   await fetch("/tenkei-result?value=" + encodeURIComponent(output.textContent));
 </script>

@@ -23,7 +23,7 @@ let stdio: Set<number>;
 let nativeLaunchSeen = false;
 
 const trackerPath = fileURLToPath(import.meta.url);
-const runnerModule = /\/node_modules\/(?:vitest|@vitest|vite|fast-check|@fast-check|tinypool|tinyspy|chai|@tanstack\/oracles)\//;
+const runnerModule = /\/node_modules\/(?:vitest|@vitest|vite|tinypool|tinyspy|chai)\//;
 
 function hasApplicationFrame(): boolean {
   let stack: string | undefined;
