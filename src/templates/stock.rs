@@ -1,14 +1,12 @@
 use std::{error::Error, process::ExitCode};
 
-use serde_json::json;
-use tenkei::{Step, compare, read_trace};
+use serde_json::{Value, json};
+use tenkei::{Step, conformance, read_trace};
 
-fn verify(steps: Vec<Step>) -> Result<(), Box<dyn Error>> {
+fn create_driver() -> impl FnMut(&Value) -> Result<Value, Box<dyn Error>> {
     let mut remaining = 1;
-    let mut expected = Vec::new();
-    let mut actual = Vec::new();
-    for step in steps {
-        let accepted = match step.command.as_str() {
+    move |command| {
+        let accepted = match command.as_str() {
             Some("start") => {
                 remaining = 1;
                 true
@@ -18,15 +16,22 @@ fn verify(steps: Vec<Step>) -> Result<(), Box<dyn Error>> {
                 true
             }
             Some("reserve") => false,
-            _ => return Err(format!("unknown command: {}", step.command).into()),
+            _ => return Err(format!("unknown command: {command}").into()),
         };
-        expected.push(step.expected);
-        actual.push(json!({ "remaining": remaining, "accepted": accepted }));
+        Ok(json!({ "remaining": remaining, "accepted": accepted }))
     }
-    if let Err(diff) = compare("stock.no_oversell", &expected, &actual) {
-        return Err(serde_json::to_string(&diff)?.into());
+}
+
+fn verify(steps: Vec<Step>) -> Result<(), Box<dyn Error>> {
+    let count = steps.len();
+    let report = conformance::replay("stock.no_oversell", vec![steps], &[], create_driver)?;
+    if let Some(diff) = report.divergences.first() {
+        return Err(serde_json::to_string(&diff.mismatch)?.into());
     }
-    println!("stock.no_oversell passed ({} observations)", actual.len());
+    if !report.passed() {
+        return Err(serde_json::to_string(&report)?.into());
+    }
+    println!("stock.no_oversell passed ({count} observations)");
     Ok(())
 }
 
@@ -44,6 +49,11 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+#[test]
+fn saved_history() -> Result<(), Box<dyn Error>> {
+    verify(read_trace(include_str!("../stock.itf.json"))?)
 }
 
 #[test]

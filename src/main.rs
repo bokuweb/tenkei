@@ -33,18 +33,20 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
 {}
 {}
 {}
+{}
 tenkei trace <trace.itf.json>
 {}
 {}
 tenkei collect <new-dir> (--lib | --test NAME) [--exact TEST] [--coverage] [--io]
 tenkei compare < observations.json
-tenkei verify | replay | lint | gap | authored-gap | runtime-gap | cargo-runtime-gap | instrument | node-inputs | daemon", init::USAGE, driver::USAGE, machine::USAGE, kani::USAGE, anneal::USAGE, expanded::USAGE);
+tenkei verify | replay | lint | gap | authored-gap | runtime-gap | cargo-runtime-gap | instrument | node-inputs | daemon", init::USAGE, driver::USAGE, driver::CONFORM_USAGE, machine::USAGE, kani::USAGE, anneal::USAGE, expanded::USAGE);
             Ok(ExitCode::SUCCESS)
         }
         [command, args @ ..] if command == "init" => {
             init::run(args)?;
             Ok(ExitCode::SUCCESS)
         }
+        [command, args @ ..] if command == "conform" => driver::conform(args),
         [command, args @ ..] if command == "check" => driver::run(args),
         [command, args @ ..] if command == "io" => {
             machine::execute(args)?;

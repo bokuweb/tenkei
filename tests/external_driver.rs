@@ -56,3 +56,42 @@ fn driver_failures_are_not_law_violations() {
         }
     }
 }
+
+#[test]
+fn conform_checks_saved_histories_and_required_edges() {
+    let file = "npm/template/stock.itf.json";
+    let mut trace: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    trace["states"].as_array_mut().unwrap().pop();
+    let prefix = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(prefix.path(), trace.to_string()).unwrap();
+    let run = |options: &[&str], script: &str| {
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["conform", "stock", "--trace"])
+            .arg(prefix.path())
+            .args(options)
+            .args(["--", "sh", "-c", script])
+            .output()
+            .unwrap()
+    };
+    let script = r#"case "$(cat)" in
+    '["start","reserve"]') echo '[{"remaining":1,"accepted":true},{"remaining":0,"accepted":true}]';;
+    '["start","reserve","reserve"]') echo '[{"remaining":1,"accepted":true},{"remaining":0,"accepted":true},{"remaining":0,"accepted":false}]';;
+    *) exit 1;;
+    esac"#;
+    let full = run(&["--trace", file, "--reference", file], script);
+    assert!(full.status.success(), "{full:?}");
+    let report: Value = serde_json::from_slice(&full.stdout).unwrap();
+    assert_eq!(report["matched"], 2);
+    assert_eq!(report["transitions"]["matched"], 2);
+    let partial = run(&["--reference", file], script);
+    assert_eq!(partial.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&partial.stdout).unwrap();
+    assert_eq!(report["transitions"]["missing"][0]["to"]["accepted"], false);
+    assert_eq!(report["status"], "failed");
+    let bad = run(&[], "echo '[]'");
+    assert_eq!(bad.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&bad.stdout).unwrap();
+    assert_eq!(report["divergences"][0]["mismatch"]["step"], 0);
+    assert_eq!(run(&[], "exit 1").status.code(), Some(2));
+    assert_eq!(run(&["--timeout-ms", "0"], script).status.code(), Some(2));
+}

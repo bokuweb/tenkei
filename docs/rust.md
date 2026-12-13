@@ -14,6 +14,8 @@ cargo run --manifest-path target/my-stock/Cargo.toml
 
 `stock.no_oversell passed (3 observations)` と表示される。アプリは初期状態、最後の在庫の予約、売り切れ後の予約の順に観測する。固定トレースには Quint の実行結果を同梱している。
 
+`cargo test --manifest-path target/my-stock/Cargo.toml --locked saved_history` でも同じ履歴を検証できる。保存済み履歴だけを使う場合は Node.js と Quint は不要。既存のクレートでは [Rust の統合テスト例](../README.md#use-tenkei-in-an-existing-crate) を参考に、履歴ごとに新しいドライバーを作り、`tenkei::conformance::replay` の結果に対して `report.passed()` を確認する。
+
 仕様から再検証する場合は Node.js 24 以上を用意し、次を実行する。
 
 ```sh
@@ -35,6 +37,8 @@ cargo run
 ## 別プロセスの実装を検証する
 
 `tenkei check` は指定した実行ファイルを起動し、正規化した操作だけを JSON 配列で標準入力に渡す。実装は操作直後の観測値を同じ順番の JSON 配列で標準出力に書き、終了コード 0 で終える。ログは標準エラーに書く。テスト環境で信頼できる実行ファイルを使う。
+
+複数の保存履歴を検証するときは `target/debug/tenkei conform stock.no_oversell --trace first.itf.json --trace second.itf.json --reference required.itf.json -- ./driver` を使う。各履歴を別プロセスで実行し、参照用の履歴は必要な状態と遷移の集計にだけ使う。不一致またはカバレッジ不足で終了コード 1、入力やドライバーのエラーで 2 を返す。
 
 次の例はリポジトリのルートから在庫予約の JavaScript 実装を検証する。
 

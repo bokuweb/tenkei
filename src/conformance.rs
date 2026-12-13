@@ -36,6 +36,58 @@ pub struct Report {
     pub divergences: Vec<Divergence>,
 }
 
+impl Report {
+    /// All responses matched and every required observation and edge was covered.
+    pub fn passed(&self) -> bool {
+        self.divergences.is_empty()
+            && self.states.missing.is_empty()
+            && self.transitions.missing.is_empty()
+    }
+}
+
+/// Run each history with a fresh driver. The driver sees commands only.
+/// Stop a divergent history at the first mismatch and continue with the next one.
+/// Reference histories add coverage requirements without invoking the driver.
+pub fn replay<D>(
+    law: &str,
+    histories: Vec<Vec<Step>>,
+    reference: &[Vec<Step>],
+    mut create_driver: impl FnMut() -> D,
+) -> Result<Report, Box<dyn std::error::Error>>
+where
+    D: FnMut(&Value) -> Result<Value, Box<dyn std::error::Error>>,
+{
+    if law.trim().is_empty()
+        || histories.is_empty()
+        || histories.iter().chain(reference).any(Vec::is_empty)
+    {
+        return Err("Expected a law and nonempty histories".into());
+    }
+    let mut executions = Vec::with_capacity(histories.len());
+    for (history, steps) in histories.into_iter().enumerate() {
+        let mut driver = create_driver();
+        let mut observations = Vec::with_capacity(steps.len());
+        for (index, step) in steps.iter().enumerate() {
+            let actual = driver(&step.command).map_err(|error| {
+                format!(
+                    "history {history}, step {index}, command {}: {error}",
+                    step.command
+                )
+            })?;
+            let matched = actual == step.expected;
+            observations.push(actual);
+            if !matched {
+                break;
+            }
+        }
+        executions.push(Execution {
+            steps,
+            observations,
+        });
+    }
+    Ok(check(law, &executions, reference)?)
+}
+
 #[derive(Default)]
 struct Observed {
     model: BTreeMap<String, Value>,
@@ -207,6 +259,30 @@ mod tests {
     }
 
     #[test]
+    fn replay_uses_fresh_drivers_and_stops_at_first_difference() {
+        let mut runs = 0;
+        let report = replay("buy", vec![steps(), steps()], &[], || {
+            runs += 1;
+            let broken = runs == 1;
+            let mut stock = 1;
+            move |command| {
+                if command == "buy" && !broken {
+                    stock -= 1;
+                }
+                assert!(!broken || command != "retry");
+                Ok(json!(stock))
+            }
+        })
+        .unwrap();
+        assert_eq!(runs, 2);
+        assert_eq!(report.matched, 1);
+        assert!(!report.passed());
+        assert_eq!(report.divergences[0].history, 0);
+        let error = replay("buy", vec![steps()], &[], || |_| Err("offline".into())).unwrap_err();
+        assert!(error.to_string().contains("history 0, step 0"));
+    }
+
+    #[test]
     fn deduplicates_loops_but_retains_failed_routes() {
         let good = Execution {
             steps: steps(),
@@ -240,6 +316,7 @@ mod tests {
         };
         let report = check("buy", &[run], &[steps()]).unwrap();
         assert!(report.divergences.is_empty());
+        assert!(!report.passed());
         assert_eq!(report.transitions.missing[0]["command"], "retry");
         let incomplete = Execution {
             steps: steps(),

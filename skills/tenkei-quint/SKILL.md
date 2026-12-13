@@ -53,6 +53,8 @@ For other models, use the complete verification report and repeat `--unit-path` 
 
 ## Compare the implementation across histories
 
-Start with `npm run conform` in a generated project. Use `tenkei conform stock.no_oversell driver.js --spec stock.qnt --step reserve --samples 4 --max-steps 3 --seed 42 --invariant noOversell` to replay a violation automatically or sample the checked model. A reproduced violation still fails. Preserve the first divergent command, step, path and any driver error. Isolate each history with a fresh driver or an explicit reset.
+In Rust, pass histories from `tenkei::read_trace` or `tenkei::quint::run_test_file` to `tenkei::conformance::replay`. Supply required reference histories and a fresh driver factory, then assert `report.passed()`. For an external executable use the native `tenkei conform stock.no_oversell --trace stock.itf.json -- ./driver`. Each process receives a command array and emits an observation array.
+
+In the generated Node project start with `npm run conform`. Use `tenkei conform stock.no_oversell driver.js --spec stock.qnt --step reserve --samples 4 --max-steps 3 --seed 42 --invariant noOversell` to replay a violation automatically or sample the checked model. A reproduced violation still fails. Preserve the first divergent command, step, path and any driver error. Isolate each history with a fresh driver or an explicit reset.
 
 For deterministic, always enabled actions, use `--spec inventory.qnt --main inventory --action reserve --action release --max-steps 3` to enumerate orders. Keep the bound explicit. Use repeated `--trace` for saved histories and `--reference` for required observations and edges. Report missing and unexpected states and transitions alongside history counts. Limit conclusions to observable values, chosen actions and bounds. Require `conformance` in verify-laws for replay evidence and `quint` separately for model checking.
