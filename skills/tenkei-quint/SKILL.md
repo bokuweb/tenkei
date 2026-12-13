@@ -44,3 +44,9 @@ tenkei verify stock.qnt --invariant safe --max-steps 3
 ```
 
 Record the module, invariant, bounds, seed and tool versions. A verified `safe` only establishes nonnegative stock within the explored bound. It cannot detect a false success that leaves stock at zero. Keep the scenario assertion too. On `violated`, extract the `counterexample` value when present. Preserve the original report and inspect whether the trace has the fields needed for replay before calling the driver. A model violation requires a separate app replay to establish an application failure.
+
+## Check the generated Oracles project
+
+The `tenkei init --oracles` starter counts sales independently of remaining stock. Set `TENKEI_NATIVE` to the absolute native CLI path, install Java 21 and run `npm run --silent verify:model >model.json`. Check the bound of three `reserve` transitions. In a scratch copy, make the sold-out branch report success without changing stock. Require exit 1 and a violated `noOversell` report. Run `./node_modules/.bin/tenkei replay-counterexample stock.no_oversell model.json driver.js` on that same report. The correct driver diverges at step 2 on `/accepted`. A matching driver also accepts the invalid sale. Record the model verdict separately from the replay result.
+
+For other models, use the complete verification report and repeat `--unit-path` before the law for model-declared unit fields. If the report lacks a counterexample, stop before application replay. After fixing the model, repeat the bounded check and the Oracles test. Use `npm run verify` with Anneal available to check the Rust policy too. Report the receipt scope and model bound separately.

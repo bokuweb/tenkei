@@ -48,12 +48,14 @@ From the directory containing the archive and local Tenkei installation above, c
 ./node_modules/.bin/tenkei init --oracles orders
 cd orders
 npm install --save-dev ../tenkei-0.1.0.tgz
-npm test
-npm run lint
-npm run gaps -- --seed 42
+npm run verify:oracles
 ```
 
-Open [the test](npm/template/oracles/stock.oracle.test.js). The first law runs the Quint reservation history through `driver.js`. The second uses fast-check to generate unknown commands and checks that rejecting one preserves the last item. Inspect `gaps/summary.md` and `gaps/results.json`. A completed gap report can still contain surviving mutations.
+Open [the test](npm/template/oracles/stock.oracle.test.js). The first law runs the Quint reservation history through `driver.js`. The second uses fast-check to generate unknown commands and checks that rejecting one preserves the last item.
+
+Use `npm run verify:oracles` for a repeatable decision in CI or an agent loop. It clears replay selectors, runs ESLint, runs the laws with seed 42 and checks fresh mutations with the same seed. It rejects provisional results, exclusions, nondeterminism, an empty mutation set and mutations without a detecting law. Inspect `gaps/summary.md` and `gaps/results.json`. Update the baseline filename in [verify-oracles.js](npm/template/oracles/verify-oracles.js) if you rename the test.
+
+Use `npm test` to explore fresh inputs. Keep a failing history as a regression case and run it against the proposed fix. The raw command `npm run gaps -- --seed 42` can exit successfully with surviving mutations.
 
 Replay a generated input by its property, seed, path and unit. For a real failure, copy those values from its replay line.
 
@@ -64,7 +66,28 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
 
 To reproduce an I/O-dependent failure, run `npm run test:record` in the generated project. A Quint observation mismatch or driver exception writes a private JSON recording to `.tenkei/failures/`. Run `./node_modules/.bin/tenkei offline <recording.json> driver.js` before and after the fix. See [capture options](#record-a-failing-quint-history).
 
-With Rust installed on macOS or Linux, run `npm run test:rust`. This switches the Quint law to [a Rust driver](npm/template/oracles/stock.rs) that calls `proof/lib.rs`. The unknown-command law continues to check JavaScript. On x86-64 Linux with [Anneal set up](#run-the-combined-stock-example), run `TENKEI_NATIVE=/absolute/path/to/target/debug/tenkei npm run prove`. Use the native binary built from this checkout. The test requires a direct crate receipt for `proof/lib.rs` and prints its scope. The proof excludes the JavaScript driver and Rust command wrapper.
+### Check the model and replay a counterexample
+
+The generated `stock.qnt` counts accepted reservations in `sold`. Its `noOversell` invariant requires at most one sale, nonnegative stock and a total of one sale plus remaining stock. This catches a false success even if the stock counter stays at zero.
+
+Build the native CLI with `cargo build --locked --bin tenkei` in the Tenkei checkout. Use Java 21 for Apalache. The first check may download Apalache. From the generated project, run
+
+```sh
+export TENKEI_NATIVE=/absolute/path/to/tenkei/target/debug/tenkei
+npm run --silent verify:model >model.json
+```
+
+This checks up to three `reserve` transitions from `init`. A verified model exits 0. To exercise a violation in a disposable copy, change the sold-out branch of `reserve` to return `{ remaining: 0, accepted: true }`. Run the check again. Expect exit 1 and a counterexample in `model.json`. Compare the driver with that trace using Wasm.
+
+```sh
+./node_modules/.bin/tenkei replay-counterexample stock.no_oversell model.json driver.js
+```
+
+The original driver rejects the second reservation. Expect exit 1 at step 2 with `/accepted`, expected `true` and actual `false`. If the driver agrees with the violating model, replay exits 0 and the invariant still fails. Exit 2 indicates an invalid report, missing trace or execution error. Repeat `--unit-path /command/value` with the appropriate JSON pointers for models whose ITF encodes unit values. Restore the model before continuing.
+
+### Run the implementation checks
+
+With Rust installed on macOS or Linux, run `npm run test:rust`. This switches the Quint law to [a Rust driver](npm/template/oracles/stock.rs) that calls `proof/lib.rs`. The unknown-command law continues to check JavaScript. On x86-64 Linux with [Anneal set up](#run-the-combined-stock-example), run `TENKEI_NATIVE=/absolute/path/to/target/debug/tenkei npm run prove`. Use the native binary built from this checkout. The test requires a direct crate receipt for `proof/lib.rs` and prints its scope. The proof excludes the JavaScript driver and Rust command wrapper. With all prerequisites installed, `npm run verify` runs the bounded model check, seeded Oracles checks including mutations and Rust tests with the direct Anneal proof in sequence. A failure stops the sequence.
 
 To see why both checks matter, change `in_stock && !already_reserved` to `in_stock` in a disposable copy of `proof/lib.rs`. The one-unit history passes because it never presents an already reserved order while stock remains. The Lean specification checks all four Boolean combinations, including that one. The [starter check](scripts/check-oracle-starter.sh) exercises this change.
 
@@ -165,7 +188,7 @@ The suite regenerates the [Todo fixture](fixtures/todo-lifecycle.itf.json), comp
 
 ## TanStack Oracles, Quint and Anneal
 
-Use `tenkei/oracles` with Vitest and `@tanstack/oracles@0.0.7` to keep the upstream exports and add [Quint checks](examples/oracles/stock.test.ts). Use `tenkei/oracles/route` for route helpers. The npm commands `tenkei oracle-gaps` and `tenkei oracle-replay` forward arguments and exit codes to the installed upstream tools. The starter uses the upstream ESLint plugin and static analysis.
+Use `tenkei/oracles` with Vitest and `@tanstack/oracles@0.0.7` to keep the upstream exports and add [Quint checks](examples/oracles/stock.test.ts). Use `tenkei/oracles/route` for route helpers in ESM or CommonJS. Each entry forwards the corresponding TanStack module. The npm commands `tenkei oracle-gaps` and `tenkei oracle-replay` forward arguments and exit codes to the installed upstream tools. The starter uses the upstream ESLint plugin and static analysis.
 
 The optional `proof` setting runs the native `tenkei prove request.json` command before registering histories. It requires [Anneal](https://github.com/google/anneal/blob/main/docs/alpha.md) on x86-64 Linux and a supplied Rust program, Lean specification and proof. The returned receipt identifies the exact verified scope. A passing proof does not establish that an unrelated driver implements the Quint model.
 

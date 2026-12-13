@@ -12,14 +12,16 @@ npm install --save-dev ./tenkei-0.1.0.tgz
 ./node_modules/.bin/tenkei init --oracles orders
 cd orders
 npm install --save-dev ../tenkei-0.1.0.tgz
-npm test
-npm run lint
-npm run gaps -- --seed 42
+npm run verify:oracles
 ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
   ORACLE_UNIT='random seed: generated' npm run oracle:replay
 ```
 
 `stock.oracle.test.js` には 2 つの法則がある。`stock.no_oversell` は Quint が生成した予約履歴を Wasm で照合し、`stock.unknown` は fast-check が生成した未知のコマンドで在庫が減らないことを検査する。失敗時の再生には出力されたシード、パス、法則、実行単位を使う。`tenkei oracle-gaps` と `tenkei oracle-replay` はインストール済みの上流 CLI を実行する。変異検査は終了コードに加えて `gaps/summary.md` の検出漏れや暫定結果を確認する。
+
+`npm run verify:oracles` は再生対象の指定を解除し、ESLint、シード 42 の法則検査と変異検査を順に実行する。暫定結果、除外、非決定的な結果、変異がゼロ件の場合、検出した法則がない変異を失敗とする。テスト名を変更したら `verify-oracles.js` のファイル名も合わせる。新しい入力を探索するときは `npm test` を使う。
+
+Java 21 を用意し、`TENKEI_NATIVE` にネイティブ版 Tenkei の絶対パスを設定する。`npm run --silent verify:model >model.json` は予約を 3 回まで調べる。違反時は `./node_modules/.bin/tenkei replay-counterexample stock.no_oversell model.json driver.js` で反例と実装を比較する。一致しても仕様の違反は残る。Anneal も準備すると `npm run verify` でモデル検査、上記の法則と変異の検査、Rust の履歴照合と直接証明を順に実行できる。
 
 `npm run test:record` は Quint の履歴を実行し、観測値が一致しなかった場合やドライバーが例外を投げた場合に `.tenkei/failures/` に記録を残す。対象の JSON ファイルを指定して `./node_modules/.bin/tenkei offline <記録ファイル> driver.js` を実行する。修正前は同じ不一致や例外が再現し、修正後は同じ履歴で成功することを確認する。[既存のテストへの組み込み](io.md#oracles-で失敗した履歴を記録する)も参照。
 

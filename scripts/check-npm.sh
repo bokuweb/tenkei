@@ -58,6 +58,23 @@ const [generated] = await generateQuintTraces({spec: "stock.qnt", test: "reserve
 assert.deepEqual(JSON.parse(generated).states, JSON.parse(readFileSync("stock.itf.json")).states);
 
 const cli = (...args) => spawnSync("node_modules/.bin/tenkei", args, {encoding:"utf8"});
+const unit = { tag: "UNIT" };
+writeFileSync("violation.json", JSON.stringify({
+  status: "violated",
+  counterexample: {
+    "#meta": { format: "ITF" },
+    states: [{ command: { first: unit, second: unit }, observation: unit }],
+  },
+}));
+writeFileSync("units.js", `
+export default command => Array.isArray(command.first) && Array.isArray(command.second)
+  ? { tag: "UNIT" } : null;
+`);
+const violation = ["stock.units", "violation.json", "units.js"];
+assert.equal(cli("replay-counterexample", "--unit-path", "/command/first", ...violation).status, 1);
+const matched = cli("replay-counterexample", "--unit-path", "/command/first", "--unit-path", "/command/second", ...violation);
+assert.equal(matched.status, 0, matched.stderr);
+assert.match(matched.stdout, /invariant remains violated/);
 const driver = readFileSync("driver.js", "utf8");
 writeFileSync("driver.js", driver.replace("remaining > 0", "remaining >= 0"));
 assert.equal(cli("init", ".").status, 2);

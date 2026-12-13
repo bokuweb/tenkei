@@ -58,6 +58,10 @@ jobs:
           persist-credentials: false
       - run: cargo install --locked cargo-anneal@0.2.0-alpha.18
       - run: cargo anneal setup
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
