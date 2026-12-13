@@ -329,7 +329,9 @@ To change this wait, pass `--settle-timeout-ms 10000` before the positional CLI 
 
 With this wait enabled, the Node adapter follows driver-created timeouts, intervals, immediates and promise timers, including unreferenced timers. For example, a reservation can throw before its scheduled audit write starts. Tenkei records that write and checks its path and contents on replay without writing again. Clear intervals when the work is done. On timeout the adapter cancels remaining tracked timers and rejects the run.
 
-The Node adapter also waits for `abort` listeners and `onabort` handlers on signals created inside the driver with `AbortSignal.timeout()`. This includes signals combined through `AbortSignal.any()`. Tenkei waits for promises returned by the listeners. Removing the last listener before the signal fires releases the wait. A timeout used only to guard a completed fetch does not keep the run open. If the settlement deadline wins, Tenkei removes the pending driver listeners. Use the factories and instance methods directly inside the driver. Signals from the host, previously cached methods and direct prototype calls can bypass tracking.
+The Node adapter also waits for `abort` listeners and `onabort` handlers on signals created inside the driver with `AbortSignal.timeout()`. This includes signals combined through `AbortSignal.any()`. Tenkei waits for promises returned by the listeners. Removing the last listener before the signal fires releases the wait. A timeout used only to guard a completed fetch does not keep the run open. If the settlement deadline wins, Tenkei removes the pending driver listeners.
+
+For a controller created with `new AbortController()` inside the driver, call `abort()` before the run ends. Tenkei waits for promises returned by handlers that fire. An unused controller does not delay completion. A combination created with `AbortSignal.any()` keeps the timeout behavior if any tracked input has a timeout. Signals from the host, previously cached constructors or methods and direct prototype calls can bypass tracking.
 
 #### Browser timers
 
@@ -348,7 +350,7 @@ await replayIO(tape, driver, options);
 
 Use a dedicated page or Worker. Realm mode tracks function callbacks from `setTimeout`, `setInterval`, and, where available, `requestAnimationFrame` and `requestIdleCallback`. It also waits for `onabort` and `abort` listeners on signals created with `AbortSignal.timeout()` during the run, including combinations made with `AbortSignal.any()`. A timeout used only as a fetch deadline does not keep the run open.
 
-Tenkei waits for promises returned by these callbacks. On exit it cancels pending callbacks, removes tracked listeners and restores the original functions. Callbacks that already started can still run. Scheduling uses the browser’s clock. Await work from cached functions, independent controllers and custom schedulers yourself. The Web adapter leaves scheduling unchanged by default.
+Tenkei waits for promises returned by these callbacks. On exit it cancels pending callbacks, removes tracked listeners and restores the original functions. Callbacks that already started can still run. Scheduling uses the browser’s clock. Manual controllers created in the realm during the run follow the same rules as in Node. Await work from cached functions, pre-existing controllers and custom schedulers yourself. The Web adapter leaves scheduling unchanged by default.
 
 Timers run on the real clock. Only their I/O goes on the tape. Changes in callback order can cause replay drift. Keep work in each callback within the deadline. Once a callback starts, a timeout cannot cancel arbitrary code that resumes later.
 

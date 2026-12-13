@@ -43,11 +43,13 @@ CLI では位置引数の前に `--settle-timeout-ms 10000` を指定する。`q
 
 Node では、ドライバー内で生成した `AbortSignal.timeout()` と、それを含む `AbortSignal.any()` の `abort` リスナーや `onabort` が開始する I/O も追跡する。リスナーが返した Promise の完了を待つ。通知前にリスナーをすべて解除すると待機を終了する。完了済みの fetch のキャンセル用シグナルだけでは待機しない。待機期限が先に来た場合は、追跡中のリスナーを解除して失敗する。スコープ外で生成したシグナル、事前に保存した関数やプロトタイプ経由の直接呼び出しは追跡を外れる場合がある。
 
+Node とブラウザーの両方で、実行中に `new AbortController()` で作成したコントローラーは、実行が終わる前に `abort()` を呼ぶ。発火したリスナーが返す Promise を待つ。中断されないコントローラーは待機を延ばさない。`AbortSignal.any()` の入力に追跡中の期限付きシグナルがあれば、組み合わせたシグナルも期限付きとして扱う。
+
 ### ブラウザーのタイマー
 
 [専用ページ](../examples/browser/timers.html) または [Worker](../examples/browser/timer-worker.js) で、`recordIO(driver, options)` と `replayIO(tape, driver, options)` の両方に `{ timers: "realm", settleTimeoutMs: 5000 }` を渡す。`setTimeout`、`setInterval` と、環境が対応していれば `requestAnimationFrame`、`requestIdleCallback` を追跡する。実行中に作成した `AbortSignal.timeout()` と、それを含む `AbortSignal.any()` の `onabort` と `abort` リスナーも対象になる。fetch の期限指定にだけ使うシグナルは、期限まで待たずに終了できる。
 
-ブラウザーの時計で動作し、関数コールバックが返した Promise の完了まで待つ。ページや Worker 全体に作用するので、ほかの処理と分離する。終了時に未実行の予約と追跡中のリスナーを解除して元の関数に戻す。開始済みの処理は取り消せない。事前に保存した関数や、独立した AbortController による処理は自分で完了を待つ。既定ではブラウザーのタイマーは追跡しない。
+ブラウザーの時計で動作し、関数コールバックが返した Promise の完了まで待つ。ページや Worker 全体に作用するので、ほかの処理と分離する。終了時に未実行の予約と追跡中のリスナーを解除して元の関数に戻す。開始済みの処理は取り消せない。事前に保存した関数や、実行前に作成した AbortController による処理は自分で完了を待つ。既定ではブラウザーのタイマーは追跡しない。
 
 テープは呼び出し順に入力を照合し、記録した完了順に値や失敗を返す。同じ入力が複数回あっても個別に消費する。経過時間は再現しない。
 

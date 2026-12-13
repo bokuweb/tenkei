@@ -71,10 +71,13 @@ try {
   const pair = [204, 204, "drift"];
   assert.deepEqual(JSON.parse(timers), {
     calls: 1, events: [204, 204, "drift", "drift", "pending", "callback failed"], restored: true,
-    page: [...pair, ...pair, ...pair, ...pair, "pending"],
-    workerEvents: { events: [204, 204], scheduled: [...pair, ...pair, ...pair, "pending"] },
+    page: [...pair, ...pair, ...pair, ...pair, ...pair, "pending"],
+    workerEvents: { events: [204, 204], scheduled: [...pair, ...pair, ...pair, ...pair, "pending"] },
   });
-  assert.deepEqual(audits, ["rejected", "page-signal", "page-handler", "page-frame", "page-idle", "worker", "worker-signal", "worker-handler", "worker-frame"]);
+  assert.deepEqual(audits, [
+    "rejected", "page-signal", "page-handler", "page-manual", "page-frame", "page-idle",
+    "worker", "worker-signal", "worker-handler", "worker-manual", "worker-frame",
+  ]);
   console.log("Chrome replayed timers, abort listeners, frames and idle callbacks without duplicate requests.");
 
   const sockets = new WebSocketServer({ host: "127.0.0.1", port: 0 });

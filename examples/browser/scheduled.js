@@ -3,7 +3,7 @@ import { recordIO, replayIO } from "/ts/io.ts";
 const options = { timers: "realm", settleTimeoutMs: 3000 };
 
 export async function scheduledAudits(realm) {
-  const originals = [AbortSignal.timeout, AbortSignal.any, globalThis.requestAnimationFrame,
+  const originals = [AbortController, AbortSignal.timeout, AbortSignal.any, globalThis.requestAnimationFrame,
     globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback];
   const events = [];
   const post = async body => {
@@ -33,6 +33,17 @@ export async function scheduledAudits(realm) {
       return callback();
     };
   };
+  const hostTimer = globalThis.setTimeout.bind(globalThis);
+  const manual = callback => {
+    const controller = new AbortController();
+    const combined = AbortSignal.any([controller.signal]);
+    combined.onabort = async function () {
+      if (this !== combined || this.reason !== "rollback") throw Error("Lost manual abort");
+      await new Promise(resolve => hostTimer(resolve, 30));
+      return callback();
+    };
+    controller.abort("rollback");
+  };
   const frame = callback => {
     const skip = requestAnimationFrame(() => events.push("cancelled frame"));
     cancelAnimationFrame(skip);
@@ -49,7 +60,7 @@ export async function scheduledAudits(realm) {
       return callback();
     }, { timeout: 100 });
   };
-  const schedules = { signal, handler, frame };
+  const schedules = { signal, handler, manual, frame };
   if (realm === "page") schedules.idle = idle;
   for (const [name, schedule] of Object.entries(schedules)) {
     const driver = (suffix = "") => () => schedule(() => post(realm + "-" + name + suffix));
@@ -76,6 +87,7 @@ export async function scheduledAudits(realm) {
   const guard = () => {
     const long = AbortSignal.timeout(30000);
     const dropped = () => events.push("removed");
+    new AbortController().signal.onabort = dropped;
     long.onabort = dropped;
     long.onabort = null;
     long.addEventListener("abort", dropped, true);
@@ -98,7 +110,7 @@ export async function scheduledAudits(realm) {
     events.push(error.kind);
   }
   await new Promise(resolve => setTimeout(resolve, 170));
-  const restored = [AbortSignal.timeout, AbortSignal.any, globalThis.requestAnimationFrame,
+  const restored = [AbortController, AbortSignal.timeout, AbortSignal.any, globalThis.requestAnimationFrame,
     globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback];
   if (originals.some((fn, index) => fn !== restored[index])) throw Error("Globals changed");
   return events;

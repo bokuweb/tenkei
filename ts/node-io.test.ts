@@ -1518,12 +1518,14 @@ test("timeout signals wait for an async listener even when its dependency predat
 });
 
 test("timeout signals restore factory methods when installation fails", async () => {
+  const controller = AbortController;
   const timeout = AbortSignal.timeout;
   const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, "any")!;
   try {
     Object.defineProperty(AbortSignal, "any", { writable: false });
     await assert.rejects(recordNodeIO(() => {}, { settleTimeoutMs: 100 }), TypeError);
     assert.equal(AbortSignal.timeout, timeout);
+    assert.equal(AbortController, controller);
   } finally {
     Object.defineProperty(AbortSignal, "any", descriptor);
     AbortSignal.timeout = timeout;
@@ -1541,4 +1543,86 @@ test("timeout signals report an async callback rejection even if the driver comp
   const options = { settleTimeoutMs: 500 };
   await assert.rejects(recordNodeIO(driver, options), error => error === failure);
   await assert.rejects(replayNodeIO({ version: 2, calls: [] }, driver, options), error => error === failure);
+});
+
+test("manual abort handlers finish their audit after the driver returns", async t => {
+  const output = join(fixture(t), "audit");
+  const options = { settleTimeoutMs: 1000 };
+  const original = AbortController;
+  for (const combined of [false, true]) {
+    function driver(payload = "rollback") {
+      const gate = delay(65);
+      return () => {
+        class Transaction extends AbortController {}
+        const controller = new Transaction();
+        assert.ok(controller instanceof Transaction && controller instanceof original);
+        const signal = combined ? AbortSignal.any([AbortSignal.any([controller.signal])]) : controller.signal;
+        const write = async function (this: AbortSignal, event: Event) {
+          assert.equal(this, signal);
+          assert.equal(event.target, signal);
+          await gate;
+          await appendFile(output, signal.reason);
+        };
+        if (combined) signal.addEventListener("abort", write, { once: true });
+        else signal.onabort = write;
+        controller.abort(payload);
+      };
+    }
+    const { tape } = await recordNodeIO(driver(), options);
+    assert.equal(tape.calls.length, 1);
+    assert.equal(readFileSync(output, "utf8"), "rollback");
+    await rm(output);
+    await replayNodeIO(tape, driver(), options);
+    await assert.rejects(replayNodeIO(tape, driver("changed"), options), { kind: "drift" });
+    assert.equal(fs.existsSync(output), false);
+    assert.equal(AbortController, original);
+  }
+});
+
+test("idle manual controllers do not delay settlement or intercept host signals", async () => {
+  const host = new AbortController();
+  let calls = 0;
+  await recordNodeIO(() => {
+    const idle = new AbortController();
+    idle.signal.onabort = () => assert.fail("unexpected abort");
+    AbortSignal.any([idle.signal]).addEventListener("abort", () => assert.fail("unexpected abort"));
+    host.signal.onabort = () => calls++;
+  }, { settleTimeoutMs: 500 });
+  host.abort();
+  assert.equal(calls, 1);
+});
+
+test("a timed signal nested in a manual combination keeps its deadline", async () => {
+  const failure = new Error("audit failed");
+  await assert.rejects(recordNodeIO(() => {
+    const controller = new AbortController();
+    const timed = AbortSignal.any([controller.signal, AbortSignal.timeout(25)]);
+    AbortSignal.any([controller.signal, timed]).onabort = async () => {
+      await Promise.resolve();
+      throw failure;
+    };
+  }, { settleTimeoutMs: 500 }), error => error === failure);
+});
+
+test("manual handlers work with an inherited signal getter on a host controller class", async () => {
+  const original = AbortController;
+  class HostController extends original {}
+  try {
+    globalThis.AbortController = HostController;
+    const gate = delay(50);
+    let completed = false;
+    await recordNodeIO(() => {
+      const controller = new AbortController();
+      assert.ok(controller instanceof HostController);
+      controller.signal.onabort = async () => {
+        await gate;
+        completed = true;
+      };
+      controller.abort();
+    }, { settleTimeoutMs: 500 });
+    assert.ok(completed);
+    assert.equal(AbortController, HostController);
+  } finally {
+    globalThis.AbortController = original;
+  }
 });
