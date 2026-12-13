@@ -359,3 +359,59 @@ test("factory errors keep setup effects, while observer errors produce no record
     await rm(directory, { recursive: true, force: true });
   }
 }, 30000);
+
+test.each(["capture", "capture-node"])("%s keeps a thrown command and reuses the default driver", async mode => {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-cli-throw-"));
+  try {
+    const cli = resolve("npm/cli.js");
+    const driver = join(dir, "driver.mjs");
+    const path = join(dir, "tape.json");
+    const file = join(dir, "stock");
+    const id = "stock.no_oversell";
+    const command = (...args: string[]) => promisify(execFile)(process.execPath, [cli, ...args]);
+    await writeFile(file, "1");
+    const read = mode === "capture" ? 'io.call("stock", null, load)' : "load()";
+    const program = `
+      import { readFile } from "node:fs/promises";
+      const load = () => readFile(${JSON.stringify(file)}, "utf8");
+      export function createDriver() { throw Error("unexpected factory"); }
+      let index = 0;
+      export default async (command, io) => {
+        if (index++ === 0) return { accepted: true, remaining: 1 };
+        if (index === 3) return { accepted: false, remaining: 0 };
+        const count = Number(await ${read});
+        if (count === 1) throw Error("reservation failed");
+        return { accepted: true, remaining: count - 1 };
+      }
+    `;
+    await writeFile(driver, program);
+    const failure = { code: 2, stderr: "reservation failed\n" };
+    await expect(command(mode, id, "npm/template/stock.itf.json", driver, path)).rejects.toMatchObject(failure);
+    await rm(file);
+    const recording = JSON.parse(await readFile(path, "utf8"));
+    expect(recording.failure).toEqual({
+      source: "itf", exception: { step: 1, name: "Error", message: "reservation failed" },
+    });
+    expect(recording.tape.calls).toHaveLength(1);
+    await expect(command("offline", path, driver)).rejects.toMatchObject(failure);
+    await writeFile(driver, program.replace("count === 1", "count < 1"));
+    await expect(command("offline", path, driver)).resolves.toMatchObject({ stdout: "verified 2 steps (stock.no_oversell)\n" });
+    const { checks } = await quintChecks({
+      id, recording,
+      createDriver(io) {
+        const load = () => readFile(file, "utf8");
+        return async command => {
+          if (command === "start") return { accepted: true, remaining: 1 };
+          const count = await (mode === "capture" ? io.call("stock", null, load) : load());
+          if (count === "1") throw Error("reservation failed");
+          return null;
+        };
+      },
+    });
+    if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
+    expect(checks.histories).toMatchObject([{ index: 0 }]);
+    await expect(checks.driver(checks.histories[0], () => {})).rejects.toThrow("reservation failed");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

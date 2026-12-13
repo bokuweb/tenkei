@@ -98,7 +98,7 @@ node npm/cli.js capture stock.no_oversell npm/template/stock.itf.json npm/templa
 node npm/cli.js offline stock.json npm/template/driver.js
 ```
 
-記録には法則 ID、元の ITF 履歴、テープが入る。再生では現在のドライバーを実行し、観測結果を履歴と照合する。実際に外部操作を行う例は [Vitest のテスト](../examples/oracles/recording.test.ts) を参照。登録していない操作は再生中も実行される。
+記録には法則 ID、元の ITF 履歴、テープが入る。`capture` と `capture-node` は操作中の例外で終了コード 2 を返す。対応する I/O が完了していれば、`failure.source` が `"itf"` のファイルに `failure.exception` として操作番号、例外名、メッセージを残す。再生にも既定エクスポートを使う。モジュールの読み込み失敗や不正な履歴ではファイルを残さない。再生では現在のドライバーを実行し、観測結果を履歴と照合する。実際に外部操作を行う例は [Vitest のテスト](../examples/oracles/recording.test.ts) を参照。登録していない操作は再生中も実行される。
 
 ## Oracles で失敗した履歴を記録する
 

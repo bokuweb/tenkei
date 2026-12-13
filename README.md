@@ -321,6 +321,8 @@ node npm/cli.js capture stock.no_oversell npm/template/stock.itf.json npm/templa
 node npm/cli.js offline stock.json npm/template/driver.js
 ```
 
+If the default driver throws during `capture` or `capture-node`, the CLI exits with code 2 and keeps the recording when all supported I/O has settled. Check `failure.exception` for the command index, name and message. These files use `failure.source = "itf"` and have no generated seed. Replay uses the default export again. A missing module or invalid trace produces no recording.
+
 Use [a recording in Vitest](examples/oracles/recording.test.ts) or import `recordIO` and `replayIO` from `tenkei/io` in Node and browsers.
 
 You can read a `fetch` response while the server is still sending it. The [stock example](examples/browser/websocket.html) reads the first event, sends a reservation over WebSocket and reads the next event from the same HTTP response. Replay checks the order of the reads and sends, including cancellations, and reproduces body errors. Read the body or cancel it inside the driver. For an open-ended feed, stop after a finite number of events. Tapes keep the bytes you read in memory.

@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadTenkei, replay } from "./dist/npm/node.js";
 import { recordIO } from "./dist/ts/io.js";
 import { recordNodeIO } from "./dist/ts/node-io.js";
-import { recordingReplay, runHistory } from "./dist/npm/recording.js";
+import { describeException, recordingReplay, runHistory } from "./dist/npm/recording.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
 const usage = `Usage: tenkei init [--oracles] <new-directory>
@@ -63,6 +63,32 @@ async function init(directory, oracles) {
   console.log(`Created ${directory}. Install Tenkei there and run npm run replay. To regenerate the trace, install Quint 0.33.1 and run npm test.`);
 }
 
+class CommandFailure {
+  constructor(step, error) {
+    this.step = step;
+    this.error = error;
+  }
+}
+
+async function captureCommands(wasm, law, source, drive) {
+  let step = 0;
+  async function command(input) {
+    try {
+      const value = await drive(input);
+      step++;
+      return value;
+    } catch (error) {
+      throw new CommandFailure(step, error);
+    }
+  }
+  try {
+    return await replay(wasm, law, source, command);
+  } catch (error) {
+    if (error instanceof CommandFailure) return error;
+    throw error;
+  }
+}
+
 async function main([command, ...args]) {
   if (command === "--help" || command === "-h") return console.log(usage);
   if (command === "oracle-gaps" || command === "oracle-replay") {
@@ -102,32 +128,42 @@ async function main([command, ...args]) {
     : await readFile(args[1], "utf8");
   const driver = capture ? args[2] : args.at(-1);
   const wasm = await loadTenkei();
+  const generated = saved?.failure && saved.failure.source !== "itf";
   const run = async io => {
     const module = await import(pathToFileURL(driver).href);
-    const factory = saved?.failure && typeof module.createDriver === "function";
+    const factory = generated && typeof module.createDriver === "function";
     const drive = factory ? await module.createDriver(io) : module.default;
     if (typeof drive !== "function") throw new Error("Expected a driver function");
     const apply = io && !factory ? command => drive(command, io) : drive;
-    if (saved?.failure) {
+    if (generated) {
       const result = await runHistory(wasm, law, JSON.parse(wasm.parseTrace(source)), () => apply);
       if ("error" in result) throw result.error;
       return result;
     }
-    return replay(wasm, law, source, apply);
+    if (!capture) return replay(wasm, law, source, apply);
+    return captureCommands(wasm, law, source, apply);
   };
   let result;
   if (capture) {
     const file = await open(args[3], "wx", 0o600);
     try {
       const { value, tape } = await (node ? recordNodeIO(run, options) : recordIO(run));
-      await file.writeFile(JSON.stringify({ version: tape.version, law, trace: source, tape }));
       result = value;
+      const failure = value instanceof CommandFailure
+        ? { source: "itf", exception: describeException(value.step, value.error) }
+        : undefined;
+      await file.writeFile(JSON.stringify({ version: tape.version, law, trace: source, tape, failure }));
     } catch (error) {
       await unlink(args[3]);
+      if (result instanceof CommandFailure) {
+        console.error(describeException(result.step, result.error).message);
+        console.error("Tenkei could not save the recording");
+      }
       throw error;
     } finally {
       await file.close();
     }
+    if (result instanceof CommandFailure) throw result.error;
   } else {
     result = playback ? await playback(saved.tape, run, options) : await run();
   }

@@ -7,10 +7,18 @@ import { recordIO, replayIO, type IOContext, type IOTape } from "../ts/io.ts";
 import { recordNodeIO, replayNodeIO, type NodeIOOptions, type NodeIOTape } from "../ts/node-io.ts";
 
 type DriverException = { step: number | "setup"; name: string; message: string };
-type Failure = { historyIndex: number; seed: string } & (
+type GeneratedFailure = { source?: never; historyIndex: number; seed: string } & (
   | { mismatch: Mismatch; exception?: never }
   | { exception: DriverException; mismatch?: never }
 );
+
+type Failure = GeneratedFailure | {
+  source: "itf";
+  exception: DriverException & { step: number };
+  historyIndex?: never;
+  seed?: never;
+  mismatch?: never;
+};
 
 export type Recording = {
   law: string;
@@ -27,8 +35,11 @@ export type FailureCapture = { directory: string } & (
 );
 
 function validFailure(failure: Failure, law: string) {
-  if (!Number.isSafeInteger(failure?.historyIndex) || failure.historyIndex < 0 ||
-      typeof failure.seed !== "string") return false;
+  if (failure?.source === "itf") {
+    if (failure.historyIndex !== undefined || failure.seed !== undefined ||
+        typeof failure.exception?.step !== "number") return false;
+  } else if (failure?.source !== undefined || !Number.isSafeInteger(failure?.historyIndex) ||
+      failure.historyIndex < 0 || typeof failure.seed !== "string") return false;
   const { mismatch, exception } = failure;
   if (exception === undefined) {
     return mismatch?.law === law && Number.isSafeInteger(mismatch.step) && mismatch.step >= 0;
@@ -82,7 +93,7 @@ export async function runHistory(wasm: OracleBindings, law: string, steps: Step[
   return { steps: mismatch?.step ?? steps.length - 1, mismatch };
 }
 
-function describeException(step: DriverException["step"], error: unknown): DriverException {
+export function describeException(step: DriverException["step"], error: unknown): DriverException {
   try {
     if (error instanceof Error) return { step, name: String(error.name), message: String(error.message) };
     return { step, name: typeof error, message: String(error) };
@@ -100,7 +111,7 @@ export async function captureFailure(options: FailureCapture,
     throw new Error("Expected a failure directory and web or node capture mode");
   }
   const { value, tape } = options.mode === "node" ? await recordNodeIO(run, options) : await recordIO(run);
-  let failure: Failure;
+  let failure: GeneratedFailure;
   if ("error" in value) {
     failure = { historyIndex, seed, exception: describeException(value.step, value.error) };
   } else {
