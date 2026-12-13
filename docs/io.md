@@ -140,8 +140,9 @@ console.log(value, replayed);
 - `execSync`、`execFileSync`、`spawnSync`、`exec`、`execFile`、`spawn`、`fork` は記録時だけ子プロセスを起動する。再生時は標準入力や送信メッセージを照合し、保存した標準出力、標準エラー、IPC メッセージ、終了イベントを返す。親から切り離したプロセスや IPC によるハンドルの転送は対象外。
 - ドライバー内で起動した `node:worker_threads` の `Worker` は、親から見える入出力を記録する。再生時はスレッドを起動せず、`workerData`、`postMessage`、標準入力を照合し、受信メッセージ、標準出力、標準エラー、例外、終了コードを再現する。Worker 内の処理を変更した場合は記録を取り直す。
 - 転送した `ArrayBuffer` は再生時も送信元から切り離す。バッファーの一部を指すビューはその範囲だけを保存するため、オフセットやビュー間のメモリー共有は保持されない。Worker と親の双方向で `MessagePort` を転送でき、別のポート経由でも渡せる。ポートごとに送信内容を照合し、受信メッセージを順に再生する。
-- 固定長の `SharedArrayBuffer` を親と 1 つの Worker が交互に使う場合は、`capture-node` と `offline` の両方でサブコマンドの直後に `--worker-memory` を付ける。API では `recordNodeIO` と `replayNodeIO` の最後の引数に `{ workerMemory: "messages" }` を渡す。`quintChecks` にも同じ設定を指定できる。
+- 固定長または伸長可能な `SharedArrayBuffer` を親と 1 つの Worker が交互に使う場合は、`capture-node` と `offline` の両方でサブコマンドの直後に `--worker-memory` を付ける。API では `recordNodeIO` と `replayNodeIO` の最後の引数に `{ workerMemory: "messages" }` を渡す。`quintChecks` にも同じ設定を指定できる。
 - 親から `workerData` または `postMessage` で共有バッファーかビューを渡す。親は送信直前に書き込み、返信後に読み取る。Worker は更新後に返信し、次の要求を待つ。再生時は送信時の内容を照合し、各イベントを届ける前にバッファー全体を復元する。ビューの範囲外のデータも記録に含まれる。
+- 伸長する場合は親が `new SharedArrayBuffer(4, { maxByteLength: 8 })` を作り、Worker が `grow(8)` で伸ばしてから書き込み、返信する。再生時は元のバッファーを伸ばすため、長さを省略して作ったビューには追加分が見え、長さを指定したビューは元の長さを保つ。最大容量や送信時の長さを変えると差分を検出する。
 - 同じ領域を指す `structuredClone` の複製は識別できないため使わない。競合、親側の `Atomics.wait` や `waitAsync`、共有バッファーを含む返信、同一 Worker でのポート転送との併用には仮想マシンを使う。
 - `node:dns` の `lookup`、`lookupService`、`resolve*`、`reverse` はコールバック版と Promise 版を扱う。問い合わせ先を指定するには専用の `Resolver` を使う。グローバルな `setServers` は検査中に使えない。
 - `node:net` の TCP クライアントとサーバー、`node:dgram` の UDP 通信では、再生時にポートを開かずに送信内容を照合し、受信データを返す。子プロセスの終了を待ち、ソケットとサーバーを閉じてからドライバーを終了する。[再生テスト](../ts/node-channel.test.ts) では相手を停止した後の応答や、送信内容を変えたときの失敗を確認できる。

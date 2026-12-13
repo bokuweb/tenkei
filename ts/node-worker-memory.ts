@@ -16,8 +16,8 @@ export class WorkerMemory {
   private identify(buffer: SharedArrayBuffer) {
     const known = this.buffers.indexOf(buffer);
     if (known >= 0) return known;
-    if (this.hasPorts || Reflect.get(buffer, "growable") || this.owners.has(buffer)) {
-      throw new TypeError("Expected a fixed shared buffer owned by one worker without message ports");
+    if (this.hasPorts || this.owners.has(buffer)) {
+      throw new TypeError("Expected a shared buffer owned by one worker without message ports");
     }
     this.owners.add(buffer);
     return this.buffers.push(buffer) - 1;
@@ -32,7 +32,8 @@ export class WorkerMemory {
     const data = encoder.releaseBuffer();
     if (!this.buffers.length) return data;
     this.previous = this.snapshot();
-    return [data, this.previous];
+    if (!this.buffers.some(buffer => buffer.growable)) return [data, this.previous];
+    return [data, this.previous, this.buffers.map(buffer => buffer.growable ? buffer.maxByteLength : null)];
   }
 
   ports() {
@@ -46,18 +47,29 @@ export class WorkerMemory {
 
   checkpoint<E extends [string, ...unknown[]]>(io: Session, events: Channel<E>, name: string, live: boolean) {
     if (!this.buffers.length) return;
-    const sizes = this.buffers.map(buffer => buffer.byteLength);
-    const bytes = events.sync("memory", [name, sizes], () => this.snapshot());
+    const current = live ? this.snapshot() : [];
+    const previousSizes = this.previous.map(bytes => bytes.byteLength);
+    const sizes = this.buffers.some(buffer => buffer.growable)
+      ? events.sync("lengths", [name, previousSizes], () => current.map(bytes => bytes.byteLength))
+      : previousSizes;
+    if (!Array.isArray(sizes) || sizes.length !== this.buffers.length ||
+      !this.buffers.every((buffer, i) => Number.isSafeInteger(sizes[i]) &&
+        sizes[i] >= previousSizes[i] && sizes[i] <= buffer.maxByteLength)) {
+      return io.unsupported("invalid shared worker lengths");
+    }
+    const bytes = events.sync("memory", [name, sizes], () => current);
     if (!Array.isArray(bytes) || bytes.length !== sizes.length ||
       !sizes.every((size, index) => bytes[index] instanceof Uint8Array && bytes[index].byteLength === size)) {
       return io.unsupported("invalid shared worker snapshot");
     }
     if (!live) {
-      const targets = this.buffers.map(buffer => Buffer.from(buffer));
-      if (targets.some((target, i) => !target.equals(this.previous[i]))) {
+      if (this.buffers.some((buffer, i) => !Buffer.from(buffer).equals(this.previous[i]))) {
         throw new IOReplayError("drift", "Worker memory changed between messages");
       }
-      targets.forEach((target, i) => target.set(bytes[i]));
+      this.buffers.forEach((buffer, i) => {
+        if (sizes[i] > buffer.byteLength) buffer.grow(sizes[i]);
+        new Uint8Array(buffer).set(bytes[i]);
+      });
     }
     this.previous = bytes;
   }

@@ -523,7 +523,7 @@ const text = await replayNodeIO(tape, read);
 
 Use a dedicated process, await child exits and close sockets before returning. Descriptors opened outside the driver, detached children and IPC handle transfers are unsupported. Cached constructors and functions, existing workers and native extensions can bypass interception. The adapter presents a `net.Socket` with the supported TLS methods. Custom socket classes, TLS session resumption, certificate chains and custom secure contexts are outside this adapter’s scope. A failed incoming TLS handshake stops recording. Keep recordings private. They can include file contents, process arguments, worker output, IPC messages and decrypted network traffic.
 
-If the parent and one worker take turns accessing a fixed-size `SharedArrayBuffer`, enable snapshots on both commands.
+If the parent and one worker take turns accessing a fixed-size or growable `SharedArrayBuffer`, enable snapshots on both commands.
 
 ```sh
 tenkei capture-node --worker-memory stock.no_oversell stock.itf.json shared-driver.js shared.json
@@ -532,7 +532,11 @@ tenkei offline --worker-memory shared.json shared-driver.js
 
 In TypeScript, pass `{ workerMemory: "messages" }` as the last argument to `recordNodeIO` and `replayNodeIO`, or set `workerMemory: "messages"` in [quintChecks](examples/oracles/recording.test.ts). Send the buffer or its views from the parent in `workerData` or `postMessage`. Make parent writes immediately before sending a request. Wait for the reply before reading the result. The worker must finish writing before replying and wait for the next request.
 
-Playback checks the bytes at each send and restores them before each worker event. **Recordings include the entire shared buffer**, even bytes outside a view. Use one buffer object per backing store and one live worker per store. Tenkei cannot detect aliases created with `structuredClone`. Avoid transferred ports on that worker, shared buffers in replies and parent-side `Atomics.wait` or `waitAsync`. Snapshots cannot reproduce races or thread scheduling.
+For a growing stock counter, create `const state = new Int32Array(new SharedArrayBuffer(4, { maxByteLength: 8 }))` in the parent. Pass `state` as `workerData`. In the worker, call `state.buffer.grow(8)`, write the second counter and reply. Read `state[1]` in the parent after the reply. The [installed CLI test](scripts/check-npm.sh) runs this example after deleting the worker file.
+
+Playback checks the bytes and capacity at each send and restores the recorded length and bytes before each worker event. It grows the original buffer so length-tracking views see the new elements and fixed-length views keep their length. Changes to the maximum capacity or the length at a send cause drift.
+
+**Recordings include the entire shared buffer**, even bytes outside a view. Use one buffer object per backing store and one live worker per store. Tenkei cannot detect aliases created with `structuredClone`. Avoid transferred ports on that worker, shared buffers in replies and parent-side `Atomics.wait` or `waitAsync`. Snapshots cannot reproduce races or thread scheduling.
 
 For an unmodified static Linux x86-64 executable or a BusyBox shell script, run the helper below. It downloads a checksum-verified Alpine kernel and initramfs. Install `qemu-system-x86_64`, `cpio`, `curl` and `sha256sum` on the host. The guest has no network by default. Pass `--network` to allow real requests during recording. Use test data and keep the recording private.
 

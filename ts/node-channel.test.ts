@@ -874,11 +874,79 @@ test("shared Worker replay rejects an unannounced parent write before restoring 
   await assert.rejects(replayNodeIO(tape, () => driver(true), workerMemory), { kind: "drift" });
 });
 
-test("shared Worker memory rejects growable buffers, port transfers and worker-owned memory", async () => {
-  const growable = Reflect.construct(SharedArrayBuffer, [4, { maxByteLength: 8 }]);
-  await assert.rejects(recordNodeIO(() => new Worker("", {
-    eval: true, workerData: growable,
-  }), workerMemory), { kind: "invalid" });
+test("growable shared Worker memory keeps fixed and tracking views across parent and worker growth",
+  { timeout: 10000 }, async t => {
+    const { file, log } = await fixture(t, `
+      const { parentPort, workerData: { words, fixed, marker } } = require("node:worker_threads");
+      parentPort.once("message", () => {
+        words.buffer.grow(8);
+        words[1] = words[0] + marker[0];
+        parentPort.postMessage([words.length, fixed.length]);
+        parentPort.once("message", () => {
+          words.buffer.grow(16);
+          words[3] = words[1] + words[2];
+          marker[0]++;
+          parentPort.close();
+        });
+      });
+    `);
+    async function driver(limit = 16, parentSize = 12, track = true) {
+      const raw = new SharedArrayBuffer(4, { maxByteLength: limit });
+      const words = track ? new Int32Array(raw) : new Int32Array(raw, 0, 1);
+      const fixed = new Int32Array(raw, 0, 1);
+      const marker = new Uint8Array(new SharedArrayBuffer(1));
+      words[0] = 2;
+      marker[0] = 3;
+      const worker = new Worker(file, { workerData: { words, fixed, marker } });
+      const exit = once(worker, "exit");
+      worker.postMessage("first");
+      const [reply] = await once(worker, "message");
+      const first = [...words];
+      raw.grow(parentSize);
+      words[2] = 7;
+      worker.postMessage("next");
+      await exit;
+      return [reply, first, [...words], [...fixed], marker[0]];
+    }
+    const native = await driver();
+    const { tape, value } = await recordNodeIO(() => driver(), workerMemory);
+    assert.deepEqual(native, [[2, 1], [2, 5], [2, 5, 7, 12], [2], 4]);
+    assert.deepEqual(value, native);
+    await rm(file);
+    assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver(), workerMemory), native);
+    await assert.rejects(replayNodeIO(tape, () => driver(20), workerMemory), { kind: "drift" });
+    await assert.rejects(replayNodeIO(tape, () => driver(16, 16), workerMemory), { kind: "drift" });
+    await assert.rejects(replayNodeIO(tape, () => driver(16, 12, false), workerMemory), { kind: "drift" });
+    assert.equal(await readFile(log, "utf8"), "ranran");
+  });
+
+test("invalid growth cannot resize a valid sibling buffer during replay", async () => {
+  const pair = () => [4, 4].map(size => new SharedArrayBuffer(size, { maxByteLength: 8 }));
+  async function driver(buffers: SharedArrayBuffer[]) {
+    const worker = new Worker(`
+      const { parentPort } = require("node:worker_threads");
+      parentPort.once("message", buffers => buffers.forEach(buffer => buffer.grow(8)));
+    `, { eval: true });
+    const exit = once(worker, "exit");
+    await once(worker, "online");
+    worker.postMessage(buffers);
+    await exit;
+    return buffers.map(buffer => buffer.byteLength);
+  }
+  const { tape, value } = await recordNodeIO(() => driver(pair()), workerMemory);
+  assert.deepEqual(value, [8, 8]);
+  assert.deepEqual(await replayNodeIO(tape, () => driver(pair()), workerMemory), value);
+  const lengths = tape.calls.find(entry => entry.data === '["array",[8,8]]');
+  assert.ok(lengths);
+  for (const size of [3, 9, 4.5]) {
+    lengths.data = JSON.stringify(["array", [8, size]]);
+    const targets = pair();
+    await assert.rejects(replayNodeIO(tape, () => driver(targets), workerMemory), { kind: "invalid" });
+    assert.deepEqual(targets.map(buffer => buffer.byteLength), [4, 4]);
+  }
+});
+
+test("shared Worker memory rejects port transfers and worker-owned memory", async () => {
   const { port1, port2 } = new MessageChannel();
   try {
     await assert.rejects(recordNodeIO(() => new Worker("", {

@@ -80,7 +80,7 @@ assert.equal(cli("offline", "recording.json", "external.js").status, 2);
 const sharedDriver = `
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
-const state = new Int32Array(new SharedArrayBuffer(8));
+const state = new Int32Array(new SharedArrayBuffer(4, { maxByteLength: 8 }));
 let worker, exit;
 export default async command => {
   if (command === "start") {
@@ -97,6 +97,7 @@ writeFileSync("shared-driver.js", sharedDriver);
 writeFileSync("shared-worker.cjs", `
 const { parentPort, workerData: state } = require("node:worker_threads");
 parentPort.on("message", command => {
+  if (command === "start") state.buffer.grow(8);
   const accepted = command === "start" || Atomics.compareExchange(state, 0, 1, 0) === 1;
   Atomics.store(state, 1, Number(accepted));
   parentPort.postMessage(!accepted);
@@ -113,7 +114,11 @@ writeFileSync("shared-driver.js", sharedDriver.replace("state[0] = 1", "state[0]
 const changedShared = offlineShared();
 assert.equal(changedShared.status, 2);
 assert.match(changedShared.stderr, /I\/O input changed/);
-console.log("Replayed shared stock counters without the Worker file and detected a changed initial quantity.");
+writeFileSync("shared-driver.js", sharedDriver.replace("maxByteLength: 8", "maxByteLength: 12"));
+const changedLimit = offlineShared();
+assert.equal(changedLimit.status, 2);
+assert.match(changedLimit.stderr, /I\/O input changed/);
+console.log("Replayed growing stock counters without the Worker file and detected changes to the initial quantity and capacity.");
 mkdirSync("inventory");
 mkdirSync("inventory/archived");
 writeFileSync("inventory/archived/old.txt", "sold");
