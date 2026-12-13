@@ -1,5 +1,7 @@
 import { recordIO, replayIO } from "/ts/io.ts";
 
+import { scheduledAudits } from "./scheduled.js";
+
 const options = { timers: "realm", settleTimeoutMs: 1500 };
 const events = [];
 function driver() {
@@ -12,7 +14,7 @@ function driver() {
 try {
   const { tape } = await recordIO(driver, options);
   await replayIO(tape, driver, options);
-  postMessage(events);
+  postMessage({ events, scheduled: await scheduledAudits("worker") });
 } catch (error) {
   postMessage(String(error));
 }

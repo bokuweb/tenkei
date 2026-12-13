@@ -1,4 +1,5 @@
 import { IOReplayError, recordSession, replaySession, type IOContext, type IOOptions, type IOTape, type Session } from "./io-session.ts";
+import { trackWebSignals } from "./io-web-signals.ts";
 import { trackWebTimers } from "./io-web-timers.ts";
 
 export { IOReplayError, type IOCodec, type IOContext, type IOOptions, type IOTape } from "./io-session.ts";
@@ -13,11 +14,16 @@ function webDriver<T>(driver: Driver<T>, options: WebIOOptions) {
         typeof self === "undefined" || self !== globalThis || (typeof process !== "undefined" && process.versions?.node)) {
       throw new IOReplayError("invalid", "Realm timers require a dedicated browser page or worker and settleTimeoutMs");
     }
-    const restore = trackWebTimers(io);
+    const restoreTimers = trackWebTimers(io);
     try {
-      return await io.run(() => driver(io));
+      const restoreSignals = trackWebSignals(io);
+      try {
+        return await io.run(() => driver(io));
+      } finally {
+        restoreSignals();
+      }
     } finally {
-      restore();
+      restoreTimers();
     }
   };
 }

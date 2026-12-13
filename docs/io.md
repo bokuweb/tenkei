@@ -45,7 +45,9 @@ Node では、ドライバー内で生成した `AbortSignal.timeout()` と、�
 
 ### ブラウザーのタイマー
 
-[専用ページ](../examples/browser/timers.html) または [Worker](../examples/browser/timer-worker.js) で、`recordIO(driver, options)` と `replayIO(tape, driver, options)` の両方に `{ timers: "realm", settleTimeoutMs: 5000 }` を渡す。`setTimeout` と `setInterval` の関数コールバックが起こす通信を再生する。解除関数も含めて同じページや Worker 全体に作用するので、ほかの処理と分離する。終了時は残ったタイマーを解除して元の関数に戻す。既定ではブラウザーのタイマーは追跡しない。コールバックが開始した後で期限を超えた場合、処理自体は取り消せない。ブラウザーでの abort リスナー、描画フレーム、事前に保存した関数経由の処理は自分で完了を待つ。
+[専用ページ](../examples/browser/timers.html) または [Worker](../examples/browser/timer-worker.js) で、`recordIO(driver, options)` と `replayIO(tape, driver, options)` の両方に `{ timers: "realm", settleTimeoutMs: 5000 }` を渡す。`setTimeout`、`setInterval` と、環境が対応していれば `requestAnimationFrame`、`requestIdleCallback` を追跡する。実行中に作成した `AbortSignal.timeout()` と、それを含む `AbortSignal.any()` の `onabort` と `abort` リスナーも対象になる。fetch の期限指定にだけ使うシグナルは、期限まで待たずに終了できる。
+
+ブラウザーの時計で動作し、関数コールバックが返した Promise の完了まで待つ。ページや Worker 全体に作用するので、ほかの処理と分離する。終了時に未実行の予約と追跡中のリスナーを解除して元の関数に戻す。開始済みの処理は取り消せない。事前に保存した関数や、独立した AbortController による処理は自分で完了を待つ。既定ではブラウザーのタイマーは追跡しない。
 
 テープは呼び出し順に入力を照合し、記録した完了順に値や失敗を返す。同じ入力が複数回あっても個別に消費する。経過時間は再現しない。
 

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getEventListeners } from "node:events";
 import { getCallSites } from "node:util";
+import { trackTimeoutSignals } from "./io-signals.ts";
 import type { Session } from "./io-session.ts";
 
 type SignalSession = Pick<Session, "track" | "callback">;
@@ -88,35 +89,5 @@ function watch(signal: AbortSignal, owned: () => boolean, io: SignalSession) {
 }
 
 export function trackDriverSignals(owned: () => boolean, io: SignalSession): () => void {
-  const { timeout, any } = AbortSignal;
-  const signals = new Map<AbortSignal, () => void>();
-  function observe(signal: AbortSignal) {
-    if (!signal.aborted) signals.set(signal, watch(signal, owned, io));
-    return signal;
-  }
-
-  AbortSignal.timeout = function(ms) {
-    const signal = timeout.call(this, ms);
-    return owned() ? observe(signal) : signal;
-  };
-  const combine: typeof AbortSignal.any = function(this: typeof AbortSignal, sources) {
-    if (!owned() || !sources || typeof sources !== "object" || !(Symbol.iterator in sources)) {
-      return any.call(this, sources);
-    }
-    const inputs = [...sources];
-    const signal = any.call(this, inputs);
-    return inputs.some(input => signals.has(input)) ? observe(signal) : signal;
-  };
-  try {
-    AbortSignal.any = combine;
-  } catch (error) {
-    AbortSignal.timeout = timeout;
-    throw error;
-  }
-  return () => {
-    AbortSignal.timeout = timeout;
-    AbortSignal.any = any;
-    for (const dispose of signals.values()) dispose();
-    signals.clear();
-  };
+  return trackTimeoutSignals(owned, signal => watch(signal, owned, io));
 }

@@ -2,6 +2,7 @@
 <output></output>
 <script type="module">
   import { recordIO, replayIO } from "/ts/io.ts";
+  import { scheduledAudits } from "./scheduled.js";
   const output = document.querySelector("output");
   const originals = [setTimeout, clearTimeout, setInterval, clearInterval];
   const options = { timers: "realm", settleTimeoutMs: 1500 };
@@ -52,13 +53,14 @@
     }
     await new Promise(resolve => setTimeout(resolve, 180));
     const restored = [setTimeout, clearTimeout, setInterval, clearInterval].every((fn, i) => fn === originals[i]);
+    const page = await scheduledAudits("page");
     const worker = new Worker("./timer-worker.js", { type: "module" });
     const workerEvents = await new Promise((resolve, reject) => {
       worker.onmessage = event => resolve(event.data);
       worker.onerror = event => reject(Error(event.message));
     });
     worker.terminate();
-    output.textContent = JSON.stringify({ calls: tape.calls.length, events, restored, workerEvents });
+    output.textContent = JSON.stringify({ calls: tape.calls.length, events, restored, page, workerEvents });
   } catch (error) {
     output.textContent = String(error);
   }

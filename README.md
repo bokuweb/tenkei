@@ -346,7 +346,9 @@ const { tape } = await recordIO(driver, options);
 await replayIO(tape, driver, options);
 ```
 
-This option temporarily wraps `setTimeout`, `setInterval` and their clear functions across the entire page or Worker. It requires function callbacks and waits for promises they return. Tenkei restores the originals and cancels outstanding timers on exit. Other code running in that realm can also schedule timers, so keep the test isolated. The Web adapter leaves timers alone by default. Await browser abort listeners, animation frames, cached timer functions and custom schedulers yourself.
+Use a dedicated page or Worker. Realm mode tracks function callbacks from `setTimeout`, `setInterval`, and, where available, `requestAnimationFrame` and `requestIdleCallback`. It also waits for `onabort` and `abort` listeners on signals created with `AbortSignal.timeout()` during the run, including combinations made with `AbortSignal.any()`. A timeout used only as a fetch deadline does not keep the run open.
+
+Tenkei waits for promises returned by these callbacks. On exit it cancels pending callbacks, removes tracked listeners and restores the original functions. Callbacks that already started can still run. Scheduling uses the browser’s clock. Await work from cached functions, independent controllers and custom schedulers yourself. The Web adapter leaves scheduling unchanged by default.
 
 Timers run on the real clock. Only their I/O goes on the tape. Changes in callback order can cause replay drift. Keep work in each callback within the deadline. Once a callback starts, a timeout cannot cancel arbitrary code that resumes later.
 

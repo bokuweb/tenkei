@@ -68,11 +68,14 @@ try {
   console.log("Chrome replayed the Quint ITF in Wasm and confirmed the injected Todo mismatch.");
 
   const timers = await browserResult(server.httpServer, scratch, example + "timers.html");
+  const pair = [204, 204, "drift"];
   assert.deepEqual(JSON.parse(timers), {
-    calls: 1, events: [204, 204, "drift", "drift", "pending", "callback failed"], restored: true, workerEvents: [204, 204],
+    calls: 1, events: [204, 204, "drift", "drift", "pending", "callback failed"], restored: true,
+    page: [...pair, ...pair, ...pair, ...pair, "pending"],
+    workerEvents: { events: [204, 204], scheduled: [...pair, ...pair, ...pair, "pending"] },
   });
-  assert.deepEqual(audits, ["rejected", "worker"]);
-  console.log("Chrome replayed page and Worker timers without duplicate requests and cancelled the overdue timer.");
+  assert.deepEqual(audits, ["rejected", "page-signal", "page-handler", "page-frame", "page-idle", "worker", "worker-signal", "worker-handler", "worker-frame"]);
+  console.log("Chrome replayed timers, abort listeners, frames and idle callbacks without duplicate requests.");
 
   const sockets = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(sockets, "listening");
