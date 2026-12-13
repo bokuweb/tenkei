@@ -69,6 +69,7 @@ jobs:
       - run: ./scripts/build-npm.sh
       - run: node_modules/.bin/vitest run examples/oracles/recording.test.ts
       - run: ./scripts/check-anneal.sh
+      - run: ./scripts/check-oracle-starter.sh --anneal
       - run: npm run oracle:stock
   mutations:
     runs-on: ubuntu-24.04

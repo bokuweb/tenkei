@@ -23,7 +23,7 @@ const verified = await proveAnneal({ ...offline, features: ["safe-orders"] }, op
 assert.equal(verified.status, "crate_verified");
 assert.deepEqual(verified.configuration.cfg, ['feature="prevent-duplicates"', 'feature="safe-orders"']);
 await assert.rejects(proveAnneal(offline, options), error =>
-  error.code === 1 && JSON.parse(error.stdout).status === "proof_failed");
+  error.code === 1 && JSON.parse(error.stdout).status === "proof_failed" && error.message.includes("proof_failed"));
 await assert.rejects(proveAnneal(request, options), error =>
   error.code === 2 && JSON.parse(error.stdout).status === "unsupported");
 JS

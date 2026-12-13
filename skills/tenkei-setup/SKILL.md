@@ -15,6 +15,14 @@ Inspect the consuming package, lockfiles, test runner and existing agent instruc
 
 Exercise a failing control on a disposable copy. In the stock driver allow `remaining >= 0`. Expect the second reservation to fail comparison at `/accepted`. Re-run the correct driver on the same ITF.
 
+## Set up TanStack Oracles with Quint
+
+For a new Vitest project, run `./node_modules/.bin/tenkei init --oracles orders` from a directory with the local installation and archive. Inside `orders`, install the same archive with `npm install --save-dev ../tenkei-0.1.0.tgz`. Run `npm test`, `npm run lint` and `npm run gaps -- --seed 42`. Check `gaps/results.json` for provisional status, excluded files, nondeterminism and survivors. Keep the literal `owns` paths when adapting the laws to the application.
+
+Run `ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown ORACLE_UNIT='random seed: generated' npm run oracle:replay` and check that the named property ran. For an actual failure use the values printed by that run. Keep `npm run replay` for the recorded ITF.
+
+If Rust is in scope, run `npm run test:rust` on macOS or Linux. On x86-64 Linux with Anneal, set `TENKEI_NATIVE` to the absolute native CLI path and run `npm run prove`. Require the direct crate receipt for `proof/lib.rs`. In a scratch copy, remove the duplicate guard. The two attempts in the Quint history should still pass, but the Lean proof should fail when stock is available and the order is already reserved.
+
 ## Add only the requested integrations
 
 For generated scenarios, put Quint 0.33.1 on PATH. For Vitest, the tested combination is `@tanstack/oracles@0.0.7`, Vitest 4 and fast-check 4. Register a test with `oracleProperty` and `quintChecks` from `tenkei/oracles`. Keep the owned source paths literal. Include the test in the project's Vitest config and verify discovery before using `oracle-gaps`. Preserve unrelated lint and test settings. Check the installed Oracles setup instructions when configuring its plugin.

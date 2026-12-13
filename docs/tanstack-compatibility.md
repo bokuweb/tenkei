@@ -19,6 +19,10 @@ Tenkei の Rust API と Wasm は、Quint の ITF と実装の観測値を比較�
 | 観測値のデータ型 | ITF と通常のキャンペーンで JSON の操作と観測値を比較する | Node.js の `encodeOracleData` で JavaScript 固有の値を Wasm に渡せる。配列・キー順・Map・Set・Error・特殊な数値に対応 |
 | Lint とエージェントスキル | `tenkei lint` で無効・空のテスト、未登録のプロパティテスト、モデルの環境依存、固定シード、プローブの形を構文検査。上流の型解決やモジュール横断の分析に相当する範囲は未移植 | 上流の ESLint プラグイン。上流の同梱スキルは `node_modules/@tanstack/oracles/skills` にある |
 
+## 新規プロジェクト
+
+[npm 版の手順](npm.md#tanstack-oracles-と-quint-を組み合わせる)で `tenkei init --oracles orders` を使う。上流の法則登録、生成履歴、ESLint、変異検査、再生を維持し、Quint の履歴と Rust の直接証明を追加する。`tenkei oracle-gaps` と `tenkei oracle-replay` はそれぞれ上流の実行ファイルに引数を渡す。独立した再実装ではなく、互換経路には上流パッケージのインストールが必要になる。
+
 ## Todo の検査を再現する
 
 依存関係と Wasm のビルド環境を用意し、リポジトリのルートで実行します。

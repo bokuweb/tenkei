@@ -1,23 +1,26 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { constants } from "node:fs";
 import { copyFile, mkdir, open, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadTenkei, replay } from "./dist/npm/node.js";
 import { recordIO } from "./dist/ts/io.js";
 import { recordNodeIO } from "./dist/ts/node-io.js";
 import { recordingReplay } from "./dist/npm/recording.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
-const usage = `Usage: tenkei init <new-directory>
+const usage = `Usage: tenkei init [--oracles] <new-directory>
+       tenkei oracle-gaps [options]
+       tenkei oracle-replay [options] <test-file>
        tenkei replay <law> <trace.itf.json> <driver.js>
        tenkei capture <law> <trace.itf.json> <driver.js> <new-recording.json>
        tenkei capture-node [--worker-memory] <law> <trace.itf.json> <driver.js> <new-recording.json>
        tenkei offline [--worker-memory] <recording.json> <driver.js>
        tenkei check <law> <spec.qnt> <test> <driver.js>`;
 
-async function init(directory) {
-  const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+async function init(directory, oracles) {
+  const { version, devDependencies } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   const manifest = {
     private: true,
     type: "module",
@@ -31,19 +34,58 @@ async function init(directory) {
   for (const file of ["stock.qnt", "stock.itf.json", "driver.js"]) {
     await copyFile(new URL(`./template/${file}`, import.meta.url), join(directory, file), constants.COPYFILE_EXCL);
   }
+  if (oracles) {
+    const proof = join(directory, "proof");
+    await mkdir(proof);
+    for (const file of ["lib.rs", "Spec.lean", "Proof.lean", "LICENSE-MIT", "request.json"]) {
+      await copyFile(new URL(`../examples/anneal/${file}`, import.meta.url), join(proof, file), constants.COPYFILE_EXCL);
+    }
+    for (const file of ["stock.oracle.test.js", "stock.rs", "eslint.config.js"]) {
+      await copyFile(new URL(`./template/oracles/${file}`, import.meta.url), join(directory, file), constants.COPYFILE_EXCL);
+    }
+    for (const name of ["@tanstack/oracles", "@tanstack/eslint-plugin-oracles", "@informalsystems/quint",
+      "eslint", "fast-check", "typescript", "vitest"]) {
+      manifest.devDependencies[name] = devDependencies[name];
+    }
+    Object.assign(manifest.scripts, {
+      test: "vitest run stock.oracle.test.js",
+      "test:rust": "TENKEI_RUST=run vitest run stock.oracle.test.js",
+      prove: "TENKEI_RUST=prove vitest run stock.oracle.test.js",
+      lint: "eslint driver.js stock.oracle.test.js",
+      gaps: "tenkei oracle-gaps --package . --source driver.js --contexts 1 --no-store --out gaps",
+      "oracle:replay": "tenkei oracle-replay stock.oracle.test.js",
+    });
+  }
   await writeFile(join(directory, "package.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
+  if (oracles) return console.log(`Created ${directory}. Install dependencies and run npm test, npm run lint and npm run gaps.`);
   console.log(`Created ${directory}. Install Tenkei there and run npm run replay. To regenerate the trace, install Quint 0.33.1 and run npm test.`);
 }
 
 async function main([command, ...args]) {
   if (command === "--help" || command === "-h") return console.log(usage);
+  if (command === "oracle-gaps" || command === "oracle-replay") {
+    let manifest;
+    try {
+      manifest = new URL(import.meta.resolve("@tanstack/oracles/package.json"));
+    } catch {
+      throw new Error("Install @tanstack/oracles@0.0.7, vitest@4 and fast-check@4 to run " + command);
+    }
+    const { bin } = JSON.parse(await readFile(manifest, "utf8"));
+    const cli = fileURLToPath(new URL(bin[command], manifest));
+    const result = spawnSync(process.execPath, [cli, ...args], { stdio: "inherit" });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+    return;
+  }
+  const oracles = command === "init" && args[0] === "--oracles";
+  if (oracles) args.shift();
   const options = {};
   if ((command === "capture-node" || command === "offline") && args[0] === "--worker-memory") {
     args.shift();
     options.workerMemory = "messages";
   }
   if (args.some(value => !value || value.startsWith("-"))) throw new Error(usage);
-  if (command === "init" && args.length === 1) return init(args[0]);
+  if (command === "init" && args.length === 1) return init(args[0], oracles);
   const count = { replay: 3, check: 4, capture: 4, "capture-node": 4, offline: 2 };
   if (!Object.hasOwn(count, command) || args.length !== count[command]) throw new Error(usage);
   const offline = command === "offline";

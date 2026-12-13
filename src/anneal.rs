@@ -133,7 +133,10 @@ pub fn prove(args: &[String], mut output: impl Write) -> Result<ExitCode, Box<dy
     }
     output.write_all(source.as_bytes())?;
     match (status, receipt["status"].as_str()) {
-        (Some(1), Some("proof_failed")) => return Ok(ExitCode::FAILURE),
+        (Some(1), Some("proof_failed")) => {
+            eprintln!("Anneal returned proof_failed for the requested scope");
+            return Ok(ExitCode::FAILURE);
+        }
         (Some(0), Some("crate_verified" | "selected_unit_verified")) => {}
         _ => {
             return Err(format!(

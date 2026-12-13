@@ -2,6 +2,29 @@
 
 Node.js 24 以上と npm を使う。配布用の `.tgz` には Wasm を含めている。インストール先での Rust ビルドは不要。
 
+## TanStack Oracles と Quint を組み合わせる
+
+空の作業ディレクトリに配布用アーカイブを置き、Node.js 24 以上で実行する。
+
+```sh
+npm init -y
+npm install --save-dev ./tenkei-0.1.0.tgz
+./node_modules/.bin/tenkei init --oracles orders
+cd orders
+npm install --save-dev ../tenkei-0.1.0.tgz
+npm test
+npm run lint
+npm run gaps -- --seed 42
+ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
+  ORACLE_UNIT='random seed: generated' npm run oracle:replay
+```
+
+`stock.oracle.test.js` には 2 つの法則がある。`stock.no_oversell` は Quint が生成した予約履歴を Wasm で照合し、`stock.unknown` は fast-check が生成した未知のコマンドで在庫が減らないことを検査する。失敗時の再生には出力されたシード、パス、法則、実行単位を使う。`tenkei oracle-gaps` と `tenkei oracle-replay` はインストール済みの上流 CLI を実行する。変異検査は終了コードに加えて `gaps/summary.md` の検出漏れや暫定結果を確認する。
+
+macOS または Linux で Rust を用意して `npm run test:rust` を実行すると、予約履歴の検査に `stock.rs` を使う。未知のコマンドの検査は引き続き JavaScript に対して行う。x86-64 Linux で [Anneal を準備](../README.md#run-the-combined-stock-example)し、`TENKEI_NATIVE=/絶対パス/target/debug/tenkei npm run prove` を実行すると、`stock.rs` が使う `proof/lib.rs` をクレートとして直接証明する。対象はこの判定関数で、コマンドの変換や JavaScript は含まない。
+
+使い捨てのコピーで `proof/lib.rs` の `in_stock && !already_reserved` を `in_stock` に変える。在庫が残っていて同じ注文がすでに予約済みという組み合わせは在庫 1 個の履歴には現れず、`test:rust` は通る。Lean の仕様はこの組み合わせも含めて検証するため `prove` は失敗する。
+
 ## 在庫予約のサンプルを動かす
 
 配布用の `tenkei-0.1.0.tgz` を空のディレクトリに置く。手元で作る場合は末尾のビルド手順を使う。

@@ -4,6 +4,8 @@
 
 Tenkei checks whether your application behaves as its [Quint](https://quint-lang.org/) specification predicts. Quint records commands and expected results in a JSON trace (ITF). A driver runs each command against your application. The same Rust code compares the results in native programs, Node.js and browsers via WebAssembly.
 
+Use [Tenkei with TanStack Oracles](#start-a-tanstack-oracles-project) to run Quint histories in Vitest, replay generated failures, check mutations and optionally prove the Rust policy with Anneal.
+
 For example, if two customers try to reserve the last item and both succeed, Tenkei reports the first incorrect response.
 
 ```json
@@ -37,6 +39,32 @@ npm run replay
 ```
 
 Expect `verified 2 steps (stock.no_oversell)`. The Node.js CLI counts commands after initialization. In `driver.js`, change `remaining > 0` to `remaining >= 0` and run `npm run replay` again. You should see the mismatch above. Revert the change before testing your own rule.
+
+## Start a TanStack Oracles project
+
+From the directory containing the archive and local Tenkei installation above, create a fresh project. The starter pins the tested versions of TanStack Oracles, its ESLint plugin, fast-check, Vitest and Quint. The first Quint run may download its evaluator.
+
+```sh
+./node_modules/.bin/tenkei init --oracles orders
+cd orders
+npm install --save-dev ../tenkei-0.1.0.tgz
+npm test
+npm run lint
+npm run gaps -- --seed 42
+```
+
+Open [the test](npm/template/oracles/stock.oracle.test.js). The first law runs the Quint reservation history through `driver.js`. The second uses fast-check to generate unknown commands and checks that rejecting one preserves the last item. Inspect `gaps/summary.md` and `gaps/results.json`. A completed gap report can still contain surviving mutations.
+
+Replay a generated input by its property, seed, path and unit. For a real failure, copy those values from its replay line.
+
+```sh
+ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
+  ORACLE_UNIT='random seed: generated' npm run oracle:replay
+```
+
+With Rust installed on macOS or Linux, run `npm run test:rust`. This switches the Quint law to [a Rust driver](npm/template/oracles/stock.rs) that calls `proof/lib.rs`. The unknown-command law continues to check JavaScript. On x86-64 Linux with [Anneal set up](#run-the-combined-stock-example), run `TENKEI_NATIVE=/absolute/path/to/target/debug/tenkei npm run prove`. Use the native binary built from this checkout. The test requires a direct crate receipt for `proof/lib.rs` and prints its scope. The proof excludes the JavaScript driver and Rust command wrapper.
+
+To see why both checks matter, change `in_stock && !already_reserved` to `in_stock` in a disposable copy of `proof/lib.rs`. The one-unit history passes because it never presents an already reserved order while stock remains. The Lean specification checks all four Boolean combinations, including that one. The [starter check](scripts/check-oracle-starter.sh) exercises this change.
 
 ## Agent skills
 
@@ -135,7 +163,7 @@ The suite regenerates the [Todo fixture](fixtures/todo-lifecycle.itf.json), comp
 
 ## TanStack Oracles, Quint and Anneal
 
-Use `tenkei/oracles` with Vitest and `@tanstack/oracles@0.0.7` to keep the upstream exports and add [Quint checks](examples/oracles/stock.test.ts). Use `tenkei/oracles/route` for route helpers. Keep the upstream package for its CLI, static analysis and ESLint integration.
+Use `tenkei/oracles` with Vitest and `@tanstack/oracles@0.0.7` to keep the upstream exports and add [Quint checks](examples/oracles/stock.test.ts). Use `tenkei/oracles/route` for route helpers. The npm commands `tenkei oracle-gaps` and `tenkei oracle-replay` forward arguments and exit codes to the installed upstream tools. The starter uses the upstream ESLint plugin and static analysis.
 
 The optional `proof` setting runs the native `tenkei prove request.json` command before registering histories. It requires [Anneal](https://github.com/google/anneal/blob/main/docs/alpha.md) on x86-64 Linux and a supplied Rust program, Lean specification and proof. The returned receipt identifies the exact verified scope. A passing proof does not establish that an unrelated driver implements the Quint model.
 
