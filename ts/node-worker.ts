@@ -64,7 +64,7 @@ type PortEvent = ["send"] | Incoming | ["close"];
 
 type Incoming = ["message" | "ports", Buffer];
 
-function incoming(io: Session, channels: Channels, send: (event: Incoming) => void) {
+function incoming(io: Session, channels: Channels, send: (event: Incoming) => void, memory?: WorkerMemory) {
   const pending: MessagePort[][] = [];
   function capture(message: unknown) {
     const ports: MessagePort[] = [];
@@ -95,7 +95,7 @@ function incoming(io: Session, channels: Channels, send: (event: Incoming) => vo
     const replacements = new Map<object, MessagePort>();
     for (const [index, token] of tokens.entries()) {
       const pair = new MessageChannel();
-      relayPort(io, channels, pair.port2, live?.[index]);
+      relayPort(io, channels, pair.port2, live?.[index], memory);
       replacements.set(token, pair.port1);
     }
     const ports = [...replacements.values()];
@@ -108,10 +108,10 @@ function incoming(io: Session, channels: Channels, send: (event: Incoming) => vo
   return { capture, restore, close };
 }
 
-function relayPort(io: Session, channels: Channels, source: MessagePort, peer?: MessagePort) {
+function relayPort(io: Session, channels: Channels, source: MessagePort, peer?: MessagePort, memory?: WorkerMemory) {
   const port = structuredClone(source, { transfer: [source] });
   const events = new Channel<PortEvent>(io, channels, "worker.port");
-  const inbox = incoming(io, channels, events.send);
+  const inbox = incoming(io, channels, events.send, memory);
   peer?.on("message", inbox.capture);
   peer?.on("messageerror", error => channels.reject(error));
   port.on("messageerror", error => channels.reject(error));
@@ -132,12 +132,13 @@ function relayPort(io: Session, channels: Channels, source: MessagePort, peer?: 
       queued--;
       const [message] = next.value;
       const ports: MessagePort[] = [];
-      const graph = compactViews(message, new Map(), ports);
-      if (ports.length) {
-        transferMessage(io, channels, events, "send", [], message, ports,
-          (value, list) => peer!.postMessage(value, list));
-      } else {
-        events.sync("send", serialize(graph), () => peer!.postMessage(message));
+      compactViews(message, new Map(), ports);
+      try {
+        transferMessage(io, channels, events, "relay", [], message, ports,
+          (value, list) => peer!.postMessage(value, list), memory);
+      } catch (error) {
+        for (const port of ports) port.close();
+        throw error;
       }
       return true;
     } finally {
@@ -152,6 +153,7 @@ function relayPort(io: Session, channels: Channels, source: MessagePort, peer?: 
   };
   events.listen(([name, value]) => {
     if (name === "send") return send();
+    memory?.checkpoint(io, events, name, peer !== undefined);
     if (name === "close") {
       if (queued) throw new IOReplayError("drift", "Extra Worker port message");
       close();
@@ -165,7 +167,7 @@ function relayPort(io: Session, channels: Channels, source: MessagePort, peer?: 
 }
 
 function transferMessage<T, E extends WorkerEvent | PortEvent>(io: Session, channels: Channels, events: Channel<E>,
-  op: "send" | "start", settings: unknown[], message: unknown, list: readonly unknown[],
+  op: "send" | "start" | "relay", settings: unknown[], message: unknown, list: readonly unknown[],
   send: (message: unknown, transfer: Transfer[]) => T, memory?: WorkerMemory) {
   const ports = list.filter((item): item is MessagePort => item instanceof MessagePort);
   const buffers = list.filter((item): item is ArrayBuffer => item instanceof ArrayBuffer);
@@ -175,13 +177,13 @@ function transferMessage<T, E extends WorkerEvent | PortEvent>(io: Session, chan
   let data: unknown;
   try {
     const tokens = new Map(ports.map((port, index) => [port, { index }]));
-    const graph = compactViews([message, list], tokens);
-    data = memory ? memory.encode(graph, ports.length > 0) : serialize(graph);
+    const graph = compactViews(op === "relay" && !ports.length ? message : [message, list], tokens);
+    data = memory ? memory.encode(graph, op === "relay" ? "port" : "worker") : serialize(graph);
   } catch {
     return io.unsupported("worker shared memory or uncloneable data");
   }
   let pairs: MessageChannel[] | undefined;
-  const result = events.sync(op, op === "start" ? [...settings, data] : data, () => {
+  const result = events.sync(op === "relay" ? "send" : op, op === "start" ? [...settings, data] : data, () => {
     pairs = ports.map(() => new MessageChannel());
     if (!pairs.length) return send(message, buffers);
     const endpoints = pairs.map(pair => pair.port2);
@@ -194,7 +196,7 @@ function transferMessage<T, E extends WorkerEvent | PortEvent>(io: Session, chan
     }
   });
   if (!pairs && buffers.length) structuredClone(null, { transfer: buffers });
-  ports.forEach((port, index) => relayPort(io, channels, port, pairs?.[index].port1));
+  ports.forEach((port, index) => relayPort(io, channels, port, pairs?.[index].port1, memory));
   return result;
 }
 
@@ -202,7 +204,7 @@ export function launchWorker(io: Session, channels: Channels, prototype: object,
   options: WorkerOptions = {}, launch: (options: WorkerOptions) => Worker, shared?: WeakSet<SharedArrayBuffer>) {
   const memory = shared && new WorkerMemory(shared);
   const events = new Channel<WorkerEvent>(io, channels, "worker");
-  const inbox = incoming(io, channels, events.send);
+  const inbox = incoming(io, channels, events.send, memory);
   const { workerData, transferList = [], ...settings } = options;
   let live: Worker | undefined;
   const info = transferMessage(io, channels, events, "start", [file, settings], workerData, transferList,
@@ -246,7 +248,6 @@ export function launchWorker(io: Session, channels: Channels, prototype: object,
   });
   events.listen(frame => {
     const [name, value] = frame;
-    if (name === "ports") memory?.ports();
     memory?.checkpoint(io, events, name, live !== undefined);
     switch (name) {
       case "online": worker.emit(name); break;

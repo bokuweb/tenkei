@@ -143,7 +143,8 @@ console.log(value, replayed);
 - 固定長または伸長可能な `SharedArrayBuffer` を親と 1 つの Worker が交互に使う場合は、`capture-node` と `offline` の両方でサブコマンドの直後に `--worker-memory` を付ける。API では `recordNodeIO` と `replayNodeIO` の最後の引数に `{ workerMemory: "messages" }` を渡す。`quintChecks` にも同じ設定を指定できる。
 - 親から `workerData` または `postMessage` で共有バッファーかビューを渡す。親は送信直前に書き込み、返信後に読み取る。Worker は更新後に返信し、次の要求を待つ。再生時は送信時の内容を照合し、各イベントを届ける前にバッファー全体を復元する。ビューの範囲外のデータも記録に含まれる。
 - 伸長する場合は親が `new SharedArrayBuffer(4, { maxByteLength: 8 })` を作り、Worker が `grow(8)` で伸ばしてから書き込み、返信する。再生時は元のバッファーを伸ばすため、長さを省略して作ったビューには追加分が見え、長さを指定したビューは元の長さを保つ。最大容量や送信時の長さを変えると差分を検出する。
-- 同じ領域を指す `structuredClone` の複製は識別できないため使わない。競合、親側の `Atomics.wait` や `waitAsync`、共有バッファーを含む返信、同一 Worker でのポート転送との併用には仮想マシンを使う。
+- ポートと共有メモリーを併用する場合は、バッファーを `workerData` または `worker.postMessage` で Worker に直接渡す。転送したポートやその先の返信用ポートでは、通常のメッセージで更新を依頼する。返信を待ってから次の書き込みを行う。すべてのポートを閉じ、Worker の終了を待つ。
+- 同じ領域を指す `structuredClone` の複製は識別できないため使わない。競合、親側の `Atomics.wait` や `waitAsync`、共有バッファー自体を返信やポートのメッセージに含める処理には仮想マシンを使う。
 - `node:dns` の `lookup`、`lookupService`、`resolve*`、`reverse` はコールバック版と Promise 版を扱う。問い合わせ先を指定するには専用の `Resolver` を使う。グローバルな `setServers` は検査中に使えない。
 - `node:net` の TCP クライアントとサーバー、`node:dgram` の UDP 通信では、再生時にポートを開かずに送信内容を照合し、受信データを返す。子プロセスの終了を待ち、ソケットとサーバーを閉じてからドライバーを終了する。[再生テスト](../ts/node-channel.test.ts) では相手を停止した後の応答や、送信内容を変えたときの失敗を確認できる。
 - `tls.connect` と `tls.createServer`、`node:http` と `node:https` の一般的な HTTP/1.1 通信も扱う。再生時は接続先に問い合わせず、記録した接続結果、プロトコル、相手のリーフ証明書、復号後のデータを使う。現在の証明書の有効性は確認できない。受信側で TLS ハンドシェイクが失敗した場合は記録を中止する。

@@ -7,7 +7,6 @@ export class WorkerMemory {
   private readonly owners: WeakSet<SharedArrayBuffer>;
   private readonly buffers: SharedArrayBuffer[] = [];
   private previous: Uint8Array[] = [];
-  private hasPorts = false;
 
   constructor(owners: WeakSet<SharedArrayBuffer>) {
     this.owners = owners;
@@ -16,17 +15,18 @@ export class WorkerMemory {
   private identify(buffer: SharedArrayBuffer) {
     const known = this.buffers.indexOf(buffer);
     if (known >= 0) return known;
-    if (this.hasPorts || this.owners.has(buffer)) {
-      throw new TypeError("Expected a shared buffer owned by one worker without message ports");
+    if (this.owners.has(buffer)) {
+      throw new TypeError("Expected a shared buffer owned by one worker");
     }
     this.owners.add(buffer);
     return this.buffers.push(buffer) - 1;
   }
 
-  encode(graph: unknown, ports: boolean) {
-    if (ports) this.ports();
+  encode(graph: unknown, source: "worker" | "port") {
     const encoder = new Serializer();
-    Object.assign(encoder, { _getSharedArrayBufferId: (buffer: SharedArrayBuffer) => this.identify(buffer) });
+    if (source === "worker") {
+      Object.assign(encoder, { _getSharedArrayBufferId: (buffer: SharedArrayBuffer) => this.identify(buffer) });
+    }
     encoder.writeHeader();
     encoder.writeValue(graph);
     const data = encoder.releaseBuffer();
@@ -34,11 +34,6 @@ export class WorkerMemory {
     this.previous = this.snapshot();
     if (!this.buffers.some(buffer => buffer.growable)) return [data, this.previous];
     return [data, this.previous, this.buffers.map(buffer => buffer.growable ? buffer.maxByteLength : null)];
-  }
-
-  ports() {
-    if (this.buffers.length) throw new IOReplayError("invalid", "Worker shared memory with transferred ports");
-    this.hasPorts = true;
   }
 
   private snapshot() {
@@ -76,5 +71,7 @@ export class WorkerMemory {
 
   close() {
     for (const buffer of this.buffers) this.owners.delete(buffer);
+    this.buffers.length = 0;
+    this.previous = [];
   }
 }

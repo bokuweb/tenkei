@@ -946,16 +946,103 @@ test("invalid growth cannot resize a valid sibling buffer during replay", async 
   }
 });
 
-test("shared Worker memory rejects port transfers and worker-owned memory", async () => {
-  const { port1, port2 } = new MessageChannel();
-  try {
-    await assert.rejects(recordNodeIO(() => new Worker("", {
-      eval: true, workerData: { port2, raw: new SharedArrayBuffer(4) }, transferList: [port2],
-    }), workerMemory), { kind: "invalid" });
-  } finally {
-    port1.close();
-    port2.close();
+test("shared Worker memory follows nested port transfers and checks parent writes at each handoff",
+  { timeout: 10000 }, async t => {
+    const { file, log } = await fixture(t, `
+      const { MessageChannel, workerData: { words, request } } = require("node:worker_threads");
+      request.once("message", ({ reply }) => {
+        words.buffer.grow(8);
+        words[1] = words[0] + 1;
+        const { port1, port2 } = new MessageChannel();
+        reply.postMessage(port1, [port1]);
+        port2.once("message", amount => {
+          words[1] += words[0] + amount;
+          port2.postMessage("done");
+          port2.close();
+          request.close();
+          reply.close();
+        });
+      });
+    `);
+    async function driver(initial = 3, update = 5, amount = 2) {
+      const words = new Int32Array(new SharedArrayBuffer(4, { maxByteLength: 8 }));
+      const request = new MessageChannel();
+      const reply = new MessageChannel();
+      const worker = new Worker(file, {
+        workerData: { words, request: request.port2 }, transferList: [request.port2],
+      });
+      const exit = once(worker, "exit");
+      const closed = Promise.all([once(request.port1, "close"), once(reply.port1, "close")]);
+      await once(worker, "online");
+      words[0] = initial;
+      request.port1.postMessage({ reply: reply.port2 }, [reply.port2]);
+      const [next] = await once(reply.port1, "message");
+      const first = [...words];
+      const done = once(next, "close");
+      words[0] = update;
+      next.postMessage(amount);
+      const [response] = await once(next, "message");
+      const last = [...words];
+      await Promise.all([closed, done]);
+      return [first, response, last, ...await exit];
+    }
+    const native = await driver();
+    assert.deepEqual(native, [[3, 4], "done", [5, 11], 0]);
+    const { value, tape } = await recordNodeIO(() => driver(), workerMemory);
+    assert.deepEqual(value, native);
+    await rm(file);
+    assert.deepEqual(await replayNodeIO(JSON.parse(JSON.stringify(tape)), () => driver(), workerMemory), native);
+    await assert.rejects(replayNodeIO(tape, () => driver(4), workerMemory), { kind: "drift" });
+    await assert.rejects(replayNodeIO(tape, () => driver(3, 6), workerMemory), { kind: "drift" });
+    await assert.rejects(replayNodeIO(tape, () => driver(3, 5, 1), workerMemory), { kind: "drift" });
+    assert.equal(await readFile(log, "utf8"), "ranran");
+  });
+
+test("worker-created ports pick up memory introduced by a later Worker.postMessage", async t => {
+  const { file } = await fixture(t, `
+    const { MessageChannel, parentPort } = require("node:worker_threads");
+    const { port1, port2 } = new MessageChannel();
+    parentPort.postMessage(port1, [port1]);
+    parentPort.once("message", words => {
+      port2.once("message", n => {
+        words[0] += n;
+        port2.postMessage("ready");
+        port2.once("message", () => port2.close());
+      });
+    });
+  `);
+  async function driver() {
+    const words = new Int32Array(new SharedArrayBuffer(4));
+    const worker = new Worker(file);
+    const exit = once(worker, "exit");
+    const [port] = await once(worker, "message");
+    const closed = once(port, "close");
+    words[0] = 6;
+    worker.postMessage(words);
+    port.postMessage(4);
+    await once(port, "message");
+    const stock = words[0];
+    port.postMessage("close");
+    await Promise.all([closed, exit]);
+    return stock;
   }
+  const { tape, value } = await recordNodeIO(driver, workerMemory);
+  assert.equal(value, 10);
+  await rm(file);
+  assert.equal(await replayNodeIO(tape, driver, workerMemory), value);
+});
+
+test("a relayed port cannot register a cloned shared buffer as a parent-owned store", async () => {
+  await assert.rejects(recordNodeIO(async () => {
+    const { port1, port2 } = new MessageChannel();
+    const worker = new Worker('require("node:worker_threads").workerData.once("message", () => {})',
+      { eval: true, workerData: port2, transferList: [port2] });
+    port1.postMessage(new SharedArrayBuffer(4));
+    await once(worker, "exit");
+  }, workerMemory), { kind: "invalid" });
+});
+
+test("shared Worker memory rejects worker-owned memory", async () => {
   await assert.rejects(recordNodeIO(async () => {
     const worker = new Worker(`
       require("node:worker_threads").parentPort.postMessage(new SharedArrayBuffer(4));
