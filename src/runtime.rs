@@ -1,6 +1,6 @@
 mod queue;
 
-pub use queue::{QueueCancellation, QueueSchedule};
+pub use queue::{QueueCancellation, QueueFailure, QueueSchedule, QueueStop, explore_queues};
 
 use crate::schedule::{ControlError, TieBreak, shuffled};
 use std::{
