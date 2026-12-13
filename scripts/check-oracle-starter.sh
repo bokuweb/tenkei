@@ -14,6 +14,23 @@ npm install --ignore-scripts --no-audit --no-fund --save-dev "../$archive"
 npm run lint
 npm test
 npm run test:rust
+npm run test:record
+test ! -e .tenkei/failures
+cp driver.js original.js
+sed 's/remaining > 0/remaining >= 0/' original.js >driver.js
+if npm run test:record >fault.log 2>&1; then
+  echo "A double reservation passed the recorded oracle" >&2
+  exit 1
+fi
+failure=$(find .tenkei/failures -name '*.json' -print | head -1)
+test -n "$failure"
+code=0
+node_modules/.bin/tenkei offline "$failure" driver.js >offline.log 2>&1 || code=$?
+test "$code" = 1
+grep -q '"path":"/accepted"' offline.log
+mv original.js driver.js
+node_modules/.bin/tenkei offline "$failure" driver.js
+echo 'The recorded oracle replayed the double reservation and passed with the restored driver.'
 npm run replay
 ORACLE_PROPERTY=stock.unknown ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_UNIT="random seed: generated" npm run oracle:replay
 if ORACLE_PROPERTY=stock.missing ORACLE_SEED=42 ORACLE_PATH=0 npm run oracle:replay >missing.log 2>&1; then

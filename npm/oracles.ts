@@ -4,9 +4,10 @@ import { loadTenkei, traceVerdict, type Driver, type Json, type Step } from "./n
 import { runRustChecks, type RustChecks } from "./rust-checks.ts";
 import type { NodeIOOptions } from "../ts/node-io.ts";
 import type { IOContext } from "../ts/io.ts";
-import { recordingReplay, type Recording } from "./recording.ts";
+import { captureFailure, recordingReplay, runHistory, type FailureCapture, type Recording } from "./recording.ts";
 
 export * from "@tanstack/oracles";
+export type { FailureCapture, Recording } from "./recording.ts";
 export { runRustChecks, type RustChecks } from "./rust-checks.ts";
 export { verifyKani } from "./kani.ts";
 export { recordNodeIO, replayNodeIO, type NodeIOOptions } from "../ts/node-io.ts";
@@ -18,9 +19,11 @@ type Plan = { index: number; steps: Step[] };
 type Checks = Pick<OraclePropertyOptions<Plan, Json[]>, "histories" | "label" | "model" | "driver" | "check">;
 
 type Source =
-  | { source: QuintHistorySource; createDriver: () => Driver | Promise<Driver> }
+  | { source: QuintHistorySource; capture?: never; createDriver: () => Driver | Promise<Driver> }
+  | { source: QuintHistorySource; capture: FailureCapture; createDriver: (io: IOContext) => Driver | Promise<Driver> }
   | {
       recording: Recording;
+      capture?: never;
       workerMemory?: NodeIOOptions["workerMemory"];
       createDriver: (io: IOContext) => Driver | Promise<Driver>;
     };
@@ -35,25 +38,32 @@ export async function quintChecks(input: Source & RustChecks & { id: string }) {
   if ("recording" in input && input.recording?.law !== input.id) {
     throw new Error("Expected a Tenkei recording for the requested law");
   }
-  const driveHistory = "recording" in input
-    ? recordedDriver(input) : async (run: (driver: Driver) => Promise<void>) => run(await input.createDriver());
+  if ("recording" in input && input.capture) throw new Error("Cannot capture during offline replay");
+  const playback = "recording" in input ? recordedDriver(input) : undefined;
   const rust = await runRustChecks(input);
   const wasm = await loadTenkei();
   const traces = "recording" in input ? [input.recording.trace] : await generateQuintTraces(input.source);
   const histories: Plan[] = traces.map((trace, index) => ({
-    index, steps: JSON.parse(wasm.parseTrace(trace)),
+    index: "recording" in input ? input.recording.failure?.historyIndex ?? index : index,
+    steps: JSON.parse(wasm.parseTrace(trace)),
   }));
   const checks: Checks = {
     histories,
     label: ({ index }) => `Quint history ${index + 1}`,
     model: ({ steps }) => steps.map(step => step.expected),
-    async driver({ steps }, observe) {
+    async driver({ index, steps }, observe) {
+      if (input.capture) {
+        const history = { law: input.id, trace: traces[index], historyIndex: index, seed: input.source.seed ?? "1" };
+        return captureFailure(input.capture, history,
+          async io => runHistory(wasm, input.id, steps, await input.createDriver(io), observe));
+      }
       async function run(drive: Driver) {
         for (const [index, step] of steps.entries()) {
           observe(String(index), await drive(structuredClone(step.command)));
         }
       }
-      return driveHistory(run);
+      if ("recording" in input) return playback!(run);
+      return run(await input.createDriver());
     },
     check: (_, observations, expected) => traceVerdict(wasm, input.id, expected, observations),
   };

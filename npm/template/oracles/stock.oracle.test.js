@@ -45,6 +45,9 @@ function rustDriver() {
 const { checks, rustChecks } = await quintChecks({
   id,
   source: { spec: "stock.qnt", test: "reserveTest" },
+  capture: process.env.TENKEI_RECORD_DIR
+    ? { mode: "node", directory: process.env.TENKEI_RECORD_DIR }
+    : undefined,
   createDriver: mode === "run" || mode === "prove" ? rustDriver() : () => dispatch,
   proof: mode === "prove"
     ? { request: "proof/request.json", tenkei: process.env.TENKEI_NATIVE, wholeCrate: true }

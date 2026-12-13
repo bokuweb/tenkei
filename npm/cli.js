@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadTenkei, replay } from "./dist/npm/node.js";
 import { recordIO } from "./dist/ts/io.js";
 import { recordNodeIO } from "./dist/ts/node-io.js";
-import { recordingReplay } from "./dist/npm/recording.js";
+import { recordingReplay, runHistory } from "./dist/npm/recording.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
 const usage = `Usage: tenkei init [--oracles] <new-directory>
@@ -35,6 +35,7 @@ async function init(directory, oracles) {
     await copyFile(new URL(`./template/${file}`, import.meta.url), join(directory, file), constants.COPYFILE_EXCL);
   }
   if (oracles) {
+    await writeFile(join(directory, ".gitignore"), "node_modules/\ngaps/\n.tenkei/\n", { flag: "wx" });
     const proof = join(directory, "proof");
     await mkdir(proof);
     for (const file of ["lib.rs", "Spec.lean", "Proof.lean", "LICENSE-MIT", "request.json"]) {
@@ -49,6 +50,7 @@ async function init(directory, oracles) {
     }
     Object.assign(manifest.scripts, {
       test: "vitest run stock.oracle.test.js",
+      "test:record": "TENKEI_RECORD_DIR=.tenkei/failures vitest run stock.oracle.test.js",
       "test:rust": "TENKEI_RUST=run vitest run stock.oracle.test.js",
       prove: "TENKEI_RUST=prove vitest run stock.oracle.test.js",
       lint: "eslint driver.js stock.oracle.test.js",
@@ -101,9 +103,13 @@ async function main([command, ...args]) {
   const driver = capture ? args[2] : args.at(-1);
   const wasm = await loadTenkei();
   const run = async io => {
-    const { default: drive } = await import(pathToFileURL(driver).href);
-    if (typeof drive !== "function") throw new Error("The driver must export a default function");
-    return replay(wasm, law, source, io ? command => drive(command, io) : drive);
+    const module = await import(pathToFileURL(driver).href);
+    const factory = saved?.failure && typeof module.createDriver === "function";
+    const drive = factory ? await module.createDriver(io) : module.default;
+    if (typeof drive !== "function") throw new Error("Expected a driver function");
+    const apply = io && !factory ? command => drive(command, io) : drive;
+    if (saved?.failure) return runHistory(wasm, law, JSON.parse(wasm.parseTrace(source)), apply);
+    return replay(wasm, law, source, apply);
   };
   let result;
   if (capture) {

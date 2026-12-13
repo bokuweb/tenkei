@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { once } from "node:events";
 import threads from "node:worker_threads";
-import { quintChecks, recordNodeIO } from "tenkei/oracles";
+import { quintChecks, recordNodeIO, type Recording } from "tenkei/oracles";
 import type { Json } from "tenkei";
 
 test("a CLI recording supplies the Quint model and offline driver effects", async () => {
@@ -128,3 +128,129 @@ test("quintChecks restores shared stock after the worker is removed", async () =
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a mismatch preserves the whole live history for CLI and Oracles replay", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-failure-"));
+  try {
+    const id = "stock.no_oversell";
+    const directory = join(dir, "failures");
+    const input = join(dir, "remaining");
+    const driver = join(dir, "driver.mjs");
+    const source = { spec: "npm/template/stock.qnt", test: "reserveTest", seed: "42" };
+    await writeFile(input, "1");
+    const createDriver = () => {
+      let index = 0;
+      const state = { remaining: 0, accepted: true };
+      return async () => {
+        state.remaining = Number(await readFile(input, "utf8"));
+        state.accepted = index++ < 2;
+        return state;
+      };
+    };
+    const { checks } = await quintChecks({ id, source, capture: { mode: "node", directory }, createDriver });
+    if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
+    const [plan] = checks.histories;
+    const observations: { checkpoint: string; value: unknown }[] = [];
+    await checks.driver(plan, (checkpoint, value) => observations.push({ checkpoint, value: structuredClone(value) }));
+    const verdict = checks.check(plan, observations, checks.model(plan, observations));
+    expect(verdict).toMatchObject({ kind: "violation", checkpoint: "1", difference: "/remaining" });
+    const files = await readdir(directory);
+    expect(files).toHaveLength(1);
+    const path = join(directory, files[0]);
+    expect((await stat(path)).mode & 0o077).toBe(0);
+    const recording: Recording = JSON.parse(await readFile(path, "utf8"));
+    expect(recording).toMatchObject({
+      version: 2, law: id, failure: { historyIndex: 0, seed: "42", mismatch: { step: 1, path: "/remaining" } },
+    });
+    expect(recording.tape.calls).toHaveLength(3);
+    await rm(input);
+    const { checks: offline } = await quintChecks({ id, recording, createDriver });
+    const replayed: typeof observations = [];
+    await offline.driver(plan, (checkpoint, value) => replayed.push({ checkpoint, value: structuredClone(value) }));
+    expect(offline.check(plan, replayed, offline.model(plan, replayed))).toEqual(verdict);
+
+    const program = `
+      import { readFile } from "node:fs/promises";
+      export function createDriver() {
+        let index = 0;
+        return async () => {
+          const n = Number(await readFile(${JSON.stringify(input)}, "utf8"));
+          return { remaining: n, accepted: index++ < 2 };
+        };
+      }
+    `;
+    const run = () => promisify(execFile)(process.execPath, [resolve("npm/cli.js"), "offline", path, driver]);
+    await writeFile(driver, program);
+    await expect(run()).rejects.toMatchObject({
+      code: 1, stderr: JSON.stringify(recording.failure?.mismatch) + "\n",
+    });
+    await writeFile(driver, program.replace("remaining: n", "remaining: index === 0 ? n : 0"));
+    await expect(run()).resolves.toMatchObject({ stdout: "verified 2 steps (stock.no_oversell)\n" });
+    await writeFile(driver, program.replace("const n = Number", "const n = index === 2 ? 0 : Number"));
+    await expect(run()).rejects.toMatchObject({ code: 2 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("web capture saves the factory effects and ignores passing runs", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-web-"));
+  try {
+    const id = "stock.no_oversell";
+    let stock = 1;
+    let reads = 0;
+    const { checks } = await quintChecks({
+      id, source: { spec: "npm/template/stock.qnt", test: "reserveTest" },
+      capture: { directory: dir, mode: "web" },
+      async createDriver(io) {
+        let n = await io.call("stock", "initial", () => { reads++; return stock; });
+        return command => {
+          const accepted = command === "start" || n > 0;
+          if (accepted && command !== "start") n--;
+          return { accepted, remaining: n };
+        };
+      },
+    });
+    if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
+    const [plan] = checks.histories;
+    await checks.driver(plan, () => {});
+    expect(await readdir(dir)).toEqual([]);
+    stock = 2;
+    await checks.driver(plan, () => {});
+    await checks.driver(plan, () => {});
+    expect(reads).toBe(3);
+    const files = await readdir(dir);
+    expect(files).toHaveLength(2);
+    const recording = JSON.parse(await readFile(join(dir, files[0]), "utf8"));
+    expect(recording).toMatchObject({ version: 1, failure: { mismatch: { step: 0 } } });
+    expect(recording.tape.calls).toHaveLength(1);
+    recording.failure.mismatch.law = "another";
+    await expect(quintChecks({ id, recording, createDriver: () => () => null })).rejects.toThrow("failure metadata");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("capture selects the exact generated Quint history when several share the same seed", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "tenkei-multiple-"));
+  try {
+    const id = "todo.unique_ids";
+    const { checks } = await quintChecks({
+      id, source: { spec: "specs/todo.qnt", invariant: "uniqueIds", seed: "1", samples: 24, maxSteps: 12, count: 4 },
+      capture: { mode: "web", directory },
+      createDriver: () => () => null,
+    });
+    if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
+    const first = JSON.stringify(checks.histories[0].steps);
+    const plan = checks.histories.find(({ steps }) => JSON.stringify(steps) !== first);
+    if (!plan) throw Error("Expected distinct Quint histories");
+    await checks.driver(plan, () => {});
+    const [file] = await readdir(directory);
+    const recording = JSON.parse(await readFile(join(directory, file), "utf8"));
+    expect(recording.failure.historyIndex).toBe(plan.index);
+    const { checks: offline } = await quintChecks({ id, recording, createDriver: () => () => null });
+    expect(offline.histories).toEqual([plan]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30000);

@@ -100,6 +100,14 @@ node npm/cli.js offline stock.json npm/template/driver.js
 
 記録には法則 ID、元の ITF 履歴、テープが入る。再生では現在のドライバーを実行し、観測結果を履歴と照合する。実際に外部操作を行う例は [Vitest のテスト](../examples/oracles/recording.test.ts) を参照。登録していない操作は再生中も実行される。
 
+## Oracles で失敗した履歴を記録する
+
+`quintChecks` に `capture: { mode: "node", directory: ".tenkei/failures" }` を追加する。Web API と明示的な `io.call` のみを記録する場合は `mode: "web"` を使う。記録はドライバーの生成から始まる。実行が完了し、Quint の期待値と実測値に差があった場合にだけ保存する。途中で例外が外に出た場合や、校正のために観測値を後から変更した場合は記録を残さない。
+
+ファイルには法則 ID、ITF、I/O の記録に加え、`failure.historyIndex` に生成した履歴の通し番号、`failure.seed` に Quint のシード、`failure.mismatch` に最初の不一致が入る。番号は 0 から始まる。再試行すると別ファイルができる。保存先を Git の対象から外し、実データを記録しない。
+
+Vitest では JSON を読み込み、`quintChecks({ id, recording, createDriver })` に渡す。CLI の `offline` では、失敗時の記録に対して名前付きの `createDriver(io)` または既定の `(command, io)` を使える。不一致の後も履歴の最後まで実行し、後続の I/O に差があれば終了コード 2、観測値の不一致は 1、一致は 0 を返す。
+
 ## Node.js の既存ドライバーを記録する
 
 Node.js 24 以降で `capture-node` を使うと、ドライバーが直接呼ぶファイル操作も記録できる。ドライバーに `io.call` を追加する必要はない。

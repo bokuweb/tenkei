@@ -14,6 +14,12 @@ Identify the artifact before choosing a command. Preserve the original failure, 
 
 A reduced campaign belongs to its original runner. For the Tenkei Todo example use `cargo run --locked --example campaign -- --replay target/todo-replay.json`. Preserve the original and reduced histories. When shortening a history, rerun the model for each candidate. Deleting steps from a trace leaves stale expectations.
 
+## Capture a failing Oracles history
+
+In a project created by `tenkei init --oracles`, run `npm run test:record`. In an existing `quintChecks` test, add `capture: { mode: "node", directory: ".tenkei/failures" }`. Use `"web"` for web APIs and explicit `io.call` effects. Keep recordings out of version control. Only completed Quint histories with mismatched driver outputs produce files. A thrown driver error, an upstream generated law or a calibration alone needs separate investigation.
+
+Select the file by law, `failure.historyIndex`, `failure.seed` and `failure.mismatch`. Replay through `quintChecks({ id, recording, createDriver })` or `./node_modules/.bin/tenkei offline <recording.json> driver.js`. For factory setup export `createDriver(io)` from the replay module. Remove a disposable input file and confirm the original mismatch before editing the driver. Replay the same file after the fix and require exit 0. A change to a later I/O call can produce exit 2 even after an earlier observation failed.
+
 ## Capture a new recording
 
 Use a new output file. In a disposable Node project with the stock fixture, run the following in separate processes.

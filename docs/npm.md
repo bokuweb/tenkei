@@ -21,6 +21,8 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
 
 `stock.oracle.test.js` には 2 つの法則がある。`stock.no_oversell` は Quint が生成した予約履歴を Wasm で照合し、`stock.unknown` は fast-check が生成した未知のコマンドで在庫が減らないことを検査する。失敗時の再生には出力されたシード、パス、法則、実行単位を使う。`tenkei oracle-gaps` と `tenkei oracle-replay` はインストール済みの上流 CLI を実行する。変異検査は終了コードに加えて `gaps/summary.md` の検出漏れや暫定結果を確認する。
 
+`npm run test:record` は Quint の履歴を実行し、観測値が一致しなかった場合に `.tenkei/failures/` に記録を残す。対象の JSON ファイルを指定して `./node_modules/.bin/tenkei offline <記録ファイル> driver.js` を実行する。修正前は同じ不一致が再現し、修正後は同じ履歴で成功することを確認する。[既存のテストへの組み込み](io.md#oracles-で失敗した履歴を記録する)も参照。
+
 macOS または Linux で Rust を用意して `npm run test:rust` を実行すると、予約履歴の検査に `stock.rs` を使う。未知のコマンドの検査は引き続き JavaScript に対して行う。x86-64 Linux で [Anneal を準備](../README.md#run-the-combined-stock-example)し、`TENKEI_NATIVE=/絶対パス/target/debug/tenkei npm run prove` を実行すると、`stock.rs` が使う `proof/lib.rs` をクレートとして直接証明する。対象はこの判定関数で、コマンドの変換や JavaScript は含まない。
 
 使い捨てのコピーで `proof/lib.rs` の `in_stock && !already_reserved` を `in_stock` に変える。在庫が残っていて同じ注文がすでに予約済みという組み合わせは在庫 1 個の履歴には現れず、`test:rust` は通る。Lean の仕様はこの組み合わせも含めて検証するため `prove` は失敗する。
