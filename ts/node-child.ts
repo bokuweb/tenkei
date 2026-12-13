@@ -95,9 +95,9 @@ export function launchChild(io: Session, channels: Channels, method: string, arg
       case "stdinError":
         stdin?.destroy(value);
         break;
-      case "spawn": child.emit(kind); break;
-      case "disconnect": child.connected = false; child.emit(kind); break;
-      case "message": child.emit(kind, value); break;
+      case "spawn": events.emit(child, kind); break;
+      case "disconnect": child.connected = false; events.emit(child, kind); break;
+      case "message": events.emit(child, kind, value); break;
       case "sent": {
         const callback = callbacks.get(value);
         if (!callback) return io.unsupported("unexpected IPC acknowledgement");
@@ -106,18 +106,18 @@ export function launchChild(io: Session, channels: Channels, method: string, arg
         break;
       }
       case "error":
-        if (!exec || child.listenerCount(kind)) child.emit(kind, value);
+        if (!exec || child.listenerCount(kind)) events.emit(child, kind, value);
         break;
       case "exit":
         child.exitCode = value;
         child.signalCode = frame[2];
-        child.emit(kind, value, frame[2]);
+        events.emit(child, kind, value, frame[2]);
         break;
       case "close": {
         stdin?.destroy();
         const result = frame[3];
         if (callback && result) io.callback(() => callback(...result));
-        child.emit(kind, value, frame[2]);
+        events.emit(child, kind, value, frame[2]);
         return false;
       }
       default: return io.unsupported("invalid child event");

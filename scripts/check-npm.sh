@@ -79,10 +79,11 @@ assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
 writeFileSync("stock.js", driver);
-for (const kind of ["abort", "timer", "read"]) {
+for (const kind of ["abort", "timer", "read", "worker"]) {
   const file = kind + "-callback.json";
   writeFileSync("callback.js", `
 import stock from "./stock.js";
+import { Worker } from "node:worker_threads";
 import { readFile } from "node:fs";
 import { appendFile } from "node:fs/promises";
 export default command => {
@@ -95,6 +96,10 @@ export default command => {
       if (error || body !== "paid") throw Error("order missing");
       return audit();
     });
+    else if ("${kind}" === "worker") new Worker("./order.cjs").once("message", message => {
+      if (message !== "paid") throw Error("order missing");
+      return audit();
+    });
     else if ("${kind}" === "timer") setTimeout(audit, 10);
     else {
       const controller = new AbortController();
@@ -105,6 +110,7 @@ export default command => {
   return stock(command);
 };`);
   if (kind === "read") writeFileSync("order.txt", "paid");
+  if (kind === "worker") writeFileSync("order.cjs", 'require("node:worker_threads").parentPort.postMessage("paid")');
   const callback = cli("capture-node", "stock.no_oversell", "stock.itf.json", "callback.js", file);
   assert.equal(callback.status, 2);
   assert.equal(callback.stderr.trim(), "rollback failed");
@@ -112,6 +118,7 @@ export default command => {
   assert.equal(readFileSync("rollback.log", "utf8"), "cancelled");
   unlinkSync("rollback.log");
   if (kind === "read") unlinkSync("order.txt");
+  if (kind === "worker") unlinkSync("order.cjs");
   const callbackReplay = cli("offline", file, "callback.js");
   assert.equal(callbackReplay.status, 2);
   assert.equal(callbackReplay.stderr, callback.stderr);

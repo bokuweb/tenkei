@@ -1,4 +1,5 @@
 import { hash } from "node:crypto";
+import { errorMonitor, EventEmitter } from "node:events";
 import { Writable } from "node:stream";
 import { IOReplayError, type Session } from "./io-session.ts";
 import { Channels } from "./io-channels.ts";
@@ -36,6 +37,23 @@ export class Channel<Event extends [string, ...unknown[]]> {
       this.queue.push(event);
     }
   };
+
+  emit(target: EventEmitter, name: string | symbol, ...args: unknown[]): boolean {
+    if (!this.io.tracksCallbacks || target.emit !== EventEmitter.prototype.emit) {
+      return target.emit(name, ...args);
+    }
+    if (name === "error") this.emit(target, errorMonitor, ...args);
+    const listeners = target.rawListeners(name);
+    if (name === "error" && !listeners.length) {
+      // Preserve Node's unhandled error without notifying error monitors twice.
+      return new EventEmitter().emit(name, ...args);
+    }
+    for (const listener of listeners) {
+      const result = Reflect.apply(listener, target, args);
+      if (result !== undefined) this.io.callback(() => result);
+    }
+    return listeners.length > 0;
+  }
 
   sync<T>(op: string, input: unknown, live: () => T): T {
     return this.io.sync(this.name + "." + op, [this.id, input], live, digest);

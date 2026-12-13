@@ -333,7 +333,11 @@ With this wait enabled, the Node adapter follows driver-created timeouts, interv
 
 Callback tracking relies on the writable timer callback fields in Node.js 24. Other runtimes and custom schedulers may only expose the timer lifetime. Await detached work explicitly, including a promise chain started with `void` inside a callback.
 
-For callback-based file operations, directory and descriptor calls, DNS requests, `exec`, `execFile` and `child.send` acknowledgements, return any follow-up work from the callback. For example, an async `fs.readFile` callback can wait for an earlier promise before writing an audit file. Tenkei records both operations and replays them without writing to disk. This also applies to error callbacks. Await separate event listeners and detached work yourself.
+For callback-based file operations, directory and descriptor calls, DNS requests, `exec`, `execFile` and `child.send` acknowledgements, return any follow-up work from the callback. For example, an async `fs.readFile` callback can wait for an earlier promise before writing an audit file. Tenkei records both operations and replays them without writing to disk. This also applies to error callbacks, UDP send acknowledgements and `server.getConnections()`.
+
+When Tenkei delivers events to standard Node listeners, it tracks promises returned by each listener. This covers Worker and child process events, file watcher notifications, UDP messages and socket lifecycle events such as `connect` and `close`. Listeners still start in registration order without waiting for earlier promises. A rejected listener promise can produce a `"callback"` recording once I/O settles. A synchronous throw interrupts event delivery.
+
+Await stream events such as `data`, custom emitters, transferred MessagePort listeners and detached work yourself. Tenkei leaves custom `emit` implementations alone. During tracked event delivery Tenkei reports promise rejections directly and does not emulate Node’s optional `captureRejections` mode.
 
 The Node adapter also waits for `abort` listeners and `onabort` handlers on signals created inside the driver with `AbortSignal.timeout()`. This includes signals combined through `AbortSignal.any()`. Tenkei waits for promises returned by the listeners. Removing the last listener before the signal fires releases the wait. A timeout used only to guard a completed fetch does not keep the run open. If the settlement deadline wins, Tenkei removes the pending driver listeners.
 

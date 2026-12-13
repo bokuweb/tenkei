@@ -1823,3 +1823,28 @@ test("recording preserves native callback arity for missing metadata and writes"
   assert.equal(fs.existsSync(file), false);
   assert.equal(fs.existsSync(copy), false);
 });
+
+test("a watcher close listener can finish an audit after the driver returns", async t => {
+  const dir = fixture(t);
+  const file = join(dir, "order");
+  const audit = join(dir, "audit");
+  writeFileSync(file, "paid");
+  const driver = () => {
+    const gate = delay(80);
+    return () => {
+      const watcher = fs.watch(file);
+      watcher.once("close", async () => {
+        await gate;
+        await appendFile(audit, "closed");
+      });
+      watcher.close();
+    };
+  };
+  const options = { settleTimeoutMs: 1500 };
+  const { tape } = await recordNodeIO(driver(), options);
+  assert.equal(readFileSync(audit, "utf8"), "closed");
+  await rm(file);
+  await rm(audit);
+  await replayNodeIO(tape, driver(), options);
+  assert.equal(fs.existsSync(audit), false);
+});

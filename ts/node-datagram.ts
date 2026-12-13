@@ -46,17 +46,17 @@ export function createDatagram(io: Session, channels: Channels, args: unknown[],
 
   events.listen(frame => {
     switch (frame[0]) {
-      case "message": socket.emit("message", frame[1], frame[2]); break;
-      case "error": socket.emit("error", frame[1]); break;
-      case "connect": case "listening": socket.emit(frame[0]); break;
+      case "message": events.emit(socket, "message", frame[1], frame[2]); break;
+      case "error": events.emit(socket, "error", frame[1]); break;
+      case "connect": case "listening": events.emit(socket, frame[0]); break;
       case "sent": {
         const callback = callbacks.get(frame[1]);
         if (!callback) return io.unsupported("unexpected datagram acknowledgement");
         callbacks.delete(frame[1]);
-        callback(frame[2], frame[3]);
+        io.callback(() => callback(frame[2], frame[3]));
         break;
       }
-      case "close": socket.emit("close"); return false;
+      case "close": events.emit(socket, "close"); return false;
       default: return io.unsupported("invalid datagram event");
     }
     return true;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { exec, execFile, execFileSync, fork, spawn } from "node:child_process";
-import { once } from "node:events";
+import { errorMonitor, once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import tls from "node:tls";
@@ -13,6 +13,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { MessageChannel, Worker } from "node:worker_threads";
+import type { IOContext } from "./io.ts";
 import { recordNodeIO, replayNodeIO } from "./node-io.ts";
 
 async function fixture(t: TestContext, source: string) {
@@ -1051,6 +1052,13 @@ test("shared Worker memory rejects worker-owned memory", async () => {
   }, workerMemory), { kind: "invalid" });
 });
 
+function hostGate() {
+  let start!: () => void;
+  const gate = new Promise<void>(resolve => { start = resolve; })
+    .then(() => new Promise<void>(resolve => setTimeout(resolve, 60)));
+  return () => { start(); return gate; };
+}
+
 test("DNS and child callbacks retain delayed audits without live replay", async t => {
   const options = { settleTimeoutMs: 3000 };
   for (const kind of ["dns", "exec", "ipc"]) {
@@ -1059,12 +1067,9 @@ test("DNS and child callbacks retain delayed audits without live replay", async 
       : 'process.stdout.write("paid");');
     const audit = file + ".audit";
     const driver = (suffix = "") => {
-      let start!: () => void;
-      const gate = new Promise<void>(resolve => { start = resolve; })
-        .then(() => new Promise<void>(resolve => setTimeout(resolve, 60)));
+      const wait = hostGate();
       async function save(message: string) {
-        start();
-        await gate;
+        await wait();
         await writeFile(audit, message + suffix);
       }
       return () => {
@@ -1095,5 +1100,140 @@ test("DNS and child callbacks retain delayed audits without live replay", async 
     await assert.rejects(replayNodeIO(tape, driver("changed"), options), { kind: "drift" });
     await assert.rejects(readFile(audit), { code: "ENOENT" });
     if (kind !== "dns") assert.equal(await readFile(log, "utf8"), "ran");
+  }
+});
+
+test("Worker and child listeners retain pending writes, receiver, once and listener order", async t => {
+  const options = { settleTimeoutMs: 3000 };
+  for (const kind of ["worker", "child"]) {
+    const { file, log } = await fixture(t, kind === "worker"
+      ? 'const {parentPort} = require("node:worker_threads"); parentPort.postMessage("a"); parentPort.postMessage("b");'
+      : 'process.send("a"); process.send("b");');
+    const audit = file + ".audit";
+    const driver = (suffix = "") => {
+      const wait = hostGate();
+      return () => {
+        const source = kind === "worker" ? new Worker(file) : fork(file, [], { silent: true });
+        const order: string[] = [];
+        const removed = (message: string) => order.push("removed:" + message);
+        source.on("message", removed);
+        source.prependOnceListener("message", async function (this: unknown, message: string) {
+          assert.equal(this, source);
+          order.push("first:" + message);
+          source.off("message", removed);
+          await wait();
+          await writeFile(audit, message + suffix);
+        });
+        source.on("message", message => order.push("last:" + message));
+        return order;
+      };
+    };
+    const { tape, value } = await recordNodeIO(driver(), options);
+    assert.deepEqual(value, ["first:a", "removed:a", "last:a", "last:b"]);
+    assert.equal(await readFile(audit, "utf8"), "a");
+    await rm(file);
+    await rm(audit);
+    assert.deepEqual(await replayNodeIO(tape, driver(), options), value);
+    await assert.rejects(replayNodeIO(tape, driver("changed"), options), { kind: "drift" });
+    await assert.rejects(readFile(audit), { code: "ENOENT" });
+    assert.equal(await readFile(log, "utf8"), "ran");
+  }
+});
+
+test("Worker errors notify monitors first and still reject without an error listener", async () => {
+  const options = { settleTimeoutMs: 3000 };
+  function driver(handled: boolean) {
+    return () => {
+      const events: string[] = [];
+      const worker = new Worker('throw Error("order failed")', { eval: true });
+      worker.on(errorMonitor, error => events.push("monitor:" + error.message));
+      if (handled) worker.once("error", error => events.push("error:" + error.message));
+      return events;
+    };
+  }
+  const { tape, value } = await recordNodeIO(driver(true), options);
+  assert.deepEqual(value, ["monitor:order failed", "error:order failed"]);
+  assert.deepEqual(await replayNodeIO(tape, driver(true), options), value);
+  await assert.rejects(recordNodeIO(driver(false), options), /order failed/);
+});
+
+test("an unresolved async Worker exit listener reaches the settlement deadline", async () => {
+  const options = { settleTimeoutMs: 250 };
+  const driver = () => {
+    const worker = new Worker("", { eval: true });
+    worker.once("exit", () => new Promise<void>(() => {}));
+    return once(worker, "exit");
+  };
+  await assert.rejects(recordNodeIO(driver, options), { kind: "pending" });
+});
+
+test("TCP and UDP close listeners keep the run open until the audit settles", async t => {
+  const options = { settleTimeoutMs: 3000 };
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-listener-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const kind of ["tcp", "udp"]) {
+    const audit = join(dir, kind);
+    function driver() {
+      const wait = hostGate();
+      return () => {
+        const closed = async () => {
+          await wait();
+          await writeFile(audit, kind);
+        };
+        if (kind === "tcp") {
+          const server = net.createServer();
+          server.listen(0, "127.0.0.1", () => server.close(closed));
+        } else {
+          const socket = dgram.createSocket("udp4");
+          socket.bind(0, "127.0.0.1", () => socket.close(closed));
+        }
+      };
+    }
+    const { tape } = await recordNodeIO(driver(), options);
+    assert.equal(await readFile(audit, "utf8"), kind);
+    await rm(audit);
+    await replayNodeIO(tape, driver(), options);
+    await assert.rejects(readFile(audit), { code: "ENOENT" });
+  }
+});
+
+test("UDP send and TCP connection count callbacks wait for their returned promises", async () => {
+  const options = { settleTimeoutMs: 3000 };
+  for (const kind of ["udp", "tcp"]) {
+    const receiver = kind === "udp" ? dgram.createSocket("udp4") : undefined;
+    if (receiver) {
+      receiver.bind(0, "127.0.0.1");
+      await once(receiver, "listening");
+    }
+    const port = receiver?.address().port;
+    const writes: number[] = [];
+    const driver = (offset = 0) => {
+      const wait = hostGate();
+      return (io: IOContext) => {
+        const save = async (count: number) => {
+          await wait();
+          await io.call("audit", count + offset, () => writes.push(count));
+        };
+        if (kind === "udp") {
+          const socket = dgram.createSocket("udp4");
+          socket.send("paid", port!, "127.0.0.1", (error, bytes) => {
+            socket.close();
+            assert.ifError(error);
+            return save(bytes);
+          });
+        } else {
+          const server = net.createServer();
+          server.listen(0, "127.0.0.1", () => server.getConnections((error, count) => {
+            server.close();
+            assert.ifError(error);
+            return save(count);
+          }));
+        }
+      };
+    };
+    const { tape } = await recordNodeIO(driver(), options).finally(() => receiver?.close());
+    await replayNodeIO(tape, driver(), options);
+    await assert.rejects(replayNodeIO(tape, driver(1), options), { kind: "drift" });
+    assert.deepEqual(writes, [kind === "udp" ? 4 : 0]);
   }
 });

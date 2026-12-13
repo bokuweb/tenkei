@@ -25,6 +25,7 @@ export type IOContext = {
 
 export type Session = IOContext & {
   readonly failed: boolean;
+  readonly tracksCallbacks: boolean;
   track(promise: Promise<unknown>): void;
   callback(action: () => unknown, onFailure?: () => void): void;
   run<T>(driver: () => T | PromiseLike<T>, onCallbackFailure?: CallbackFailureMapper<T>): Promise<Result<T>>;
@@ -571,6 +572,7 @@ async function scope<T>(
   try {
     Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: intercept });
     const session: Session = {
+      tracksCallbacks: pending !== undefined,
       get failed() { return !closed && failure !== undefined; },
       sync,
       run,

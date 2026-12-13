@@ -250,10 +250,10 @@ export function launchWorker(io: Session, channels: Channels, prototype: object,
     const [name, value] = frame;
     memory?.checkpoint(io, events, name, live !== undefined);
     switch (name) {
-      case "online": worker.emit(name); break;
+      case "online": events.emit(worker, name); break;
       case "message":
-      case "ports": worker.emit("message", inbox.restore(name, value).message); break;
-      case "error": case "messageerror": worker.emit(name, value); break;
+      case "ports": events.emit(worker, "message", inbox.restore(name, value).message); break;
+      case "error": case "messageerror": events.emit(worker, name, value); break;
       case "stdout": stdout.push(value); break;
       case "stderr": stderr.push(value); break;
       case "stdinError": stdin?.destroy(value); break;
@@ -263,7 +263,7 @@ export function launchWorker(io: Session, channels: Channels, prototype: object,
         stdin?.destroy();
         stdout.push(null);
         stderr.push(null);
-        worker.emit(name, value);
+        events.emit(worker, name, value);
         return false;
       default: return io.unsupported("invalid worker event");
     }

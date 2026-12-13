@@ -567,7 +567,7 @@ test("a failed reservation records a delayed audit and detects input drift witho
   }
 }, 30000);
 
-test.each(["abort", "timer", "read"])("a rejected %s callback preserves a complete Quint history and replays its audit offline", async kind => {
+test.each(["abort", "timer", "read", "worker"])("a rejected %s callback preserves a complete Quint history and replays its audit offline", async kind => {
   const dir = await mkdtemp(join(tmpdir(), "tenkei-callback-"));
   try {
     const id = "stock.no_oversell";
@@ -590,6 +590,7 @@ test.each(["abort", "timer", "read"])("a rejected %s callback preserves a comple
             expect(error?.code).toBe("ENOENT");
             return write();
           });
+          else if (kind === "worker") new threads.Worker("0", { eval: true }).once("exit", write);
           else if (kind === "timer") setImmediate(write);
           else {
             const controller = new AbortController();
@@ -618,7 +619,8 @@ test.each(["abort", "timer", "read"])("a rejected %s callback preserves a comple
     expect(recording.failure).toEqual({
       historyIndex: 0, seed: "1", exception: { step: "callback", name: "RangeError", message: failure.message },
     });
-    expect(recording.tape.calls).toHaveLength(kind === "read" ? 2 : 1);
+    if (kind === "worker") expect(recording.tape.calls.length).toBeGreaterThan(2);
+    else expect(recording.tape.calls).toHaveLength(kind === "read" ? 2 : 1);
     const { checks: offline } = await quintChecks({ id, recording, createDriver });
     const replay = () => offline.driver(plan, () => {});
     await expect(replay()).rejects.toBe(failure);

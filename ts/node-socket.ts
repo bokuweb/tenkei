@@ -146,27 +146,27 @@ function bridge(io: Session, channels: Channels, events: Channel<SocketEvent>, s
     switch (frame[0]) {
       case "connect": {
         setEndpoints(frame[1], frame[2]);
-        socket.emit("connect");
-        socket.emit("ready");
+        events.emit(socket, "connect");
+        events.emit(socket, "ready");
         break;
       }
       case "secureConnect": {
         applyHandshake(io, socket, frame[1]);
-        socket.emit("secureConnect");
+        events.emit(socket, "secureConnect");
         break;
       }
       case "data":
         bytesRead += frame[1].length;
         socket.push(frame[1]);
         break;
-      case "timeout": socket.emit("timeout"); break;
+      case "timeout": events.emit(socket, "timeout"); break;
       case "end": socket.push(null); break;
       case "error": socket.destroy(frame[1]); break;
       case "close":
         ended = true;
         Object.assign(socket, { connecting: false });
         socket.destroy();
-        socket.emit("close", frame[1]);
+        events.emit(socket, "close", frame[1]);
         return false;
       default: return io.unsupported("invalid socket event");
     }
@@ -219,16 +219,16 @@ export function listenServer(io: Session, channels: Channels, server: net.Server
       return server;
     },
     getConnections(callback: (error: Error | null, count: number) => void) {
-      events.call<number>("count", null, () => new Promise((resolve, reject) =>
-        live!.getConnections((error, count) => error ? reject(error) : resolve(count))))
-        .then(count => callback(null, count), error => callback(error, 0));
+      const count = events.call<number>("count", null, () => new Promise((resolve, reject) =>
+        live!.getConnections((error, count) => error ? reject(error) : resolve(count))));
+      io.callback(() => count.then(value => callback(null, value), error => callback(error, 0)));
     },
   });
   events.listen(frame => {
     switch (frame[0]) {
       case "listening":
         address = frame[1];
-        server.emit("listening");
+        events.emit(server, "listening");
         break;
       case "connection": case "secureConnection": {
         const peer = clients.shift();
@@ -236,17 +236,17 @@ export function listenServer(io: Session, channels: Channels, server: net.Server
           new net.Socket({ allowHalfOpen }), peer, frame[1]);
         if (frame[0] === "secureConnection") applyHandshake(io, socket, frame[2]);
         Object.assign(socket, { server });
-        server.emit(frame[0], socket);
+        events.emit(server, frame[0], socket);
         peer?.resume();
         break;
       }
       case "error":
-        server.emit("error", frame[1]);
+        events.emit(server, "error", frame[1]);
         if (!address) return false;
         break;
       case "close":
         address = null;
-        server.emit("close");
+        events.emit(server, "close");
         return false;
       default: return io.unsupported("invalid server event");
     }
