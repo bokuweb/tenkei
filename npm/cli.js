@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadTenkei, replay } from "./dist/npm/node.js";
 import { recordIO } from "./dist/ts/io.js";
-import { recordNodeIO } from "./dist/ts/node-io.js";
+import { recordNodeSession } from "./dist/ts/node-io.js";
 import { defaultSettleTimeoutMs, describeException, recordingReplay, runHistory } from "./dist/npm/recording.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
@@ -153,7 +153,10 @@ async function main([command, ...args]) {
   if (capture) {
     const file = await open(args[3], "wx", 0o600);
     try {
-      const { value, tape } = await (node ? recordNodeIO(run, options) : recordIO(run, options));
+      const { value, tape } = node
+        ? await recordNodeSession(run, options, (prior, error) =>
+          prior instanceof CommandFailure ? prior : new CommandFailure("callback", error))
+        : await recordIO(run, options);
       result = value;
       const failure = value instanceof CommandFailure
         ? { source: "itf", exception: describeException(value.step, value.error) }

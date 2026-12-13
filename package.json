@@ -42,7 +42,7 @@
     "./oracles/route": "./npm/dist/npm/route.js",
     "./kani": "./npm/dist/npm/kani.js",
     "./io": "./npm/dist/ts/io.js",
-    "./io/node": "./npm/dist/ts/node-io.js",
+    "./io/node": "./npm/dist/npm/io-node.js",
     "./anneal": "./npm/dist/npm/anneal.js"
   },
   "scripts": {

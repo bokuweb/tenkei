@@ -4,9 +4,9 @@ import { join } from "node:path";
 import type { Driver, Json, Mismatch, OracleBindings, Step } from "../ts/index.ts";
 import { encodeObservation } from "../ts/json.ts";
 import { recordIO, replayIO, type IOContext, type IOOptions, type IOTape } from "../ts/io.ts";
-import { recordNodeIO, replayNodeIO, type NodeIOOptions, type NodeIOTape } from "../ts/node-io.ts";
+import { recordNodeSession, replayNodeIO, type NodeIOOptions, type NodeIOTape } from "../ts/node-io.ts";
 
-type DriverException = { step: number | "setup"; name: string; message: string };
+type DriverException = { step: number | "setup" | "callback"; name: string; message: string };
 type GeneratedFailure = { source?: never; historyIndex: number; seed: string } & (
   | { mismatch: Mismatch; exception?: never }
   | { exception: DriverException; mismatch?: never }
@@ -14,7 +14,7 @@ type GeneratedFailure = { source?: never; historyIndex: number; seed: string } &
 
 type Failure = GeneratedFailure | {
   source: "itf";
-  exception: DriverException & { step: number };
+  exception: DriverException & { step: number | "callback" };
   historyIndex?: never;
   seed?: never;
   mismatch?: never;
@@ -36,18 +36,20 @@ export type FailureCapture = { directory: string } & IOOptions & (
   | { mode: "node" } & NodeIOOptions
 );
 
-function validFailure(failure: Failure, law: string) {
+function validFailure(failure: Failure, law: string, version: Recording["version"]) {
   if (failure?.source === "itf") {
     if (failure.historyIndex !== undefined || failure.seed !== undefined ||
-        typeof failure.exception?.step !== "number") return false;
+        !failure.exception) return false;
   } else if (failure?.source !== undefined || !Number.isSafeInteger(failure?.historyIndex) ||
       failure.historyIndex < 0 || typeof failure.seed !== "string") return false;
   const { mismatch, exception } = failure;
   if (exception === undefined) {
     return mismatch?.law === law && Number.isSafeInteger(mismatch.step) && mismatch.step >= 0;
   }
-  return mismatch === undefined && typeof exception?.name === "string" && typeof exception.message === "string" &&
-    (exception.step === "setup" || (Number.isSafeInteger(exception.step) && exception.step >= 0));
+  if (mismatch !== undefined || typeof exception?.name !== "string" || typeof exception.message !== "string") return false;
+  if (exception.step === "callback") return version === 2;
+  if (exception.step === "setup") return failure.source !== "itf";
+  return Number.isSafeInteger(exception.step) && exception.step >= 0;
 }
 
 export function recordingReplay(recording: Recording) {
@@ -57,7 +59,7 @@ export function recordingReplay(recording: Recording) {
     throw new Error("Invalid Tenkei recording");
   }
   const failure = recording.failure;
-  if (failure !== undefined && !validFailure(failure, recording.law)) {
+  if (failure !== undefined && !validFailure(failure, recording.law, recording.version)) {
     throw new Error("Invalid Tenkei failure metadata");
   }
   return recording.version === 2 ? replayNodeIO : replayIO;
@@ -114,7 +116,8 @@ export async function captureFailure(options: FailureCapture,
   }
   const { settleTimeoutMs = defaultSettleTimeoutMs } = options;
   const { value, tape } = options.mode === "node"
-    ? await recordNodeIO(run, { workerMemory: options.workerMemory, settleTimeoutMs })
+    ? await recordNodeSession<HistoryResult>(run, { workerMemory: options.workerMemory, settleTimeoutMs },
+      (result, error) => "error" in result ? result : { step: "callback", error })
     : await recordIO(run, { settleTimeoutMs });
   let failure: GeneratedFailure;
   if ("error" in value) {

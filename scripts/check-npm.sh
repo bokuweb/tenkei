@@ -49,6 +49,7 @@ import { promisify } from "node:util";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { generateQuintTraces } from "tenkei/quint";
 import { loadTenkei, traceVerdict } from "tenkei";
+assert.deepEqual(Object.keys(await import("tenkei/io/node")), ["recordNodeIO", "replayNodeIO"]);
 const bindings = await loadTenkei();
 assert.deepEqual(traceVerdict(bindings, "stock", [1], [{checkpoint:"0",value:1}]), {kind:"pass"});
 assert.equal(traceVerdict(bindings, "stock", [1], [{checkpoint:"0",value:undefined}]).kind, "violation");
@@ -77,6 +78,33 @@ writeFileSync("data.txt","offline");
 assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
+writeFileSync("stock.js", driver);
+writeFileSync("callback.js", `
+import stock from "./stock.js";
+import { appendFile } from "node:fs/promises";
+export default command => {
+  if (command === "start") {
+    const controller = new AbortController();
+    controller.signal.onabort = async () => {
+      await appendFile("rollback.log", "cancelled");
+      throw Error("rollback failed");
+    };
+    controller.abort();
+  }
+  return stock(command);
+};`);
+const callback = cli("capture-node", "stock.no_oversell", "stock.itf.json", "callback.js", "callback.json");
+assert.equal(callback.status, 2);
+assert.equal(callback.stderr.trim(), "rollback failed");
+assert.equal(JSON.parse(readFileSync("callback.json", "utf8")).failure.exception.step, "callback");
+assert.equal(readFileSync("rollback.log", "utf8"), "cancelled");
+unlinkSync("rollback.log");
+const callbackReplay = cli("offline", "callback.json", "callback.js");
+assert.equal(callbackReplay.status, 2);
+assert.equal(callbackReplay.stderr, callback.stderr);
+assert.throws(() => readFileSync("rollback.log"), { code: "ENOENT" });
+console.log("Replayed a rejected abort handler without repeating the audit write.");
+
 const delayedDriver = `
 import { appendFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";

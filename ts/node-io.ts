@@ -20,7 +20,10 @@ import { Directories } from "./node-directory.ts";
 import { trackDriverSignals } from "./node-io-signals.ts";
 import { trackDriverTimers } from "./node-io-timers.ts";
 import { launchWorker } from "./node-worker.ts";
-import { IOReplayError, recordSession, replaySession, type IOContext, type IOOptions, type IOCodec, type IOTape, type Session } from "./io-session.ts";
+import {
+  IOReplayError, recordSession, replaySession, type CallbackFailureMapper, type IOContext,
+  type IOOptions, type IOCodec, type IOTape, type Session,
+} from "./io-session.ts";
 import { Channels } from "./node-channel.ts";
 import { connectSocket, connectTLS, listenServer } from "./node-socket.ts";
 import { createDatagram } from "./node-datagram.ts";
@@ -293,7 +296,8 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
 
 export type NodeIOOptions = IOOptions & { workerMemory?: "messages" };
 
-async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOptions) {
+async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOptions,
+  onCallbackFailure?: CallbackFailureMapper<T>) {
   const shared = options.workerMemory === "messages" ? new WeakSet<SharedArrayBuffer>() : undefined;
   const undo: (() => void)[] = [];
   const channels = new Channels();
@@ -528,7 +532,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
       undo.push(trackDriverSignals(owned, io));
     }
     const context = { session: io, handles, channels };
-    const value = await channels.run(() => io.run(() => active.run(context, drive)));
+    const value = await channels.run(() => io.run(() => active.run(context, drive), onCallbackFailure));
     if (watchers.size) return io.unsupported("unclosed watch iterator");
     if (directories.size) return io.unsupported("unclosed directory");
     if (descriptors.size) return io.unsupported("unclosed file descriptor");
@@ -548,8 +552,14 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
 
 export type NodeIOTape = { version: 2; calls: IOTape["calls"] };
 
-export async function recordNodeIO<T>(driver: Driver<T>, options: NodeIOOptions = {}): Promise<{ value: T; tape: NodeIOTape }> {
-  const { value, tape } = await recordSession(io => withNodeIO(io, driver, options), options, () => setImmediate(), action => active.exit(action));
+export function recordNodeIO<T>(driver: Driver<T>, options: NodeIOOptions = {}): Promise<{ value: T; tape: NodeIOTape }> {
+  return recordNodeSession(driver, options);
+}
+
+export async function recordNodeSession<T>(driver: Driver<T>, options: NodeIOOptions,
+  onCallbackFailure?: CallbackFailureMapper<T>): Promise<{ value: T; tape: NodeIOTape }> {
+  const { value, tape } = await recordSession(io => withNodeIO(io, driver, options, onCallbackFailure),
+    options, () => setImmediate(), action => active.exit(action));
   return { value, tape: { version: 2, calls: tape.calls } };
 }
 
