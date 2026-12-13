@@ -1,3 +1,4 @@
+import { logEvidence } from "./law-evidence.ts";
 import { proveAnneal, proveExpanded, type AnnealRequest, type ExpandedCheck } from "./anneal.ts";
 import { verifyKani, type KaniCheck } from "./kani.ts";
 
@@ -35,5 +36,6 @@ export async function runRustChecks(input: RustChecks) {
       detail: JSON.stringify(expansion.receipt.scope),
     });
   }
+  for (const check of rustChecks) logEvidence({ kind: "rust", check });
   return { rustChecks, receipt, kani, expansion };
 }

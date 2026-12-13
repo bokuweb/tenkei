@@ -16,6 +16,12 @@ import source from "./stock.itf.json?raw";
 const output = document.querySelector("output");
 try {
   const wasm = await loadTenkei();
+  const saved = JSON.parse(wasm.parseRegressionCase(JSON.stringify({
+    version: 1, property: "stock", file: "stock.oracle.test.js", original: ["start", "reserve", "reserve"],
+    reduced: ["start", "reserve", "reserve"], witness: { law: "stock", checkpoint: "2", difference: "/accepted" },
+  })));
+  const responses = saved.reduced.map(command => drive(command));
+  if (!responses[1].accepted || responses[2].accepted) throw Error("Regressed on the saved reservation");
   let live = 0;
   const run = io => replay(wasm, "stock.no_oversell", source, async command => {
     const bytes = await (await fetch("data:application/octet-stream,%00%FF")).arrayBuffer();

@@ -9,6 +9,7 @@ type Options = {
   settings: unknown;
   noStore?: boolean;
   auditReuse?: string;
+  inputs?: string[];
 };
 
 type Judgment = { outcome: string; laws: string[]; evidence?: unknown };
@@ -22,10 +23,14 @@ function digest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-function fingerprint({ pkg, out, settings }: Options) {
+function fingerprint({ pkg, out, settings, inputs }: Options) {
   const hash = createHash("sha256");
   const env = Object.keys(process.env).sort().map(name => [name, process.env[name]]);
   hash.update(JSON.stringify([pkg, settings, process.versions, process.platform, process.arch, process.execArgv, env]));
+  for (const file of inputs ?? []) {
+    const path = realpathSync(resolve(pkg, file));
+    hash.update(JSON.stringify([file, path, createHash("sha256").update(readFileSync(path)).digest("hex")]));
+  }
   const excluded = new Set([join(pkg, ".tenkei", "gaps"), join(out, "results.json"), join(out, "summary.md")]);
   function walk(root: string, dir: string) {
     for (const file of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -35,7 +40,8 @@ function fingerprint({ pkg, out, settings }: Options) {
         walk(root, path);
       } else if (file.isSymbolicLink()) {
         const target = realpathSync(path);
-        if (!target.startsWith(root + sep)) throw new Error("External link");
+        if (!target.startsWith(root + sep) || target.slice(root.length).split(sep).some(name => name === "target" || name === ".git")
+            || excluded.has(target)) throw new Error("Untracked link");
         hash.update(JSON.stringify([path, target]));
       } else if (file.isFile()) {
         const content = createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -69,6 +75,7 @@ export function createGapStore(options: Options) {
   const stats = { enabled: !options.noStore, reused: 0, audited: 0, ran: 0, mismatches: [] as string[] };
   let snapshot: string | undefined;
   if (stats.enabled) {
+    for (const input of options.inputs ?? []) realpathSync(resolve(options.pkg, input));
     try {
       snapshot = fingerprint(options);
     } catch {

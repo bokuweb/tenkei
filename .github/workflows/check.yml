@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -36,6 +37,21 @@ jobs:
         env:
           TENKEI_VERIFY_CLI: ${{ github.workspace }}/target/debug/tenkei
       - run: npm run oracle:typecheck
+      - name: Verify laws against the reviewed base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          APPROVAL: ${{ vars.TENKEI_APPROVED_CHANGE }}
+        run: |
+          args=()
+          if [[ -n "$BASE" ]]; then
+            approval=()
+            if [[ -n "$APPROVAL" ]]; then approval=(--approve "$APPROVAL"); fi
+            node npm/cli.js verify-laws --compare-only --base "$BASE" --manifest npm/template/oracles/laws.json "${approval[@]}"
+            if git cat-file -e "$BASE:laws.json"; then
+              args=(--base "$BASE" "${approval[@]}")
+            fi
+          fi
+          node npm/cli.js verify-laws --strict --report target/oracles/verification.json "${args[@]}"
       - run: npm run oracle:browser:test
       - run: npm run oracle:check
       - run: npm run npm:smoke -- --browser
@@ -46,6 +62,7 @@ jobs:
         with:
           name: oracle-reports
           path: |
+            target/oracles/verification.json
             target/oracles/**/summary.md
             target/oracles/**/results.json
           if-no-files-found: ignore

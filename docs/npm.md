@@ -19,7 +19,22 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
 
 `stock.oracle.test.js` には 2 つの法則がある。`stock.no_oversell` は Quint が生成した予約履歴を Wasm で照合し、`stock.unknown` は Tenkei がシードから生成した未知のコマンドで在庫が減らないことを検査する。失敗時の再生には出力されたシード、パス、法則、実行単位を使う。`tenkei oracle-gaps` と `tenkei oracle-replay` は Tenkei に同梱される。スターターの依存は Tenkei だけで、Node.js の標準テストランナーを使う。変異検査は終了コードに加えて `gaps/summary.md` の検出漏れや暫定結果を確認する。
 
-`npm run verify:oracles` は再生対象の指定を解除し、Wasm での構文と法則の検査、シード 42 の法則検査と変異検査を順に実行する。暫定結果、除外、非決定的な結果、変異がゼロ件の場合、検出した法則がない変異を失敗とする。法則の ID、テストファイル、根拠、履歴数を `laws.json` に保存し、実行時の登録内容と照合する。設計を変更するときは、このファイルもレビューする。判定内容や校正の妥当性は別途確認する。新しい入力を探索するときは `npm test` を使う。
+## ローカルと CI で同じ検査を実行する
+
+`npm run verify:oracles` は `tenkei verify-laws --strict --gaps` を実行する。法則が最後まで実行されたことを確認し、到達必須状態、観測したチェックポイント、校正、対象ファイル、試行回数、Quint 仕様ファイルのハッシュを `laws.json` と照合する。strict モードではシード 42 で各履歴を 2 回ずつ、別プロセス 2 つで計 4 回実行する。実際の書き込みも繰り返すので、履歴ごとに独立した環境を用意する。
+
+```sh
+./node_modules/.bin/tenkei verify-laws --strict --gaps --base origin/main --report verification.json
+./node_modules/.bin/tenkei verify-laws --strict --gaps --previous verification.json --json
+```
+
+CI ではマージ先のコミットを取得し、`--base` にその SHA を渡す。初回は `verify-laws --update` で作成したマニフェストをレビューし、コミットする。導入後は法則とマニフェストを同時に弱めても、マージ先との差分検査が失敗する。意図的な変更なら根拠と差分をレビューしてから、管理者が制御する CI で `--approve <digest>` を指定する。ダイジェストは変更を識別する。承認者の制限には CI の権限設定が必要になる。検証ロジックや CI 自体の書き換えは別途レビューする。
+
+`--require quint` は法則の `invariants` と `modelCheck` に従って有界検査を実行する。`--require anneal` や `--require kani` は検証結果がなければ失敗する。レポートの `unverified` と各証明の対象を確認する。回帰入力が 0 件なら回帰検査は未実行となる。
+
+失敗時は `.tenkei/cases/` に保存された JSON を `tenkei replay-case <file>` で再生する。元の違反が再現すると終了コード 1、修正後の成功は 0、別の違反や入力エラーは 2 となる。機密情報を確認してから `tenkei promote <file>` を実行し、生成された `regressions/` のファイルをコミットする。以降は生成器を変更しても縮小済みの入力を検査する。保存対象は JSON で値を失わずに表現できる履歴に限る。外部 I/O は別に記録する。
+
+## 変異検査とキャッシュ
 
 通常の Node.js テストも変異検査に使える。たとえば次のコマンドは、価格計算を変えたときにテストが同じ失敗を 2 回報告するか調べる。
 
@@ -27,7 +42,7 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
 tenkei oracle-gaps --ordinary --test price.test.js --source price.js --seed 42 --no-store
 ```
 
-`--no-store` を外すと検査結果を再利用する。パッケージ外の入力や `target` ディレクトリ内のファイルの変更は追跡しない。これらを使う場合は `--no-store` を指定する。`--audit-reuse 1` は再利用対象を全件検査する。Unix の `--daemon` は Wasm とソース解析結果を保持する。テストは個別の子プロセスで実行する。解析プロセスは `tenkei oracle-gaps --stop-daemon` または 60 秒間の待機で終了する。独自の環境変数名を使う場合は `configureOracles({ envPrefix: "SHOP" })` に合わせ、`oracle-gaps` と `oracle-replay` に `--env-prefix SHOP` を指定する。
+既定では毎回検査する。すべての入力を把握できる場合に限り `--store` で結果を再利用する。パッケージ外や `target` 内の入力ファイルは `--input ../policy.json` のように個別に指定する。未宣言の外部入力の変更は検出できない。`--audit-reuse 1` は再利用対象を全件検査する。不一致があれば暫定結果を保存して終了コード 2 を返す。Unix の `--daemon` は Wasm とソース解析結果を保持する。テストは個別の子プロセスで実行する。解析プロセスは `tenkei oracle-gaps --stop-daemon` または 60 秒間の待機で終了する。独自の環境変数名を使う場合は `configureOracles({ envPrefix: "SHOP" })` に合わせ、`oracle-gaps` と `oracle-replay` に `--env-prefix SHOP` を指定する。
 
 Quint 0.33.1 を PATH に追加し、Java 21 を用意して、`TENKEI_NATIVE` にネイティブ版 Tenkei の絶対パスを設定する。`npm run --silent verify:model >model.json` は予約を 3 回まで調べる。違反時は `./node_modules/.bin/tenkei replay-counterexample stock.no_oversell model.json driver.js` で反例と実装を比較する。一致しても仕様の違反は残る。Anneal も準備すると `npm run verify` でモデル検査、上記の法則と変異の検査、Rust の履歴照合と直接証明を順に実行できる。
 

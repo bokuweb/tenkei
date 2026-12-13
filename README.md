@@ -45,9 +45,34 @@ Open [the test](npm/template/oracles/stock.oracle.test.js). The first law runs t
 
 Use `npm run verify:oracles` for a repeatable decision in CI or an agent loop. It clears replay selectors, checks JS and TS syntax and law rules in Wasm, runs the laws with seed 42 and checks fresh mutations with the same seed. It rejects provisional results, exclusions, nondeterminism, an empty mutation set and mutations without a detecting law. Inspect `gaps/summary.md` and `gaps/results.json`. Keep [laws.json](npm/template/oracles/laws.json) under version control.
 
-During verification, Tenkei compares the registrations reported by the test process with the law IDs, test files, authorities and history counts in `laws.json`. Reducing `stock.unknown` from 20 generated runs to one fails this check even if every mutation is detected. Update the file when you deliberately change the contract. Review assertions and calibrations separately. Registration counts alone cannot establish that they still enforce the rule.
+### Protect the reviewed laws in CI
 
-Use `npm test` to explore fresh inputs. Keep a failing history as a regression case and run it against the proposed fix. The raw command `npm run gaps -- --seed 42` can exit successfully with surviving mutations.
+Run the same command locally and on a pull request. Fetch the destination commit first. In CI, replace `origin/main` with the pull request's base SHA.
+
+```sh
+./node_modules/.bin/tenkei verify-laws --strict --gaps --base origin/main \
+  --report verification.json
+```
+
+Tenkei checks that registered laws finish and match the manifest. The comparison includes observed checkpoint names, required states, calibrations, owned files, history budgets and the digest of a Quint authority. Strict mode runs each history twice in each of two fresh test processes. It compares generated inputs, plans, expectations and observations and reports the first difference. Drivers must reset their state and isolate side effects.
+
+Run `tenkei verify-laws --update` to write a candidate manifest from passing tests. Review the diff. If someone lowers the run count and edits the manifest in the same PR, `--base` still rejects the change. It also checks for modified or deleted regression files. A reviewed exception requires `--approve <digest>` for that exact comparison. Supply it from a maintainer-controlled workflow. A digest identifies the change. Access controls determine who can approve it. This repository uses the GitHub Actions variable `TENKEI_APPROVED_CHANGE`. On initial adoption, review and commit the manifest before enabling base comparison.
+
+The [report schema](npm/verification.schema.json) distinguishes passed, failed and unexecuted checks. Use `--json` for stdout, `--previous last.json` to compare sections and `--require kani` to fail if the run produced no Kani evidence. The report retains proof subjects and model bounds. A passing run only covers the requested checks. Review changes to assertions, generators and test infrastructure separately. Matching metadata cannot establish semantic equivalence.
+
+### Keep a counterexample after the generator changes
+
+`verify-laws` saves the original and reduced JSON input, property, file and failure witness under `.tenkei/cases/`. Review the contents for sensitive data. Set `case_file` to the path printed on failure.
+
+```sh
+./node_modules/.bin/tenkei replay-case "$case_file"
+./node_modules/.bin/tenkei promote "$case_file"
+npm run verify:oracles
+```
+
+Promotion deduplicates the reduced input and witness in `regressions/`. Commit that file with the fix. Future runs pass the saved input directly to the property. Exit 1 from `replay-case` means the original failure reproduced, 0 means the input now passes, and 2 indicates a different failure or invalid replay. The Rust reader `tenkei::verification::RegressionCase::parse` and the Wasm binding `parseRegressionCase` expose the same data. Each runtime needs a compatible driver for the input. External effects require a separate recording.
+
+Use `npm test` to explore fresh inputs. The raw command `npm run gaps -- --seed 42` can exit successfully with surviving mutations. The stricter `npm run verify:oracles` fails on any gap.
 
 Replay a generated input by its property, seed, path and unit. For a real failure, copy those values from its replay line.
 

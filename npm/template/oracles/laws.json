@@ -2,13 +2,76 @@
   {
     "id": "stock.no_oversell",
     "file": "stock.oracle.test.js",
+    "statement": "Only the first reservation succeeds.",
     "authority": "stock.qnt",
-    "histories": 1
+    "invariants": [
+      "noOversell"
+    ],
+    "modelCheck": {
+      "step": "reserve",
+      "maxSteps": 3
+    },
+    "limits": "One unit and two attempts. The optional Rust proof covers only proof/lib.rs.",
+    "owns": [
+      "driver.js"
+    ],
+    "specification": "91b8f7b47e6219a6928fc1d0a1db671fdc1c6448d54220ca02b71b8e684d2ad1",
+    "histories": 1,
+    "states": [],
+    "measured": [],
+    "checkpoints": [
+      "0",
+      "1",
+      "2"
+    ],
+    "calibrations": [
+      {
+        "name": "accepting a second reservation",
+        "law": "stock.no_oversell",
+        "history": {
+          "enumerated": 0
+        },
+        "difference": "/accepted"
+      }
+    ]
   },
   {
     "id": "stock.unknown",
     "file": "stock.oracle.test.js",
+    "statement": "An unknown command is rejected without consuming the last unit.",
     "authority": "driver.js",
-    "histories": { "runs": 20 }
+    "limits": "One invalid command before a reservation.",
+    "owns": [
+      "driver.js"
+    ],
+    "histories": {
+      "runs": 20
+    },
+    "fixedSeeds": [
+      17
+    ],
+    "fixed": [
+      {
+        "name": "empty command",
+        "digest": "45329a711d46dc2813443be515c8485486199e7328fcabe6e1a45db04c9e79ed"
+      }
+    ],
+    "constructed": [],
+    "bases": 5,
+    "states": [],
+    "measured": [],
+    "checkpoints": [
+      "invalid",
+      "reserve"
+    ],
+    "calibrations": [
+      {
+        "name": "accepting an unknown command",
+        "law": "stock.unknown",
+        "history": {
+          "fixed": "empty command"
+        }
+      }
+    ]
   }
 ]

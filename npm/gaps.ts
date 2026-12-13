@@ -162,12 +162,12 @@ function positive(value: string, option: string) {
 
 export async function runGaps(args: string[]) {
   if (args.includes("--help")) return console.log(`Usage: tenkei oracle-gaps [--package <dir>] [--test <test-file>] [--source <path,...>]
-  [--out <dir>] [--seed <number>] [--env-prefix <name>] [--contexts <count>] [--ordinary] [--no-store | --audit-reuse <fraction>]
+  [--out <dir>] [--seed <number>] [--env-prefix <name>] [--contexts <count>] [--ordinary] [--no-store | --store | --audit-reuse <fraction>] [--input <file>]
   [--only <id,...>] [--mutants <dir|file>] [--gaps-of <dir|results.json>] [--diff-base <revision>]
   [--daemon | --stop-daemon] [--sample <count>] [--sample-seed <seed>] [--test-timeout <ms>] [--hang-limit <ms>]
 
 Sources and tests resolve from the package. Without --test, Tenkei runs *.oracle.test.* files.
-Use --ordinary to include Node tests, and --no-store for fresh evidence. A completed report may contain gaps.`);
+Use --ordinary to include Node tests, and --store for reuse with known inputs. Fresh runs are the default. A completed report may contain gaps.`);
   const { values: options } = parseArgs({ args, options: {
     package: { type: "string", default: "." },
     source: { type: "string", multiple: true },
@@ -179,6 +179,8 @@ Use --ordinary to include Node tests, and --no-store for fresh evidence. A compl
     contexts: { type: "string", default: "1" },
     "env-prefix": { type: "string", default: "ORACLE" },
     "no-store": { type: "boolean" },
+    store: { type: "boolean" },
+    input: { type: "string", multiple: true },
     daemon: { type: "boolean" },
     "stop-daemon": { type: "boolean" },
     ordinary: { type: "boolean", default: false },
@@ -195,6 +197,9 @@ Use --ordinary to include Node tests, and --no-store for fresh evidence. A compl
     console.log(await stopDaemon(pkg) ? "Stopped gap daemon" : "Gap daemon was not running");
     return;
   }
+  const reuse = options.store || options["audit-reuse"] !== undefined;
+  if (options["no-store"] && reuse) throw Error("--no-store conflicts with reuse");
+  if (!reuse && options.input) throw Error("--input requires --store or --audit-reuse");
   const out = options.out ? resolve(options.out) : join(pkg, "gaps");
   const seed = options.seed ?? String(randomInt(0, 2147483648));
   const contexts = positive(options.contexts, "--contexts");
@@ -246,7 +251,7 @@ Use --ordinary to include Node tests, and --no-store for fresh evidence. A compl
   }
   const store = createGapStore({
     pkg, out, settings: { ...settings, baselines },
-    noStore: options["no-store"], auditReuse: options["audit-reuse"],
+    noStore: !reuse, inputs: options.input, auditReuse: options["audit-reuse"],
   });
   const results = new Array<Candidate & Judgment>(selected.length);
   let next = 0;
@@ -259,7 +264,7 @@ Use --ordinary to include Node tests, and --no-store for fresh evidence. A compl
   store.finish();
   const nondeterministic = results.filter(m => m.outcome === "nondeterministic").map(m => m.id);
   const report = { options: { pkg, sources, seed, contexts, noStore: !store.stats.enabled }, evidence: store.stats, baseline: baselines,
-    provisional: false, nondeterministic, excluded: [], results };
+    provisional: store.stats.mismatches.length > 0, nondeterministic, excluded: [], results };
   const gaps = results.filter(result => result.outcome !== "killed");
   const summary = `${results.length} mutants, ${results.length - gaps.length} killed, ${gaps.length} gaps, seed ${seed}`;
   mkdirSync(out, { recursive: true });
@@ -267,4 +272,5 @@ Use --ordinary to include Node tests, and --no-store for fresh evidence. A compl
   writeFileSync(join(out, "summary.md"), ["# Tenkei mutation check", "", summary, "",
     ...gaps.map(gap => `- ${gap.id} at line ${gap.line} (${gap.operator}) ${gap.outcome}`), ""].join("\n"));
   console.log(summary + ". Report " + join(out, "summary.md"));
+  if (store.stats.mismatches.length) throw Error("Cache audit disagreed for " + store.stats.mismatches.join(", "));
 }

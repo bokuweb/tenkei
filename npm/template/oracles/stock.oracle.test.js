@@ -66,6 +66,8 @@ oracleProperty({
   law: {
     statement: "Only the first reservation succeeds.",
     authority: "stock.qnt",
+    invariants: ["noOversell"],
+    modelCheck: { step: "reserve", maxSteps: 3 },
     limits: "One unit and two attempts. The optional Rust proof covers only proof/lib.rs.",
   },
   calibrations: [{

@@ -29,6 +29,7 @@ oracleProperty({
   law: {
     statement: "A duplicate Todo ID returns duplicate and preserves the Todo list.",
     authority: "specs/todo.qnt",
+    invariants: ["uniqueIds"],
     limits: "A single Todo list and the checked-in Quint lifecycle.",
   },
   owns: ["examples/todo.ts"],

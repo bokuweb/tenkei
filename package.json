@@ -13,6 +13,7 @@
   "files": [
     "npm/dist",
     "npm/cli.js",
+    "npm/verification.schema.json",
     "npm/template",
     "examples/anneal/lib.rs",
     "examples/anneal/request.json",

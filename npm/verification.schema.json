@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tenkei verification report v1",
+  "type": "object",
+  "required": ["version", "seed", "status", "checks", "errors", "unverified", "changed", "failures", "rust"],
+  "properties": {
+    "version": { "const": 1 },
+    "seed": { "type": "integer" },
+    "status": { "enum": ["passed", "failed"] },
+    "checks": {
+      "type": "object",
+      "required": ["contract", "baseline", "determinism", "regressions", "lint", "mutations", "quint", "anneal", "kani"],
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status", "detail"],
+        "properties": {
+          "status": { "enum": ["passed", "failed", "not_run"] },
+          "detail": { "type": ["object", "array"] }
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": { "type": "object", "required": ["stage", "message"], "properties": {
+        "stage": { "type": "string" }, "message": { "type": "string" }
+      } }
+    },
+    "unverified": { "type": "array", "items": { "type": "string" } },
+    "changed": { "type": "array", "items": { "type": "string" } },
+    "failures": { "type": "array", "items": { "type": "object", "required": ["id", "witness"] } },
+    "rust": { "type": "array", "items": { "type": "object", "required": ["backend", "subject", "status", "detail"] } }
+  }
+}

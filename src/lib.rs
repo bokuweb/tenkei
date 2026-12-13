@@ -15,6 +15,7 @@ pub mod registry;
 pub mod replay_guard;
 pub mod runtime;
 pub mod schedule;
+pub mod verification;
 
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 mod wasm;

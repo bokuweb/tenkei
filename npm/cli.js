@@ -4,7 +4,7 @@ import { constants, realpathSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, open, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadTenkei, replay, replayCounterexample } from "./dist/npm/node.js";
 import { recordIO } from "./dist/ts/io.js";
 import { recordNodeSession } from "./dist/ts/node-io.js";
@@ -13,6 +13,11 @@ import { readOracleConfig } from "./dist/ts/config.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
 const usage = `Usage: tenkei init <new-directory>
+       tenkei verify-laws [--test file] [--manifest laws.json] [--strict] [--gaps] [--full] [--require check] [--json] [--report file] [--previous file]
+       tenkei verify-laws --update [--test file]
+       tenkei verify-laws --base revision [--approve digest] [--compare-only]
+       tenkei replay-case <case.json>
+       tenkei promote <case.json>
        tenkei lint <file>...
        tenkei oracle-gaps [options]
        tenkei oracle-replay [--env-prefix <name>] <test-file>
@@ -37,8 +42,8 @@ async function init(directory) {
       "test:rust": `TENKEI_RUST=run ${test}`,
       "test:quint": `TENKEI_QUINT=live ${test}`,
       "verify:model": "tenkei verify stock.qnt --invariant noOversell --step reserve --max-steps 3 --timeout-ms 120000",
-      "verify:oracles": "node verify-oracles.js",
-      verify: "node verify-oracles.js --full",
+      "verify:oracles": "tenkei verify-laws --strict --gaps",
+      verify: "tenkei verify-laws --strict --full",
       prove: `TENKEI_RUST=prove ${test}`,
       lint: "tenkei lint driver.js stock.oracle.test.js",
       gaps: "tenkei oracle-gaps --package . --source driver.js --no-store --out gaps",
@@ -56,7 +61,7 @@ async function init(directory) {
   for (const file of ["lib.rs", "Spec.lean", "Proof.lean", "LICENSE-MIT", "request.json"]) {
     await copyFile(new URL(`../examples/anneal/${file}`, import.meta.url), join(proof, file), constants.COPYFILE_EXCL);
   }
-  for (const file of ["stock.oracle.test.js", "stock.rs", "laws.json", "verify-oracles.js"]) {
+  for (const file of ["stock.oracle.test.js", "stock.rs", "laws.json"]) {
     await copyFile(new URL(`./template/oracles/${file}`, import.meta.url), join(directory, file), constants.COPYFILE_EXCL);
   }
   await writeFile(join(directory, "package.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
@@ -120,6 +125,10 @@ async function captureCommands(wasm, law, source, drive) {
 
 async function main([command, ...args]) {
   if (command === "--help" || command === "-h") return console.log(usage);
+  if (["verify-laws", "promote", "replay-case"].includes(command)) {
+    const { verifyLaws } = await import("./dist/npm/verification.js");
+    return verifyLaws(command, args, fileURLToPath(import.meta.url));
+  }
   if (command === "verify") {
     const { TENKEI_NATIVE: native, ...env } = process.env;
     if (!native || !isAbsolute(native)) throw new Error("Set TENKEI_NATIVE to the absolute path of the native Tenkei binary");
