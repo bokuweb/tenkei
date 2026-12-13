@@ -846,6 +846,23 @@ const result = await withOracleClock(
 
 Rust の `tenkei::runtime::QueueSchedule` と TypeScript の `createQueueSchedule` には、キューを選ぶ整数の配列を渡せます。選択値を待機中のキュー数で割った余りでキューを選び、各キューの先頭から応答を解放します。選択値を使い切った後は登録順に戻ります。配列を操作列と一緒に記録すれば、同じキュー選択を再生できます。
 
+Rust で順序を自動探索する場合は、[在庫表示の例](examples/queue_exploration.rs) を実行します。
+
+```sh
+cargo run --locked --example queue_exploration
+```
+
+`tenkei::runtime::explore_queues(max_runs, run)` は最初に登録順で実行し、各時点で応答を解放できるキューを数えます。キュー内の FIFO を保ちながら、まだ試していない順序を深さ優先で探索します。実行中に追加・取消した要求も対象です。毎回アプリと `Runtime` を作り直し、`run` から `Ok(runtime.run_queued(schedule, turn_limit))` または業務ルール違反を表す `Err` を返します。
+
+在庫表示の例では、予約の成功後に古い照会結果が届くと在庫が復活します。`QueueSchedule::new(vec![1, 0])` でこの順序を再現できます。更新番号を確認する実装は両方の順序で売り切れを維持します。
+
+- 成功時は探索した実行数を返します。キューが空でもアプリを1回実行します。
+- `QueueStop::Violation` は観測した違反です。`failure.choices` を再生し、`failure.released` と実際の業務結果を照合します。
+- `QueueStop::RunLimit` は未探索の順序が残ることを示します。`choices` は次に試す選択列の先頭部分です。`QueueStop::Incomplete` はターン上限、停止、未解放の要求などを示します。
+- `QueueStop::Diverged` は再実行時に同じ選択をたどる途中でキューの先頭情報が変わった場合のエラーです。キュー名と先頭のラベルの指紋を比較します。アプリの内部状態の一致は保証しません。
+
+対象は明示的に登録した応答の解放順です。外部からの起床や OS のスレッド実行順は制御できません。探索中の書き込み先も実行ごとに分離してください。
+
 Rust では `Runtime::run_queued` で登録済みの Future とキューをターンの上限まで進めます。TypeScript では [createQueueSchedule](ts/queue.ts) に初期化済みの Wasm を渡します。次の例では、アプリの応答を Promise として登録し、スケジュールから呼び出し元に渡す順序を制御します。
 
 ```ts
