@@ -4,6 +4,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { join, resolve } from "node:path";
+import { runRustChecks } from "../npm/rust-checks.ts";
 import { proveExpanded } from "../npm/anneal.ts";
 
 process.chdir(join(import.meta.dirname, ".."));
@@ -42,7 +43,10 @@ try {
   await assert.rejects(proveExpanded({ ...request, function: "reserve_online" }),
     error => error.code === 2 && error.stderr.includes("Rust compilation failed") && !error.stdout);
   console.log("Rejected macro hygiene drift and a function that needs external calls before proof.");
-  const report = await proveExpanded({ ...request, noDefaultFeatures: true, features: ["prevent-duplicates"] });
+  const { expansion: report, rustChecks: isolated } = await runRustChecks({
+    expandedProof: { ...request, noDefaultFeatures: true, features: ["prevent-duplicates"] },
+  });
+  assert.deepEqual(isolated.map(row => row.subject), ["isolated_function"]);
   assert.equal(report.receipt.status, "selected_unit_verified");
   const exported = await proveExpanded({ ...request, function: "confirm" });
   assert.equal(exported.definition, "orders::can_reserve");
@@ -70,7 +74,8 @@ try {
     "#[cfg(kani)] { return false; } generated::orders::can_reserve(in_stock, duplicate)"));
   await assert.rejects(proveExpanded(checkout), error => {
     const result = JSON.parse(error.stdout);
-    return error.code === 1 && result.equivalence.status === "failed" && !result.receipt;
+    return error.code === 1 && result.equivalence.status === "failed"
+      && result.equivalence.scope === "bounded_comparison" && !result.receipt;
   });
   writeFileSync(caller, source);
   assert.match(linked.expanded_source, /generated::orders::can_reserve/);
@@ -84,7 +89,12 @@ try {
   const changedStock = { ...finalize, changed: "0.ready" };
   await assert.rejects(proveExpanded({ ...checkout, function: "finalize" }),
     error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
-  const committed = await proveExpanded(changedStock);
+  const { expansion: committed, rustChecks } = await runRustChecks({ expandedProof: changedStock });
+  assert.deepEqual(rustChecks.map(row => [row.backend, row.subject]), [
+    ["kani", "bounded_comparison"], ["anneal", "reconstructed_decision"],
+  ]);
+  assert.match(rustChecks[0].detail, /finalize change to 0.ready/);
+  console.table(rustChecks);
   assert.deepEqual(committed.synthesis.inputs, ["arg0", "arg1"]);
   assert.deepEqual(committed.synthesis.outcomes, [false, false, true, false]);
   assert.deepEqual(committed.receipt.scope.roots, ["finalize"]);
@@ -102,7 +112,7 @@ try {
   writeFileSync(lib, dependency);
   await assert.rejects(proveExpanded({ ...finalize, function: "reserve_online", nonzero: true }),
     error => error.code === 2 && error.stderr.includes("both outcomes reachable") && !error.stdout);
-  console.log("Kani synthesized an external trait call. Anneal rejected a missing Drop update although the return rule passed. Ambiguous integer rows stopped synthesis.");
+  console.log("Kani compared the original call and Drop effect separately. The reconstructed return passed the Lean proof while the missing field update failed it. Ambiguous rows stopped synthesis.");
   const online = { ...finalize, function: "reserve_online", predicates: ["arg0 > arg1", "arg2"] };
   const projected = await proveExpanded(online);
   assert.deepEqual(projected.synthesis.inputs, online.predicates);
@@ -113,7 +123,7 @@ try {
   await assert.rejects(proveExpanded({ ...online, predicates: ["arg0 > arg1"] }),
     error => error.code === 2 && error.stderr.includes("both outcomes reachable") && !error.stdout);
   await assert.rejects(proveExpanded({ ...online, noDefaultFeatures: true }), failed);
-  console.log("Anneal verified total > reserved and rejected a disabled duplicate guard. Kani refused an incomplete projection.");
+  console.log("Kani checked the stock comparison and refused an incomplete projection. Anneal verified the reconstructed decision and rejected a disabled duplicate guard.");
   const dispatch = { ...checkout, function: "dispatch" };
   const routed = await proveExpanded(dispatch);
   assert.match(routed.mir, /ReifyFnPointer/);
@@ -123,7 +133,7 @@ try {
     "if duplicate { check_stock } else { deny }"));
   await assert.rejects(proveExpanded(dispatch), failed);
   writeFileSync(caller, source);
-  console.log("Anneal proved the runtime function choice and rejected swapped targets.");
+  console.log("The reconstructed function choice passed its Lean proof. Swapping targets failed it.");
   const policyCheck = { ...checkout, function: "policy" };
   const selected = await proveExpanded(policyCheck);
   assert.match(selected.mir, /<dyn Policy as Policy>::accept/);
@@ -138,7 +148,7 @@ try {
   await assert.rejects(proveExpanded(policyCheck),
     error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
   writeFileSync(caller, source);
-  console.log("Anneal proved a trait object selection, rejected swapped implementations and refused an ambiguous method.");
+  console.log("The reconstructed trait dispatch passed its Lean proof. Swapped implementations failed it. Tenkei refused an ambiguous method.");
   const order = { ...checkout, function: "order" };
   const saved = await proveExpanded(order);
   assert.deepEqual(saved.receipt.scope.roots, ["order"]);
@@ -154,7 +164,7 @@ try {
     .replace("&dyn Decision = &pending", "&mut dyn Decision = &mut pending"));
   assert.equal((await proveExpanded(order)).source, saved.source);
   writeFileSync(caller, source);
-  console.log("Anneal proved stored order and gate decisions and rejected reversed field reads.");
+  console.log("Lean accepted the reconstructed order and gate rules and rejected reversed field reads.");
   for (const name of ["twice", "after", "observe"]) {
     const cart = await proveExpanded({ ...checkout, function: name });
     assert.deepEqual(cart.receipt.scope.roots, [name]);
@@ -164,7 +174,7 @@ try {
   writeFileSync(caller, source.replace("self.stock.ready = false;", "self.stock.ready = true;"));
   await assert.rejects(proveExpanded({ ...checkout, function: "observe" }), failed);
   writeFileSync(caller, source);
-  console.log("Anneal proved repeated reservations and rejected a cart that kept its stock available.");
+  console.log("Lean accepted the reconstructed reservation rule and rejected the missing cart update.");
   for (const [name, prefix, before, fault] of [
     ["cart_owned", "", "cart.stock.ready && !cart.duplicate", "cart.stock.ready && cart.duplicate"],
     ["cart_shared", "&", "cart.pending()", "!cart.pending()"],
@@ -189,7 +199,7 @@ try {
   writeFileSync(caller, source.replace("fn reject(&self) -> bool {\n        false", "fn reject(&self) -> bool {\n        true"));
   await assert.rejects(proveExpanded(route), failed);
   writeFileSync(caller, source);
-  console.log("Anneal verified dispatch through owned and borrowed methods and rejected accepting a duplicate.");
+  console.log("Lean accepted the reconstructed method decisions and rejected the duplicate case.");
   const update = { ...checkout, function: "cart_update" };
   for (const [changed, write] of [
     ["0.stock.ready", "self.stock.ready = false;"],
@@ -209,7 +219,7 @@ try {
     await assert.rejects(proveExpanded({ ...checkout, function: name, changed }),
       error => error.code === 2 && error.stderr.includes("--changed requires") && !error.stdout);
   }
-  console.log("Anneal rejected missing stock and duplicate updates even when the return value passed.");
+  console.log("Lean rejected the reconstructed stock and duplicate updates even when the return rule passed.");
   const warehouse = join(dir, "checkout/src/warehouse.rs");
   const inventory = readFileSync(warehouse, "utf8");
   const entry = "warehouse::prelude::accept";
@@ -235,7 +245,7 @@ try {
   await assert.rejects(proveExpanded({ ...checkout, function: `${entry}::<bool, { cfg!(kani) }>` }),
     error => error.code === 2 && error.stderr.includes("E0308") && !error.stdout);
   console.log("Rust evaluated both retry expressions and rejected a missing bound, division by zero and a changed Kani instantiation.");
-  console.log("Kani matched both generic entry points. Anneal verified accept::<bool, false> and rejected accept::<bool, true>.");
+  console.log("Kani matched both generic entry points. Lean accepted the decision for accept::<bool, false> and rejected the one for accept::<bool, true>.");
   const claim = { ...checkout, function: "warehouse::prelude::reserve", changed: "0.allocation.available" };
   const preview = { ...checkout, function: "warehouse::orders::preview" };
   const claimed = await proveExpanded(claim);
@@ -269,7 +279,7 @@ try {
   writeFileSync(warehouse, inventory.replace("matches::<D, false>", "matches::<D, true>"));
   await assert.rejects(proveExpanded(preview), failed);
   writeFileSync(warehouse, inventory);
-  console.log("Anneal verified nested warehouse methods and rejected a missing write and an inverted duplicate check.");
+  console.log("Lean verified the reconstructed warehouse rule and rejected a missing write and an inverted duplicate check.");
   const transfer = { ...checkout, function: "transfer" };
   for (const [changed, write] of [
     ["0.ready", "source.ready = false;"],
@@ -285,7 +295,7 @@ try {
     await assert.rejects(proveExpanded(request), failed);
     writeFileSync(caller, source);
   }
-  console.log("Anneal checked both sides of a stock transfer and rejected each missing write.");
+  console.log("Lean checked two reconstructed transfer rules and rejected each missing write.");
   const shipment = { ...checkout, function: "ship", delta: "0.units=-1", nonzero: true };
   const shipped = await proveExpanded(shipment);
   assert.equal(shipped.delta, shipment.delta);
@@ -294,7 +304,8 @@ try {
   assert.match(shipped.equivalence.harness, /subject::ship\(arg0 != 0, arg1\)/);
   const rejectedUpdate = error => {
     const result = JSON.parse(error.stdout);
-    return error.code === 1 && result.equivalence.status === "failed" && !result.receipt
+    return error.code === 1 && result.equivalence.status === "failed"
+      && result.equivalence.scope === "bounded_comparison" && !result.receipt
       && error.stderr.includes("assertion failed: delta ==");
   };
   for (const modified of [
@@ -312,7 +323,7 @@ try {
   for (const delta of ["0.units=-256", "0.duplicate=-1", "0.units=1.5"]) {
     await assert.rejects(proveExpanded({ ...shipment, delta }), error => error.code === 2 && !error.stdout);
   }
-  console.log("Kani rejected excess shipment, writes on rejection and wraparound. Anneal rejected duplicate shipments.");
+  console.log("Kani rejected excess shipment, writes on rejection and wraparound. Lean rejected the duplicate shipment rule.");
   writeFileSync(caller, source.replace("pub stock: Stock", "stock: Stock"));
   await assert.rejects(proveExpanded({ ...checkout, function: "cart_owned" }),
     error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
@@ -329,7 +340,7 @@ try {
     await assert.rejects(proveExpanded(request), failed);
     writeFileSync(caller, source);
   }
-  console.log("Anneal proved five structured input rules and rejected their mutations. Tenkei refused private fields before proof.");
+  console.log("Lean accepted five reconstructed rules and rejected their mutations. Tenkei refused private fields before proof.");
   for (const [name, method, before, fault] of [
     ["optional", "permit", "None => false", "None => true"],
     ["checked", "check", "previous_reservations == 0", "previous_reservations != 0"],
@@ -342,7 +353,7 @@ try {
     await assert.rejects(proveExpanded(request), failed);
     writeFileSync(caller, source);
   }
-  console.log("Anneal proved Option and Result matches and rejected changed None and Err branches.");
+  console.log("Lean checked the reconstructed Option and Result decisions and rejected changed None and Err branches.");
   for (const [name, callees, before, fault] of [
     ["via_option", ["available", "lookup"], "available(ready, duplicate).unwrap_or(false)", "available(ready, duplicate).unwrap_or(true)"],
     ["via_result", ["approve", "lookup"], "approve(ready, duplicate).unwrap_or(false)", "approve(ready, duplicate).unwrap_or(true)"],
@@ -357,7 +368,7 @@ try {
     await assert.rejects(proveExpanded(request), failed);
     writeFileSync(caller, source);
   }
-  console.log("Anneal proved four helper return paths and rejected both unsafe fallbacks, inverted stock and the wrong count.");
+  console.log("Lean checked the four reconstructed helper results and rejected both unsafe fallbacks, inverted stock and the wrong count.");
   for (const [name, counter, callees] of [
     ["all_rules", "stage < 2", ["checkout::passes"]],
     ["recursive", "visit(2,", ["checkout::passes", "checkout::visit"]],
@@ -383,7 +394,7 @@ try {
   await assert.rejects(proveExpanded({ ...checkout, function: "deep" }),
     error => error.code === 2 && error.stderr.includes("exceeded 24 nested calls") && !error.stdout);
   writeFileSync(caller, source);
-  console.log("Anneal proved both bounded traversals, rejected a skipped check and refused incomplete reconstructions.");
+  console.log("Lean accepted both reconstructed traversals and rejected a skipped check. Tenkei refused incomplete reconstructions.");
   const original = readFileSync(lib, "utf8");
   const externalRule = expression => original.replace("policy::reservation_rule!();",
     `#[inline(never)] pub fn can_reserve(x: bool, y: bool) -> bool { ${expression} }`);
@@ -398,14 +409,14 @@ try {
   writeFileSync(lib, externalRule("std::hint::black_box(x) && !y"));
   await assert.rejects(proveExpanded(checkout),
     error => error.code === 2 && error.stderr.includes("unsupported scalar MIR") && !error.stdout);
-  console.log("Anneal proved a non-inlined dependency, rejected reversed arguments and refused an opaque operation.");
+  console.log("Lean accepted the decision reconstructed across a dependency and rejected reversed arguments. Tenkei refused an opaque operation.");
   writeFileSync(lib, original);
   const policy = join(dir, "policy/src/lib.rs");
   writeFileSync(policy, readFileSync(policy, "utf8").replace("!already_reserved", "already_reserved"));
   await assert.rejects(proveExpanded(request),
     error => error.code === 1 && JSON.parse(error.stdout).receipt.status === "proof_failed");
   await assert.rejects(proveExpanded(checkout), failed);
-  console.log("Anneal proved the scalar checkout rule extracted across crates and rejected both dependency mutations.");
+  console.log("Lean accepted the reconstructed checkout rule and rejected both dependency mutations.");
   console.log("Anneal proved the isolated macro output and rejected a disabled guard and a changed proc macro.");
 } finally {
   rmSync(dir, { recursive: true, force: true });

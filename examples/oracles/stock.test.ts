@@ -20,7 +20,7 @@ function dispatch(command: unknown) {
   }
 }
 
-const { checks, receipt } = await quintChecks({
+const { checks, receipt, rustChecks } = await quintChecks({
   id: "stock.no_oversell",
   source: { spec: "npm/template/stock.qnt", test: "reserveTest" },
   proof: process.env.ANNEAL_REQUEST ? {
@@ -31,6 +31,9 @@ const { checks, receipt } = await quintChecks({
 });
 
 test("records the proof scope when requested", () => {
+  expect(rustChecks).toEqual(receipt ? [{
+    backend: "anneal", subject: "direct_request", status: receipt.status, detail: JSON.stringify(receipt.scope),
+  }] : []);
   expect(receipt?.status).toBe(process.env.ANNEAL_REQUEST ? "selected_unit_verified" : undefined);
 });
 

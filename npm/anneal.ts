@@ -98,6 +98,7 @@ export type ExpandedCheck = ProofFeatures & {
 
 export type ExpandedProof = {
   kind: "expanded_function";
+  proof_subject: "isolated_function" | "reconstructed_decision";
   function: string;
   definition?: string;
   toolchain: string;
@@ -117,7 +118,7 @@ export type ExpandedProof = {
   specializations?: Record<string, string>;
   expanded_source?: string;
   isolated_mir?: string;
-  equivalence?: { backend: "kani"; status: "verified"; harness: string };
+  equivalence?: { backend: "kani"; scope: "bounded_comparison"; status: "verified"; harness: string };
   receipt: AnnealReceipt;
 };
 
@@ -160,6 +161,8 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
   const table = report?.synthesis;
   const receipt = report?.receipt;
   if (report?.kind !== "expanded_function" || report.function !== check.function
+    || report.proof_subject !== (compare ? "reconstructed_decision" : "isolated_function")
+    || (!compare && report.equivalence !== undefined)
     || (entry !== check.function && (!compare || typeof report.specialized_mir !== "string"
       || !report.specialized_mir.startsWith(`fn ${definition}(`)
       || typeof report.selected_item !== "string"
@@ -174,7 +177,8 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
       || !Array.isArray(table.outcomes) || table.outcomes.length !== table.prefixes.length
       || !table.outcomes.every((x: unknown) => typeof x === "boolean")) : table !== undefined)
     || (compare && (typeof report.expanded_source !== "string" || !report.expanded_source
-      || report.equivalence?.backend !== "kani" || report.equivalence.status !== "verified"
+      || report.equivalence?.backend !== "kani" || report.equivalence.scope !== "bounded_comparison"
+      || report.equivalence.status !== "verified"
       || typeof report.equivalence.harness !== "string" || !report.equivalence.harness.includes(call)
       || typeof report.isolated_mir !== "string" || !report.isolated_mir.startsWith(`fn ${name}(`)))
     || report.target !== "x86_64-unknown-linux-gnu" || typeof report.toolchain !== "string"

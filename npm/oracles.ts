@@ -1,13 +1,13 @@
 import type { OraclePropertyOptions } from "@tanstack/oracles";
 import { generateQuintTraces, type QuintHistorySource } from "../ts/quint.ts";
 import { loadTenkei, traceVerdict, type Driver, type Json, type Step } from "./node.ts";
-import { verifyKani, type KaniCheck } from "./kani.ts";
+import { runRustChecks, type RustChecks } from "./rust-checks.ts";
 import type { NodeIOOptions } from "../ts/node-io.ts";
 import type { IOContext } from "../ts/io.ts";
 import { recordingReplay, type Recording } from "./recording.ts";
-import { proveAnneal, proveExpanded, type AnnealRequest, type ExpandedCheck } from "./anneal.ts";
 
 export * from "@tanstack/oracles";
+export { runRustChecks, type RustChecks } from "./rust-checks.ts";
 export { verifyKani } from "./kani.ts";
 export { recordNodeIO, replayNodeIO, type NodeIOOptions } from "../ts/node-io.ts";
 export { recordIO, replayIO } from "../ts/io.ts";
@@ -31,20 +31,13 @@ function recordedDriver(input: Extract<Source, { recording: Recording }>) {
     playback(input.recording.tape, async io => run(await input.createDriver(io)), { workerMemory: input.workerMemory });
 }
 
-export async function quintChecks(input: Source & {
-  id: string;
-  kani?: KaniCheck;
-  expandedProof?: ExpandedCheck;
-  proof?: { request: AnnealRequest; tenkei: string; wholeCrate?: boolean };
-}) {
+export async function quintChecks(input: Source & RustChecks & { id: string }) {
   if ("recording" in input && input.recording?.law !== input.id) {
     throw new Error("Expected a Tenkei recording for the requested law");
   }
   const driveHistory = "recording" in input
     ? recordedDriver(input) : async (run: (driver: Driver) => Promise<void>) => run(await input.createDriver());
-  const kani = input.kani && await verifyKani(input.kani);
-  const receipt = input.proof && await proveAnneal(input.proof.request, input.proof);
-  const expansion = input.expandedProof && await proveExpanded(input.expandedProof);
+  const rust = await runRustChecks(input);
   const wasm = await loadTenkei();
   const traces = "recording" in input ? [input.recording.trace] : await generateQuintTraces(input.source);
   const histories: Plan[] = traces.map((trace, index) => ({
@@ -64,5 +57,5 @@ export async function quintChecks(input: Source & {
     },
     check: (_, observations, expected) => traceVerdict(wasm, input.id, expected, observations),
   };
-  return { checks, receipt, kani, expansion };
+  return { checks, ...rust };
 }

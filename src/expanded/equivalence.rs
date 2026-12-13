@@ -164,6 +164,7 @@ pub(super) fn check(
     let verified = crate::kani::check(&mut kani(&dir), "compare_returns")?;
     Ok(json!({
         "backend": "kani",
+        "scope": "bounded_comparison",
         "status": if verified { "verified" } else { "failed" },
         "harness": harness,
     }))

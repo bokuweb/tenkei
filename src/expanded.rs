@@ -301,6 +301,7 @@ fn prepare(
     let mut report = json!({
         "kind": "expanded_function", "function": function, "toolchain": TOOLCHAIN, "target": TARGET,
         "features": features.names, "no_default_features": features.no_defaults,
+        "proof_subject": if projected { "reconstructed_decision" } else { "isolated_function" },
         "source": source, "mir": expected
     });
     if let Some(evidence) = synthesis {

@@ -42,7 +42,9 @@ pub fn verify(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     } else {
         "failed"
     };
-    let mut result = serde_json::json!({"backend":"kani","status":verdict,"harness":harness});
+    let mut result = serde_json::json!({
+        "backend": "kani", "scope": "bounded_harness", "status": verdict, "harness": harness
+    });
     if !options.is_empty() {
         result["requested_features"] = serde_json::json!(features.names);
         result["no_default_features"] = features.no_defaults.into();

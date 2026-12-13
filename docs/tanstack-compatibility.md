@@ -60,6 +60,8 @@ Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿
 
 [予約アプリ](../examples/reservation/stock/src/lib.rs) で外部クレートを使う場合は、同じ関数を構成ごとに検査できる。[`check-anneal-features.sh`](../scripts/check-anneal-features.sh) は外部依存を外して予約条件を証明する。[`check-kani-features.sh`](../scripts/check-kani-features.sh) は外部クレートを有効にし、定員と予約数をそれぞれ `u32`、二重予約の有無を `bool` として全組み合わせを検査する。定員に達した状態で予約を受け付ける誤りを外部クレート側に入れた場合も検出する。
 
+通常は Rust をそのまま Anneal に渡す。外部依存などで対象外の処理は、元の実装を呼ぶ Kani ハーネスで検査する。`quintChecks` と `runRustChecks` は `rustChecks` に検証結果を一件ずつ返す。再構成を明示した場合、`bounded_comparison` は元の呼び出しと判定結果を比較した Kani の有界検査、`reconstructed_decision` は再構成した関数に対する Lean 証明を表す。元のクレート全体の証明には、直接検証したレシートのスコープを確認する。
+
 ## 継続している移植
 
 - Rust の変異検査は Cargo のテスト実行単位でベースラインを判定します。明示した法則と libtest の対応から、法則別にベースラインを検査して失敗した法則の候補を保留できます。`--discover-laws` で Cargo のソースから `tenkei::oracle_test!` による登録を検出できます。検出した法則はソースファイルと法則 ID で識別します。Cargo が対象のハーネスに渡す `cfg` を使い、条件付き登録やモジュールを解決します。同一スコープで一意に解決できる `use` の別名を扱います。任意のマクロ展開は継続課題です。
@@ -70,9 +72,9 @@ Node.js で上流の `differs` と同じくオブジェクト、Map、Set の挿
 
 [マクロで生成する予約判定](../examples/anneal/diagnostics.rs) は `node scripts/check-anneal-diagnostics.mjs` で検証する。エラー表示などの実装が証明対象から到達不能だと Anneal が確認できる場合に限り、`--exclude-trait` で `core::fmt::Debug`、`core::fmt::Display`、`core::error::Error` を個別に除外できる。TypeScript では `excludeTrait` に名前または配列を渡す。関数選択や `wholeCrate: true` との併用はできない。結果が `crate_verified` でも除外した実装は未証明なので、`scope.excluded_traits` と `excluded_items` を確認する。
 
-外部依存を有効にしたまま[手続きマクロが生成した関数](../examples/reservation/generated/src/lib.rs)を検証するには、[README の手順](../README.md#prove-a-function-generated-by-a-procedural-macro)で `tenkei prove-expanded` を使う。TypeScript では `quintChecks` の `expandedProof` に設定し、`expansion.receipt` で証明範囲を確認する。信頼できるパッケージで実行する。オフラインでもビルドスクリプトや手続きマクロは動作する。
+外部依存を有効にしたまま[手続きマクロが生成した関数](../examples/reservation/generated/src/lib.rs)を検証するには、[実験的な検証手順](expanded-proofs.md#prove-a-function-generated-by-a-procedural-macro)で `tenkei prove-expanded` を使う。TypeScript では `quintChecks` の `expandedProof` に設定し、`expansion.receipt` で証明範囲を確認する。信頼できるパッケージで実行する。オフラインでもビルドスクリプトや手続きマクロは動作する。
 
-[別クレートを呼ぶ予約判定](../examples/reservation/checkout/src/lib.rs)には [`--inline-scalar`](../README.md#check-a-rule-that-calls-another-crate) を指定できる。TypeScript は `inlineScalar: true` を渡す。真偽値と 64 ビットまでの固定幅整数を使った判定を MIR から取り出す。生成した関数を再コンパイルし、両方の MIR から同じ式が得られることを確認する。
+[別クレートを呼ぶ予約判定](../examples/reservation/checkout/src/lib.rs)には [`--inline-scalar`](expanded-proofs.md#check-a-rule-that-calls-another-crate) を指定できる。TypeScript は `inlineScalar: true` を渡す。真偽値と 64 ビットまでの固定幅整数を使った判定を MIR から取り出す。生成した関数を再コンパイルし、両方の MIR から同じ式が得られることを確認する。
 
 最適化後も呼び出しが残る場合は Cargo に依存先の MIR を出力させ、呼び出し元の MIR が変わっていないことを確認する。別クレートの `#[inline(never)]` 関数もたどれる。`--function dispatch` の例では、予約済みかどうかで関数ポインターの参照先が変わる。各分岐で選ばれた関数の MIR は `callees` に残る。呼び出しの深さは 24 段、基本ブロックの訪問回数は合計 128 回まで。
 

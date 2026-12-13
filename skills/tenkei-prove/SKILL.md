@@ -9,9 +9,16 @@ Write the claim first. Separate the return value, state after the call and any e
 
 ## Select the check
 
-- Use `tenkei kani path/to/Cargo.toml --harness module::name` for an executable Kani harness. Inspect symbolic input types, assumptions, unwinding bounds and failure reasons.
-- Use `tenkei prove --manifest-path PATH --proof-dir DIR --select NAME` with a matching Lean specification and proof for a selected function.
-- Use `prove-expanded` for supported compiler-expanded Rust. With `--inline-scalar`, Kani compares the public function to a reconstructed decision. Anneal proves that decision against the supplied Lean specification. The comparison and the Lean proof have different scopes.
+1. If the claim concerns application histories, start with Quint and the real driver. A Rust proof is optional.
+2. For supported Rust with a matching Lean specification and proof, use `tenkei prove --manifest-path PATH --proof-dir DIR --select NAME`. Use `--crate` only for an explicit crate claim. Inspect roots, instantiations, exclusions, features and taint in the receipt.
+3. For behavior outside Anneal’s supported subset, use `tenkei kani path/to/Cargo.toml --harness module::name` against the original implementation. Report the inputs, assumptions and bounds. Preserve failures and counterexamples. Never replace a failed proof with a passing bounded check.
+4. Use experimental `prove-expanded` only for a claim about an isolated function or reconstructed decision. Review the generated source and its correspondence to the original call before relying on the result.
+
+## Report each result
+
+In TypeScript, pass the requested `proof`, `kani` or `expandedProof` to `quintChecks`. Use `runRustChecks` from `tenkei/oracles` for Rust alone. Print `console.table(rustChecks)` from the result. Keep the original receipt or harness with the report.
+
+For `prove-expanded`, read `proof_subject` and `receipt.status` together. Report an `isolated_function` proof as applying to the extracted function. For a `reconstructed_decision`, report the Lean proof of the generated code separately from Kani’s `bounded_comparison` of one observation. A failed comparison produces no proof receipt. Do not infer crate coverage from either row.
 
 ## Check behavior across a call or destructor
 
