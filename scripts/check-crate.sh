@@ -18,6 +18,11 @@ cargo install --quiet --offline --locked --root "$scratch/tools" --path "$crate"
 "$scratch/tools/bin/tenkei" init "$scratch/stock" --path "$crate"
 cd "$scratch/stock"
 cargo run --quiet --offline
+# Compile the Cargo integration test exactly as published in the crate README.
+mkdir tests
+cp stock.itf.json tests/
+awk '/^```rust$/ { example=1; next } example && /^```$/ { exit } example' "$crate/README.md" > tests/stock.rs
+grep -q 'fn no_oversell()' tests/stock.rs
 cargo test --offline --locked
 node --input-type=module <<'JS'
 import { readFileSync, writeFileSync } from "node:fs";

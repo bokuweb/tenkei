@@ -64,3 +64,23 @@ pub fn parse_regression_case(source: &str) -> Result<String, JsError> {
     let case = crate::verification::RegressionCase::parse(source).map_err(|s| JsError::new(&s))?;
     Ok(serde_json::to_string(&case)?)
 }
+
+#[wasm_bindgen(js_name = checkConformance)]
+pub fn check_conformance(input: &str) -> Result<String, JsError> {
+    #[derive(serde::Deserialize)]
+    struct Input {
+        law: String,
+        executions: Vec<crate::conformance::Execution>,
+        reference: Vec<Vec<crate::Step>>,
+    }
+    let input: Input = serde_json::from_str(input)?;
+    let report = crate::conformance::check(&input.law, &input.executions, &input.reference)
+        .map_err(JsError::new)?;
+    Ok(serde_json::to_string(&report)?)
+}
+
+#[wasm_bindgen(js_name = actionPaths)]
+pub fn action_paths(actions: usize, depth: usize, limit: usize) -> Result<String, JsError> {
+    let paths = crate::conformance::action_paths(actions, depth, limit).map_err(JsError::new)?;
+    Ok(serde_json::to_string(&paths)?)
+}

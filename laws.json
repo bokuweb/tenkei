@@ -138,6 +138,10 @@
       "5",
       "reach"
     ],
+    "conformance": {
+      "states": 6,
+      "transitions": 5
+    },
     "calibrations": [
       {
         "name": "accepting a duplicate ID",

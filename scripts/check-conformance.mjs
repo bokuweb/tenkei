@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkConformance, loadTenkei } from "tenkei";
+import { quintConformance } from "tenkei/oracles";
+
+const wasm = await loadTenkei();
+const trace = readFileSync("npm/template/stock.itf.json", "utf8");
+const steps = JSON.parse(wasm.parseTrace(trace));
+const dir = mkdtempSync(join(tmpdir(), "tenkei-conformance-"));
+function cli(code, ...args) {
+  const result = spawnSync(process.execPath, ["npm/cli.js", "conform", "quantity", ...args], { encoding: "utf8" });
+  assert.equal(result.status, code, result.stderr + result.stdout);
+  return code === 2 ? result.stderr : JSON.parse(result.stdout);
+}
+
+try {
+  const inventory = ["examples/oracles/inventory.mjs", "--spec", "examples/oracles/inventory.qnt", "--main", "inventory",
+    "--action", "reserve", "--action", "release", "--max-steps", "3"];
+  const all = cli(0, ...inventory);
+  assert.equal(all.histories, 8);
+  assert.equal(all.matched, 8);
+  assert.equal(all.states.matched, 2);
+  assert.equal(all.transitions.matched, 4);
+  assert.match(cli(2, ...inventory, "--limit", "7"), /exceed the history limit/);
+  assert.match(cli(2, ...inventory, "--action", "reserve"), /distinct action names/);
+
+  const stock = "npm/template/driver.js";
+  const fromSpec = ["--spec", "npm/template/stock.qnt"];
+  const simulated = cli(0, stock, ...fromSpec, "--step", "reserve", "--samples", "3", "--max-steps", "3");
+  assert.equal(simulated.model, "not_run");
+  assert.equal(simulated.histories, 3);
+  assert.equal(simulated.transitions.total, 3);
+  assert.equal(cli(0, stock, ...fromSpec, "--test", "reserveTest").transitions.total, 2);
+
+  const prefix = JSON.parse(trace);
+  prefix.states.pop();
+  const partial = join(dir, "prefix.json");
+  writeFileSync(partial, JSON.stringify(prefix));
+  const incomplete = cli(1, stock, "--trace", partial, "--reference", "npm/template/stock.itf.json");
+  assert.equal(incomplete.matched, 1);
+  assert.equal(incomplete.divergences.length, 0);
+  assert.equal(incomplete.transitions.missing.length, 1);
+  assert.equal(incomplete.transitions.missing[0].to.accepted, false);
+  assert.deepEqual(incomplete.transitions.unexpected, []);
+
+  const calls = [];
+  const wrong = await quintConformance({
+    law: "reserve", source: { traces: [trace, trace] },
+    createDriver() {
+      const history = calls.push(0) - 1;
+      return () => {
+        const step = calls[history]++;
+        if (history === 0 && step === 1) return { remaining: -1, accepted: true };
+        return steps[step].expected;
+      };
+    },
+  });
+  assert.deepEqual(calls, [2, 3]);
+  assert.equal(wrong.histories, 2);
+  assert.equal(wrong.matched, 1);
+  assert.equal(wrong.divergences[0].mismatch.path, "/remaining");
+  assert.equal(wrong.divergences[0].mismatch.step, 1);
+  assert.equal(wrong.transitions.unexpected.length, 1);
+  assert.equal(wrong.states.unexpected.length, 1);
+  assert.equal(wrong.transitions.missing.length, 0);
+
+  const unsupported = await checkConformance(wasm, {
+    law: "stock", histories: [steps],
+    createDriver() {
+      let initial = true;
+      return async () => {
+        if (!initial) throw Error("Unsupported operation");
+        initial = false;
+        return steps[0].expected;
+      };
+    },
+  });
+  assert.equal(unsupported.matched, 0);
+  assert.equal(unsupported.divergences[0].driverError, "Unsupported operation");
+  assert.equal(unsupported.divergences[0].mismatch.step, 1);
+  assert.deepEqual(unsupported.divergences[0].command, steps[1].command);
+
+  const shared = {};
+  const copied = await checkConformance(wasm, {
+    law: "stock", histories: [steps],
+    createDriver() {
+      let i = 0;
+      return () => Object.assign(shared, steps[i++].expected);
+    },
+  });
+  assert.equal(copied.matched, 1);
+  await assert.rejects(quintConformance({
+    law: "stock", source: { traces: [trace, "invalid"] },
+    createDriver: () => { throw Error("driver was invoked before validation"); },
+  }), /expected value/);
+  await assert.rejects(checkConformance(wasm, {
+    law: "stock", histories: [steps], createDriver: () => () => undefined,
+  }), /non-JSON/);
+  console.log("Checked all eight action paths, seeded traces, a missing edge and divergent first responses.");
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

@@ -16,6 +16,9 @@ const usage = `Usage: tenkei init <new-directory>
        tenkei verify-laws [--test file] [--manifest laws.json] [--strict] [--gaps] [--full] [--require check] [--json] [--report file] [--previous file]
        tenkei verify-laws --update [--test file]
        tenkei verify-laws --base revision [--approve digest] [--compare-only]
+       tenkei conform <law> <driver> (--trace file... | --counterexample file | --spec file) [--reference file]
+          [--test name | --step action --samples n --max-steps n --seed n --invariant name]
+          [--main module --action name --action name --max-steps n --limit n]
        tenkei replay-case <case.json>
        tenkei promote <case.json>
        tenkei lint <file>...
@@ -37,6 +40,7 @@ async function init(directory) {
     type: "module",
     scripts: {
       test,
+      conform: "tenkei conform stock.no_oversell driver.js --trace stock.itf.json",
       replay: "tenkei replay stock.no_oversell stock.itf.json driver.js",
       "test:record": `TENKEI_RECORD_DIR=.tenkei/failures ${test}`,
       "test:rust": `TENKEI_RUST=run ${test}`,
@@ -128,6 +132,10 @@ async function main([command, ...args]) {
   if (["verify-laws", "promote", "replay-case"].includes(command)) {
     const { verifyLaws } = await import("./dist/npm/verification.js");
     return verifyLaws(command, args, fileURLToPath(import.meta.url));
+  }
+  if (command === "conform") {
+    const { conform } = await import("./dist/npm/conformance.js");
+    return conform(args);
   }
   if (command === "verify") {
     const { TENKEI_NATIVE: native, ...env } = process.env;

@@ -5,7 +5,7 @@ import { getCallSites, inspect, isDeepStrictEqual } from "node:util";
 import { OracleClockLimitError } from "../ts/clock.ts";
 import { encodeOracleComparison, encodeOracleData, OracleDataError } from "../ts/data.ts";
 import { createProbes, type ProbeControl } from "../ts/probe.ts";
-import { loadTenkei } from "./node.ts";
+import { loadTenkei, type Step } from "./node.ts";
 import { checkRepeat, lawEvidence, logEvidence, projectPath, saveCase, visit, type Regression } from "./law-evidence.ts";
 import { withLawWork } from "./gap-work.ts";
 import { oracleRoute } from "./route.ts";
@@ -68,6 +68,7 @@ export type OraclePropertyOptions<H, E, P = H> = {
   probeHistories?: Readonly<Record<string, ProbeHistories>>;
   calibrations?: readonly Calibration<H, P>[];
   owns?: readonly string[];
+  quintSteps?: (history: H) => Step[];
   timeout?: number;
   work?: { ratio: number };
 };
@@ -326,13 +327,17 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     logEvidence({ kind: "regression", id, file: saved.file, visit: strict ? visit(example, result) : undefined });
     return;
   }
-  const evidence = process.env.TENKEI_VERIFICATION ? lawEvidence(options, source, file) : undefined;
+  const evidence = process.env.TENKEI_VERIFICATION ? lawEvidence(options, source, file, wasm) : undefined;
   let first = true;
   for (const example of examples(source, config.selection, seed)) {
     oracleRoute(example.route);
     const result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
     if (!result) throw new OracleModelError("No driver trace for " + id);
-    if (result.failure) await fail(example, result.failure);
+    if (result.failure) {
+      evidence?.recordQuint(example, result);
+      evidence?.conformance();
+      await fail(example, result.failure);
+    }
     if (replay) {
       if (config.calibration !== null) {
         const selected = calibrations.find(fault => fault.name === config.calibration);
@@ -352,6 +357,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       const repeated = await evaluate(example);
       checkRepeat(id, example, result, repeated);
     }
+    evidence?.recordQuint(example, result);
     evidence?.observe(example, result);
     coverage.observe([...result.reached], [...example.enters ?? []]);
     await calibrate(example, result);

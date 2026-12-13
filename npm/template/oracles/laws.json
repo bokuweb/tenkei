@@ -24,6 +24,10 @@
       "1",
       "2"
     ],
+    "conformance": {
+      "states": 3,
+      "transitions": 2
+    },
     "calibrations": [
       {
         "name": "accepting a second reservation",

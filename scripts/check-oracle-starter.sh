@@ -59,6 +59,16 @@ assert.match(results[0].laws[0], /includes one fee/);
 assert.match(readFileSync("price.js", "utf8"), /n \+ 1/);
 JS
 )
+node_modules/.bin/tenkei verify-laws --strict --require conformance --json >coverage.json
+node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const coverage = JSON.parse(readFileSync("coverage.json")).checks.conformance;
+assert.equal(coverage.status, "passed");
+assert.equal(coverage.detail[0].states.matched, 3);
+assert.equal(coverage.detail[0].transitions.matched, 2);
+JS
+npm run conform
 npm run lint
 npm test
 PATH="$root/node_modules/.bin:$PATH" npm run test:quint
@@ -150,6 +160,9 @@ if [ "${1:-}" = "--anneal" ] || [ "${1:-}" = "--model" ]; then
   code=0
   npm run --silent verify:model >violation.json || code=$?
   test "$code" = 1 || { cat violation.json >&2; exit 1; }
+  code=0
+  node_modules/.bin/tenkei conform stock.no_oversell driver.js --spec stock.qnt --invariant noOversell --step reserve --max-steps 3 >automatic.json || code=$?
+  test "$code" = 1
   mv original.qnt stock.qnt
   code=0
   node_modules/.bin/tenkei replay-counterexample stock.no_oversell violation.json driver.js >mismatch.log 2>&1 || code=$?
@@ -159,6 +172,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const report = JSON.parse(readFileSync("violation.json", "utf8"));
 assert.equal(report.status, "violated");
+const automatic = JSON.parse(readFileSync("automatic.json"));
+assert.equal(automatic.model, "violated");
+assert.equal(automatic.divergences[0].mismatch.step, 2);
+assert.equal(automatic.divergences[0].mismatch.path, "/accepted");
 assert.deepEqual(report.counterexample.states.map(s => s.command), ["start", "reserve", "reserve"]);
 assert.deepEqual(JSON.parse(readFileSync("mismatch.log", "utf8")), {
   law: "stock.no_oversell", step: 2, path: "/accepted", expected: true, actual: false,
@@ -167,6 +184,17 @@ JS
   sed 's/const accepted = remaining > 0;/const accepted = true;/; s/if (accepted) remaining--;/if (remaining > 0) remaining--;/' driver.js >matching.js
   node_modules/.bin/tenkei replay-counterexample stock.no_oversell violation.json matching.js >matched.log
   grep -q 'invariant remains violated' matched.log
+  code=0
+  node_modules/.bin/tenkei conform stock.no_oversell matching.js --counterexample violation.json >conforming.json || code=$?
+  test "$code" = 1
+  node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const report = JSON.parse(readFileSync("conforming.json"));
+assert.equal(report.model, "violated");
+assert.equal(report.matched, 1);
+assert.equal(report.status, "failed");
+JS
   echo 'Apalache caught a false success at zero stock. Wasm replay located the model and driver difference at step 2.'
   npm run --silent verify:model >model.json
   grep -q '"status":"verified"' model.json

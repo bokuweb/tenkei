@@ -34,6 +34,7 @@ oracleProperty({
   },
   owns: ["examples/todo.ts"],
   histories: { enumerated: [trace], states: ["duplicate"] },
+  quintSteps: steps => steps,
   label: () => "Quint lifecycle",
   model: (steps) => steps.map(({ expected }) => expected),
   driver: (steps, observe) => {

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { local } from "./gap-catalog.ts";
 import { hash, saveCase, type Regression } from "./law-evidence.ts";
-import { loadTenkei } from "./node.ts";
+import { loadTenkei, type ConformanceReport } from "./node.ts";
 
 type Contract = { file: string; id: string; owns: string[]; invariants?: string[]; authority: string; modelCheck?: { step: string; maxSteps: number } };
 type Visit = { unit?: string; path: string; observations: string[] };
@@ -15,6 +15,7 @@ type Evidence = Completed | { kind: "registered"; file: string; id: string }
   | { kind: "regression"; file: string; id: string; visit?: Visit }
   | { kind: "nondeterministic"; id: string; field: string; path: string; step: string }
   | { kind: "violation"; id: string; witness: Regression["witness"]; artifact?: string }
+  | { kind: "conformance"; file: string; report: ConformanceReport }
   | { kind: "rust"; check: RustCheck };
 
 const read = (file: string) => readFileSync(file, "utf8");
@@ -192,7 +193,7 @@ export async function verifyLaws(command: string, args: string[], cli: string) {
     full: { type: "boolean" }, json: { type: "boolean" }, report: { type: "string" },
     previous: { type: "string" }, require: { type: "string", multiple: true },
   } });
-  const stages = ["contract", "baseline", "determinism", "regressions", "lint", "mutations", "quint", "anneal", "kani"];
+  const stages = ["contract", "baseline", "determinism", "regressions", "lint", "mutations", "conformance", "quint", "anneal", "kani"];
   const checks: Record<string, { status: "not_run" | "passed" | "failed"; detail: unknown }> =
     Object.fromEntries(stages.map(name => [name, { status: "not_run", detail: {} }]));
   const pass = (name: string, detail: unknown) => { checks[name] = { status: "passed", detail }; };
@@ -223,6 +224,8 @@ export async function verifyLaws(command: string, args: string[], cli: string) {
       if (!files.length) throw Error("No test files");
       const runTests = (proof = false) => collect(files, events, flags, proof);
       const first = runTests();
+      const coverage = events.filter(event => event.kind === "conformance");
+      if (coverage.length) pass("conformance", coverage.map(({ file, report }) => ({ file, ...report })));
       const actual = first.map(row => row.contract);
       wasm.lawChanges(json(actual), json(actual));
       if (!flags.update && !isDeepStrictEqual(expected, actual)) {
@@ -281,6 +284,8 @@ export async function verifyLaws(command: string, args: string[], cli: string) {
     if (stage === "contract" && events.some(e => e.kind === "nondeterministic")) {
       stage = "determinism";
     }
+    const failures = events.filter(event => event.kind === "conformance" && event.report.divergences.length);
+    if (failures.length) checks.conformance = { status: "failed", detail: failures };
     if (checks[stage]) checks[stage].status = "failed";
     report.failures = events.filter(event => event.kind === "violation");
     const drift = events.find(e => e.kind === "nondeterministic");

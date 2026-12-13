@@ -3,7 +3,7 @@ use serde_json::Value;
 
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step {
     pub command: Value,
     pub expected: Value,

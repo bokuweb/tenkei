@@ -1,5 +1,6 @@
 pub mod campaign;
 pub mod config;
+pub mod conformance;
 pub mod evidence;
 
 mod itf;

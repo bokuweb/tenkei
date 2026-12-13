@@ -8,7 +8,8 @@ use std::{
 
 use serde_json::Value;
 use tenkei::{
-    compare,
+    Step, compare,
+    conformance::{self, Execution},
     process::{Completion, run as execute},
     read_trace,
 };
@@ -43,10 +44,25 @@ pub fn run(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
         return Err(USAGE.into());
     }
     let steps = read_trace(&read_json_source(File::open(file)?)?)?;
+    let actual = drive(&steps, timeout, program, args)?;
+    let expected: Vec<_> = steps.into_iter().map(|step| step.expected).collect();
+    if let Err(diff) = compare(law, &expected, &actual) {
+        eprintln!("{}", serde_json::to_string(&diff)?);
+        return Ok(ExitCode::FAILURE);
+    }
+    println!("{law} passed ({} observations)", actual.len());
+    Ok(ExitCode::SUCCESS)
+}
+
+fn drive(
+    steps: &[Step],
+    timeout: u64,
+    program: &str,
+    args: &[String],
+) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut input = tempfile::tempfile()?;
     let mut output = tempfile::tempfile()?;
-    let (commands, expected): (Vec<_>, Vec<_>) =
-        steps.into_iter().map(|s| (s.command, s.expected)).unzip();
+    let commands: Vec<_> = steps.iter().map(|s| &s.command).collect();
     serde_json::to_writer(&input, &commands)?;
     input.rewind()?;
     let mut command = Command::new(program);
@@ -60,10 +76,66 @@ pub fn run(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     }
     output.rewind()?;
     let actual: Vec<Value> = serde_json::from_str(&read_json_source(output)?)?;
-    if let Err(diff) = compare(law, &expected, &actual) {
-        eprintln!("{}", serde_json::to_string(&diff)?);
-        return Ok(ExitCode::FAILURE);
+    Ok(actual)
+}
+
+pub const CONFORM_USAGE: &str = "tenkei conform <law> --trace <itf>... [--reference <itf>]... [--timeout-ms <ms>] -- <program> [args...]";
+
+pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
+    let Some((law, rest)) = args.split_first() else {
+        return Err(CONFORM_USAGE.into());
+    };
+    let mut parts = rest.splitn(2, |arg| arg == "--");
+    let options = parts.next().unwrap_or_default();
+    let Some((program, args)) = parts.next().and_then(|items| items.split_first()) else {
+        return Err(CONFORM_USAGE.into());
+    };
+    let mut histories = Vec::new();
+    let mut references = Vec::new();
+    let mut timeout = None;
+    for pair in options.chunks(2) {
+        let [flag, value] = pair else {
+            return Err(CONFORM_USAGE.into());
+        };
+        match flag.as_str() {
+            "--trace" => histories.push(value),
+            "--reference" => references.push(value),
+            "--timeout-ms" if timeout.is_none() => timeout = Some(value.parse::<u64>()?),
+            _ => return Err(CONFORM_USAGE.into()),
+        }
     }
-    println!("{law} passed ({} observations)", actual.len());
-    Ok(ExitCode::SUCCESS)
+    let timeout = timeout.unwrap_or(30_000);
+    if histories.is_empty() || law.trim().is_empty() || timeout == 0 {
+        return Err(CONFORM_USAGE.into());
+    }
+    let load = |file: &&String| -> Result<Vec<Step>, Box<dyn Error>> {
+        let steps = read_trace(&read_json_source(File::open(file)?)?)?;
+        if steps.is_empty() {
+            return Err("Expected a nonempty history".into());
+        }
+        Ok(steps)
+    };
+    let traces = histories.iter().map(load).collect::<Result<Vec<_>, _>>()?;
+    let required = references.iter().map(load).collect::<Result<Vec<_>, _>>()?;
+    let mut executions = Vec::with_capacity(traces.len());
+    for steps in traces {
+        let observations = drive(&steps, timeout, program, args)?;
+        executions.push(Execution {
+            steps,
+            observations,
+        });
+    }
+    let report = conformance::check(law, &executions, &required)?;
+    let passed = report.passed();
+    let mut json = serde_json::to_value(report)?;
+    json["status"] = Value::from(if passed { "passed" } else { "failed" });
+    json["model"] = Value::from("not_run");
+    json["scope"] = serde_json::json!({ "traces": histories });
+    json["reference"] = serde_json::to_value(references)?;
+    println!("{json}");
+    Ok(if passed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }

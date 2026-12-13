@@ -50,7 +50,7 @@ tenkei = {dependency}
         fs::write(destination.join(name), text)?;
     }
     println!(
-        "Created {directory}. Run cargo run there to replay the fixture and cargo test to check stock.qnt with Quint."
+        "Created {directory}. Run cargo run or cargo test saved_history there to replay the fixture. Run cargo test with Quint on PATH to check stock.qnt too."
     );
     Ok(())
 }

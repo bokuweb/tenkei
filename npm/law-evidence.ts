@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { compareExecutions, type Execution } from "../ts/conformance.ts";
+import type { Json } from "../ts/index.ts";
 import { encodeOracleData } from "../ts/data.ts";
 import type { Example, Source } from "./law-histories.ts";
 import type { OraclePropertyOptions, Observation } from "./laws.ts";
@@ -61,7 +63,7 @@ export function visit(example: Example<unknown>, result: Sample) {
   };
 }
 
-export function lawEvidence<H, E, P>(options: OraclePropertyOptions<H, E, P>, source: Source<H>, path: string) {
+export function lawEvidence<H, E, P>(options: OraclePropertyOptions<H, E, P>, source: Source<H>, path: string, wasm: Parameters<typeof compareExecutions>[0]) {
   const { id, law, owns = [], calibrations = [], work } = options;
   const file = projectPath(path);
   const checkpoints = new Set<string>();
@@ -69,13 +71,37 @@ export function lawEvidence<H, E, P>(options: OraclePropertyOptions<H, E, P>, so
   const strict = process.env.TENKEI_STRICT === "1";
   let count = 0;
   const visits: object[] = [];
+  const executions: Execution[] = [];
+  function conformance() {
+    if (!executions.length) return;
+    const report = compareExecutions(wasm, id, executions);
+    logEvidence({ kind: "conformance", file, report });
+    return report;
+  }
   return {
+    conformance,
+    recordQuint(example: Example<H>, result: Sample) {
+      if (!options.quintSteps) return;
+      const steps = options.quintSteps(example.history);
+      const trace = result.observations.filter(item => item.checkpoint !== "reach");
+      const observations: Json[] = [];
+      for (const [index, item] of trace.entries()) {
+        if (index >= steps.length || item.checkpoint !== String(index) || item.value === undefined) {
+          if (result.failure) break;
+          throw new OracleModelError("Invalid Quint checkpoint for " + id + " at step " + index);
+        }
+        observations.push(item.value as Json);
+      }
+      executions.push({ steps, observations });
+    },
     observe(example: Example<H>, result: Sample) {
       count++;
       for (const item of result.observations) checkpoints.add(item.checkpoint);
       if (strict) visits.push(visit(example, result));
     },
     finish() {
+      const replay = conformance();
+      if (replay?.divergences.length) throw new OracleModelError("Quint mismatch for " + id);
       const contract = {
         id, file, statement: law.statement, authority: law.authority, invariants: law.invariants,
         modelCheck: law.modelCheck, limits: law.limits, owns: [...owns].sort(),
@@ -89,6 +115,7 @@ export function lawEvidence<H, E, P>(options: OraclePropertyOptions<H, E, P>, so
         }),
         states: source.states ?? [], measured: source.measured ?? [], workRatio: work?.ratio,
         checkpoints: [...checkpoints].sort(),
+        ...(replay && { conformance: { states: replay.states.total, transitions: replay.transitions.total } }),
         calibrations: calibrations.map(({ name, law, history, difference }) =>
           ({ name, law, history, difference: difference instanceof RegExp ? String(difference) : difference })),
       };

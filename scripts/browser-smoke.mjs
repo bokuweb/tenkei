@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,10 +15,17 @@ let feed;
 let subscriptions = 0;
 let acknowledgements = 0;
 const audits = [];
+const timerPage = await readFile(new URL("../examples/browser/timers.html", import.meta.url));
 const server = await createServer({
   plugins: [{
     name: "stock-events",
     configureServer(vite) {
+      // Serve the page without Vite's injected HMR client. Its WebSocket ping
+      // interval can start during realm recording and keep the session pending.
+      // Vite still transforms the imported TypeScript modules.
+      vite.middlewares.use("/examples/browser/timers.html", (_request, response) => {
+        response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(timerPage);
+      });
       vite.middlewares.use("/timer-audit", async (request, response) => {
         let body = "";
         for await (const chunk of request) body += chunk;
