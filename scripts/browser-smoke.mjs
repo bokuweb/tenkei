@@ -51,7 +51,7 @@ try {
 
   async function render(path) {
     const { stdout } = await run(chrome, [
-      ...chromeFlags(scratch), "--virtual-time-budget=10000",
+      ...chromeFlags(join(scratch, "wasm")), "--virtual-time-budget=10000",
       "--dump-dom",
       path,
     ], { timeout: 30_000, maxBuffer: 1024 * 1024 });
@@ -67,9 +67,11 @@ try {
   assert.match(failing, /<tr data-mismatch=""><td>3<\/td><td>Add<\/td><td>duplicate<\/td><td>added<\/td>/);
   console.log("Chrome replayed the Quint ITF in Wasm and confirmed the injected Todo mismatch.");
 
-  const timers = await browserResult(server.httpServer, scratch, example + "timers.html");
+  const timers = await browserResult(server.httpServer, join(scratch, "timers"), example + "timers.html");
   const pair = [204, 204, "drift"];
-  assert.deepEqual(JSON.parse(timers), {
+  const result = JSON.parse(timers);
+  assert.ok(!result.error, result.error);
+  assert.deepEqual(result, {
     calls: 1, events: [204, 204, "drift", "drift", "pending", "callback failed"], restored: true,
     page: [...pair, ...pair, ...pair, ...pair, ...pair, "pending"],
     workerEvents: { events: [204, 204], scheduled: [...pair, ...pair, ...pair, ...pair, "pending"] },
@@ -91,7 +93,7 @@ try {
     });
   });
   try {
-    const value = await browserResult(server.httpServer, scratch, example + "websocket.html?port=" + sockets.address().port);
+    const value = await browserResult(server.httpServer, join(scratch, "socket"), example + "websocket.html?port=" + sockets.address().port);
     const expected = "data: ready/accepted/4001/done/data: sold";
     assert.equal(value, expected + " " + expected);
     assert.equal(subscriptions, 1);

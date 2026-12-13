@@ -2,7 +2,7 @@ import { recordIO, replayIO } from "/ts/io.ts";
 
 const options = { timers: "realm", settleTimeoutMs: 3000 };
 
-export async function scheduledAudits(realm) {
+export async function scheduledAudits(realm, phase) {
   const originals = [AbortController, AbortSignal.timeout, AbortSignal.any, globalThis.requestAnimationFrame,
     globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback];
   const events = [];
@@ -64,9 +64,12 @@ export async function scheduledAudits(realm) {
   if (realm === "page") schedules.idle = idle;
   for (const [name, schedule] of Object.entries(schedules)) {
     const driver = (suffix = "") => () => schedule(() => post(realm + "-" + name + suffix));
+    phase("record " + name);
     const { tape } = await recordIO(driver(), options);
     if (tape.calls.length !== 1) throw Error(realm + " " + name + " captured " + tape.calls.length + " calls");
+    phase("replay " + name);
     await replayIO(tape, driver(), options);
+    phase("drift " + name);
     try {
       await replayIO(tape, driver("-changed"), options);
       throw Error("Missed " + name + " drift");
@@ -98,7 +101,9 @@ export async function scheduledAudits(realm) {
     removal.abort();
     return fetch("data:text/plain,ready", { signal: long }).then(response => response.text());
   };
+  phase("record removed abort listener");
   const guarded = await recordIO(guard, options);
+  phase("replay removed abort listener");
   if (await replayIO(guarded.tape, guard, options) !== "ready") throw Error("Guard changed");
   try {
     await recordIO(() => {
