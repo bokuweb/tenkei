@@ -1,0 +1,152 @@
+[
+  {
+    "id": "todo.duplicate_controls",
+    "file": "examples/todo.oracle.test.ts",
+    "statement": "Both duplicate fault controls break the same Quint checkpoint as the CLI example.",
+    "authority": "examples/replay.ts and examples/todo-runtime.ts",
+    "limits": "Only the Todo lifecycle and the two explicit failure modes.",
+    "owns": [
+      "examples/todo.ts"
+    ],
+    "histories": 2,
+    "states": [],
+    "measured": [],
+    "checkpoints": [
+      "difference"
+    ],
+    "calibrations": [
+      {
+        "name": "a fault switch with no observable effect",
+        "law": "todo.duplicate_controls",
+        "history": {
+          "enumerated": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "todo.reject_invalid",
+    "file": "examples/todo.oracle.test.ts",
+    "statement": "A malformed command reports its category and message and leaves the list untouched.",
+    "authority": "docs/tanstack-compatibility.md",
+    "limits": "JSON values at the TypeScript driver boundary.",
+    "owns": [
+      "examples/todo.ts"
+    ],
+    "histories": 15,
+    "states": [],
+    "measured": [],
+    "workRatio": 1,
+    "checkpoints": [
+      "read",
+      "reject"
+    ],
+    "calibrations": [
+      {
+        "name": "resetting the list on malformed input",
+        "law": "todo.reject_invalid",
+        "history": {
+          "enumerated": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "todo.remove_target",
+    "file": "examples/todo.oracle.test.ts",
+    "statement": "Removing one ID preserves the other entries and a repeated removal reports missing.",
+    "authority": "specs/todo.qnt",
+    "limits": "Two distinct IDs and two ordered removals from a fresh list.",
+    "owns": [
+      "examples/todo.ts"
+    ],
+    "specification": "8ac65d9ee0cb015efdbb1fd7f3765c58953befd383dc46630ced45484002780b",
+    "histories": {
+      "runs": 20
+    },
+    "fixedSeeds": [
+      17
+    ],
+    "fixed": [
+      {
+        "name": "retire zero",
+        "digest": "4b4150eee201ea2cc95f97a79522150857e35e22bb3636da565e4814b9fe0331"
+      }
+    ],
+    "constructed": [
+      {
+        "name": "insert in order",
+        "enters": [
+          "remove-second"
+        ],
+        "drawnBases": 0
+      },
+      {
+        "name": "insert in reverse",
+        "enters": [
+          "remove-first"
+        ],
+        "drawnBases": 0
+      }
+    ],
+    "bases": 5,
+    "states": [
+      "remove-first",
+      "remove-second"
+    ],
+    "measured": [],
+    "checkpoints": [
+      "added",
+      "reach",
+      "remove",
+      "retry"
+    ],
+    "calibrations": [
+      {
+        "name": "returning removed on retry",
+        "law": "todo.remove_target",
+        "history": {
+          "fixed": "retire zero"
+        }
+      }
+    ]
+  },
+  {
+    "id": "todo.unique_ids",
+    "file": "examples/todo.oracle.test.ts",
+    "statement": "A duplicate Todo ID returns duplicate and preserves the Todo list.",
+    "authority": "specs/todo.qnt",
+    "invariants": [
+      "uniqueIds"
+    ],
+    "limits": "A single Todo list and the checked-in Quint lifecycle.",
+    "owns": [
+      "examples/todo.ts"
+    ],
+    "specification": "8ac65d9ee0cb015efdbb1fd7f3765c58953befd383dc46630ced45484002780b",
+    "histories": 1,
+    "states": [
+      "duplicate"
+    ],
+    "measured": [],
+    "checkpoints": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "reach"
+    ],
+    "calibrations": [
+      {
+        "name": "accepting a duplicate ID",
+        "law": "todo.unique_ids",
+        "history": {
+          "enumerated": 0
+        },
+        "difference": "/status"
+      }
+    ]
+  }
+]

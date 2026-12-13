@@ -48,3 +48,19 @@ mod observation;
 mod probe;
 mod queue;
 mod work;
+
+#[wasm_bindgen(js_name = lawChanges)]
+pub fn law_changes(base: &str, current: &str) -> Result<String, JsError> {
+    let changes = crate::verification::law_changes(
+        &serde_json::from_str(base)?,
+        &serde_json::from_str(current)?,
+    )
+    .map_err(|s| JsError::new(&s))?;
+    Ok(serde_json::to_string(&changes)?)
+}
+
+#[wasm_bindgen(js_name = parseRegressionCase)]
+pub fn parse_regression_case(source: &str) -> Result<String, JsError> {
+    let case = crate::verification::RegressionCase::parse(source).map_err(|s| JsError::new(&s))?;
+    Ok(serde_json::to_string(&case)?)
+}

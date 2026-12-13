@@ -1,4 +1,4 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getCallSites, inspect, isDeepStrictEqual } from "node:util";
@@ -6,6 +6,7 @@ import { OracleClockLimitError } from "../ts/clock.ts";
 import { encodeOracleComparison, encodeOracleData, OracleDataError } from "../ts/data.ts";
 import { createProbes, type ProbeControl } from "../ts/probe.ts";
 import { loadTenkei } from "./node.ts";
+import { checkRepeat, lawEvidence, logEvidence, projectPath, saveCase, visit, type Regression } from "./law-evidence.ts";
 import { withLawWork } from "./gap-work.ts";
 import { oracleRoute } from "./route.ts";
 import { assertRegisteredOracleProperty, oraclePropertyOptions, oracleReplaySkips, prefix, recordOracleFiniteReplay, runConfig } from "./law-config.ts";
@@ -24,7 +25,11 @@ export type { DeclaredState, ReadonlyHistory, ConstructedHistory, FixedHistory, 
 
 const wasm = await loadTenkei();
 
-export type OracleLaw = { statement: string; authority: string; limits: string };
+export type OracleLaw = {
+  statement: string; authority: string; limits: string;
+  invariants?: readonly string[];
+  modelCheck?: { step: string; maxSteps: number };
+};
 export type Observation = { checkpoint: string; value: unknown };
 type Difference = {
   kind: "violation"; checkpoint: string; difference: string; law?: string;
@@ -111,6 +116,10 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
     throw new Error(id + " requires a statement, authority and limits");
   }
   if (work && (!Number.isFinite(work.ratio) || work.ratio < 1)) throw new Error("Invalid work ratio");
+  if (law.modelCheck && (!law.authority.endsWith(".qnt") || !law.invariants?.length ||
+      !Number.isSafeInteger(law.modelCheck.maxSteps) || law.modelCheck.maxSteps < 0 || !law.modelCheck.step)) {
+    throw new Error(id + " requires a Quint authority, invariant, step and nonnegative bound");
+  }
   const source: Source<H> = "enumerated" in histories || "arbitrary" in histories ? histories : { enumerated: histories };
   const manifest = process.env.ORACLE_MANIFEST;
   if (manifest) {
@@ -122,14 +131,18 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
     if (channel) appendFileSync(channel, JSON.stringify({ id, file, owns, kind, work, ...evidence }) + "\n");
   };
   event("registered");
+  const input = process.env.TENKEI_REGRESSION;
+  const saved: Regression | undefined = input ? JSON.parse(wasm.parseRegressionCase(readFileSync(input, "utf8"))) : undefined;
+  if (saved && (id !== saved.property || saved.file !== projectPath(file))) return;
+  logEvidence({ kind: "registered", id, file: projectPath(file) });
   if (!oracleReplaySkips(id)) {
     const timeout = channel && process.env.TENKEI_ORACLE_TEST_TIMEOUT
       ? Number(process.env.TENKEI_ORACLE_TEST_TIMEOUT) : options.timeout ?? 120_000;
-    register(id, () => campaign(options, source, event, file), timeout);
+    register(id, () => campaign(options, source, event, file, saved), timeout);
   }
 }
 
-async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source: Source<H>, event: Event, file: string) {
+async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source: Source<H>, event: Event, file: string, saved?: Regression) {
   const { id, calibrations = [], work } = options;
   const config = runConfig();
   const replay = config.selection.kind === "replay";
@@ -222,7 +235,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     let failure = initial;
     let attempts = 0;
     const different = new Set<string>();
-    if (!replay) {
+    if (!replay && !saved) {
       reduce: while (current.candidates) {
         for (const next of current.candidates()) {
           if (++attempts > 1000) break reduce;
@@ -242,6 +255,14 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     const { checkpoint, difference, values, cause } = failure;
     const law = failure.law ?? id;
     const { seed, path, unit } = current;
+    const witness = { law, checkpoint, difference };
+    const directory = process.env.TENKEI_SAVE_FAILURES;
+    let artifact: string | undefined;
+    if (directory && !saved && !process.env.TENKEI_PATCH) {
+      artifact = saveCase(directory, { version: 1, property: id, file: projectPath(file),
+        original: example.history, reduced: current.history, witness });
+    }
+    logEvidence({ kind: "violation", id, witness, artifact });
     globalThis.__oracleVerdict?.({ property: id, checkpoint, law });
     event("failed", { seed, path, unit, checkpoint, difference, law });
     if (replay) recordOracleFiniteReplay(id, { seed, path, failed: true, file });
@@ -252,7 +273,8 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       "Reduced: " + inspect(current.history),
       ...Array.from(different, item => "Different failure: " + item),
       ...(values ? [inspect(values, { depth: null })] : []),
-      replayCommand(current),
+      ...(artifact ? ["Saved " + artifact] : []),
+      ...(saved ? [] : [replayCommand(current)]),
     ].join("\n"), { cause });
     if (values) Object.assign(error, values, { showDiff: true });
     throw error;
@@ -293,6 +315,18 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     }
   }
 
+  if (saved) {
+    const example: Example<H> = { history: saved.reduced as H, seed: 0, route: "fixed history", path: "0" };
+    oracleRoute(example.route);
+    const result = await evaluate(example);
+    if (!result) throw new OracleModelError("Missing regression result");
+    if (result.failure) return fail(example, result.failure);
+    const strict = process.env.TENKEI_STRICT === "1";
+    if (strict) checkRepeat(id, example, result, await evaluate(example));
+    logEvidence({ kind: "regression", id, file: saved.file, visit: strict ? visit(example, result) : undefined });
+    return;
+  }
+  const evidence = process.env.TENKEI_VERIFICATION ? lawEvidence(options, source, file) : undefined;
   let first = true;
   for (const example of examples(source, config.selection, seed)) {
     oracleRoute(example.route);
@@ -313,11 +347,12 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       recordOracleFiniteReplay(id, { seed, path: example.path, failed: false, file });
       return;
     }
-    if (first) {
+    if (first || process.env.TENKEI_STRICT === "1") {
       first = false;
       const repeated = await evaluate(example);
-      if (!isDeepStrictEqual(result, repeated)) throw new OracleModelError(id + " was nondeterministic");
+      checkRepeat(id, example, result, repeated);
     }
+    evidence?.observe(example, result);
     coverage.observe([...result.reached], [...example.enters ?? []]);
     await calibrate(example, result);
   }
@@ -327,5 +362,6 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     }
   }
   coverage.finish(id);
+  evidence?.finish();
   event("passed");
 }

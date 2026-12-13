@@ -6,3 +6,6 @@
 
 /examples/reservation/*/target/
 /examples/reservation/*/Cargo.lock
+
+/.tenkei/
+/gaps/

@@ -47,6 +47,7 @@ function checkGaps(name) {
 }
 
 run("./scripts/build-npm.sh", []);
+run(process.execPath, ["scripts/check-verification.mjs"]);
 run(process.execPath, [cli, "lint", source, owner]);
 run("node_modules/.bin/tsc", [
   "--noEmit", "--target", "ES2022", "--lib", "ES2022,ES2024.SharedMemory,DOM", "--module", "NodeNext",

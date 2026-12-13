@@ -104,3 +104,19 @@ test("timed out audits invalidate an earlier kill", async t => {
   assert.deepEqual(result.mismatches, [candidate.id]);
   assert.equal((await run()).ran, 1);
 });
+
+test("explicit inputs invalidate evidence outside the package and in build directories", async t => {
+  const { options, write, run } = fixture(t);
+  const other = fixture(t);
+  other.write("data.json", "1");
+  mkdirSync(join(options.pkg, "target"));
+  write("target/generated.js", "v1");
+  const keys = { inputs: ["target/generated.js", join(other.options.pkg, "data.json")] };
+  assert.equal((await run(keys)).ran, 1);
+  assert.equal((await run(keys)).reused, 1);
+  other.write("data.json", "2");
+  assert.equal((await run(keys)).ran, 1);
+  write("target/generated.js", "v2");
+  assert.equal((await run(keys)).ran, 1);
+  await assert.rejects(run({ inputs: ["missing"] }), /ENOENT/);
+});
