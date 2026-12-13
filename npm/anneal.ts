@@ -90,6 +90,7 @@ export type ExpandedCheck = ProofFeatures & {
   function: string;
   inlineScalar?: boolean;
   synthesize?: boolean;
+  predicates?: string[];
   changed?: string;
   delta?: string;
   nonzero?: boolean;
@@ -108,7 +109,7 @@ export type ExpandedProof = {
   selected_item?: string;
   specialized_mir?: string;
   inline_scalar?: true;
-  synthesis?: { backend: "kani"; harness: string; inputs: string[]; outcomes: boolean[] };
+  synthesis?: { backend: "kani"; harness: string; inputs: string[]; prefixes: string[]; outcomes: boolean[] };
   changed?: string;
   delta?: string;
   nonzero?: true;
@@ -120,11 +121,28 @@ export type ExpandedProof = {
   receipt: AnnealReceipt;
 };
 
+function completePartition(prefixes: unknown, width: number): prefixes is string[] {
+  if (!Array.isArray(prefixes) || prefixes.length > 128) return false;
+  const pending = [""];
+  for (const prefix of prefixes) {
+    if (typeof prefix !== "string" || prefix.length > width || (width <= 7 && prefix.length !== width)) return false;
+    let next = pending.pop();
+    if (next === undefined) return false;
+    while (next !== prefix) {
+      if (!prefix.startsWith(next + "0")) return false;
+      pending.push(next + "1");
+      next += "0";
+    }
+  }
+  return pending.length === 0;
+}
+
 export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof> {
   const args = ["prove-expanded", "--manifest-path", check.manifestPath, "--proof-dir", check.proofDir,
     "--function", check.function, ...featureArgs(check)];
   if (check.inlineScalar) args.push("--inline-scalar");
   if (check.synthesize) args.push("--synthesize");
+  for (const predicate of check.predicates ?? []) args.push("--predicate", predicate);
   if (check.changed !== undefined) args.push("--changed", check.changed);
   if (check.delta !== undefined) args.push("--delta", check.delta);
   if (check.nonzero) args.push("--nonzero");
@@ -150,8 +168,10 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
     || report.nonzero !== (check.nonzero ? true : undefined)
     || report.inline_scalar !== (check.inlineScalar ? true : undefined)
     || (check.synthesize ? (table?.backend !== "kani" || typeof table.harness !== "string" || !table.harness.includes(call)
-      || !Array.isArray(table.inputs) || table.inputs.length > 7 || !table.inputs.every((x: unknown) => typeof x === "string")
-      || !Array.isArray(table.outcomes) || table.outcomes.length !== 2 ** table.inputs.length
+      || !Array.isArray(table.inputs) || !table.inputs.every((x: unknown) => typeof x === "string")
+      || (check.predicates?.length && !isDeepStrictEqual(table.inputs, check.predicates))
+      || !completePartition(table.prefixes, table.inputs.length)
+      || !Array.isArray(table.outcomes) || table.outcomes.length !== table.prefixes.length
       || !table.outcomes.every((x: unknown) => typeof x === "boolean")) : table !== undefined)
     || (compare && (typeof report.expanded_source !== "string" || !report.expanded_source
       || report.equivalence?.backend !== "kani" || report.equivalence.status !== "verified"

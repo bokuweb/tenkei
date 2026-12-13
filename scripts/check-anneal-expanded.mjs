@@ -103,6 +103,17 @@ try {
   await assert.rejects(proveExpanded({ ...finalize, function: "reserve_online", nonzero: true }),
     error => error.code === 2 && error.stderr.includes("both outcomes reachable") && !error.stdout);
   console.log("Kani synthesized an external trait call. Anneal rejected a missing Drop update although the return rule passed. Ambiguous integer rows stopped synthesis.");
+  const online = { ...finalize, function: "reserve_online", predicates: ["arg0 > arg1", "arg2"] };
+  const projected = await proveExpanded(online);
+  assert.deepEqual(projected.synthesis.inputs, online.predicates);
+  assert.deepEqual(projected.synthesis.prefixes, ["00", "01", "10", "11"]);
+  assert.deepEqual(projected.synthesis.outcomes, [false, false, true, false]);
+  assert.match(projected.equivalence.harness, /subject::reserve_online\(arg0 > arg1, arg2\)/);
+  assert.match(projected.equivalence.harness, /let arg1: u32 = kani::any/);
+  await assert.rejects(proveExpanded({ ...online, predicates: ["arg0 > arg1"] }),
+    error => error.code === 2 && error.stderr.includes("both outcomes reachable") && !error.stdout);
+  await assert.rejects(proveExpanded({ ...online, noDefaultFeatures: true }), failed);
+  console.log("Anneal verified total > reserved and rejected a disabled duplicate guard. Kani refused an incomplete projection.");
   const dispatch = { ...checkout, function: "dispatch" };
   const routed = await proveExpanded(dispatch);
   assert.match(routed.mir, /ReifyFnPointer/);

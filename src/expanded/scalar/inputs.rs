@@ -16,6 +16,7 @@ pub(crate) enum Observation<'a> {
 pub(crate) struct Inputs {
     pub(in crate::expanded) selected: Option<String>,
     pub parameters: Vec<Parameter>,
+    pub predicates: Vec<String>,
     pub original: Vec<String>,
     pub change: Option<Change>,
 }
@@ -212,5 +213,91 @@ impl Inputs {
             locals.insert(slot, value);
         }
         Some(())
+    }
+}
+
+fn allowed(expr: &syn::Expr, params: &[Parameter]) -> bool {
+    use syn::{BinOp, Expr, Lit, UnOp};
+    match expr {
+        Expr::Path(p) => {
+            p.qself.is_none()
+                && p.path
+                    .get_ident()
+                    .is_some_and(|id| params.iter().any(|param| id == param.name.as_str()))
+        }
+        Expr::Lit(literal) => matches!(literal.lit, Lit::Int(_) | Lit::Bool(_)),
+        Expr::Paren(group) => allowed(&group.expr, params),
+        Expr::Unary(u) => match u.op {
+            UnOp::Not(_) => allowed(&u.expr, params),
+            UnOp::Neg(_) => matches!(&*u.expr, Expr::Lit(v) if matches!(v.lit, Lit::Int(_))),
+            _ => false,
+        },
+        Expr::Binary(b) => {
+            matches!(
+                b.op,
+                BinOp::Eq(_)
+                    | BinOp::Ne(_)
+                    | BinOp::Lt(_)
+                    | BinOp::Le(_)
+                    | BinOp::Gt(_)
+                    | BinOp::Ge(_)
+                    | BinOp::And(_)
+                    | BinOp::Or(_)
+            ) && allowed(&b.left, params)
+                && allowed(&b.right, params)
+        }
+        _ => false,
+    }
+}
+
+impl Inputs {
+    pub(super) fn set_predicates(&mut self, predicates: &[String]) -> Result<(), &'static str> {
+        for text in predicates {
+            if !text
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_ ()!<>=&|-".contains(c))
+                || !syn::parse_str::<syn::Expr>(text)
+                    .is_ok_and(|expr| allowed(&expr, &self.parameters))
+            {
+                return Err(
+                    "expected a predicate over flattened argN inputs, comparisons and Boolean operators",
+                );
+            }
+        }
+        self.predicates = predicates.to_vec();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn predicates_can_only_read_flattened_parameters() {
+        let mut inputs = Inputs::default();
+        inputs.scalar("i64");
+        inputs.scalar("bool");
+        inputs
+            .set_predicates(&["(arg0 >= -2) && !arg1".into(), "arg0 != 0 || arg1".into()])
+            .unwrap();
+        for invalid in [
+            "",
+            "arg2",
+            "arg1 = true",
+            "panic!()",
+            "arg0 += 1",
+            "arg0 / 0 > 1",
+            "arg1 //",
+            "{ true }",
+            "output",
+            "state.ready",
+            "arg1; return",
+        ] {
+            assert!(
+                inputs.set_predicates(&[invalid.into()]).is_err(),
+                "{invalid}"
+            );
+        }
     }
 }

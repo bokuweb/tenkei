@@ -100,6 +100,9 @@ fn harness(function: &str, inputs: &super::scalar::Inputs, name: &str) -> Result
             name.clone()
         });
     }
+    if !inputs.predicates.is_empty() {
+        args.clone_from(&inputs.predicates);
+    }
     let observed = if let Some(change) = &inputs.change {
         let mut original = inputs.original.clone();
         let record = original[change.index]

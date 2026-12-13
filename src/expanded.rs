@@ -23,7 +23,7 @@ use scalar::Observation;
 type Failure = Box<dyn Error>;
 const TOOLCHAIN: &str = "nightly-2026-08-21";
 const TARGET: &str = "x86_64-unknown-linux-gnu";
-pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH[::<ARGS>] [--inline-scalar | --synthesize] [--changed INDEX.FIELD | --delta INDEX.FIELD=AMOUNT] [--nonzero] [--no-default-features] [--features NAMES]";
+pub const USAGE: &str = "tenkei prove-expanded --manifest-path Cargo.toml --proof-dir DIR --function PATH[::<ARGS>] [--inline-scalar | --synthesize [--predicate EXPR]...] [--changed INDEX.FIELD | --delta INDEX.FIELD=AMOUNT] [--nonzero] [--no-default-features] [--features NAMES]";
 
 fn compile(command: &mut Command) -> Result<(), Failure> {
     match run(command, Some(Duration::from_secs(600)))? {
@@ -133,10 +133,13 @@ fn subject_name<'a>(function: &'a str, definition: &'a str, projected: bool) -> 
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+enum Mode<'a> {
     Direct,
     Inline,
-    Synthesize { nonzero: bool },
+    Synthesize {
+        nonzero: bool,
+        predicates: &'a [String],
+    },
 }
 
 fn prepare(
@@ -238,12 +241,16 @@ fn prepare(
             inputs.selected = selected;
             (source, inputs)
         }
-        Mode::Synthesize { nonzero } => {
+        Mode::Synthesize {
+            nonzero,
+            predicates,
+        } => {
             let mut inputs = scalar::Inputs::for_synthesis(
                 decision,
                 &calls::Libraries::inputs(syntax.items),
                 observation,
                 nonzero,
+                predicates,
             )?;
             inputs.selected = selected;
             let (candidate, evidence) =
@@ -319,7 +326,7 @@ fn prepare(
         if mode == Mode::Inline {
             report["inline_scalar"] = true.into();
         }
-        if matches!(mode, Mode::Synthesize { nonzero: true })
+        if matches!(mode, Mode::Synthesize { nonzero: true, .. })
             || matches!(observation, Observation::Delta { nonzero: true, .. })
         {
             report["nonzero"] = true.into();
@@ -351,6 +358,7 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
     }
     let mut features = Features::default();
     let mut mode = Mode::Direct;
+    let mut predicates = Vec::new();
     let mut changed = None;
     let mut delta = None;
     let mut nonzero = false;
@@ -359,7 +367,12 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
         if flag == "--inline-scalar" && mode == Mode::Direct {
             mode = Mode::Inline;
         } else if flag == "--synthesize" && mode == Mode::Direct {
-            mode = Mode::Synthesize { nonzero: false };
+            mode = Mode::Synthesize {
+                nonzero: false,
+                predicates: &[],
+            };
+        } else if flag == "--predicate" {
+            predicates.push(iter.next().ok_or(USAGE)?.clone());
         } else if flag == "--changed" && changed.is_none() {
             changed = Some(iter.next().ok_or(USAGE)?.as_str());
         } else if flag == "--delta" && delta.is_none() {
@@ -371,9 +384,15 @@ pub fn prove(args: &[String]) -> Result<ExitCode, Failure> {
         }
     }
     let projected = mode != Mode::Direct;
-    if let Mode::Synthesize { nonzero: project } = &mut mode {
-        *project = nonzero;
-    } else if nonzero && delta.is_none() {
+    if matches!(mode, Mode::Synthesize { .. }) {
+        if nonzero && !predicates.is_empty() {
+            return Err("choose either --predicate or --nonzero".into());
+        }
+        mode = Mode::Synthesize {
+            nonzero,
+            predicates: &predicates,
+        };
+    } else if !predicates.is_empty() || (nonzero && delta.is_none()) {
         return Err(USAGE.into());
     }
     let observation = match (changed, delta) {
@@ -502,6 +521,59 @@ mod tests {
 
     #[test]
     #[ignore = "requires pinned nightly, x86_64 Linux std and cargo-kani"]
+    fn synthesis_refines_wide_rules_and_checks_predicates_over_raw_inputs() -> Result<(), Failure> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        let manifest = stock_crate(dir, "
+            pub fn guarded(a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool, h: bool, duplicate: bool) -> bool {
+                a && b && c && d && e && f && g && h && !duplicate
+            }
+            pub fn threshold(units: i64, duplicate: bool) -> bool { units > 1 && !duplicate }
+        ")?;
+        let features = Features::default();
+        let run = |function: &str, predicates: &[String]| -> Result<Value, Failure> {
+            let root = dir.join(function);
+            fs::create_dir(&root)?;
+            let mode = Mode::Synthesize {
+                nonzero: false,
+                predicates,
+            };
+            let (report, inputs) = prepare(
+                &root,
+                &manifest,
+                &features,
+                function,
+                mode,
+                Observation::Return,
+            )?;
+            let check = equivalence::check(&root, &manifest, &features, function, &inputs)?;
+            assert_eq!(check["status"], "verified");
+            Ok(report)
+        };
+        let wide = run("guarded", &[])?;
+        let table = &wide["synthesis"];
+        let prefixes = table["prefixes"].as_array().unwrap();
+        assert!(prefixes.len() < 128);
+        for row in 0..512 {
+            let bits = format!("{row:09b}");
+            let matching: Vec<_> = prefixes
+                .iter()
+                .enumerate()
+                .filter(|(_, prefix)| bits.starts_with(prefix.as_str().unwrap()))
+                .map(|(i, _)| &table["outcomes"][i])
+                .collect();
+            assert_eq!(matching, [&json!(row == 510)], "{bits}");
+        }
+        let projected = run("threshold", &["arg0 > 1".into(), "arg1".into()])?;
+        assert_eq!(
+            projected["synthesis"]["outcomes"],
+            json!([false, false, true, false])
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires pinned nightly, x86_64 Linux std and cargo-kani"]
     fn rustc_checks_entry_bounds_and_constant_expressions() -> Result<(), Failure> {
         let temp = tempfile::tempdir()?;
         let dir = temp.path();
@@ -550,7 +622,10 @@ mod tests {
         ",
         )?;
         let features = Features::default();
-        let mode = Mode::Synthesize { nonzero: true };
+        let mode = Mode::Synthesize {
+            nonzero: true,
+            predicates: &[],
+        };
         let (report, inputs) = prepare(
             dir,
             &manifest,

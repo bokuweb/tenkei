@@ -372,6 +372,7 @@ impl Inputs {
         libraries: &Libraries,
         observation: Observation,
         nonzero: bool,
+        predicates: &[String],
     ) -> Result<Self, &'static str> {
         let params = mir
             .lines()
@@ -391,18 +392,27 @@ impl Inputs {
                 param.nonzero = param.ty != "bool";
             }
         }
-        if args.parameters.len() > 7 || args.parameters.iter().any(|p| p.subject_type() != "bool") {
-            return Err("synthesis requires at most seven Boolean inputs after projection");
+        if predicates.is_empty() {
+            if args.parameters.iter().any(|p| p.subject_type() != "bool") {
+                return Err("integer synthesis requires --predicate or --nonzero");
+            }
+        } else {
+            args.set_predicates(predicates)?;
         }
         Ok(args)
     }
 
     pub(super) fn source(&self, name: &str, result: &str) -> String {
-        let parameters = self
-            .parameters
-            .iter()
-            .map(|param| format!("{}: {}", param.name, param.subject_type()))
-            .collect::<Vec<_>>();
+        let parameters: Vec<_> = if self.predicates.is_empty() {
+            self.parameters
+                .iter()
+                .map(|param| format!("{}: {}", param.name, param.subject_type()))
+                .collect()
+        } else {
+            (0..self.predicates.len())
+                .map(|i| format!("arg{i}: bool"))
+                .collect()
+        };
         format!(
             "pub fn {name}({}) -> bool {{ {result} }}",
             parameters.join(", ")

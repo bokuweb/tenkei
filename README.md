@@ -347,13 +347,30 @@ target/debug/tenkei prove-expanded \
 
 Omit `--changed 0.ready` to check the return value separately. In TypeScript use `synthesize: true` in `proveExpanded` or the `expandedProof` option of `quintChecks`. Choose one of `--synthesize` and `--inline-scalar`.
 
-1. Kani explores both possible outcomes for every Boolean input row. Inspect `synthesis.harness`, `synthesis.inputs` and `synthesis.outcomes`. The first input is the high bit. For stock and duplicate flags, the rows are `00`, `01`, `10`, `11`. Only `10` changes the stock flag.
-2. Tenkei builds a Rust decision from these rows. A separate Kani harness compares that decision with the original function over symbolic inputs. A missing, unreachable or ambiguous row, a failed assertion or an inconclusive result stops the proof.
+1. Kani checks which outcomes are possible for each group of Boolean inputs. Inspect `synthesis.harness`, `synthesis.inputs`, `synthesis.prefixes` and `synthesis.outcomes`. The first input is the high bit. For stock and duplicate flags, the rows are `00`, `01`, `10`, `11`. Only `10` changes the stock flag.
+2. Tenkei builds a Rust decision from these rows. A separate Kani harness compares that decision with the original function over symbolic inputs. An unreachable group, an ambiguous fully specified row, a failed assertion or an inconclusive result stops the proof.
 3. Anneal checks the generated decision against the supplied Lean specification. Delete the guard's write in a scratch checkout. The return value still passes, but the field check now reports four false outcomes and fails the specification.
 
-Synthesis accepts up to seven Boolean inputs after flattening. Use `--nonzero` to group **each** supported integer input by whether it is zero. Kani still explores its original type. A threshold such as `units > 1` gives both outcomes in the nonzero group and stops synthesis. You can combine `--delta 0.units=-1` with `--nonzero` on `ship` to check the exact update.
+Use `--nonzero` to group **each** supported integer input by whether it is zero. Kani still explores its original type. A threshold such as `units > 1` gives both outcomes in the nonzero group and stops synthesis. You can combine `--delta 0.units=-1` with `--nonzero` on `ship` to check the exact update.
 
 The result covers the selected observation under Kani's build configuration, assumptions and unwind bounds. It cannot establish arbitrary cleanup on panic, termination beyond those bounds or unrelated I/O effects. The `callees` map is empty in this mode because the checker uses Kani to execute calls symbolically.
+
+#### Compare quantities and group inputs
+
+The [online reservation rule](examples/reservation/checkout/src/lib.rs) takes a total, a reserved count and a duplicate flag. Knowing that both counts are nonzero does not tell you whether stock remains. Supply the comparison that defines availability.
+
+```sh
+target/debug/tenkei prove-expanded \
+  --manifest-path examples/reservation/checkout/Cargo.toml \
+  --proof-dir examples/anneal --function reserve_online --synthesize \
+  --predicate 'arg0 > arg1' --predicate arg2
+```
+
+In TypeScript, set `synthesize: true, predicates: ["arg0 > arg1", "arg2"]`. Each predicate supplies one Boolean argument to the Lean rule, in order. The Kani harness keeps both counts as symbolic `u32` values. Inspect `equivalence.harness` to confirm the input order and the call to `subject::reserve_online(arg0 > arg1, arg2)`. Removing the second predicate makes the available row ambiguous. Disabling duplicate prevention produces a consistent table that fails the Lean rule.
+
+Use `arg0`, `arg1` and so on in flattened field order. Predicates can combine integer or Boolean literals, comparisons, parentheses, `!`, `&&` and `||`. For a threshold use `--predicate 'arg0 > 1'`. Use predicates with `--synthesize` and omit `--nonzero`. Choose predicates that express the intended input meanings. Kani checks equivalence for that choice and Lean checks the resulting Boolean decision.
+
+For up to seven Boolean inputs, each prefix is a complete row. For wider rules, Tenkei starts with the first three bits and splits a group only when Kani finds both outcomes. A prefix of `010` covers every input starting with those bits. Match each prefix to the outcome at the same index. The final harness checks the entire partition. If another split would exceed 128 groups, put decisive conditions first or combine flags in a predicate. No partial proof is returned.
 
 #### Check both sides of a transfer
 
