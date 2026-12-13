@@ -80,7 +80,7 @@ function streamFileSystem(io: Session) {
   function operation<T>(name: string, input: unknown[], start: (done: Done<T>) => void, callback: Done<T>) {
     const call = io.call("stream." + name, input, () => active.exit(() => new Promise<T>((resolve, reject) =>
       start((error, value) => error ? reject(error) : resolve(value as T)))));
-    call.then(value => callback(null, value), callback);
+    io.callback(() => call.then(value => callback(null, value), callback));
   }
   return {
     open(path: fs.PathLike, flags: string, mode: number, callback: Done<number>) {
@@ -100,7 +100,7 @@ function streamFileSystem(io: Session) {
       }, (error, bytes) => {
         if (error || !bytes) return callback(error, 0, buffer);
         bytes.copy(buffer, offset);
-        callback(null, bytes.length, buffer);
+        return callback(null, bytes.length, buffer);
       });
     },
     write(fd: number, buffer: Buffer, offset: number, length: number, position: number | null,
@@ -117,24 +117,24 @@ function streamFileSystem(io: Session) {
 type FileStream = fs.ReadStream | fs.WriteStream;
 const fileHandles = new WeakMap<FileHandle, { session: Session; streams: Set<FileStream>; live?: FileHandle }>();
 
-function handleFileSystem(file: FileHandle) {
+function handleFileSystem(io: Session, file: FileHandle) {
   return {
     close(_fd: number, done: Done<void>) {
-      file.close().then(() => done(null), done);
+      io.callback(() => file.close().then(() => done(null), done));
     },
     fsync(_fd: number, done: Done<void>) {
-      file.sync().then(() => done(null), done);
+      io.callback(() => file.sync().then(() => done(null), done));
     },
     read(_fd: number, buffer: Buffer, offset: number, length: number, position: number | null,
       done: (error: NodeJS.ErrnoException | null, count: number, output: Buffer) => void) {
-      file.read(buffer, offset, length, position).then(
-        result => done(null, result.bytesRead, buffer), error => done(error, 0, buffer));
+      io.callback(() => file.read(buffer, offset, length, position).then(
+        result => done(null, result.bytesRead, buffer), error => done(error, 0, buffer)));
     },
     write(_fd: number, buffer: Buffer, offset: number, length: number, position: number | null, done: Done<number>) {
-      file.write(buffer, offset, length, position).then(result => done(null, result.bytesWritten), done);
+      io.callback(() => file.write(buffer, offset, length, position).then(result => done(null, result.bytesWritten), done));
     },
     writev(_fd: number, buffers: Buffer[], position: number | null, done: Done<number>) {
-      file.writev(buffers, position ?? undefined).then(result => done(null, result.bytesWritten), done);
+      io.callback(() => file.writev(buffers, position ?? undefined).then(result => done(null, result.bytesWritten), done));
     },
   };
 }
@@ -358,7 +358,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
           const handle = file as FileHandle;
           const owner = fileHandles.get(handle);
           if (!owner || owner.session !== session || handle.fd < 0) return session.unsupported(name);
-          args[1] = { ...options, fd: handle.fd, fs: handleFileSystem(handle) };
+          args[1] = { ...options, fd: handle.fd, fs: handleFileSystem(session, handle) };
           const stream = invoke() as FileStream;
           owner.streams.add(stream);
           return stream;
@@ -412,10 +412,11 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
         if (style === "promise") return session.call(name, input, live);
         const callback = args.pop();
         if (typeof callback !== "function") throw new TypeError("Expected DNS callback");
-        session.call(name, input, () => new Promise<unknown[]>((resolve, reject) => {
+        const result = session.call(name, input, () => new Promise<unknown[]>((resolve, reject) => {
           const done = (error: unknown, ...values: unknown[]) => error ? reject(error) : resolve(values);
           active.exit(() => Reflect.apply(original, this, [...args, done]));
-        })).then(values => callback(null, ...values), error => callback(error));
+        }));
+        session.callback(() => result.then(values => callback(null, ...values), error => callback(error)));
         return;
       }
       const op = key.replace(/Sync$/, "");
@@ -445,10 +446,11 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
         if (key === "cp") session.dispatchFirst();
         promise.then(filter.stop, filter.stop);
       }
-      promise.then(
-        value => exists ? callback(value) : callback(null, value),
-        error => callback(error),
-      );
+      session.callback(() => promise.then(value => {
+        if (exists) return callback(value);
+        if (value === undefined && op !== "stat" && op !== "cp") return callback(null);
+        return callback(null, value);
+      }, error => callback(error)));
     };
     if (owner === fs && descriptorOps.has(key)) {
       for (const symbol of Object.getOwnPropertySymbols(original)) {

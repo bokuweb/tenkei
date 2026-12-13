@@ -79,10 +79,11 @@ assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
 writeFileSync("stock.js", driver);
-for (const kind of ["abort", "timer"]) {
+for (const kind of ["abort", "timer", "read"]) {
   const file = kind + "-callback.json";
   writeFileSync("callback.js", `
 import stock from "./stock.js";
+import { readFile } from "node:fs";
 import { appendFile } from "node:fs/promises";
 export default command => {
   if (command === "start") {
@@ -90,7 +91,11 @@ export default command => {
       await appendFile("rollback.log", "cancelled");
       throw Error("rollback failed");
     };
-    if ("${kind}" === "timer") setTimeout(audit, 10);
+    if ("${kind}" === "read") readFile("order.txt", "utf8", (error, body) => {
+      if (error || body !== "paid") throw Error("order missing");
+      return audit();
+    });
+    else if ("${kind}" === "timer") setTimeout(audit, 10);
     else {
       const controller = new AbortController();
       controller.signal.onabort = audit;
@@ -99,12 +104,14 @@ export default command => {
   }
   return stock(command);
 };`);
+  if (kind === "read") writeFileSync("order.txt", "paid");
   const callback = cli("capture-node", "stock.no_oversell", "stock.itf.json", "callback.js", file);
   assert.equal(callback.status, 2);
   assert.equal(callback.stderr.trim(), "rollback failed");
   assert.equal(JSON.parse(readFileSync(file, "utf8")).failure.exception.step, "callback");
   assert.equal(readFileSync("rollback.log", "utf8"), "cancelled");
   unlinkSync("rollback.log");
+  if (kind === "read") unlinkSync("order.txt");
   const callbackReplay = cli("offline", file, "callback.js");
   assert.equal(callbackReplay.status, 2);
   assert.equal(callbackReplay.stderr, callback.stderr);

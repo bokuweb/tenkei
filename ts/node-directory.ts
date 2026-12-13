@@ -6,9 +6,9 @@ type Entry = fs.Dirent | null;
 type Callback<T> = (...args: [NodeJS.ErrnoException] | [null, T]) => void;
 type Outside = <T>(action: () => T) => T;
 
-function deliver<T>(task: Promise<T>, callback?: Callback<T>) {
+function deliver<T>(io: Session, task: Promise<T>, callback?: Callback<T>) {
   if (!callback) return task;
-  task.then(value => callback(null, value), error => callback(error));
+  io.callback(() => task.then(value => callback(null, value), error => callback(error)));
 }
 
 export class Directories {
@@ -47,7 +47,7 @@ export class Directories {
       live = await Reflect.apply(fs.promises.opendir, fs.promises, args);
       return live!.path;
     }));
-    return deliver(opened.then(attach), callback as Callback<fs.Dir> | undefined);
+    return deliver(this.io, opened.then(attach), callback as Callback<fs.Dir> | undefined);
   }
 
   private directory(id: number, path: string, live?: fs.Dir): fs.Dir {
@@ -59,7 +59,7 @@ export class Directories {
     }
     function read(callback?: Callback<Entry>) {
       if (callback && !handles.has(cleanup)) return readSync();
-      return deliver(io.call("dir.read", id, () => outside(() => live!.read()), codec), callback);
+      return deliver(io, io.call("dir.read", id, () => outside(() => live!.read()), codec), callback);
     }
     function closeSync() {
       io.sync("dir.closeSync", id, () => outside(() => live!.closeSync()), digest);
@@ -70,7 +70,7 @@ export class Directories {
         handles.delete(cleanup);
       });
       if (!callback) return task;
-      task.then(() => callback(null), callback);
+      io.callback(() => task.then(() => callback(null), callback));
     }
     async function* entries() {
       try {

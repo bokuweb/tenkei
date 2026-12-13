@@ -346,6 +346,7 @@ async function scope<T>(
 
   let callbackError: { outcome: "throw"; error: unknown } | undefined;
   function callback(action: () => unknown, onFailure?: () => void) {
+    if (!pending) return action();
     track(invoke(action).then(result => {
       if (result.outcome === "throw") {
         callbackError ??= result;

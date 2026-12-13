@@ -1699,3 +1699,127 @@ test("a timer can refresh its handle after awaiting a host promise", async () =>
   await replayNodeIO(tape, driver(), options);
   assert.equal(writes, 1);
 });
+
+test("file callbacks keep delayed writes on the tape after the driver returns", async t => {
+  const root = fixture(t);
+  const file = join(root, "order");
+  const audit = join(root, "audit");
+  const options = { settleTimeoutMs: 1500 };
+  for (const kind of ["read", "missing", "exists"]) {
+    if (kind !== "missing") writeFileSync(file, "reserved");
+    const driver = (suffix = "") => {
+      const gate = delay(80);
+      async function save(value: string) {
+        await gate;
+        await appendFile(audit, value + suffix);
+      }
+      return () => {
+        if (kind === "exists") fs.exists(file, exists => save(String(exists)));
+        else fs.readFile(file, "utf8", (error, value) => save(error?.code ?? value));
+      };
+    };
+    const { tape } = await recordNodeIO(driver(), options);
+    assert.equal(tape.calls.length, 2);
+    assert.equal(readFileSync(audit, "utf8"), kind === "read" ? "reserved" : kind === "missing" ? "ENOENT" : "true");
+    await rm(audit);
+    if (kind !== "missing") await rm(file);
+    else writeFileSync(file, "changed");
+    await replayNodeIO(tape, driver(), options);
+    await assert.rejects(replayNodeIO(tape, driver("-changed"), options), { kind: "drift" });
+    assert.equal(fs.existsSync(audit), false);
+  }
+});
+
+test("file descriptor callbacks retain the buffer and finish nested async work before closing", async t => {
+  const root = fixture(t);
+  const file = join(root, "order");
+  const audit = join(root, "audit");
+  writeFileSync(file, "paid");
+  const driver = () => {
+    const gate = delay(70);
+    return () => fs.open(file, "r", (openError, fd) => {
+      assert.ifError(openError);
+      const bytes = Buffer.alloc(4);
+      fs.read(fd, bytes, 0, bytes.length, 0, async (error, count, buffer) => {
+        assert.ifError(error);
+        assert.equal(buffer, bytes);
+        await gate;
+        fs.close(fd, async closeError => {
+          assert.ifError(closeError);
+          await appendFile(audit, buffer.toString("utf8", 0, count));
+        });
+      });
+    });
+  };
+  const options = { settleTimeoutMs: 1000 };
+  const { tape } = await recordNodeIO(driver(), options);
+  assert.equal(readFileSync(audit, "utf8"), "paid");
+  await rm(file);
+  await rm(audit);
+  await replayNodeIO(tape, driver(), options);
+  assert.equal(fs.existsSync(audit), false);
+});
+
+test("directory callbacks can wait for external work before closing and writing", async t => {
+  const root = fixture(t);
+  const file = join(root, "order");
+  const audit = join(root, "audit");
+  writeFileSync(file, "paid");
+  const driver = () => {
+    const gate = delay(70);
+    return () => fs.opendir(root, (openError, dir) => {
+      assert.ifError(openError);
+      dir.read(async (error, entry) => {
+        assert.ifError(error);
+        await gate;
+        dir.close(async closeError => {
+          assert.ifError(closeError);
+          await appendFile(audit, entry!.name);
+        });
+      });
+    });
+  };
+  const options = { settleTimeoutMs: 1000 };
+  const { tape } = await recordNodeIO(driver(), options);
+  assert.equal(readFileSync(audit, "utf8"), "order");
+  await rm(file);
+  await rm(audit);
+  await replayNodeIO(tape, driver(), options);
+  assert.equal(fs.existsSync(audit), false);
+});
+
+test("unsettled file callbacks reach the deadline even after the read finishes", async t => {
+  const file = join(fixture(t), "missing");
+  await assert.rejects(recordNodeIO(() => {
+    fs.readFile(file, () => new Promise<void>(() => {}));
+  }, { settleTimeoutMs: 80 }), { kind: "pending" });
+});
+
+test("recording preserves native callback arity for missing metadata and writes", async t => {
+  const root = fixture(t);
+  const file = join(root, "order");
+  const copy = join(root, "copy");
+  async function driver() {
+    const stat = await new Promise<unknown[]>(resolve => {
+      Reflect.apply(fs.stat, fs, [file, { throwIfNoEntry: false }, (...args: unknown[]) => resolve(args)]);
+    });
+    const write = await new Promise<unknown[]>(resolve => {
+      fs.writeFile(file, "paid", (...args) => resolve(args));
+    });
+    const copied = await new Promise<unknown[]>(resolve => {
+      fs.cp(file, copy, (...args) => resolve(args));
+    });
+    return { stat, write, copied };
+  }
+  const native = await driver();
+  await rm(file);
+  await rm(copy);
+  const options = { settleTimeoutMs: 1000 };
+  const { value, tape } = await recordNodeIO(driver, options);
+  assert.deepEqual(value, native);
+  await rm(file);
+  await rm(copy);
+  assert.deepEqual(await replayNodeIO(tape, driver, options), native);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(fs.existsSync(copy), false);
+});

@@ -102,7 +102,7 @@ export function launchChild(io: Session, channels: Channels, method: string, arg
         const callback = callbacks.get(value);
         if (!callback) return io.unsupported("unexpected IPC acknowledgement");
         callbacks.delete(value);
-        callback(frame[2]);
+        io.callback(() => callback(frame[2]));
         break;
       }
       case "error":
@@ -113,11 +113,13 @@ export function launchChild(io: Session, channels: Channels, method: string, arg
         child.signalCode = frame[2];
         child.emit(kind, value, frame[2]);
         break;
-      case "close":
+      case "close": {
         stdin?.destroy();
-        if (callback && frame[3]) callback(...frame[3]);
+        const result = frame[3];
+        if (callback && result) io.callback(() => callback(...result));
         child.emit(kind, value, frame[2]);
         return false;
+      }
       default: return io.unsupported("invalid child event");
     }
     return true;

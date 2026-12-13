@@ -1050,3 +1050,50 @@ test("shared Worker memory rejects worker-owned memory", async () => {
     await once(worker, "exit");
   }, workerMemory), { kind: "invalid" });
 });
+
+test("DNS and child callbacks retain delayed audits without live replay", async t => {
+  const options = { settleTimeoutMs: 3000 };
+  for (const kind of ["dns", "exec", "ipc"]) {
+    const { file, log } = await fixture(t, kind === "ipc"
+      ? 'process.once("message", () => process.disconnect());'
+      : 'process.stdout.write("paid");');
+    const audit = file + ".audit";
+    const driver = (suffix = "") => {
+      let start!: () => void;
+      const gate = new Promise<void>(resolve => { start = resolve; })
+        .then(() => new Promise<void>(resolve => setTimeout(resolve, 60)));
+      async function save(message: string) {
+        start();
+        await gate;
+        await writeFile(audit, message + suffix);
+      }
+      return () => {
+        if (kind === "dns") {
+          dns.lookup("127.0.0.1", 4, (error, address, family) => {
+            assert.ifError(error);
+            return save(address + "/" + family);
+          });
+        } else if (kind === "exec") {
+          execFile(process.execPath, [file], (error, stdout) => {
+            assert.ifError(error);
+            return save(stdout);
+          });
+        } else {
+          const child = fork(file, [], { silent: true });
+          child.send("paid", error => {
+            assert.ifError(error);
+            return save("sent");
+          });
+        }
+      };
+    };
+    const { tape } = await recordNodeIO(driver(), options);
+    assert.equal(await readFile(audit, "utf8"), kind === "dns" ? "127.0.0.1/4" : kind === "exec" ? "paid" : "sent");
+    await rm(file);
+    await rm(audit);
+    await replayNodeIO(tape, driver(), options);
+    await assert.rejects(replayNodeIO(tape, driver("changed"), options), { kind: "drift" });
+    await assert.rejects(readFile(audit), { code: "ENOENT" });
+    if (kind !== "dns") assert.equal(await readFile(log, "utf8"), "ran");
+  }
+});

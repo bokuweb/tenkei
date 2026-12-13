@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import fs from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -566,7 +567,7 @@ test("a failed reservation records a delayed audit and detects input drift witho
   }
 }, 30000);
 
-test.each(["abort", "timer"])("a rejected %s callback preserves a complete Quint history and replays its audit offline", async kind => {
+test.each(["abort", "timer", "read"])("a rejected %s callback preserves a complete Quint history and replays its audit offline", async kind => {
   const dir = await mkdtemp(join(tmpdir(), "tenkei-callback-"));
   try {
     const id = "stock.no_oversell";
@@ -585,7 +586,11 @@ test.each(["abort", "timer"])("a rejected %s callback preserves a complete Quint
             await writeFile(audit, payload);
             if (broken) throw failure;
           };
-          if (kind === "timer") setImmediate(write);
+          if (kind === "read") fs.readFile(audit + ".input", error => {
+            expect(error?.code).toBe("ENOENT");
+            return write();
+          });
+          else if (kind === "timer") setImmediate(write);
           else {
             const controller = new AbortController();
             controller.signal.onabort = write;
@@ -613,7 +618,7 @@ test.each(["abort", "timer"])("a rejected %s callback preserves a complete Quint
     expect(recording.failure).toEqual({
       historyIndex: 0, seed: "1", exception: { step: "callback", name: "RangeError", message: failure.message },
     });
-    expect(recording.tape.calls).toHaveLength(1);
+    expect(recording.tape.calls).toHaveLength(kind === "read" ? 2 : 1);
     const { checks: offline } = await quintChecks({ id, recording, createDriver });
     const replay = () => offline.driver(plan, () => {});
     await expect(replay()).rejects.toBe(failure);
