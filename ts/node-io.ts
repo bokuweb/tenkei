@@ -20,7 +20,10 @@ import { Directories } from "./node-directory.ts";
 import { trackDriverSignals } from "./node-io-signals.ts";
 import { trackDriverTimers } from "./node-io-timers.ts";
 import { launchWorker } from "./node-worker.ts";
-import { IOReplayError, recordSession, replaySession, type IOContext, type IOOptions, type IOCodec, type IOTape, type Session } from "./io-session.ts";
+import {
+  IOReplayError, recordSession, replaySession, type CallbackFailureMapper, type IOContext,
+  type IOOptions, type IOCodec, type IOTape, type Session,
+} from "./io-session.ts";
 import { Channels } from "./node-channel.ts";
 import { connectSocket, connectTLS, listenServer } from "./node-socket.ts";
 import { createDatagram } from "./node-datagram.ts";
@@ -77,7 +80,7 @@ function streamFileSystem(io: Session) {
   function operation<T>(name: string, input: unknown[], start: (done: Done<T>) => void, callback: Done<T>) {
     const call = io.call("stream." + name, input, () => active.exit(() => new Promise<T>((resolve, reject) =>
       start((error, value) => error ? reject(error) : resolve(value as T)))));
-    call.then(value => callback(null, value), callback);
+    io.callback(() => call.then(value => callback(null, value), callback));
   }
   return {
     open(path: fs.PathLike, flags: string, mode: number, callback: Done<number>) {
@@ -97,7 +100,7 @@ function streamFileSystem(io: Session) {
       }, (error, bytes) => {
         if (error || !bytes) return callback(error, 0, buffer);
         bytes.copy(buffer, offset);
-        callback(null, bytes.length, buffer);
+        return callback(null, bytes.length, buffer);
       });
     },
     write(fd: number, buffer: Buffer, offset: number, length: number, position: number | null,
@@ -114,24 +117,24 @@ function streamFileSystem(io: Session) {
 type FileStream = fs.ReadStream | fs.WriteStream;
 const fileHandles = new WeakMap<FileHandle, { session: Session; streams: Set<FileStream>; live?: FileHandle }>();
 
-function handleFileSystem(file: FileHandle) {
+function handleFileSystem(io: Session, file: FileHandle) {
   return {
     close(_fd: number, done: Done<void>) {
-      file.close().then(() => done(null), done);
+      io.callback(() => file.close().then(() => done(null), done));
     },
     fsync(_fd: number, done: Done<void>) {
-      file.sync().then(() => done(null), done);
+      io.callback(() => file.sync().then(() => done(null), done));
     },
     read(_fd: number, buffer: Buffer, offset: number, length: number, position: number | null,
       done: (error: NodeJS.ErrnoException | null, count: number, output: Buffer) => void) {
-      file.read(buffer, offset, length, position).then(
-        result => done(null, result.bytesRead, buffer), error => done(error, 0, buffer));
+      io.callback(() => file.read(buffer, offset, length, position).then(
+        result => done(null, result.bytesRead, buffer), error => done(error, 0, buffer)));
     },
     write(_fd: number, buffer: Buffer, offset: number, length: number, position: number | null, done: Done<number>) {
-      file.write(buffer, offset, length, position).then(result => done(null, result.bytesWritten), done);
+      io.callback(() => file.write(buffer, offset, length, position).then(result => done(null, result.bytesWritten), done));
     },
     writev(_fd: number, buffers: Buffer[], position: number | null, done: Done<number>) {
-      file.writev(buffers, position ?? undefined).then(result => done(null, result.bytesWritten), done);
+      io.callback(() => file.writev(buffers, position ?? undefined).then(result => done(null, result.bytesWritten), done));
     },
   };
 }
@@ -293,7 +296,8 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
 
 export type NodeIOOptions = IOOptions & { workerMemory?: "messages" };
 
-async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOptions) {
+async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOptions,
+  onCallbackFailure?: CallbackFailureMapper<T>) {
   const shared = options.workerMemory === "messages" ? new WeakSet<SharedArrayBuffer>() : undefined;
   const undo: (() => void)[] = [];
   const channels = new Channels();
@@ -354,7 +358,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
           const handle = file as FileHandle;
           const owner = fileHandles.get(handle);
           if (!owner || owner.session !== session || handle.fd < 0) return session.unsupported(name);
-          args[1] = { ...options, fd: handle.fd, fs: handleFileSystem(handle) };
+          args[1] = { ...options, fd: handle.fd, fs: handleFileSystem(session, handle) };
           const stream = invoke() as FileStream;
           owner.streams.add(stream);
           return stream;
@@ -408,10 +412,11 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
         if (style === "promise") return session.call(name, input, live);
         const callback = args.pop();
         if (typeof callback !== "function") throw new TypeError("Expected DNS callback");
-        session.call(name, input, () => new Promise<unknown[]>((resolve, reject) => {
+        const result = session.call(name, input, () => new Promise<unknown[]>((resolve, reject) => {
           const done = (error: unknown, ...values: unknown[]) => error ? reject(error) : resolve(values);
           active.exit(() => Reflect.apply(original, this, [...args, done]));
-        })).then(values => callback(null, ...values), error => callback(error));
+        }));
+        session.callback(() => result.then(values => callback(null, ...values), error => callback(error)));
         return;
       }
       const op = key.replace(/Sync$/, "");
@@ -441,10 +446,11 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
         if (key === "cp") session.dispatchFirst();
         promise.then(filter.stop, filter.stop);
       }
-      promise.then(
-        value => exists ? callback(value) : callback(null, value),
-        error => callback(error),
-      );
+      session.callback(() => promise.then(value => {
+        if (exists) return callback(value);
+        if (value === undefined && op !== "stat" && op !== "cp") return callback(null);
+        return callback(null, value);
+      }, error => callback(error)));
     };
     if (owner === fs && descriptorOps.has(key)) {
       for (const symbol of Object.getOwnPropertySymbols(original)) {
@@ -524,11 +530,11 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
     });
     if (options.settleTimeoutMs !== undefined) {
       const owned = () => active.getStore()?.session === io;
-      undo.push(trackDriverTimers(owned, io.track));
+      undo.push(trackDriverTimers(owned, io));
       undo.push(trackDriverSignals(owned, io));
     }
     const context = { session: io, handles, channels };
-    const value = await channels.run(() => io.run(() => active.run(context, drive)));
+    const value = await channels.run(() => io.run(() => active.run(context, drive), onCallbackFailure));
     if (watchers.size) return io.unsupported("unclosed watch iterator");
     if (directories.size) return io.unsupported("unclosed directory");
     if (descriptors.size) return io.unsupported("unclosed file descriptor");
@@ -548,8 +554,14 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
 
 export type NodeIOTape = { version: 2; calls: IOTape["calls"] };
 
-export async function recordNodeIO<T>(driver: Driver<T>, options: NodeIOOptions = {}): Promise<{ value: T; tape: NodeIOTape }> {
-  const { value, tape } = await recordSession(io => withNodeIO(io, driver, options), options, () => setImmediate(), action => active.exit(action));
+export function recordNodeIO<T>(driver: Driver<T>, options: NodeIOOptions = {}): Promise<{ value: T; tape: NodeIOTape }> {
+  return recordNodeSession(driver, options);
+}
+
+export async function recordNodeSession<T>(driver: Driver<T>, options: NodeIOOptions,
+  onCallbackFailure?: CallbackFailureMapper<T>): Promise<{ value: T; tape: NodeIOTape }> {
+  const { value, tape } = await recordSession(io => withNodeIO(io, driver, options, onCallbackFailure),
+    options, () => setImmediate(), action => active.exit(action));
   return { value, tape: { version: 2, calls: tape.calls } };
 }
 

@@ -75,15 +75,15 @@ export class Watchers {
     events.listen(event => {
       switch (event[0]) {
         case "change":
-          if (!closed) watcher.emit("change", event[1], event[2]);
+          if (!closed) events.emit(watcher, "change", event[1], event[2]);
           return true;
         case "error":
           unsubscribe();
-          watcher.emit("error", event[1]);
+          events.emit(watcher, "error", event[1]);
           return false;
         case "close":
           unsubscribe();
-          watcher.emit("close");
+          events.emit(watcher, "close");
           return false;
         default: return this.io.unsupported("invalid filesystem notification");
       }
@@ -174,11 +174,11 @@ export class Watchers {
     } });
     events.listen(event => {
       if (event[0] === "stop") {
-        watcher.emit("stop");
+        events.emit(watcher, "stop");
         return false;
       }
       if (event[0] !== "change") return this.io.unsupported("invalid file polling event");
-      watcher.emit("change", stats.decode(event[1]), stats.decode(event[2]));
+      events.emit(watcher, "change", stats.decode(event[1]), stats.decode(event[2]));
       return true;
     }, () => { if (live) cleanup(); });
     return watcher;

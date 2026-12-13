@@ -49,6 +49,7 @@ import { promisify } from "node:util";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { generateQuintTraces } from "tenkei/quint";
 import { loadTenkei, traceVerdict } from "tenkei";
+assert.deepEqual(Object.keys(await import("tenkei/io/node")), ["recordNodeIO", "replayNodeIO"]);
 const bindings = await loadTenkei();
 assert.deepEqual(traceVerdict(bindings, "stock", [1], [{checkpoint:"0",value:1}]), {kind:"pass"});
 assert.equal(traceVerdict(bindings, "stock", [1], [{checkpoint:"0",value:undefined}]).kind, "violation");
@@ -57,6 +58,23 @@ const [generated] = await generateQuintTraces({spec: "stock.qnt", test: "reserve
 assert.deepEqual(JSON.parse(generated).states, JSON.parse(readFileSync("stock.itf.json")).states);
 
 const cli = (...args) => spawnSync("node_modules/.bin/tenkei", args, {encoding:"utf8"});
+const unit = { tag: "UNIT" };
+writeFileSync("violation.json", JSON.stringify({
+  status: "violated",
+  counterexample: {
+    "#meta": { format: "ITF" },
+    states: [{ command: { first: unit, second: unit }, observation: unit }],
+  },
+}));
+writeFileSync("units.js", `
+export default command => Array.isArray(command.first) && Array.isArray(command.second)
+  ? { tag: "UNIT" } : null;
+`);
+const violation = ["stock.units", "violation.json", "units.js"];
+assert.equal(cli("replay-counterexample", "--unit-path", "/command/first", ...violation).status, 1);
+const matched = cli("replay-counterexample", "--unit-path", "/command/first", "--unit-path", "/command/second", ...violation);
+assert.equal(matched.status, 0, matched.stderr);
+assert.match(matched.stdout, /invariant remains violated/);
 const driver = readFileSync("driver.js", "utf8");
 writeFileSync("driver.js", driver.replace("remaining > 0", "remaining >= 0"));
 assert.equal(cli("init", ".").status, 2);
@@ -77,6 +95,54 @@ writeFileSync("data.txt","offline");
 assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
+writeFileSync("stock.js", driver);
+for (const kind of ["abort", "timer", "read", "worker"]) {
+  const file = kind + "-callback.json";
+  writeFileSync("callback.js", `
+import stock from "./stock.js";
+import { Worker } from "node:worker_threads";
+import { readFile } from "node:fs";
+import { appendFile } from "node:fs/promises";
+export default command => {
+  if (command === "start") {
+    const audit = async () => {
+      await appendFile("rollback.log", "cancelled");
+      throw Error("rollback failed");
+    };
+    if ("${kind}" === "read") readFile("order.txt", "utf8", (error, body) => {
+      if (error || body !== "paid") throw Error("order missing");
+      return audit();
+    });
+    else if ("${kind}" === "worker") new Worker("./order.cjs").once("message", message => {
+      if (message !== "paid") throw Error("order missing");
+      return audit();
+    });
+    else if ("${kind}" === "timer") setTimeout(audit, 10);
+    else {
+      const controller = new AbortController();
+      controller.signal.onabort = audit;
+      controller.abort();
+    }
+  }
+  return stock(command);
+};`);
+  if (kind === "read") writeFileSync("order.txt", "paid");
+  if (kind === "worker") writeFileSync("order.cjs", 'require("node:worker_threads").parentPort.postMessage("paid")');
+  const callback = cli("capture-node", "stock.no_oversell", "stock.itf.json", "callback.js", file);
+  assert.equal(callback.status, 2);
+  assert.equal(callback.stderr.trim(), "rollback failed");
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).failure.exception.step, "callback");
+  assert.equal(readFileSync("rollback.log", "utf8"), "cancelled");
+  unlinkSync("rollback.log");
+  if (kind === "read") unlinkSync("order.txt");
+  if (kind === "worker") unlinkSync("order.cjs");
+  const callbackReplay = cli("offline", file, "callback.js");
+  assert.equal(callbackReplay.status, 2);
+  assert.equal(callbackReplay.stderr, callback.stderr);
+  assert.throws(() => readFileSync("rollback.log"), { code: "ENOENT" });
+  console.log(`Replayed a rejected ${kind} callback without repeating the audit write.`);
+}
+
 const delayedDriver = `
 import { appendFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";

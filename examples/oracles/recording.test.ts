@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import fs from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -561,6 +562,126 @@ test("a failed reservation records a delayed audit and detects input drift witho
       code: 2, stderr: expect.stringContaining("I/O input changed at index 0"),
     });
     await expect(stat(output)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30000);
+
+test.each(["abort", "timer", "read", "worker"])("a rejected %s callback preserves a complete Quint history and replays its audit offline", async kind => {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-callback-"));
+  try {
+    const id = "stock.no_oversell";
+    const directory = join(dir, "failures");
+    const audit = join(dir, "audit");
+    const failure = new RangeError("audit rejected");
+    const commandError = new Error("command rejected");
+    let payload = "rollback";
+    let broken = true;
+    let failCommand = false;
+    const createDriver = () => {
+      let remaining = 1;
+      return (command: Json) => {
+        if (command === "start") {
+          const write = async () => {
+            await writeFile(audit, payload);
+            if (broken) throw failure;
+          };
+          if (kind === "read") fs.readFile(audit + ".input", error => {
+            expect(error?.code).toBe("ENOENT");
+            return write();
+          });
+          else if (kind === "worker") new threads.Worker("0", { eval: true }).once("exit", write);
+          else if (kind === "timer") setImmediate(write);
+          else {
+            const controller = new AbortController();
+            controller.signal.onabort = write;
+            controller.abort();
+          }
+          if (failCommand) throw commandError;
+        }
+        const accepted = remaining > 0;
+        if (command !== "start" && accepted) remaining--;
+        return { remaining, accepted };
+      };
+    };
+    const { checks } = await quintChecks({
+      id, source: { spec: "npm/template/stock.qnt", test: "reserveTest" },
+      capture: { mode: "node", directory }, createDriver,
+    });
+    if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
+    const [plan] = checks.histories;
+    const capture = () => checks.driver(plan, () => {});
+    await expect(capture()).rejects.toBe(failure);
+    expect(await readFile(audit, "utf8")).toBe(payload);
+    await rm(audit);
+    const [file] = await readdir(directory);
+    const recording = JSON.parse(await readFile(join(directory, file), "utf8"));
+    expect(recording.failure).toEqual({
+      historyIndex: 0, seed: "1", exception: { step: "callback", name: "RangeError", message: failure.message },
+    });
+    if (kind === "worker") expect(recording.tape.calls.length).toBeGreaterThan(2);
+    else expect(recording.tape.calls).toHaveLength(kind === "read" ? 2 : 1);
+    const { checks: offline } = await quintChecks({ id, recording, createDriver });
+    const replay = () => offline.driver(plan, () => {});
+    await expect(replay()).rejects.toBe(failure);
+    payload = "changed";
+    await expect(replay()).rejects.toMatchObject({ kind: "drift" });
+    payload = "rollback";
+    broken = false;
+    await replay();
+    await expect(stat(audit)).rejects.toMatchObject({ code: "ENOENT" });
+    broken = true;
+    failCommand = true;
+    await expect(capture()).rejects.toBe(commandError);
+    const next = (await readdir(directory)).find(name => name !== file)!;
+    const second = JSON.parse(await readFile(join(directory, next), "utf8"));
+    expect(second.failure.exception).toMatchObject({ step: 0, message: commandError.message });
+    const { checks: prior } = await quintChecks({ id, recording: second, createDriver });
+    await expect(prior.driver(plan, () => {})).rejects.toBe(commandError);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("capture-node saves callback errors and still rejects incomplete or changed I/O", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-itf-callback-"));
+  try {
+    const driver = join(dir, "driver.mjs");
+    const file = join(dir, "recording.json");
+    const output = join(dir, "audit");
+    const program = `
+      import { writeFile } from "node:fs/promises";
+      ${await readFile("npm/template/driver.js", "utf8")}
+      const controller = new AbortController();
+      controller.signal.addEventListener("abort", async () => {
+        await writeFile(${JSON.stringify(output)}, "rollback");
+        throw Error("audit rejected");
+      });
+      controller.abort();
+    `;
+    const run = (...args: string[]) => promisify(execFile)(process.execPath, [resolve("npm/cli.js"), ...args]);
+    const capture = () => run("capture-node", "--settle-timeout-ms", "500", "stock.no_oversell",
+      "npm/template/stock.itf.json", driver, file);
+    const offline = () => run("offline", file, driver);
+    const error = { code: 2, stderr: "audit rejected\n" };
+    await writeFile(driver, program);
+    await expect(capture()).rejects.toMatchObject(error);
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    expect(saved.failure).toEqual({
+      source: "itf", exception: { step: "callback", name: "Error", message: "audit rejected" },
+    });
+    expect(await readFile(output, "utf8")).toBe("rollback");
+    await rm(output);
+    await expect(offline()).rejects.toMatchObject(error);
+    await writeFile(driver, program.replace('"rollback"', '"changed"'));
+    await expect(offline()).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("I/O input changed") });
+    await writeFile(driver, program.replace('throw Error("audit rejected");', ''));
+    expect((await offline()).stdout).toContain("verified 2 steps");
+    await expect(stat(output)).rejects.toMatchObject({ code: "ENOENT" });
+    await rm(file);
+    await writeFile(driver, program + '\nsetInterval(() => {}, 1000);');
+    await expect(capture()).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("Timed out") });
+    await expect(stat(file)).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

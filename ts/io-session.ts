@@ -17,6 +17,7 @@ export type IOCodec<T> = {
 };
 
 export type IOOptions = { settleTimeoutMs?: number };
+export type CallbackFailureMapper<T> = (value: T, error: unknown) => T;
 
 export type IOContext = {
   call<T>(name: string, input: unknown, live: () => T | PromiseLike<T>, codec?: IOCodec<T>): Promise<T>;
@@ -24,9 +25,10 @@ export type IOContext = {
 
 export type Session = IOContext & {
   readonly failed: boolean;
+  readonly tracksCallbacks: boolean;
   track(promise: Promise<unknown>): void;
   callback(action: () => unknown, onFailure?: () => void): void;
-  run<T>(driver: () => T | PromiseLike<T>): Promise<Result<T>>;
+  run<T>(driver: () => T | PromiseLike<T>, onCallbackFailure?: CallbackFailureMapper<T>): Promise<Result<T>>;
   dispatchFirst(): void;
   sync<T>(name: string, input: unknown, live: () => T, hash: (text: string) => string, codec?: IOCodec<T>): T;
   onSync<T>(name: string, input: unknown, hash: (text: string) => string, receive: (value: T) => unknown, codec?: IOCodec<T>): () => void;
@@ -345,6 +347,7 @@ async function scope<T>(
 
   let callbackError: { outcome: "throw"; error: unknown } | undefined;
   function callback(action: () => unknown, onFailure?: () => void) {
+    if (!pending) return action();
     track(invoke(action).then(result => {
       if (result.outcome === "throw") {
         callbackError ??= result;
@@ -362,7 +365,7 @@ async function scope<T>(
     return effect;
   }
 
-  async function run<R>(driver: () => R | PromiseLike<R>): Promise<Result<R>> {
+  async function run<R>(driver: () => R | PromiseLike<R>, onCallbackFailure?: CallbackFailureMapper<R>): Promise<Result<R>> {
     if (!pending) return { outcome: "return", value: await driver() };
     const result = await invoke(driver);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -375,7 +378,9 @@ async function scope<T>(
         await Promise.race([(deliveryTurn ?? eventTurn)(), timeout]);
         if (failure) throw failure;
       } while (pending.size);
-      return result.outcome === "throw" ? result : callbackError ?? result;
+      if (result.outcome === "throw" || !callbackError) return result;
+      if (!onCallbackFailure || callbackError.error instanceof IOReplayError) return callbackError;
+      return { outcome: "return", value: onCallbackFailure(result.value, callbackError.error) };
     } finally {
       clearTimeout(timer);
     }
@@ -567,6 +572,7 @@ async function scope<T>(
   try {
     Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: intercept });
     const session: Session = {
+      tracksCallbacks: pending !== undefined,
       get failed() { return !closed && failure !== undefined; },
       sync,
       run,

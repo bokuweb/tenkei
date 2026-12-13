@@ -11,6 +11,30 @@ npm install --ignore-scripts --no-audit --no-fund "./$archive"
 node_modules/.bin/tenkei init --oracles "stock app"
 cd "stock app"
 npm install --ignore-scripts --no-audit --no-fund --save-dev "../$archive"
+node --no-experimental-require-module <<'JS'
+const assert = require("node:assert/strict");
+const upstream = require("@tanstack/oracles/route");
+const route = require("tenkei/oracles/route");
+for (const key of Object.keys(upstream)) assert.equal(route[key], upstream[key]);
+assert.equal(route.oracleRouteOf(route.oracleFixedSeed(42)), "fixed seed");
+console.log("CommonJS routes match TanStack Oracles without require(esm).");
+JS
+node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import * as upstream from "@tanstack/oracles/route";
+import * as route from "tenkei/oracles/route";
+import { createRequire } from "node:module";
+const common = createRequire(import.meta.url)("tenkei/oracles/route");
+for (const key of Object.keys(upstream)) assert.equal(route[key], upstream[key]);
+assert.equal(route.oracleRouteOf(common.oracleFixedSeed(42)), "fixed seed");
+assert.equal(common.oracleRouteOf(route.oracleFixedSeed(42, { path: "0" })), "fixed history");
+JS
+cat >consumer.cts <<'TS'
+import route = require("tenkei/oracles/route");
+const label: route.OracleRoute = route.oracleRouteOf(route.oracleFixedSeed(42));
+route.oracleRoute(label);
+TS
+node_modules/.bin/tsc --strict --noEmit --target ES2022 --module NodeNext consumer.cts
 npm run lint
 npm test
 npm run test:rust
@@ -38,28 +62,83 @@ if ORACLE_PROPERTY=stock.missing ORACLE_SEED=42 ORACLE_PATH=0 npm run oracle:rep
   exit 1
 fi
 grep -q "never ran: stock.missing" missing.log
-npm run gaps -- --seed 42
-node --input-type=module <<'JS'
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-const report = JSON.parse(readFileSync("gaps/results.json", "utf8"));
-assert.equal(report.provisional, false);
-assert.deepEqual(report.nondeterministic, []);
-assert.deepEqual(report.excluded, []);
-assert.ok(report.results.length > 0);
-for (const result of report.results) {
-  assert.equal(result.outcome, "killed", result.id);
-  assert.ok(result.laws.length > 0);
-}
-JS
+cp stock.oracle.test.js original.js
+for change in budget authority missing; do
+  case "$change" in
+    budget) sed 's/runs: 20/runs: 1/' original.js ;;
+    authority) sed 's/authority: "stock.qnt"/authority: "driver.js"/' original.js ;;
+    missing) awk '/^oracleProperty\(/{if (++count == 2) exit} {print}' original.js ;;
+  esac >stock.oracle.test.js
+  if npm run verify:oracles >drift.log 2>&1; then
+    echo "Verification accepted a changed law registration: $change" >&2
+    exit 1
+  fi
+  grep -q 'Law manifest' drift.log || { cat drift.log >&2; exit 1; }
+done
+mv original.js stock.oracle.test.js
+echo 'Rejected reduced runs, a changed authority and a missing law.'
+ORACLE_PROPERTY=stock.missing ORACLE_PATH=0 TENKEI_RUST=prove npm run verify:oracles
+cp driver.js original.js
+echo 'export function unchecked(quantity) { return quantity > 0; }' >>driver.js
+if npm run verify:oracles >gap.log 2>&1; then
+  echo "An untested function passed verification" >&2
+  exit 1
+fi
+grep -q "Gap at driver.js" gap.log || { tail -40 gap.log >&2; exit 1; }
+echo 'The seeded check rejected a surviving mutation in the untested function.'
+mv original.js driver.js
 if TENKEI_NATIVE= npm run prove >missing-native.log 2>&1; then
   echo "Proof ran without the native CLI" >&2
   exit 1
 fi
 grep -q 'Set TENKEI_NATIVE' missing-native.log
-if [ "${1:-}" = "--anneal" ]; then
+cp stock.oracle.test.js original.js
+sed 's/proof: mode === "prove"/proof: false/' original.js >stock.oracle.test.js
+if TENKEI_NATIVE="$root/target/debug/tenkei" npm run prove >no-proof.log 2>&1; then
+  echo "Proof passed without a proof request" >&2
+  exit 1
+fi
+grep -q 'Expected a direct Anneal crate receipt' no-proof.log
+mv original.js stock.oracle.test.js
+if TENKEI_NATIVE= npm run verify:model >missing-model.log 2>&1; then
+  echo "Model check ran without the native CLI" >&2
+  exit 1
+fi
+grep -q 'Set TENKEI_NATIVE' missing-model.log
+if [ "${1:-}" = "--anneal" ] || [ "${1:-}" = "--model" ]; then
   export TENKEI_NATIVE="$root/target/debug/tenkei"
-  npm run prove >verified.log 2>&1 || { cat verified.log >&2; exit 1; }
+  cp stock.qnt original.qnt
+  sed 's/else { remaining: 0, accepted: false }/else { remaining: 0, accepted: true }/' original.qnt >stock.qnt
+  code=0
+  npm run --silent verify:model >violation.json || code=$?
+  test "$code" = 1 || { cat violation.json >&2; exit 1; }
+  mv original.qnt stock.qnt
+  code=0
+  node_modules/.bin/tenkei replay-counterexample stock.no_oversell violation.json driver.js >mismatch.log 2>&1 || code=$?
+  test "$code" = 1
+  node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const report = JSON.parse(readFileSync("violation.json", "utf8"));
+assert.equal(report.status, "violated");
+assert.deepEqual(report.counterexample.states.map(s => s.command), ["start", "reserve", "reserve"]);
+assert.deepEqual(JSON.parse(readFileSync("mismatch.log", "utf8")), {
+  law: "stock.no_oversell", step: 2, path: "/accepted", expected: true, actual: false,
+});
+JS
+  sed 's/const accepted = remaining > 0;/const accepted = true;/; s/if (accepted) remaining--;/if (remaining > 0) remaining--;/' driver.js >matching.js
+  node_modules/.bin/tenkei replay-counterexample stock.no_oversell violation.json matching.js >matched.log
+  grep -q 'invariant remains violated' matched.log
+  echo 'Apalache caught a false success at zero stock. Wasm replay located the model and driver difference at step 2.'
+  npm run --silent verify:model >model.json
+  grep -q '"status":"verified"' model.json
+  code=0
+  node_modules/.bin/tenkei replay-counterexample stock.no_oversell model.json driver.js >missing-trace.log 2>&1 || code=$?
+  test "$code" = 2
+  grep -q 'Expected a violated Quint report' missing-trace.log
+fi
+if [ "${1:-}" = "--anneal" ]; then
+  npm run verify >verified.log 2>&1 || { cat verified.log >&2; exit 1; }
   cat verified.log
   grep -q 'crate_verified' verified.log
 fi

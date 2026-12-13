@@ -48,12 +48,16 @@ From the directory containing the archive and local Tenkei installation above, c
 ./node_modules/.bin/tenkei init --oracles orders
 cd orders
 npm install --save-dev ../tenkei-0.1.0.tgz
-npm test
-npm run lint
-npm run gaps -- --seed 42
+npm run verify:oracles
 ```
 
-Open [the test](npm/template/oracles/stock.oracle.test.js). The first law runs the Quint reservation history through `driver.js`. The second uses fast-check to generate unknown commands and checks that rejecting one preserves the last item. Inspect `gaps/summary.md` and `gaps/results.json`. A completed gap report can still contain surviving mutations.
+Open [the test](npm/template/oracles/stock.oracle.test.js). The first law runs the Quint reservation history through `driver.js`. The second uses fast-check to generate unknown commands and checks that rejecting one preserves the last item.
+
+Use `npm run verify:oracles` for a repeatable decision in CI or an agent loop. It clears replay selectors, runs ESLint, runs the laws with seed 42 and checks fresh mutations with the same seed. It rejects provisional results, exclusions, nondeterminism, an empty mutation set and mutations without a detecting law. Inspect `gaps/summary.md` and `gaps/results.json`. Keep [laws.json](npm/template/oracles/laws.json) under version control.
+
+During verification, Tenkei compares the registrations reported by TanStack Oracles with the law IDs, test files, authorities and history counts in `laws.json`. Reducing `stock.unknown` from 20 generated runs to one fails this check even if every mutation is detected. Update the file when you deliberately change the contract. Review assertions and calibrations separately. Registration counts alone cannot establish that they still enforce the rule.
+
+Use `npm test` to explore fresh inputs. Keep a failing history as a regression case and run it against the proposed fix. The raw command `npm run gaps -- --seed 42` can exit successfully with surviving mutations.
 
 Replay a generated input by its property, seed, path and unit. For a real failure, copy those values from its replay line.
 
@@ -64,7 +68,28 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
 
 To reproduce an I/O-dependent failure, run `npm run test:record` in the generated project. A Quint observation mismatch or driver exception writes a private JSON recording to `.tenkei/failures/`. Run `./node_modules/.bin/tenkei offline <recording.json> driver.js` before and after the fix. See [capture options](#record-a-failing-quint-history).
 
-With Rust installed on macOS or Linux, run `npm run test:rust`. This switches the Quint law to [a Rust driver](npm/template/oracles/stock.rs) that calls `proof/lib.rs`. The unknown-command law continues to check JavaScript. On x86-64 Linux with [Anneal set up](#run-the-combined-stock-example), run `TENKEI_NATIVE=/absolute/path/to/target/debug/tenkei npm run prove`. Use the native binary built from this checkout. The test requires a direct crate receipt for `proof/lib.rs` and prints its scope. The proof excludes the JavaScript driver and Rust command wrapper.
+### Check the model and replay a counterexample
+
+The generated `stock.qnt` counts accepted reservations in `sold`. Its `noOversell` invariant requires at most one sale, nonnegative stock and a total of one sale plus remaining stock. This catches a false success even if the stock counter stays at zero.
+
+Build the native CLI with `cargo build --locked --bin tenkei` in the Tenkei checkout. Use Java 21 for Apalache. The first check may download Apalache. From the generated project, run
+
+```sh
+export TENKEI_NATIVE=/absolute/path/to/tenkei/target/debug/tenkei
+npm run --silent verify:model >model.json
+```
+
+This checks up to three `reserve` transitions from `init`. A verified model exits 0. To exercise a violation in a disposable copy, change the sold-out branch of `reserve` to return `{ remaining: 0, accepted: true }`. Run the check again. Expect exit 1 and a counterexample in `model.json`. Compare the driver with that trace using Wasm.
+
+```sh
+./node_modules/.bin/tenkei replay-counterexample stock.no_oversell model.json driver.js
+```
+
+The original driver rejects the second reservation. Expect exit 1 at step 2 with `/accepted`, expected `true` and actual `false`. If the driver agrees with the violating model, replay exits 0 and the invariant still fails. Exit 2 indicates an invalid report, missing trace or execution error. Repeat `--unit-path /command/value` with the appropriate JSON pointers for models whose ITF encodes unit values. Restore the model before continuing.
+
+### Run the implementation checks
+
+With Rust installed on macOS or Linux, run `npm run test:rust`. This switches the Quint law to [a Rust driver](npm/template/oracles/stock.rs) that calls `proof/lib.rs`. The unknown-command law continues to check JavaScript. On x86-64 Linux with [Anneal set up](#run-the-combined-stock-example), run `TENKEI_NATIVE=/absolute/path/to/target/debug/tenkei npm run prove`. Use the native binary built from this checkout. The test requires a direct crate receipt for `proof/lib.rs` and prints its scope. The proof excludes the JavaScript driver and Rust command wrapper. With all prerequisites installed, `npm run verify` runs the bounded model check, seeded Oracles checks including mutations and Rust tests with the direct Anneal proof in sequence. A failure stops the sequence.
 
 To see why both checks matter, change `in_stock && !already_reserved` to `in_stock` in a disposable copy of `proof/lib.rs`. The one-unit history passes because it never presents an already reserved order while stock remains. The Lean specification checks all four Boolean combinations, including that one. The [starter check](scripts/check-oracle-starter.sh) exercises this change.
 
@@ -165,7 +190,7 @@ The suite regenerates the [Todo fixture](fixtures/todo-lifecycle.itf.json), comp
 
 ## TanStack Oracles, Quint and Anneal
 
-Use `tenkei/oracles` with Vitest and `@tanstack/oracles@0.0.7` to keep the upstream exports and add [Quint checks](examples/oracles/stock.test.ts). Use `tenkei/oracles/route` for route helpers. The npm commands `tenkei oracle-gaps` and `tenkei oracle-replay` forward arguments and exit codes to the installed upstream tools. The starter uses the upstream ESLint plugin and static analysis.
+Use `tenkei/oracles` with Vitest and `@tanstack/oracles@0.0.7` to keep the upstream exports and add [Quint checks](examples/oracles/stock.test.ts). Use `tenkei/oracles/route` for route helpers in ESM or CommonJS. Each entry forwards the corresponding TanStack module. The npm commands `tenkei oracle-gaps` and `tenkei oracle-replay` forward arguments and exit codes to the installed upstream tools. The starter uses the upstream ESLint plugin and static analysis.
 
 The optional `proof` setting runs the native `tenkei prove request.json` command before registering histories. It requires [Anneal](https://github.com/google/anneal/blob/main/docs/alpha.md) on x86-64 Linux and a supplied Rust program, Lean specification and proof. The returned receipt identifies the exact verified scope. A passing proof does not establish that an unrelated driver implements the Quint model.
 
@@ -309,7 +334,9 @@ const { checks } = await quintChecks({
 
 Choose `"node"` for supported Node operations or `"web"` for web APIs and explicit `io.call` effects. Recording includes driver creation. Tenkei saves the ITF, law, I/O tape, zero-based history index and Quint seed. For completed histories, it saves the first mismatch in `failure.mismatch`. If driver creation or a command throws, Tenkei saves `failure.exception` with the name, message and zero-based step (`"setup"` for creation), then rethrows the original value. If saving fails after a driver exception, an `AggregateError` carries both errors in that order. Passing runs and calibration-only changes produce no recording. Repeat runs can produce several files. Exclude the directory from version control and use disposable data.
 
-To replay in Vitest, load the JSON and pass `{ id, recording, createDriver }` to `quintChecks`. To replay from the npm CLI, use `tenkei offline <recording.json> <driver.js>`. For failure recordings the CLI accepts a named `createDriver(io)` factory or the default `(command, io)` driver. It runs the entire saved history, including I/O after the first mismatch. For exceptions the tape ends at the throw. If a fix needs additional I/O, replay stops at the missing call. Run the live test again to exercise that path. Exit 1 reports the first mismatch, exit 2 reports a replay or setup error, and exit 0 means the current driver matches the saved expectations. The [integration tests](examples/oracles/recording.test.ts) remove the input file, reproduce a failure and check the corrected driver.
+Node captures also save failures from tracked callbacks, including timer and abort handlers, file operations, DNS lookups and child process callbacks. If the handler throws or returns a rejected promise, `failure.exception.step` is `"callback"`. This applies to `quintChecks` and `capture-node`. A driver exception takes precedence if both fail. Tenkei saves the tape only after tracked I/O settles. Replay runs the current handler so you can check a fix against the same tape.
+
+To replay in Vitest, load the JSON and pass `{ id, recording, createDriver }` to `quintChecks`. To replay from the npm CLI, use `tenkei offline <recording.json> <driver.js>`. For failure recordings the CLI accepts a named `createDriver(io)` factory or the default `(command, io)` driver. It runs the entire saved history, including I/O after the first mismatch. A thrown command stops the history. Its tape can include I/O completed during settlement. If a fix needs additional I/O, replay stops at the missing call. Run the live test again to exercise that path. Exit 1 reports the first mismatch, exit 2 reports a replay or setup error, and exit 0 means the current driver matches the saved expectations. The [integration tests](examples/oracles/recording.test.ts) remove the input file, reproduce a failure and check the corrected driver.
 
 ### Record and replay external I/O
 
@@ -321,15 +348,25 @@ node npm/cli.js capture stock.no_oversell npm/template/stock.itf.json npm/templa
 node npm/cli.js offline stock.json npm/template/driver.js
 ```
 
-If the default driver throws during `capture` or `capture-node`, the CLI exits with code 2 and keeps the recording when all supported I/O has settled. Check `failure.exception` for the command index, name and message. These files use `failure.source = "itf"` and have no generated seed. Replay uses the default export again. A missing module or invalid trace produces no recording.
+If the default driver throws during `capture` or `capture-node`, the CLI exits with code 2 and keeps the recording when all supported I/O has settled. Check `failure.exception` for the step, name and message. These files use `failure.source = "itf"` and have no generated seed. Replay uses the default export again. A missing module or invalid trace produces no recording.
 
 When one task in a batch throws, another read may still be in progress. `quintChecks`, `capture`, `capture-node` and `offline` wait up to five seconds for tracked operations after the driver returns or throws. The wait includes immediate follow-up operations such as a write started by the read. Replay checks these calls even if the driver throws again. A timeout fails the run and saves no partial recording. It cannot undo live writes or cancel arbitrary work.
 
 To change this wait, pass `--settle-timeout-ms 10000` before the positional CLI arguments. In `quintChecks`, put `settleTimeoutMs` inside `capture` for recording or alongside `recording` for playback. The lower-level `recordIO`, `replayIO`, `recordNodeIO` and `replayNodeIO` APIs reject outstanding operations by default. Pass `{ settleTimeoutMs: 10000 }` as the last argument on both sides to enable the wait. Close resources explicitly.
 
-With this wait enabled, the Node adapter follows driver-created timeouts, intervals, immediates and promise timers, including unreferenced timers. For example, a reservation can throw before its scheduled audit write starts. Tenkei records that write and checks its path and contents on replay without writing again. Clear intervals when the work is done. On timeout the adapter cancels remaining tracked timers and rejects the run.
+With this wait enabled, the Node adapter follows driver-created timeouts, intervals, immediates and promise timers, including unreferenced timers. For example, a reservation can throw before its scheduled audit write starts. Tenkei records that write and checks its path and contents on replay without writing again. Return the promise from a timer callback so Tenkei waits for the whole operation, including time spent waiting on a promise created outside the driver. A callback that throws or rejects stops its interval and fails the run. Clear intervals when the work is done. On timeout the adapter cancels remaining tracked timers and rejects the run.
 
-The Node adapter also waits for `abort` listeners and `onabort` handlers on signals created inside the driver with `AbortSignal.timeout()`. This includes signals combined through `AbortSignal.any()`. Tenkei waits for promises returned by the listeners. Removing the last listener before the signal fires releases the wait. A timeout used only to guard a completed fetch does not keep the run open. If the settlement deadline wins, Tenkei removes the pending driver listeners. Use the factories and instance methods directly inside the driver. Signals from the host, previously cached methods and direct prototype calls can bypass tracking.
+Callback tracking relies on the writable timer callback fields in Node.js 24. Other runtimes and custom schedulers may only expose the timer lifetime. Await detached work explicitly, including a promise chain started with `void` inside a callback.
+
+For callback-based file operations, directory and descriptor calls, DNS requests, `exec`, `execFile` and `child.send` acknowledgements, return any follow-up work from the callback. For example, an async `fs.readFile` callback can wait for an earlier promise before writing an audit file. Tenkei records both operations and replays them without writing to disk. This also applies to error callbacks, UDP send acknowledgements and `server.getConnections()`.
+
+When Tenkei delivers events to standard Node listeners, it tracks promises returned by each listener. This covers Worker and child process events, file watcher notifications, UDP messages and socket lifecycle events such as `connect` and `close`. Listeners still start in registration order without waiting for earlier promises. A rejected listener promise can produce a `"callback"` recording once I/O settles. A synchronous throw interrupts event delivery.
+
+Await stream events such as `data`, custom emitters, transferred MessagePort listeners and detached work yourself. Tenkei leaves custom `emit` implementations alone. During tracked event delivery Tenkei reports promise rejections directly and does not emulate Node’s optional `captureRejections` mode.
+
+The Node adapter also waits for `abort` listeners and `onabort` handlers on signals created inside the driver with `AbortSignal.timeout()`. This includes signals combined through `AbortSignal.any()`. Tenkei waits for promises returned by the listeners. Removing the last listener before the signal fires releases the wait. A timeout used only to guard a completed fetch does not keep the run open. If the settlement deadline wins, Tenkei removes the pending driver listeners.
+
+For a controller created with `new AbortController()` inside the driver, call `abort()` before the run ends. Tenkei waits for promises returned by handlers that fire. An unused controller does not delay completion. A combination created with `AbortSignal.any()` keeps the timeout behavior if any tracked input has a timeout. Signals from the host, previously cached constructors or methods and direct prototype calls can bypass tracking.
 
 #### Browser timers
 
@@ -348,7 +385,7 @@ await replayIO(tape, driver, options);
 
 Use a dedicated page or Worker. Realm mode tracks function callbacks from `setTimeout`, `setInterval`, and, where available, `requestAnimationFrame` and `requestIdleCallback`. It also waits for `onabort` and `abort` listeners on signals created with `AbortSignal.timeout()` during the run, including combinations made with `AbortSignal.any()`. A timeout used only as a fetch deadline does not keep the run open.
 
-Tenkei waits for promises returned by these callbacks. On exit it cancels pending callbacks, removes tracked listeners and restores the original functions. Callbacks that already started can still run. Scheduling uses the browser’s clock. Await work from cached functions, independent controllers and custom schedulers yourself. The Web adapter leaves scheduling unchanged by default.
+Tenkei waits for promises returned by these callbacks. On exit it cancels pending callbacks, removes tracked listeners and restores the original functions. Callbacks that already started can still run. Scheduling uses the browser’s clock. Manual controllers created in the realm during the run follow the same rules as in Node. Await work from cached functions, pre-existing controllers and custom schedulers yourself. The Web adapter leaves scheduling unchanged by default.
 
 Timers run on the real clock. Only their I/O goes on the tape. Changes in callback order can cause replay drift. Keep work in each callback within the deadline. Once a callback starts, a timeout cannot cancel arbitrary code that resumes later.
 

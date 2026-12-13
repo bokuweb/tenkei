@@ -138,10 +138,9 @@ export class Descriptors {
     const result = io.call(name, input, () => new Promise((resolve, reject) => {
       run([...args, (error: unknown, value: unknown) => error ? reject(error) : resolve(capture(value))]);
     }), codec);
-    result.then(deliver).then(value => {
-      if (move) callback(null, value, move.buffer);
-      else if (value === undefined) callback(null);
-      else callback(null, value);
-    }, error => move ? callback(error, 0, move.buffer) : callback(error));
+    io.callback(() => result.then(deliver).then(value => {
+      if (move) return callback(null, value, move.buffer);
+      return value === undefined ? callback(null) : callback(null, value);
+    }, error => move ? callback(error, 0, move.buffer) : callback(error)));
   }
 }

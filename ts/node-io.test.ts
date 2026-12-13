@@ -5,6 +5,7 @@ import fs, { readFileSync, statSync, writeFileSync } from "node:fs";
 import { appendFile, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate as immediate, setInterval as interval, setTimeout as timeout } from "node:timers";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -1518,12 +1519,14 @@ test("timeout signals wait for an async listener even when its dependency predat
 });
 
 test("timeout signals restore factory methods when installation fails", async () => {
+  const controller = AbortController;
   const timeout = AbortSignal.timeout;
   const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, "any")!;
   try {
     Object.defineProperty(AbortSignal, "any", { writable: false });
     await assert.rejects(recordNodeIO(() => {}, { settleTimeoutMs: 100 }), TypeError);
     assert.equal(AbortSignal.timeout, timeout);
+    assert.equal(AbortController, controller);
   } finally {
     Object.defineProperty(AbortSignal, "any", descriptor);
     AbortSignal.timeout = timeout;
@@ -1541,4 +1544,307 @@ test("timeout signals report an async callback rejection even if the driver comp
   const options = { settleTimeoutMs: 500 };
   await assert.rejects(recordNodeIO(driver, options), error => error === failure);
   await assert.rejects(replayNodeIO({ version: 2, calls: [] }, driver, options), error => error === failure);
+});
+
+test("manual abort handlers finish their audit after the driver returns", async t => {
+  const output = join(fixture(t), "audit");
+  const options = { settleTimeoutMs: 1000 };
+  const original = AbortController;
+  for (const combined of [false, true]) {
+    function driver(payload = "rollback") {
+      const gate = delay(65);
+      return () => {
+        class Transaction extends AbortController {}
+        const controller = new Transaction();
+        assert.ok(controller instanceof Transaction && controller instanceof original);
+        const signal = combined ? AbortSignal.any([AbortSignal.any([controller.signal])]) : controller.signal;
+        const write = async function (this: AbortSignal, event: Event) {
+          assert.equal(this, signal);
+          assert.equal(event.target, signal);
+          await gate;
+          await appendFile(output, signal.reason);
+        };
+        if (combined) signal.addEventListener("abort", write, { once: true });
+        else signal.onabort = write;
+        controller.abort(payload);
+      };
+    }
+    const { tape } = await recordNodeIO(driver(), options);
+    assert.equal(tape.calls.length, 1);
+    assert.equal(readFileSync(output, "utf8"), "rollback");
+    await rm(output);
+    await replayNodeIO(tape, driver(), options);
+    await assert.rejects(replayNodeIO(tape, driver("changed"), options), { kind: "drift" });
+    assert.equal(fs.existsSync(output), false);
+    assert.equal(AbortController, original);
+  }
+});
+
+test("idle manual controllers do not delay settlement or intercept host signals", async () => {
+  const host = new AbortController();
+  let calls = 0;
+  await recordNodeIO(() => {
+    const idle = new AbortController();
+    idle.signal.onabort = () => assert.fail("unexpected abort");
+    AbortSignal.any([idle.signal]).addEventListener("abort", () => assert.fail("unexpected abort"));
+    host.signal.onabort = () => calls++;
+  }, { settleTimeoutMs: 500 });
+  host.abort();
+  assert.equal(calls, 1);
+});
+
+test("a timed signal nested in a manual combination keeps its deadline", async () => {
+  const failure = new Error("audit failed");
+  await assert.rejects(recordNodeIO(() => {
+    const controller = new AbortController();
+    const timed = AbortSignal.any([controller.signal, AbortSignal.timeout(25)]);
+    AbortSignal.any([controller.signal, timed]).onabort = async () => {
+      await Promise.resolve();
+      throw failure;
+    };
+  }, { settleTimeoutMs: 500 }), error => error === failure);
+});
+
+test("manual handlers work with an inherited signal getter on a host controller class", async () => {
+  const original = AbortController;
+  class HostController extends original {}
+  try {
+    globalThis.AbortController = HostController;
+    const gate = delay(50);
+    let completed = false;
+    await recordNodeIO(() => {
+      const controller = new AbortController();
+      assert.ok(controller instanceof HostController);
+      controller.signal.onabort = async () => {
+        await gate;
+        completed = true;
+      };
+      controller.abort();
+    }, { settleTimeoutMs: 500 });
+    assert.ok(completed);
+    assert.equal(AbortController, HostController);
+  } finally {
+    globalThis.AbortController = original;
+  }
+});
+
+test("driver timers wait for returned promises across a host gate and preserve native arguments", async t => {
+  const output = join(fixture(t), "audit");
+  const options = { settleTimeoutMs: 1000 };
+  for (const kind of ["timeout", "immediate", "interval"]) {
+    const driver = (payload = kind) => {
+      const gate = delay(65);
+      return () => {
+        async function write(this: NodeJS.Timeout | NodeJS.Immediate, body: string, path: string) {
+          assert.equal(this, handle);
+          if (kind === "interval") clearInterval(this as NodeJS.Timeout);
+          await gate;
+          await appendFile(path, body);
+        }
+        const handle = kind === "immediate" ? immediate(write, payload, output)
+          : kind === "interval" ? interval(write, 5, payload, output)
+          : timeout(write, 5, payload, output);
+      };
+    };
+    const { tape } = await recordNodeIO(driver(), options);
+    assert.equal(tape.calls.length, 1);
+    assert.equal(readFileSync(output, "utf8"), kind);
+    await rm(output);
+    await replayNodeIO(tape, driver(), options);
+    await assert.rejects(replayNodeIO(tape, driver("changed"), options), { kind: "drift" });
+    assert.equal(fs.existsSync(output), false);
+  }
+});
+
+test("timer callback errors reject the run and stop failed intervals", async () => {
+  const failure = new RangeError("audit failure");
+  const options = { settleTimeoutMs: 1000 };
+  for (const driver of [
+    () => { setTimeout(() => { throw failure; }, 5); },
+    () => { setImmediate(async () => { throw failure; }); },
+    () => { setInterval(async () => { throw failure; }, 5); },
+  ]) {
+    await assert.rejects(recordNodeIO(driver, options), error => error === failure);
+    await assert.rejects(replayNodeIO({ version: 2, calls: [] }, driver, options), error => error === failure);
+  }
+});
+
+test("a returned timer promise cannot outlive the settlement deadline unnoticed", async () => {
+  const options = { settleTimeoutMs: 50 };
+  const driver = () => { setImmediate(() => new Promise<void>(() => {})); };
+  await assert.rejects(recordNodeIO(driver, options), { kind: "pending" });
+  await assert.rejects(replayNodeIO({ version: 2, calls: [] }, driver, options), { kind: "pending" });
+});
+
+test("a timer can refresh its handle after awaiting a host promise", async () => {
+  const options = { settleTimeoutMs: 1000 };
+  let writes = 0;
+  const driver = () => {
+    const gate = delay(60);
+    let ticks = 0;
+    return (io: IOContext) => {
+      const handle = setTimeout(async function (this: NodeJS.Timeout) {
+        assert.equal(this, handle);
+        if (++ticks === 1) {
+          await gate;
+          this.refresh();
+        } else {
+          await io.call("audit", ticks, () => ++writes);
+        }
+      }, 5);
+    };
+  };
+  const { tape } = await recordNodeIO(driver(), options);
+  assert.equal(tape.calls.length, 1);
+  await replayNodeIO(tape, driver(), options);
+  assert.equal(writes, 1);
+});
+
+test("file callbacks keep delayed writes on the tape after the driver returns", async t => {
+  const root = fixture(t);
+  const file = join(root, "order");
+  const audit = join(root, "audit");
+  const options = { settleTimeoutMs: 1500 };
+  for (const kind of ["read", "missing", "exists"]) {
+    if (kind !== "missing") writeFileSync(file, "reserved");
+    const driver = (suffix = "") => {
+      const gate = delay(80);
+      async function save(value: string) {
+        await gate;
+        await appendFile(audit, value + suffix);
+      }
+      return () => {
+        if (kind === "exists") fs.exists(file, exists => save(String(exists)));
+        else fs.readFile(file, "utf8", (error, value) => save(error?.code ?? value));
+      };
+    };
+    const { tape } = await recordNodeIO(driver(), options);
+    assert.equal(tape.calls.length, 2);
+    assert.equal(readFileSync(audit, "utf8"), kind === "read" ? "reserved" : kind === "missing" ? "ENOENT" : "true");
+    await rm(audit);
+    if (kind !== "missing") await rm(file);
+    else writeFileSync(file, "changed");
+    await replayNodeIO(tape, driver(), options);
+    await assert.rejects(replayNodeIO(tape, driver("-changed"), options), { kind: "drift" });
+    assert.equal(fs.existsSync(audit), false);
+  }
+});
+
+test("file descriptor callbacks retain the buffer and finish nested async work before closing", async t => {
+  const root = fixture(t);
+  const file = join(root, "order");
+  const audit = join(root, "audit");
+  writeFileSync(file, "paid");
+  const driver = () => {
+    const gate = delay(70);
+    return () => fs.open(file, "r", (openError, fd) => {
+      assert.ifError(openError);
+      const bytes = Buffer.alloc(4);
+      fs.read(fd, bytes, 0, bytes.length, 0, async (error, count, buffer) => {
+        assert.ifError(error);
+        assert.equal(buffer, bytes);
+        await gate;
+        fs.close(fd, async closeError => {
+          assert.ifError(closeError);
+          await appendFile(audit, buffer.toString("utf8", 0, count));
+        });
+      });
+    });
+  };
+  const options = { settleTimeoutMs: 1000 };
+  const { tape } = await recordNodeIO(driver(), options);
+  assert.equal(readFileSync(audit, "utf8"), "paid");
+  await rm(file);
+  await rm(audit);
+  await replayNodeIO(tape, driver(), options);
+  assert.equal(fs.existsSync(audit), false);
+});
+
+test("directory callbacks can wait for external work before closing and writing", async t => {
+  const root = fixture(t);
+  const file = join(root, "order");
+  const audit = join(root, "audit");
+  writeFileSync(file, "paid");
+  const driver = () => {
+    const gate = delay(70);
+    return () => fs.opendir(root, (openError, dir) => {
+      assert.ifError(openError);
+      dir.read(async (error, entry) => {
+        assert.ifError(error);
+        await gate;
+        dir.close(async closeError => {
+          assert.ifError(closeError);
+          await appendFile(audit, entry!.name);
+        });
+      });
+    });
+  };
+  const options = { settleTimeoutMs: 1000 };
+  const { tape } = await recordNodeIO(driver(), options);
+  assert.equal(readFileSync(audit, "utf8"), "order");
+  await rm(file);
+  await rm(audit);
+  await replayNodeIO(tape, driver(), options);
+  assert.equal(fs.existsSync(audit), false);
+});
+
+test("unsettled file callbacks reach the deadline even after the read finishes", async t => {
+  const file = join(fixture(t), "missing");
+  await assert.rejects(recordNodeIO(() => {
+    fs.readFile(file, () => new Promise<void>(() => {}));
+  }, { settleTimeoutMs: 80 }), { kind: "pending" });
+});
+
+test("recording preserves native callback arity for missing metadata and writes", async t => {
+  const root = fixture(t);
+  const file = join(root, "order");
+  const copy = join(root, "copy");
+  async function driver() {
+    const stat = await new Promise<unknown[]>(resolve => {
+      Reflect.apply(fs.stat, fs, [file, { throwIfNoEntry: false }, (...args: unknown[]) => resolve(args)]);
+    });
+    const write = await new Promise<unknown[]>(resolve => {
+      fs.writeFile(file, "paid", (...args) => resolve(args));
+    });
+    const copied = await new Promise<unknown[]>(resolve => {
+      fs.cp(file, copy, (...args) => resolve(args));
+    });
+    return { stat, write, copied };
+  }
+  const native = await driver();
+  await rm(file);
+  await rm(copy);
+  const options = { settleTimeoutMs: 1000 };
+  const { value, tape } = await recordNodeIO(driver, options);
+  assert.deepEqual(value, native);
+  await rm(file);
+  await rm(copy);
+  assert.deepEqual(await replayNodeIO(tape, driver, options), native);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(fs.existsSync(copy), false);
+});
+
+test("a watcher close listener can finish an audit after the driver returns", async t => {
+  const dir = fixture(t);
+  const file = join(dir, "order");
+  const audit = join(dir, "audit");
+  writeFileSync(file, "paid");
+  const driver = () => {
+    const gate = delay(80);
+    return () => {
+      const watcher = fs.watch(file);
+      watcher.once("close", async () => {
+        await gate;
+        await appendFile(audit, "closed");
+      });
+      watcher.close();
+    };
+  };
+  const options = { settleTimeoutMs: 1500 };
+  const { tape } = await recordNodeIO(driver(), options);
+  assert.equal(readFileSync(audit, "utf8"), "closed");
+  await rm(file);
+  await rm(audit);
+  await replayNodeIO(tape, driver(), options);
+  assert.equal(fs.existsSync(audit), false);
 });

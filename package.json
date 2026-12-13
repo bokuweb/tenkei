@@ -39,10 +39,13 @@
     "./tenkei_bg.wasm": "./npm/dist/target/tenkei-wasm/tenkei_bg.wasm",
     "./clock": "./npm/dist/ts/clock.js",
     "./oracles": "./npm/dist/npm/oracles.js",
-    "./oracles/route": "./npm/dist/npm/route.js",
+    "./oracles/route": {
+      "import": "./npm/dist/npm/route.js",
+      "require": "./npm/dist/npm/route.cjs"
+    },
     "./kani": "./npm/dist/npm/kani.js",
     "./io": "./npm/dist/ts/io.js",
-    "./io/node": "./npm/dist/ts/node-io.js",
+    "./io/node": "./npm/dist/npm/io-node.js",
     "./anneal": "./npm/dist/npm/anneal.js"
   },
   "scripts": {

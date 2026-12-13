@@ -1,14 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getEventListeners } from "node:events";
 import { getCallSites } from "node:util";
-import { trackTimeoutSignals } from "./io-signals.ts";
+import { trackSignals, type SignalKind } from "./io-signals.ts";
 import type { Session } from "./io-session.ts";
 
 type SignalSession = Pick<Session, "track" | "callback">;
 type Listener = EventListenerOrEventListenerObject;
 type Handler = AbortSignal["onabort"];
 
-function watch(signal: AbortSignal, owned: () => boolean, io: SignalSession) {
+function watch(signal: AbortSignal, kind: SignalKind, owned: () => boolean, io: SignalSession) {
   const { addEventListener: add, removeEventListener: remove } = signal;
   const onabort = Object.getOwnPropertyDescriptor(AbortSignal.prototype, "onabort")!;
   const listeners = new Map<Listener, EventListener>();
@@ -22,7 +22,7 @@ function watch(signal: AbortSignal, owned: () => boolean, io: SignalSession) {
     }
     if (signal.aborted || (!listeners.size && !handler)) {
       finish?.();
-    } else if (!finish) {
+    } else if (kind === "timed" && !finish) {
       io.track(new Promise<void>(resolve => {
         finish = () => {
           finish = undefined;
@@ -89,5 +89,5 @@ function watch(signal: AbortSignal, owned: () => boolean, io: SignalSession) {
 }
 
 export function trackDriverSignals(owned: () => boolean, io: SignalSession): () => void {
-  return trackTimeoutSignals(owned, signal => watch(signal, owned, io));
+  return trackSignals(owned, (signal, kind) => watch(signal, kind, owned, io));
 }

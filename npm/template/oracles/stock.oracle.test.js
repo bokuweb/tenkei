@@ -42,7 +42,7 @@ function rustDriver() {
   };
 }
 
-const { checks, rustChecks } = await quintChecks({
+const { checks, rustChecks, receipt } = await quintChecks({
   id,
   source: { spec: "stock.qnt", test: "reserveTest" },
   capture: process.env.TENKEI_RECORD_DIR
@@ -53,6 +53,9 @@ const { checks, rustChecks } = await quintChecks({
     ? { request: "proof/request.json", tenkei: process.env.TENKEI_NATIVE, wholeCrate: true }
     : undefined,
 });
+if (mode === "prove" && receipt?.status !== "crate_verified") {
+  throw new Error("Expected a direct Anneal crate receipt for the reservation policy");
+}
 if (rustChecks.length) console.table(rustChecks);
 
 oracleProperty({

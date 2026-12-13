@@ -2,17 +2,19 @@
 import { spawnSync } from "node:child_process";
 import { constants } from "node:fs";
 import { copyFile, mkdir, open, readFile, unlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { loadTenkei, replay } from "./dist/npm/node.js";
+import { loadTenkei, replay, replayCounterexample } from "./dist/npm/node.js";
 import { recordIO } from "./dist/ts/io.js";
-import { recordNodeIO } from "./dist/ts/node-io.js";
+import { recordNodeSession } from "./dist/ts/node-io.js";
 import { defaultSettleTimeoutMs, describeException, recordingReplay, runHistory } from "./dist/npm/recording.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
 const usage = `Usage: tenkei init [--oracles] <new-directory>
        tenkei oracle-gaps [options]
        tenkei oracle-replay [options] <test-file>
+       tenkei verify <spec.qnt> --invariant <name> --max-steps <n> [native verify options] (requires TENKEI_NATIVE)
+       tenkei replay-counterexample [--unit-path <pointer>] <law> <verification.json> <driver.js>
        tenkei replay <law> <trace.itf.json> <driver.js>
        tenkei capture [--settle-timeout-ms N] <law> <trace.itf.json> <driver.js> <new-recording.json>
        tenkei capture-node [--worker-memory] [--settle-timeout-ms N] <law> <trace.itf.json> <driver.js> <new-recording.json>
@@ -41,7 +43,7 @@ async function init(directory, oracles) {
     for (const file of ["lib.rs", "Spec.lean", "Proof.lean", "LICENSE-MIT", "request.json"]) {
       await copyFile(new URL(`../examples/anneal/${file}`, import.meta.url), join(proof, file), constants.COPYFILE_EXCL);
     }
-    for (const file of ["stock.oracle.test.js", "stock.rs", "eslint.config.js"]) {
+    for (const file of ["stock.oracle.test.js", "stock.rs", "eslint.config.js", "laws.json", "verify-oracles.js"]) {
       await copyFile(new URL(`./template/oracles/${file}`, import.meta.url), join(directory, file), constants.COPYFILE_EXCL);
     }
     for (const name of ["@tanstack/oracles", "@tanstack/eslint-plugin-oracles", "@informalsystems/quint",
@@ -52,6 +54,9 @@ async function init(directory, oracles) {
       test: "vitest run stock.oracle.test.js",
       "test:record": "TENKEI_RECORD_DIR=.tenkei/failures vitest run stock.oracle.test.js",
       "test:rust": "TENKEI_RUST=run vitest run stock.oracle.test.js",
+      "verify:model": "tenkei verify stock.qnt --invariant noOversell --step reserve --max-steps 3 --timeout-ms 120000",
+      "verify:oracles": "node verify-oracles.js",
+      verify: "node verify-oracles.js --full",
       prove: "TENKEI_RUST=prove vitest run stock.oracle.test.js",
       lint: "eslint driver.js stock.oracle.test.js",
       gaps: "tenkei oracle-gaps --package . --source driver.js --contexts 1 --no-store --out gaps",
@@ -59,7 +64,7 @@ async function init(directory, oracles) {
     });
   }
   await writeFile(join(directory, "package.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
-  if (oracles) return console.log(`Created ${directory}. Install dependencies and run npm test, npm run lint and npm run gaps.`);
+  if (oracles) return console.log(`Created ${directory}. Install dependencies and run npm run verify:oracles. Set TENKEI_NATIVE to the native binary for npm run verify:model.`);
   console.log(`Created ${directory}. Install Tenkei there and run npm run replay. To regenerate the trace, install Quint 0.33.1 and run npm test.`);
 }
 
@@ -91,6 +96,14 @@ async function captureCommands(wasm, law, source, drive) {
 
 async function main([command, ...args]) {
   if (command === "--help" || command === "-h") return console.log(usage);
+  if (command === "verify") {
+    const { TENKEI_NATIVE: native, ...env } = process.env;
+    if (!native || !isAbsolute(native)) throw new Error("Set TENKEI_NATIVE to the absolute path of the native Tenkei binary");
+    const result = spawnSync(native, ["verify", ...args], { stdio: "inherit", env });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 2;
+    return;
+  }
   if (command === "oracle-gaps" || command === "oracle-replay") {
     let manifest;
     try {
@@ -118,9 +131,17 @@ async function main([command, ...args]) {
       } else throw new Error(usage);
     }
   }
+  const unitPaths = [];
+  if (command === "replay-counterexample") {
+    while (args[0] === "--unit-path") {
+      args.shift();
+      if (!args[0]?.startsWith("/")) throw new Error(usage);
+      unitPaths.push(args.shift());
+    }
+  }
   if (args.some(value => !value || value.startsWith("-"))) throw new Error(usage);
   if (command === "init" && args.length === 1) return init(args[0], oracles);
-  const count = { replay: 3, check: 4, capture: 4, "capture-node": 4, offline: 2 };
+  const count = { replay: 3, "replay-counterexample": 3, check: 4, capture: 4, "capture-node": 4, offline: 2 };
   if (!Object.hasOwn(count, command) || args.length !== count[command]) throw new Error(usage);
   const offline = command === "offline";
   const saved = offline ? JSON.parse(await readFile(args[0], "utf8")) : undefined;
@@ -132,6 +153,14 @@ async function main([command, ...args]) {
   const source = offline ? saved.trace : command === "check"
     ? (await generateQuintTraces({ spec: args[1], test: args[2], timeoutMs: 60_000 }))[0]
     : await readFile(args[1], "utf8");
+  let counterexample;
+  if (command === "replay-counterexample") {
+    const report = JSON.parse(source);
+    if (report?.status !== "violated" || !Array.isArray(report.counterexample?.states)) {
+      throw new Error("Expected a violated Quint report with a counterexample");
+    }
+    counterexample = JSON.stringify(report.counterexample);
+  }
   const driver = capture ? args[2] : args.at(-1);
   const wasm = await loadTenkei();
   const generated = saved?.failure && saved.failure.source !== "itf";
@@ -146,6 +175,7 @@ async function main([command, ...args]) {
       if ("error" in result) throw result.error;
       return result;
     }
+    if (counterexample) return replayCounterexample(wasm, law, counterexample, apply, unitPaths);
     if (!capture) return replay(wasm, law, source, apply);
     return captureCommands(wasm, law, source, apply);
   };
@@ -153,7 +183,10 @@ async function main([command, ...args]) {
   if (capture) {
     const file = await open(args[3], "wx", 0o600);
     try {
-      const { value, tape } = await (node ? recordNodeIO(run, options) : recordIO(run, options));
+      const { value, tape } = node
+        ? await recordNodeSession(run, options, (prior, error) =>
+          prior instanceof CommandFailure ? prior : new CommandFailure("callback", error))
+        : await recordIO(run, options);
       result = value;
       const failure = value instanceof CommandFailure
         ? { source: "itf", exception: describeException(value.step, value.error) }
@@ -177,6 +210,8 @@ async function main([command, ...args]) {
   if (mismatch) {
     console.error(JSON.stringify(mismatch));
     process.exitCode = 1;
+  } else if (counterexample) {
+    console.log(`driver matched ${steps} steps (${law}). The Quint invariant remains violated.`);
   } else {
     console.log(`verified ${steps} steps (${law})`);
   }

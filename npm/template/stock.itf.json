@@ -7,7 +7,8 @@
   },
   "vars": [
     "command",
-    "observation"
+    "observation",
+    "sold"
   ],
   "states": [
     {
@@ -20,6 +21,9 @@
         "remaining": {
           "#bigint": "1"
         }
+      },
+      "sold": {
+        "#bigint": "0"
       }
     },
     {
@@ -32,6 +36,9 @@
         "remaining": {
           "#bigint": "0"
         }
+      },
+      "sold": {
+        "#bigint": "1"
       }
     },
     {
@@ -44,6 +51,9 @@
         "remaining": {
           "#bigint": "0"
         }
+      },
+      "sold": {
+        "#bigint": "1"
       }
     }
   ]

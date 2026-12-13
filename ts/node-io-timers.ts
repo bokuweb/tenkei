@@ -2,6 +2,14 @@ import { createHook } from "node:async_hooks";
 import { clearImmediate, clearTimeout, setImmediate } from "node:timers";
 import { fileURLToPath } from "node:url";
 import { getCallSites } from "node:util";
+import type { Session } from "./io-session.ts";
+
+type TrackedTimer = {
+  resource: object;
+  slot: "_onTimeout" | "_onImmediate";
+  cancel(): void;
+  resolve(): void;
+};
 
 const internal = new Set<string>();
 for (const name of ["node-io-timers", "io-session", "io-channels", "node-io", "node-worker"]) {
@@ -24,8 +32,8 @@ function driverScheduled() {
   }
 }
 
-export function trackDriverTimers(owned: () => boolean, track: (pending: Promise<void>) => void): () => void {
-  const timers = new Map<number, { cancel(): void; resolve(): void }>();
+export function trackDriverTimers(owned: () => boolean, io: Pick<Session, "track" | "callback">): () => void {
+  const timers = new Map<number, TrackedTimer>();
   let flushDestroyHooks: NodeJS.Immediate | undefined;
   let flushId: number | "scheduling" | undefined;
   const hook = createHook({
@@ -39,7 +47,27 @@ export function trackDriverTimers(owned: () => boolean, track: (pending: Promise
       const cancel = type === "Immediate"
         ? () => clearImmediate(resource as NodeJS.Immediate)
         : () => clearTimeout(resource as NodeJS.Timeout);
-      track(new Promise<void>(resolve => timers.set(id, { cancel, resolve })));
+      const slot = type === "Immediate" ? "_onImmediate" : "_onTimeout";
+      io.track(new Promise<void>(resolve => timers.set(id, { resource, slot, cancel, resolve })));
+    },
+    before(id) {
+      const timer = timers.get(id);
+      if (!timer) return;
+      const { resource, slot, cancel } = timer;
+      // A flush already in this check phase can run before Node delivers the Immediate's destroy hook.
+      if (slot === "_onImmediate" && flushDestroyHooks) {
+        clearImmediate(flushDestroyHooks);
+        flushDestroyHooks = undefined;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(resource, slot);
+      if (!descriptor?.writable || typeof descriptor.value !== "function") return;
+      const callback = descriptor.value;
+      Reflect.defineProperty(resource, slot, {
+        value(this: unknown, ...args: unknown[]) {
+          Reflect.defineProperty(resource, slot, { value: callback });
+          io.callback(() => Reflect.apply(callback, this, args), cancel);
+        },
+      });
     },
     after(id) {
       if (id === flushId || !timers.size || flushDestroyHooks) return;

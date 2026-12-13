@@ -1,11 +1,11 @@
 import type { Session } from "./io-session.ts";
-import { trackTimeoutSignals } from "./io-signals.ts";
+import { trackSignals, type SignalKind } from "./io-signals.ts";
 
 type SignalSession = Pick<Session, "track" | "callback">;
 type Listener = EventListenerOrEventListenerObject;
 type Handler = AbortSignal["onabort"];
 
-function watch(signal: AbortSignal, io: SignalSession, any: typeof AbortSignal.any) {
+function watch(signal: AbortSignal, kind: SignalKind, io: SignalSession, any: typeof AbortSignal.any) {
   const { addEventListener: add, removeEventListener: remove } = EventTarget.prototype;
   const onabort = Object.getOwnPropertyDescriptor(AbortSignal.prototype, "onabort")!;
   const capture = new Map<Listener, () => void>();
@@ -17,7 +17,7 @@ function watch(signal: AbortSignal, io: SignalSession, any: typeof AbortSignal.a
     if (signal.aborted || (!capture.size && !bubble.size && !handler)) {
       finish?.();
       finish = undefined;
-    } else if (!finish) {
+    } else if (kind === "timed" && !finish) {
       io.track(new Promise<void>(resolve => { finish = resolve; }));
     }
   }
@@ -92,5 +92,5 @@ function watch(signal: AbortSignal, io: SignalSession, any: typeof AbortSignal.a
 
 export function trackWebSignals(io: SignalSession): () => void {
   const { any } = AbortSignal;
-  return trackTimeoutSignals(() => true, signal => watch(signal, io, any));
+  return trackSignals(() => true, (signal, kind) => watch(signal, kind, io, any));
 }
