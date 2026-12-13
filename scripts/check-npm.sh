@@ -100,6 +100,27 @@ assert.equal(changedReplay.status, 2);
 assert.match(changedReplay.stderr, /I\/O input changed at index 0/);
 assert.throws(() => readFileSync("audit.log"), { code: "ENOENT" });
 console.log("Replayed a delayed reservation audit without writing the file and detected a changed payload.");
+const abortDriver = `
+import { appendFile } from "node:fs/promises";
+export default () => {
+  const signal = AbortSignal.timeout(30);
+  signal.onabort = () => void appendFile("expired.log", signal.reason.name).catch(() => {});
+  throw Error("reservation failed");
+};`;
+writeFileSync("aborted.js", abortDriver);
+const abortCapture = cli("capture-node", "stock.no_oversell", "stock.itf.json", "aborted.js", "aborted.json");
+assert.equal(abortCapture.status, 2);
+assert.equal(abortCapture.stderr.trim(), "reservation failed");
+assert.equal(readFileSync("expired.log", "utf8"), "TimeoutError");
+assert.equal(JSON.parse(readFileSync("aborted.json", "utf8")).tape.calls.length, 1);
+unlinkSync("expired.log");
+const abortReplay = cli("offline", "aborted.json", "aborted.js");
+assert.equal(abortReplay.status, 2);
+assert.equal(abortReplay.stderr, abortCapture.stderr);
+writeFileSync("aborted.js", abortDriver.replace("signal.reason.name", '"changed"'));
+assert.match(cli("offline", "aborted.json", "aborted.js").stderr, /I\/O input changed at index 0/);
+assert.throws(() => readFileSync("expired.log"), { code: "ENOENT" });
+console.log("Replayed the timeout signal after a driver exception and detected a changed audit without writing it.");
 const sharedDriver = `
 import { once } from "node:events";
 import { MessageChannel, Worker } from "node:worker_threads";

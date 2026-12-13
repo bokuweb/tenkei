@@ -14,10 +14,17 @@ const run = promisify(execFile);
 let feed;
 let subscriptions = 0;
 let acknowledgements = 0;
+const audits = [];
 const server = await createServer({
   plugins: [{
     name: "stock-events",
     configureServer(vite) {
+      vite.middlewares.use("/timer-audit", async (request, response) => {
+        let body = "";
+        for await (const chunk of request) body += chunk;
+        audits.push(body);
+        response.writeHead(204).end();
+      });
       vite.middlewares.use("/stock-ack", (_request, response) => {
         acknowledgements++;
         feed.end("data: sold\n\n");
@@ -59,6 +66,13 @@ try {
   assert.match(failing, /<output[^>]+data-state="violation"[^>]*>手順 3 \/status の不一致。期待 duplicate、観測 added/, failing);
   assert.match(failing, /<tr data-mismatch=""><td>3<\/td><td>Add<\/td><td>duplicate<\/td><td>added<\/td>/);
   console.log("Chrome replayed the Quint ITF in Wasm and confirmed the injected Todo mismatch.");
+
+  const timers = await browserResult(server.httpServer, scratch, example + "timers.html");
+  assert.deepEqual(JSON.parse(timers), {
+    calls: 1, events: [204, 204, "drift", "drift", "pending", "callback failed"], restored: true, workerEvents: [204, 204],
+  });
+  assert.deepEqual(audits, ["rejected", "worker"]);
+  console.log("Chrome replayed page and Worker timers without duplicate requests and cancelled the overdue timer.");
 
   const sockets = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(sockets, "listening");

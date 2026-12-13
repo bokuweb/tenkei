@@ -1,0 +1,66 @@
+<!doctype html>
+<output></output>
+<script type="module">
+  import { recordIO, replayIO } from "/ts/io.ts";
+  const output = document.querySelector("output");
+  const originals = [setTimeout, clearTimeout, setInterval, clearInterval];
+  const options = { timers: "realm", settleTimeoutMs: 1500 };
+  const events = [];
+  const driver = (payload = "rejected") => {
+    const cancelled = setTimeout(() => events.push("cancelled"), 2000);
+    clearInterval(cancelled);
+    const interval = setInterval(function (body) {
+      clearTimeout(interval);
+      if (this !== globalThis) events.push("wrong receiver");
+      setTimeout(async () => {
+        try {
+          const response = await fetch("/timer-audit", { method: "POST", body });
+          events.push(response.status);
+        } catch (error) {
+          events.push(error.kind);
+        }
+      }, 20);
+    }, 20, payload);
+  };
+  try {
+    const { tape } = await recordIO(() => driver(), options);
+    await replayIO(tape, () => driver(), options);
+    try {
+      await replayIO(tape, () => driver("changed"), options);
+      events.push("missed change");
+    } catch (error) {
+      events.push(error.kind);
+    }
+    try {
+      await recordIO(() => {
+        setTimeout(() => fetch("/timer-audit", { method: "POST", body: "late" }), 120);
+      }, { ...options, settleTimeoutMs: 20 });
+      events.push("missed deadline");
+    } catch (error) {
+      events.push(error.kind);
+    }
+    try {
+      await recordIO(() => {
+        setInterval(async () => {
+          await Promise.resolve();
+          throw Error("callback failed");
+        }, 15);
+      }, options);
+      events.push("missed exception");
+    } catch (error) {
+      events.push(error.message);
+    }
+    await new Promise(resolve => setTimeout(resolve, 180));
+    const restored = [setTimeout, clearTimeout, setInterval, clearInterval].every((fn, i) => fn === originals[i]);
+    const worker = new Worker("./timer-worker.js", { type: "module" });
+    const workerEvents = await new Promise((resolve, reject) => {
+      worker.onmessage = event => resolve(event.data);
+      worker.onerror = event => reject(Error(event.message));
+    });
+    worker.terminate();
+    output.textContent = JSON.stringify({ calls: tape.calls.length, events, restored, workerEvents });
+  } catch (error) {
+    output.textContent = String(error);
+  }
+  await fetch("/tenkei-result?value=" + encodeURIComponent(output.textContent));
+</script>

@@ -17,6 +17,7 @@ import threads from "node:worker_threads";
 import { Descriptors, byteView, descriptorOps, digest, fileRead, fileVector } from "./node-descriptor.ts";
 import { Watchers } from "./node-watch.ts";
 import { Directories } from "./node-directory.ts";
+import { trackDriverSignals } from "./node-io-signals.ts";
 import { trackDriverTimers } from "./node-io-timers.ts";
 import { launchWorker } from "./node-worker.ts";
 import { IOReplayError, recordSession, replaySession, type IOContext, type IOOptions, type IOCodec, type IOTape, type Session } from "./io-session.ts";
@@ -522,7 +523,9 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
       call: (name, input, live, codec) => io.call(name, input, () => active.exit(live), codec),
     });
     if (options.settleTimeoutMs !== undefined) {
-      undo.push(trackDriverTimers(() => active.getStore()?.session === io, io.track));
+      const owned = () => active.getStore()?.session === io;
+      undo.push(trackDriverTimers(owned, io.track));
+      undo.push(trackDriverSignals(owned, io));
     }
     const context = { session: io, handles, channels };
     const value = await channels.run(() => io.run(() => active.run(context, drive)));

@@ -25,6 +25,7 @@ export type IOContext = {
 export type Session = IOContext & {
   readonly failed: boolean;
   track(promise: Promise<unknown>): void;
+  callback(action: () => unknown, onFailure?: () => void): void;
   run<T>(driver: () => T | PromiseLike<T>): Promise<Result<T>>;
   dispatchFirst(): void;
   sync<T>(name: string, input: unknown, live: () => T, hash: (text: string) => string, codec?: IOCodec<T>): T;
@@ -228,6 +229,8 @@ async function scope<T>(
     throw new IOReplayError("invalid", "settleTimeoutMs must be an integer from 1 to 2147483647");
   }
   const pending = settleTimeoutMs === undefined ? undefined : new Set<Promise<unknown>>();
+  const setTimeout = globalThis.setTimeout.bind(globalThis);
+  const clearTimeout = globalThis.clearTimeout.bind(globalThis);
   const original = Object.getOwnPropertyDescriptor(globalThis, "fetch");
   const liveFetch = globalThis.fetch;
   let started = 0;
@@ -340,6 +343,16 @@ async function scope<T>(
     promise.then(release, release);
   }
 
+  let callbackError: { outcome: "throw"; error: unknown } | undefined;
+  function callback(action: () => unknown, onFailure?: () => void) {
+    track(invoke(action).then(result => {
+      if (result.outcome === "throw") {
+        callbackError ??= result;
+        onFailure?.();
+      }
+    }));
+  }
+
   function performEffect<R>(
     identify: () => Promise<string>, live: () => R | PromiseLike<R>, codec?: IOCodec<R>,
     replayTurn = deliveryTurn ?? (pending ? eventTurn : undefined),
@@ -362,7 +375,7 @@ async function scope<T>(
         await Promise.race([(deliveryTurn ?? eventTurn)(), timeout]);
         if (failure) throw failure;
       } while (pending.size);
-      return result;
+      return result.outcome === "throw" ? result : callbackError ?? result;
     } finally {
       clearTimeout(timer);
     }
@@ -558,6 +571,7 @@ async function scope<T>(
       sync,
       run,
       track,
+      callback,
       dispatchFirst: () => resume(true),
       onSync(name, input, hash, receive, codec) {
         const key = hash(encode(["sync", name, input]));

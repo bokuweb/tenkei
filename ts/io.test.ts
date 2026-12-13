@@ -478,3 +478,14 @@ test("a bounded wait rejects stuck effects and releases the scope without saving
   assert.equal(tape.calls.length, 1);
   assert.equal(await replayIO(tape, io => io.call("ready", null, () => 2)), 1);
 });
+
+test("realm timer capture requires an isolated browser context and leaves Node timers intact", async () => {
+  const original = globalThis.setTimeout;
+  const options = { timers: "realm" as const, settleTimeoutMs: 100 };
+  let ran = false;
+  const driver = () => { ran = true; };
+  await assert.rejects(recordIO(driver, options), failure("invalid"));
+  await assert.rejects(replayIO({ version: 1, calls: [] }, driver, options), failure("invalid"));
+  assert.equal(globalThis.setTimeout, original);
+  assert.equal(ran, false);
+});

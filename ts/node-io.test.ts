@@ -1393,3 +1393,152 @@ test("a host callback can cancel a driver timer before the settlement deadline",
     clearTimeout(sentinel);
   }
 });
+
+test("timeout signals record abort listeners and onabort writes in their registration order", async t => {
+  const output = join(fixture(t), "audit");
+  const options = { settleTimeoutMs: 1000 };
+  const events: string[] = [];
+  const driver = (message = "expired") => {
+    const signal = AbortSignal.timeout(35);
+    const listener = {
+      handleEvent(event: Event) {
+        assert.equal(this, listener);
+        assert.equal(event.target, signal);
+        events.push(signal.reason.name);
+        void appendFile(output, message).catch(() => {});
+      },
+    };
+    signal.addEventListener("abort", listener, { once: true });
+    signal.addEventListener("abort", listener);
+    signal.onabort = function () {
+      assert.equal(this, signal);
+      events.push("onabort");
+    };
+  };
+  const { tape } = await recordNodeIO(() => driver(), options);
+  assert.equal(tape.calls.length, 1);
+  assert.equal(readFileSync(output, "utf8"), "expired");
+  await rm(output);
+  await replayNodeIO(tape, () => driver(), options);
+  assert.deepEqual(events, ["TimeoutError", "onabort", "TimeoutError", "onabort"]);
+  await assert.rejects(replayNodeIO(tape, () => driver("changed"), options), { kind: "drift" });
+  await delay(60);
+  assert.equal(fs.existsSync(output), false);
+});
+
+test("timeout signals with detached listeners and completed fetch guards do not block settlement", async () => {
+  const options = { settleTimeoutMs: 500 };
+  const driver = async () => {
+    const signal = AbortSignal.timeout(10000);
+    const cancelled = new AbortController();
+    const removed = () => assert.fail("cancelled listener");
+    signal.addEventListener("abort", removed, { capture: true });
+    signal.removeEventListener("abort", removed, { capture: true });
+    signal.onabort = removed;
+    signal.onabort = null;
+    signal.addEventListener("abort", () => assert.fail("cancelled registration"), { signal: cancelled.signal });
+    cancelled.abort();
+    return (await fetch("data:text/plain,done", { signal })).text();
+  };
+  const { value, tape } = await recordNodeIO(driver, options);
+  assert.equal(value, "done");
+  assert.equal(await replayNodeIO(tape, driver, options), value);
+});
+
+test("timeout signals detach late callbacks when the deadline wins and leave host signals alone", async () => {
+  const timeout = AbortSignal.timeout;
+  const any = AbortSignal.any;
+  const host = timeout(80);
+  let fired = 0;
+  host.addEventListener("abort", () => fired++);
+  const driver = () => {
+    const signal = AbortSignal.timeout(80);
+    signal.onabort = () => fired++;
+    signal.addEventListener("abort", () => fired++);
+  };
+  const options = { settleTimeoutMs: 20 };
+  await assert.rejects(recordNodeIO(driver, options), { kind: "pending" });
+  await assert.rejects(replayNodeIO({ version: 2, calls: [] }, driver, options), { kind: "pending" });
+  await delay(130);
+  assert.equal(fired, 1);
+  assert.equal(AbortSignal.timeout, timeout);
+  assert.equal(AbortSignal.any, any);
+});
+
+test("timeout signals composed with a host controller preserve the driver context", async t => {
+  const output = join(fixture(t), "audit");
+  const options = { settleTimeoutMs: 1000 };
+  let calls = 0;
+  function createDriver() {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort("manual"), 35);
+    return () => {
+      const combined = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+      combined.addEventListener("abort", () => {
+        calls++;
+        void appendFile(output, combined.reason).catch(() => {});
+      });
+    };
+  }
+  const { tape } = await recordNodeIO(createDriver(), options);
+  assert.equal(tape.calls.length, 1);
+  assert.equal(readFileSync(output, "utf8"), "manual");
+  await rm(output);
+  await replayNodeIO(tape, createDriver(), options);
+  await delay(70);
+  assert.equal(calls, 2);
+  assert.equal(fs.existsSync(output), false);
+});
+
+test("timeout signals wait for an async listener even when its dependency predates replay", async t => {
+  const output = join(fixture(t), "audit");
+  const options = { settleTimeoutMs: 1000 };
+  for (const style of ["onabort", "function", "object"]) {
+    function createDriver() {
+      const gate = delay(65);
+      return () => {
+        const signal = AbortSignal.timeout(5);
+        const write = async () => {
+          await gate;
+          await appendFile(output, style);
+        };
+        if (style === "onabort") signal.onabort = write;
+        else if (style === "function") signal.addEventListener("abort", write);
+        else signal.addEventListener("abort", { handleEvent: write });
+      };
+    }
+    const { tape } = await recordNodeIO(createDriver(), options);
+    assert.equal(tape.calls.length, 1);
+    assert.equal(readFileSync(output, "utf8"), style);
+    await rm(output);
+    await replayNodeIO(tape, createDriver(), options);
+    await delay(85);
+    assert.equal(fs.existsSync(output), false);
+  }
+});
+
+test("timeout signals restore factory methods when installation fails", async () => {
+  const timeout = AbortSignal.timeout;
+  const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, "any")!;
+  try {
+    Object.defineProperty(AbortSignal, "any", { writable: false });
+    await assert.rejects(recordNodeIO(() => {}, { settleTimeoutMs: 100 }), TypeError);
+    assert.equal(AbortSignal.timeout, timeout);
+  } finally {
+    Object.defineProperty(AbortSignal, "any", descriptor);
+    AbortSignal.timeout = timeout;
+  }
+});
+
+test("timeout signals report an async callback rejection even if the driver completed", async () => {
+  const failure = new RangeError("audit failed");
+  const driver = () => {
+    AbortSignal.timeout(10).onabort = async () => {
+      await Promise.resolve();
+      throw failure;
+    };
+  };
+  const options = { settleTimeoutMs: 500 };
+  await assert.rejects(recordNodeIO(driver, options), error => error === failure);
+  await assert.rejects(replayNodeIO({ version: 2, calls: [] }, driver, options), error => error === failure);
+});

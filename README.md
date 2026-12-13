@@ -329,7 +329,26 @@ To change this wait, pass `--settle-timeout-ms 10000` before the positional CLI 
 
 With this wait enabled, the Node adapter follows driver-created timeouts, intervals, immediates and promise timers, including unreferenced timers. For example, a reservation can throw before its scheduled audit write starts. Tenkei records that write and checks its path and contents on replay without writing again. Clear intervals when the work is done. On timeout the adapter cancels remaining tracked timers and rejects the run.
 
-Timers run on the real clock. Only their I/O goes on the tape. Changes in callback order can cause replay drift. Await work scheduled by a host outside the driver, custom schedulers and browser timers yourself. Node internal timers such as `AbortSignal.timeout()` are excluded. Await any I/O started by an abort listener or remove the listener before returning. Otherwise the listener can perform live I/O after replay ends. The Web adapter does not track Node timers.
+The Node adapter also waits for `abort` listeners and `onabort` handlers on signals created inside the driver with `AbortSignal.timeout()`. This includes signals combined through `AbortSignal.any()`. Tenkei waits for promises returned by the listeners. Removing the last listener before the signal fires releases the wait. A timeout used only to guard a completed fetch does not keep the run open. If the settlement deadline wins, Tenkei removes the pending driver listeners. Use the factories and instance methods directly inside the driver. Signals from the host, previously cached methods and direct prototype calls can bypass tracking.
+
+#### Browser timers
+
+Use a dedicated page or Worker for [timer-driven I/O](examples/browser/timers.html). Pass the same options on both sides.
+
+```ts
+import { recordIO, replayIO, type WebIOOptions } from "tenkei/io";
+
+const options: WebIOOptions = { timers: "realm", settleTimeoutMs: 5000 };
+const driver = () => {
+  setTimeout(() => fetch("/audit", { method: "POST", body: "reserved" }), 25);
+};
+const { tape } = await recordIO(driver, options);
+await replayIO(tape, driver, options);
+```
+
+This option temporarily wraps `setTimeout`, `setInterval` and their clear functions across the entire page or Worker. It requires function callbacks and waits for promises they return. Tenkei restores the originals and cancels outstanding timers on exit. Other code running in that realm can also schedule timers, so keep the test isolated. The Web adapter leaves timers alone by default. Await browser abort listeners, animation frames, cached timer functions and custom schedulers yourself.
+
+Timers run on the real clock. Only their I/O goes on the tape. Changes in callback order can cause replay drift. Keep work in each callback within the deadline. Once a callback starts, a timeout cannot cancel arbitrary code that resumes later.
 
 Use [a recording in Vitest](examples/oracles/recording.test.ts) or import `recordIO` and `replayIO` from `tenkei/io` in Node and browsers.
 
