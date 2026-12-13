@@ -95,7 +95,7 @@ To see why both checks matter, change `in_stock && !already_reserved` to `in_sto
 
 ## Agent skills
 
-Tenkei ships eight [skills](skills/) with the npm package and Rust crate. This checkout links them under `.agents/skills` and `.claude/skills`. In a Node project with Tenkei installed, run the following from the package root to add project-local links for Codex. Use `.claude` in place of `.agents` for Claude Code. The script preserves existing skills and requires symlink support.
+Tenkei ships nine [skills](skills/) with the npm package and Rust crate. This checkout links them under `.agents/skills` and `.claude/skills`. In a Node project with Tenkei installed, run the following from the package root to add project-local links for Codex. Use `.claude` in place of `.agents` for Claude Code. The script preserves existing skills and requires symlink support.
 
 ```sh
 node node_modules/tenkei/skills/tenkei-setup/scripts/link.mjs .agents
@@ -105,6 +105,7 @@ You can also open `node_modules/tenkei/skills/<name>/SKILL.md` directly. If you 
 
 | Skill | Example request |
 | --- | --- |
+| [`$tenkei-poteto`](skills/tenkei-poteto/SKILL.md) | Verify a retry fix in pstack poteto-mode with the same history before and after. |
 | [`$tenkei-explore`](skills/tenkei-explore/SKILL.md) | Find a rule that would catch a duplicate reservation and show the shortest failing history. |
 | [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) | Connect this package to Tenkei and run a passing and failing example. |
 | [`$tenkei-design`](skills/tenkei-design/SKILL.md) | Write a Vitest oracle for a rejected order that must leave stock intact. |
@@ -113,6 +114,8 @@ You can also open `node_modules/tenkei/skills/<name>/SKILL.md` directly. If you 
 | [`$tenkei-prove`](skills/tenkei-prove/SKILL.md) | Check the Rust return value and inventory adjustment. |
 | [`$tenkei-review`](skills/tenkei-review/SKILL.md) | Find a defect that could pass this oracle. |
 | [`$tenkei-evaluate-review`](skills/tenkei-evaluate-review/SKILL.md) | Reproduce each review finding and verify the fixes. |
+
+In this checkout, the project instructions pair pstack's poteto-mode with Tenkei for changes involving state transitions, retries, ordering or replay. In a consumer project with both skills installed, try `$poteto-mode $tenkei-poteto Fix duplicate reservations on retry`. To reuse the pairing, copy the rule from this repository's `AGENTS.md` into your project instructions and point it at `.agents/skills/tenkei-poteto/SKILL.md` (or `.claude/skills/tenkei-poteto/SKILL.md` for Claude Code).
 
 To try a skill without changing your application, run `node node_modules/tenkei/skills/tenkei-explore/scripts/stock.mjs`. The probe uses a temporary directory and reports the injected error at step 2, path `/accepted`.
 
