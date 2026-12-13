@@ -14,3 +14,4 @@ export * from "../ts/observation.ts";
 export function loadTenkei(source?: InitInput | Promise<InitInput>) {
   return load(() => source);
 }
+export * from "../ts/conformance.ts";

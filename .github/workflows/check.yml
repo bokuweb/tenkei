@@ -51,7 +51,7 @@ jobs:
               args=(--base "$BASE" "${approval[@]}")
             fi
           fi
-          node npm/cli.js verify-laws --strict --report target/oracles/verification.json "${args[@]}"
+          node npm/cli.js verify-laws --strict --require conformance --report target/oracles/verification.json "${args[@]}"
       - run: npm run oracle:browser:test
       - run: npm run oracle:check
       - run: npm run npm:smoke -- --browser

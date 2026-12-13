@@ -1,5 +1,5 @@
 import type { OraclePropertyOptions } from "./laws.ts";
-import { generateQuintTraces, type QuintHistorySource } from "../ts/quint.ts";
+import { generateQuintActionTraces, type QuintActionSource, generateQuintTraces, type QuintHistorySource } from "../ts/quint.ts";
 import { loadTenkei, traceVerdict, type Driver, type Json, type Step } from "./node.ts";
 import { runRustChecks, type RustChecks } from "./rust-checks.ts";
 import type { NodeIOOptions } from "../ts/node-io.ts";
@@ -17,9 +17,9 @@ export { proveAnneal, proveExpanded } from "./anneal.ts";
 export { generateQuintTraces, verifyQuint, createQuintModel } from "../ts/quint.ts";
 
 type Plan = { index: number; steps: Step[] };
-type Checks = Pick<OraclePropertyOptions<Plan, Json[]>, "histories" | "label" | "model" | "driver" | "check">;
+type Checks = Pick<OraclePropertyOptions<Plan, Json[]>, "histories" | "label" | "model" | "driver" | "check" | "quintSteps">;
 
-type HistoryInput = QuintHistorySource | { trace: string; seed?: string };
+type HistoryInput = QuintHistorySource | QuintActionSource | { trace: string; seed?: string };
 type Source =
   | { source: HistoryInput; capture?: never; createDriver: () => Driver | Promise<Driver> }
   | { source: HistoryInput; capture: FailureCapture; createDriver: (io: IOContext) => Driver | Promise<Driver> }
@@ -46,6 +46,7 @@ export async function quintChecks(input: Source & RustChecks & { id: string }) {
   const wasm = await loadTenkei();
   const traces = "recording" in input ? [input.recording.trace]
     : "trace" in input.source ? [input.source.trace]
+    : "actions" in input.source ? await generateQuintActionTraces(wasm, input.source)
     : await generateQuintTraces(input.source);
   const histories: Plan[] = traces.map((trace, index) => ({
     index: "recording" in input ? input.recording.failure?.historyIndex ?? index : index,
@@ -53,6 +54,7 @@ export async function quintChecks(input: Source & RustChecks & { id: string }) {
   }));
   const checks: Checks = {
     histories,
+    quintSteps: ({ steps }) => steps,
     label: ({ index }) => `Quint history ${index + 1}`,
     model: ({ steps }) => steps.map(step => step.expected),
     async driver({ index, steps }, observe) {
@@ -73,3 +75,5 @@ export async function quintChecks(input: Source & RustChecks & { id: string }) {
   };
   return { checks, ...rust };
 }
+
+export { quintConformance } from "./conformance.ts";

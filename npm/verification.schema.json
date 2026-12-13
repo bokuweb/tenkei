@@ -9,7 +9,7 @@
     "status": { "enum": ["passed", "failed"] },
     "checks": {
       "type": "object",
-      "required": ["contract", "baseline", "determinism", "regressions", "lint", "mutations", "quint", "anneal", "kani"],
+      "required": ["contract", "baseline", "determinism", "regressions", "lint", "mutations", "conformance", "quint", "anneal", "kani"],
       "additionalProperties": {
         "type": "object",
         "required": ["status", "detail"],

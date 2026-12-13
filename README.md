@@ -104,6 +104,31 @@ This checks up to three `reserve` transitions from `init`. A verified model exit
 
 The original driver rejects the second reservation. Expect exit 1 at step 2 with `/accepted`, expected `true` and actual `false`. If the driver agrees with the violating model, replay exits 0 and the invariant still fails. Exit 2 indicates an invalid report, missing trace or execution error. Repeat `--unit-path /command/value` with the appropriate JSON pointers for models whose ITF encodes unit values. Restore the model before continuing.
 
+### Compare observable states and transitions
+
+Run `npm run conform` in a generated project to replay the saved trace offline. With the model tools above, check the invariant and automatically replay a violation against the same driver. If the invariant holds, Tenkei runs seeded simulations.
+
+```sh
+./node_modules/.bin/tenkei conform stock.no_oversell driver.js --spec stock.qnt \
+  --step reserve --max-steps 3 --samples 4 --seed 42 --invariant noOversell
+```
+
+Use `--counterexample model.json` to replay a saved violation, `--trace file.itf.json` for one or more histories, or `--spec stock.qnt --test reserveTest` for a named test. Repeat `--reference file.itf.json` to require additional states and edges without executing those files. Export `createDriver()` to isolate histories or reset all state on the initial command in a default driver.
+
+For deterministic actions enabled in every reachable state, enumerate action orders. From a built Tenkei checkout with Quint on PATH, run
+
+```sh
+node npm/cli.js conform quantity examples/oracles/inventory.mjs \
+  --spec examples/oracles/inventory.qnt --main inventory \
+  --action reserve --action release --max-steps 3
+```
+
+The eight histories cover two observations and four distinct transitions, including self-loops. Depth ranges from 1 to 64. Tenkei rejects runs above `--limit` (default 256, maximum 4096 histories). Enumeration covers action orders within that depth. Internal choices can still be sampled.
+
+Coverage uses the union of executed and reference histories. The initial observation counts as a state. Each edge consists of the previous observation, command and next observation. Only matching prefixes earn coverage. Inspect `missing`, `unexpected` and the first divergence per history. Hidden state and untried inputs remain outside this check.
+
+Exit 0 means full agreement within this scope. A missing state or edge, divergence, or violated invariant exits 1, even when the driver reproduces the violation. Invalid input and tool failures exit 2. In CI use `verify-laws --strict --require conformance` with `quintChecks` for replay evidence. Require `quint` separately for bounded model checking.
+
 ### Run the implementation checks
 
 With Rust installed on macOS or Linux, run `npm run test:rust`. This switches the Quint law to [a Rust driver](npm/template/oracles/stock.rs) that calls `proof/lib.rs`. The unknown-command law continues to check JavaScript. On x86-64 Linux with [Anneal set up](#run-the-combined-stock-example), run `TENKEI_NATIVE=/absolute/path/to/target/debug/tenkei npm run prove`. Use the native binary built from this checkout. The test requires a direct crate receipt for `proof/lib.rs` and prints its scope. The proof excludes the JavaScript driver and Rust command wrapper. With all prerequisites installed, `npm run verify` runs the bounded model check, seeded Oracles checks including mutations and Rust tests with the direct Anneal proof in sequence. A failure stops the sequence.

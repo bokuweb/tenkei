@@ -34,6 +34,31 @@ CI ではマージ先のコミットを取得し、`--base` にその SHA を渡
 
 失敗時は `.tenkei/cases/` に保存された JSON を `tenkei replay-case <file>` で再生する。元の違反が再現すると終了コード 1、修正後の成功は 0、別の違反や入力エラーは 2 となる。機密情報を確認してから `tenkei promote <file>` を実行し、生成された `regressions/` のファイルをコミットする。以降は生成器を変更しても縮小済みの入力を検査する。保存対象は JSON で値を失わずに表現できる履歴に限る。外部 I/O は別に記録する。
 
+## Quint と実装の状態・遷移を照合する
+
+生成したプロジェクトの `npm run conform` は保存済みの ITF をオフラインで再生します。履歴ごとに `createDriver()` で実装を作り直すか、デフォルトのドライバーで初期コマンドを受けたときに状態をリセットしてください。
+
+```sh
+./node_modules/.bin/tenkei conform stock.no_oversell driver.js --spec stock.qnt \
+  --step reserve --max-steps 3 --samples 4 --seed 42 --invariant noOversell
+```
+
+この例では Quint、Java 21、ネイティブ CLI のパスを指定した `TENKEI_NATIVE` を使います。不変条件に違反した場合は反例を実装に渡し、検査を通過した場合は指定したシードで履歴を生成します。保存済みの違反レポートには `--counterexample model.json` を使えます。
+
+すべての状態で実行できる決定的な操作なら、ビルド済みのリポジトリで次のように操作順を列挙できます。
+
+```sh
+node npm/cli.js conform quantity examples/oracles/inventory.mjs \
+  --spec examples/oracles/inventory.qnt --main inventory \
+  --action reserve --action release --max-steps 3
+```
+
+この例では全8履歴で2状態、自己遷移を含む4遷移を照合します。深さは1〜64、履歴数の上限は既定で256件です。`--limit` で4096件まで指定でき、上限を超えると実行前に失敗します。内部の非決定的な選択や観測できない状態は網羅性の対象外です。
+
+`--trace` で実行する履歴に加え、`--reference` で実行せずにカバレッジを要求する ITF を複数指定できます。初期観測を状態に含め、直前の観測・コマンド・次の観測を遷移として数えます。各履歴で最初の不一致までの一致分を集計します。終了コードは一致で 0、不足・不一致・不変条件違反で 1、入力やツールのエラーで 2 です。
+
+CI では `quintChecks` を登録し、`verify-laws --strict --require conformance` で照合の証跡を必須にできます。モデル検査の証跡も必要な場合は `--require quint` も指定してください。
+
 ## 変異検査とキャッシュ
 
 通常の Node.js テストも変異検査に使える。たとえば次のコマンドは、価格計算を変えたときにテストが同じ失敗を 2 回報告するか調べる。

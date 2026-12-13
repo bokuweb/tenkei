@@ -9,7 +9,7 @@ if (!root) throw new Error("Expected the directory of the installed npm smoke te
 await writeFile(resolve(root, "index.html"), `<!doctype html>
 <output>pending</output>
 <script type="module">
-import { loadTenkei, replay } from "tenkei";
+import { checkConformance, loadTenkei, replay } from "tenkei";
 import { recordIO, replayIO } from "tenkei/io";
 import drive from "./driver.js";
 import source from "./stock.itf.json?raw";
@@ -22,6 +22,10 @@ try {
   })));
   const responses = saved.reduced.map(command => drive(command));
   if (!responses[1].accepted || responses[2].accepted) throw Error("Regressed on the saved reservation");
+  const coverage = await checkConformance(wasm, {
+    law: "stock", histories: [JSON.parse(wasm.parseTrace(source))], createDriver: () => drive,
+  });
+  if (coverage.transitions.matched !== 2 || coverage.states.matched !== 3) throw Error("Missing stock transitions");
   let live = 0;
   const run = io => replay(wasm, "stock.no_oversell", source, async command => {
     const bytes = await (await fetch("data:application/octet-stream,%00%FF")).arrayBuffer();

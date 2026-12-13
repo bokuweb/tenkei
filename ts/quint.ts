@@ -147,6 +147,15 @@ type QuintReplay = {
   timeoutMs?: number;
 } & ({ spec: string } | { source: string });
 
+function quintImport(directory: string, specPath: string) {
+  if (!specPath.endsWith(".qnt")) throw Error("Expected a .qnt specification file");
+  const path = relative(directory, specPath.slice(0, -4));
+  if (isAbsolute(path) || /["\r\n]/.test(path)) {
+    throw new Error("Quint replay cannot represent this relative specification path");
+  }
+  return ` from "${path.split(sep).join("/")}"`;
+}
+
 const replayModule = "TenkeiCommandReplay";
 const replayTest = "replayCandidateTest";
 
@@ -170,14 +179,7 @@ export function createQuintModel(bindings: Pick<OracleBindings, "parseTrace">, o
     const directory = await mkdtemp(join(tmpdir(), "tenkei-quint-"));
     try {
       const spec = join(directory, "candidate.qnt");
-      let imported = "";
-      if (specPath !== null) {
-        const path = relative(directory, specPath.slice(0, -4));
-        if (isAbsolute(path) || /["\r\n]/.test(path)) {
-          throw new Error("Quint replay cannot represent this relative specification path");
-        }
-        imported = ` from "${path.split(sep).join("/")}"`;
-      }
+      const imported = specPath === null ? "" : quintImport(directory, specPath);
       const continuations = subsequent.map((action) => `    .then(${action})`);
       const replay = [
         base, `module ${replayModule} {`, `  import ${options.module}.*${imported}`,
@@ -199,4 +201,48 @@ export function createQuintModel(bindings: Pick<OracleBindings, "parseTrace">, o
       await rm(directory, { recursive: true, force: true });
     }
   };
+}
+
+export type QuintActionSource = Spec & {
+  main: string;
+  init?: string;
+  actions: string[];
+  maxSteps: number;
+  limit?: number;
+};
+
+export async function generateQuintActionTraces(
+  wasm: { actionPaths(actions: number, depth: number, limit: number): string },
+  input: QuintActionSource,
+): Promise<string[]> {
+  const { actions, maxSteps, limit = 256, init = "init", main } = input;
+  if (![main, init, ...actions].every(name => typeof name === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+      || main === "TenkeiPaths" || new Set(actions).size !== actions.length) {
+    throw Error("Expected Quint identifiers and distinct action names");
+  }
+  if (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 64 ||
+      !Number.isSafeInteger(limit) || limit < 1 || limit > 4096) throw Error("Invalid action depth or history limit");
+  const paths: number[][] = JSON.parse(wasm.actionPaths(actions.length, maxSteps, limit));
+  const directory = await mkdtemp(join(tmpdir(), "tenkei-paths-"));
+  try {
+    const suite = join(directory, "paths.qnt");
+    const runs = paths.map((path, i) =>
+      "  run tenkei" + i + "Test = " + init + path.map(index => ".then(" + actions[index] + ")").join(""));
+    await writeFile(suite, [
+      "module TenkeiPaths {", "  import " + main + ".*" + quintImport(directory, input.spec), ...runs, "}", "",
+    ].join("\n"));
+    await exec(input.executable ?? "quint", [
+      "test", suite, "--main=TenkeiPaths", "--match=^tenkei[0-9]+Test$", "--seed=" + (input.seed ?? "42"),
+      "--max-samples=1", "--verbosity=1", "--out-itf=" + join(directory, "{test}.itf.json"),
+    ], { timeout: Number(positive(input.timeoutMs ?? 120000, "timeoutMs")) });
+    const traces = [];
+    for (const i of paths.keys()) {
+      const trace = await readFile(join(directory, "tenkei" + i + "Test.itf.json"), "utf8");
+      if (JSON.parse(trace).states?.length !== maxSteps + 1) throw Error("Incomplete action history " + i);
+      traces.push(trace);
+    }
+    return traces;
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
