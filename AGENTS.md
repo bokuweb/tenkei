@@ -1,0 +1,1 @@
+When the user invokes pstack's poteto-mode for a change involving state transitions, retries, ordering or replay, use [tenkei-poteto](skills/tenkei-poteto/SKILL.md) before editing and at verification time.
