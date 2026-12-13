@@ -55,7 +55,7 @@ export async function quintChecks(input: Source & RustChecks & { id: string }) {
       if (input.capture) {
         const history = { law: input.id, trace: traces[index], historyIndex: index, seed: input.source.seed ?? "1" };
         return captureFailure(input.capture, history,
-          async io => runHistory(wasm, input.id, steps, await input.createDriver(io), observe));
+          io => runHistory(wasm, input.id, steps, () => input.createDriver(io), observe));
       }
       async function run(drive: Driver) {
         for (const [index, step] of steps.entries()) {

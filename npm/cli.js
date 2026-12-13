@@ -108,7 +108,11 @@ async function main([command, ...args]) {
     const drive = factory ? await module.createDriver(io) : module.default;
     if (typeof drive !== "function") throw new Error("Expected a driver function");
     const apply = io && !factory ? command => drive(command, io) : drive;
-    if (saved?.failure) return runHistory(wasm, law, JSON.parse(wasm.parseTrace(source)), apply);
+    if (saved?.failure) {
+      const result = await runHistory(wasm, law, JSON.parse(wasm.parseTrace(source)), () => apply);
+      if ("error" in result) throw result.error;
+      return result;
+    }
     return replay(wasm, law, source, apply);
   };
   let result;

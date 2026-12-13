@@ -254,3 +254,108 @@ test("capture selects the exact generated Quint history when several share the s
     await rm(directory, { recursive: true, force: true });
   }
 }, 30000);
+
+test("a thrown reservation preserves its reads and replays the full model after repair", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "tenkei-throw-"));
+  try {
+    const id = "stock.no_oversell";
+    const input = join(directory, "stock");
+    const failure = new RangeError("duplicate reservation");
+    await writeFile(input, "1");
+    const createDriver = () => {
+      let index = 0;
+      return async () => {
+        const n = Number(await readFile(input, "utf8"));
+        if (index++ === 1) throw failure;
+        return { accepted: true, remaining: n };
+      };
+    };
+    const { checks } = await quintChecks({
+      id, source: { spec: "npm/template/stock.qnt", test: "reserveTest" },
+      capture: { mode: "node", directory }, createDriver,
+    });
+    if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
+    const [plan] = checks.histories;
+    await expect(checks.driver(plan, () => {})).rejects.toBe(failure);
+    await rm(input);
+    const files = await readdir(directory);
+    expect(files).toHaveLength(1);
+    const path = join(directory, files[0]);
+    const recording = JSON.parse(await readFile(path, "utf8"));
+    expect(recording.failure).toEqual({
+      seed: "1", historyIndex: 0, exception: { step: 1, name: "RangeError", message: "duplicate reservation" },
+    });
+    expect(recording.tape.calls).toHaveLength(2);
+    const { checks: offline } = await quintChecks({ id, recording, createDriver });
+    await expect(offline.driver(plan, () => {})).rejects.toBe(failure);
+    const driver = join(directory, "driver.mjs");
+    const program = `
+      import { readFile } from "node:fs/promises";
+      let index = 0;
+      export default async () => {
+        const i = index++;
+        if (i === 2) return { accepted: false, remaining: 0 };
+        const n = Number(await readFile(${JSON.stringify(input)}, "utf8"));
+        if (i === 1) throw new RangeError("duplicate reservation");
+        return { accepted: true, remaining: n - i };
+      };
+    `;
+    const run = () => promisify(execFile)(process.execPath, [resolve("npm/cli.js"), "offline", path, driver]);
+    await writeFile(driver, program);
+    await expect(run()).rejects.toMatchObject({ code: 2, stderr: "duplicate reservation\n" });
+    const fixed = program.replace('if (i === 1) throw new RangeError("duplicate reservation");', "");
+    await writeFile(driver, fixed);
+    await expect(run()).resolves.toMatchObject({ stdout: "verified 2 steps (stock.no_oversell)\n" });
+    await writeFile(driver, fixed.replace("accepted: false", "accepted: true"));
+    await expect(run()).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('"step":2') });
+    await writeFile(driver, fixed.replace("i === 2", "i === 3"));
+    await expect(run()).rejects.toMatchObject({ code: 2 });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("factory errors keep setup effects, while observer errors produce no recording", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "tenkei-setup-"));
+  try {
+    const id = "stock.no_oversell";
+    const failure = Object.create(null);
+    let reads = 0;
+    let broken = false;
+    const { checks } = await quintChecks({
+      id, source: { spec: "npm/template/stock.qnt", test: "reserveTest" },
+      capture: { mode: "web", directory },
+      async createDriver(io) {
+        await io.call("load", null, () => ++reads);
+        if (broken) throw failure;
+        return () => null;
+      },
+    });
+    if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
+    const [plan] = checks.histories;
+    await expect(checks.driver(plan, () => { throw Error("observer"); })).rejects.toThrow("observer");
+    expect(await readdir(directory)).toEqual([]);
+    broken = true;
+    await expect(checks.driver(plan, () => {})).rejects.toBe(failure);
+    const [file] = await readdir(directory);
+    const recording = JSON.parse(await readFile(join(directory, file), "utf8"));
+    expect(recording.failure.exception).toEqual({ step: "setup", name: "object", message: "Unprintable thrown value" });
+    const createDriver = async (io: import("tenkei/io").IOContext) => {
+      const n = await io.call("load", null, () => ++reads);
+      expect(n).toBe(2);
+      throw failure;
+    };
+    const { checks: offline } = await quintChecks({ id, recording, createDriver });
+    await expect(offline.driver(plan, () => {})).rejects.toBe(failure);
+    expect(reads).toBe(2);
+    await rm(directory, { recursive: true });
+    await writeFile(directory, "occupied");
+    await expect(checks.driver(plan, () => {})).rejects.toMatchObject({
+      errors: [failure, expect.objectContaining({ code: "EEXIST" })],
+    });
+    recording.failure.exception.step = -1;
+    await expect(quintChecks({ id, recording, createDriver })).rejects.toThrow("failure metadata");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30000);

@@ -102,11 +102,11 @@ node npm/cli.js offline stock.json npm/template/driver.js
 
 ## Oracles で失敗した履歴を記録する
 
-`quintChecks` に `capture: { mode: "node", directory: ".tenkei/failures" }` を追加する。Web API と明示的な `io.call` のみを記録する場合は `mode: "web"` を使う。記録はドライバーの生成から始まる。実行が完了し、Quint の期待値と実測値に差があった場合にだけ保存する。途中で例外が外に出た場合や、校正のために観測値を後から変更した場合は記録を残さない。
+`quintChecks` に `capture: { mode: "node", directory: ".tenkei/failures" }` を追加する。Web API と明示的な `io.call` のみを記録する場合は `mode: "web"` を使う。記録はドライバーの生成から始まる。Quint の期待値と実測値に差があった場合や、ドライバーの生成中または操作中に例外が発生した場合に保存する。対応する I/O がすべて完了していれば、保存後に元の例外を投げ直す。保存自体が失敗した場合は、元の例外と保存エラーを順に含む `AggregateError` を投げる。観測処理自体の例外や校正だけで発生した差は記録しない。
 
-ファイルには法則 ID、ITF、I/O の記録に加え、`failure.historyIndex` に生成した履歴の通し番号、`failure.seed` に Quint のシード、`failure.mismatch` に最初の不一致が入る。番号は 0 から始まる。再試行すると別ファイルができる。保存先を Git の対象から外し、実データを記録しない。
+ファイルには法則 ID、ITF、I/O の記録に加え、`failure.historyIndex` に生成した履歴の通し番号、`failure.seed` に Quint のシードが入る。完走時は `failure.mismatch` に最初の不一致を、例外時は `failure.exception` に例外名、メッセージ、操作番号（生成時は `"setup"`）を保存する。番号は 0 から始まる。再試行すると別ファイルができる。保存先を Git の対象から外し、実データを記録しない。
 
-Vitest では JSON を読み込み、`quintChecks({ id, recording, createDriver })` に渡す。CLI の `offline` では、失敗時の記録に対して名前付きの `createDriver(io)` または既定の `(command, io)` を使える。不一致の後も履歴の最後まで実行し、後続の I/O に差があれば終了コード 2、観測値の不一致は 1、一致は 0 を返す。
+Vitest では JSON を読み込み、`quintChecks({ id, recording, createDriver })` に渡す。CLI の `offline` では、失敗時の記録に対して名前付きの `createDriver(io)` または既定の `(command, io)` を使える。例外までの I/O しか記録されないため、修正後に新しい I/O が必要になれば、再生はそこで止まる。その場合は実際の入力で再度検査する。観測値の不一致の後も履歴の最後まで実行し、後続の I/O に差があれば終了コード 2、観測値の不一致は 1、一致は 0 を返す。
 
 ## Node.js の既存ドライバーを記録する
 
