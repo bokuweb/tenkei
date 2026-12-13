@@ -1,0 +1,8 @@
+{
+  "id": "itf-unchecked-numbers",
+  "source": "src/itf.rs",
+  "find": "if number.as_i64().is_some_and(is_safe_integer)",
+  "replace": "if number.as_f64().is_some()",
+  "intent": "Accept fractional or unsafe JSON numbers in a projected command or observation.",
+  "author": "Tenkei example"
+}

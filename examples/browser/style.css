@@ -1,0 +1,42 @@
+:root {
+  color-scheme: light;
+  color: #172226;
+  background: #eff3f2;
+  font-family: system-ui, sans-serif;
+}
+
+body { margin: 0; }
+main { max-width: 48rem; margin-inline: auto; padding: clamp(1rem, 6vw, 3.75rem); }
+h1 { margin: 0; font-size: clamp(2rem, 6vw, 3.5rem); letter-spacing: -0.05em; }
+header p { max-width: 33rem; line-height: 1.65; }
+
+section, table { background: white; border: 1px solid #cad5d3; border-radius: 0.75rem; }
+section { padding: 1.25rem; margin-block: 2rem; }
+section > code { color: #465958; font-size: 0.9rem; }
+output { display: block; margin-block: 0.7rem 1.1rem; font-weight: 650; }
+output[data-state="pass"] { color: #0d6039; }
+output[data-state="violation"], output[data-state="error"] { color: #9e3025; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+button {
+  border: 1px solid #315f54;
+  border-radius: 0.4rem;
+  padding: 0.6rem 0.85rem;
+  color: white;
+  background: #17483b;
+  cursor: pointer;
+  font: inherit;
+}
+
+button + button { color: #17483b; background: white; }
+button:disabled { opacity: 0.55; cursor: default; }
+button:focus-visible { outline: 3px solid #126eae; outline-offset: 2px; }
+
+table { width: 100%; border-spacing: 0; text-align: left; }
+caption { text-align: left; font-weight: 650; padding-block-end: 0.6rem; }
+th, td { padding: 0.7rem; }
+thead th { color: #465958; background: #f5f8f7; }
+td { border-top: 1px solid #e3eae9; overflow-wrap: anywhere; }
+tr[data-mismatch] td { background: #fbeceb; }
+td:nth-child(n+3) { font-family: ui-monospace, monospace; }

@@ -1,0 +1,12 @@
+[package]
+name = "generated"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+policy = { path = "../policy" }
+adapter = { path = "../adapter" }
+
+[features]
+default = ["prevent-duplicates"]
+prevent-duplicates = []

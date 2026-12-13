@@ -1,0 +1,11 @@
+{
+  "laws": [
+    {
+      "id": "todo.unique_ids",
+      "statement": "Adding a duplicate Todo ID preserves the Todo list and returns duplicate.",
+      "authority": "specs/todo.qnt",
+      "limits": "A single Todo list and the checked-in Quint lifecycle.",
+      "owns": ["examples/todo.ts"]
+    }
+  ]
+}

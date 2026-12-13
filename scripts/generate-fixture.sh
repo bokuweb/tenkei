@@ -9,9 +9,9 @@ fi
 
 temp_dir=$(mktemp -d)
 trap 'rm -rf "$temp_dir"' EXIT
-quint test specs/playbook.qnt --match='^revokedReplayTest$' --seed=1 --out-itf="$temp_dir/raw.itf.json"
+quint test specs/todo.qnt --match='^todoLifecycleTest$' --seed=1 --out-itf="$temp_dir/raw.itf.json"
 
-node --input-type=module - "$temp_dir/raw.itf.json" "${1:-fixtures/playbook-revoked-replay.itf.json}" <<'JS'
+node --input-type=module - "$temp_dir/raw.itf.json" "${1:-fixtures/todo-lifecycle.itf.json}" <<'JS'
 import { readFileSync, writeFileSync } from "node:fs";
 
 const trace = JSON.parse(readFileSync(process.argv[2], "utf8"));

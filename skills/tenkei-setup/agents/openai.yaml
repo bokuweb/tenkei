@@ -1,0 +1,4 @@
+interface:
+  display_name: "Set up Tenkei"
+  short_description: "Connect a project to Tenkei and run a first check"
+  default_prompt: "Use $tenkei-setup to set up the appropriate Tenkei runtime and verify it with a failing control."

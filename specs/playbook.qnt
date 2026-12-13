@@ -6,6 +6,7 @@ module playbook {
   type Observation = { status: int, code: str, response: SaveResponse, name: str,
     revision: int, version: int, auditCount: int }
 
+  var law: str
   var canSave: bool
   var current: Head
   var receipts: str -> (SaveRequest, Head)
@@ -20,7 +21,8 @@ module playbook {
     { status: status, code: code, response: response, name: view.name, revision: view.revision,
       version: view.version, auditCount: events }
 
-  action init = all {
+  action init(rule: str): bool = all {
+    law' = rule,
     canSave' = true,
     current' = initial,
     receipts' = Map(),
@@ -49,6 +51,7 @@ module playbook {
     val published = if (outcome.publish) outcome.response else current
     val response = if (outcome.status == 200) ReceiptRevision(outcome.response.revision) else NoReceipt
     all {
+      law' = law,
       canSave' = canSave,
       current' = published,
       receipts' = if (outcome.publish) receipts.put(req.operationId, (req, outcome.response)) else receipts,
@@ -59,6 +62,7 @@ module playbook {
   }
 
   action revoke = all {
+    law' = law,
     canSave' = false,
     current' = current,
     receipts' = receipts,
@@ -67,16 +71,72 @@ module playbook {
     observation' = observe(204, "", NoReceipt, current, auditCount),
   }
 
-  run revokedReplayTest = init
+  action explore = init("playbook.save_sequence")
+
+  action step = {
+    nondet id = Set("a", "b", "c", "d", "e").oneOf()
+    nondet title = Set("Initial", "A", "更新").oneOf()
+    nondet rev = Set(1, current.revision, current.revision + 1).oneOf()
+    nondet choice = 1.to(12).oneOf()
+    if (choice == 1) revoke
+    else if (choice <= 4 and receipts.keys().contains(id)) save(receipts.get(id)._1)
+    else save({ operationId: id, name: title, expectedRevision: rev })
+  }
+
+  val consistent = and {
+    auditCount == receipts.keys().size(),
+    current.revision == current.version,
+    current.revision <= auditCount + 1,
+    canSave or observation.status == 204 or observation.status == 403,
+    observation.status == 200 or observation.response == NoReceipt,
+  }
+
+  run revokedReplayTest = init("playbook.replay_requires_current_access")
     .then(save(edit))
     .expect(observation == observe(200, "", ReceiptRevision(2), { name: "Updated", revision: 2, version: 2 }, 1))
     .then(revoke)
     .then(save(edit))
     .expect(observation == observe(403, "FORBIDDEN", NoReceipt, { name: "Updated", revision: 2, version: 2 }, 1))
 
-  run authorizedReplayTest = init
+  run authorizedReplayTest = init("playbook.replay_returns_original_receipt")
     .then(save(edit))
     .then(save({ operationId: "save-2", expectedRevision: 2, name: "Later" }))
     .then(save(edit))
     .expect(observation == observe(200, "", ReceiptRevision(2), { name: "Later", revision: 3, version: 3 }, 2))
+
+  run operationMismatchTest = init("playbook.operation_id_binds_request")
+    .then(save(edit))
+    .then(save({ operationId: "save-1", expectedRevision: 1, name: "Other" }))
+    .expect(observation == observe(409, "OPERATION_MISMATCH", NoReceipt,
+      { name: "Updated", revision: 2, version: 2 }, 1))
+    .then(save({ operationId: "save-1", expectedRevision: 2, name: "Updated" }))
+    .expect(observation == observe(409, "OPERATION_MISMATCH", NoReceipt,
+      { name: "Updated", revision: 2, version: 2 }, 1))
+    .then(save(edit))
+    .expect(observation == observe(200, "", ReceiptRevision(2),
+      { name: "Updated", revision: 2, version: 2 }, 1))
+
+  run conflictTest = init("playbook.conflict_does_not_consume_id")
+    .then(save(edit))
+    .then(save({ operationId: "save-2", expectedRevision: 1, name: "Later" }))
+    .expect(observation == observe(409, "CONFLICT", NoReceipt,
+      { name: "Updated", revision: 2, version: 2 }, 1))
+    .then(save({ operationId: "save-2", expectedRevision: 2, name: "Later" }))
+    .expect(observation == observe(200, "", ReceiptRevision(3),
+      { name: "Later", revision: 3, version: 3 }, 2))
+
+  run unchangedTest = init("playbook.unchanged_save_audited_once")
+    .then(save({ operationId: "same", expectedRevision: 1, name: "Initial" }))
+    .expect(observation == observe(200, "", ReceiptRevision(1), initial, 1))
+    .then(save({ operationId: "same", expectedRevision: 1, name: "Initial" }))
+    .expect(observation == observe(200, "", ReceiptRevision(1), initial, 1))
+
+  run revokedSaveTest = init("playbook.revocation_precedes_conflict")
+    .then(revoke)
+    .then(revoke)
+    .expect(observation == observe(204, "", NoReceipt, initial, 0))
+    .then(save(edit))
+    .expect(observation == observe(403, "FORBIDDEN", NoReceipt, initial, 0))
+    .then(save({ operationId: "other", expectedRevision: 0, name: "Other" }))
+    .expect(observation == observe(403, "FORBIDDEN", NoReceipt, initial, 0))
 }

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Replay a Tenkei failure"
+  short_description: "Reproduce a trace or replay recorded I/O"
+  default_prompt: "Use $tenkei-replay to isolate the first divergent observation and preserve a reproducible case."

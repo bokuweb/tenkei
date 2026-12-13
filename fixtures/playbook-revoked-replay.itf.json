@@ -10,6 +10,7 @@
     "canSave",
     "command",
     "current",
+    "law",
     "observation",
     "receipts"
   ],
@@ -37,6 +38,7 @@
           "#bigint": "1"
         }
       },
+      "law": "playbook.replay_requires_current_access",
       "observation": {
         "auditCount": {
           "#bigint": "0"
@@ -90,6 +92,7 @@
           "#bigint": "2"
         }
       },
+      "law": "playbook.replay_requires_current_access",
       "observation": {
         "auditCount": {
           "#bigint": "1"
@@ -163,6 +166,7 @@
           "#bigint": "2"
         }
       },
+      "law": "playbook.replay_requires_current_access",
       "observation": {
         "auditCount": {
           "#bigint": "1"
@@ -240,6 +244,7 @@
           "#bigint": "2"
         }
       },
+      "law": "playbook.replay_requires_current_access",
       "observation": {
         "auditCount": {
           "#bigint": "1"

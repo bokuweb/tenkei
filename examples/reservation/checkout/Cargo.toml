@@ -1,0 +1,11 @@
+[package]
+name = "checkout"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+generated = { path = "../generated", default-features = false }
+
+[features]
+default = ["guard"]
+guard = ["generated/prevent-duplicates"]

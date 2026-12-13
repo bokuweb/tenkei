@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use tenkei::Observation;
+use crate::observation::Observation;
 
 use crate::itf::SaveRequest;
 

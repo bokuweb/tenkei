@@ -1,0 +1,124 @@
+# npm 版 Tenkei でアプリを検証する
+
+Node.js 24 以上と npm を使う。配布用の `.tgz` には Wasm を含めている。インストール先での Rust ビルドは不要。
+
+## TanStack Oracles と Quint を組み合わせる
+
+空の作業ディレクトリに配布用アーカイブを置き、Node.js 24 以上で実行する。
+
+```sh
+npm init -y
+npm install --save-dev ./tenkei-0.1.0.tgz
+./node_modules/.bin/tenkei init --oracles orders
+cd orders
+npm install --save-dev ../tenkei-0.1.0.tgz
+npm test
+npm run lint
+npm run gaps -- --seed 42
+ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
+  ORACLE_UNIT='random seed: generated' npm run oracle:replay
+```
+
+`stock.oracle.test.js` には 2 つの法則がある。`stock.no_oversell` は Quint が生成した予約履歴を Wasm で照合し、`stock.unknown` は fast-check が生成した未知のコマンドで在庫が減らないことを検査する。失敗時の再生には出力されたシード、パス、法則、実行単位を使う。`tenkei oracle-gaps` と `tenkei oracle-replay` はインストール済みの上流 CLI を実行する。変異検査は終了コードに加えて `gaps/summary.md` の検出漏れや暫定結果を確認する。
+
+`npm run test:record` は Quint の履歴を実行し、観測値が一致しなかった場合やドライバーが例外を投げた場合に `.tenkei/failures/` に記録を残す。対象の JSON ファイルを指定して `./node_modules/.bin/tenkei offline <記録ファイル> driver.js` を実行する。修正前は同じ不一致や例外が再現し、修正後は同じ履歴で成功することを確認する。[既存のテストへの組み込み](io.md#oracles-で失敗した履歴を記録する)も参照。
+
+macOS または Linux で Rust を用意して `npm run test:rust` を実行すると、予約履歴の検査に `stock.rs` を使う。未知のコマンドの検査は引き続き JavaScript に対して行う。x86-64 Linux で [Anneal を準備](../README.md#run-the-combined-stock-example)し、`TENKEI_NATIVE=/絶対パス/target/debug/tenkei npm run prove` を実行すると、`stock.rs` が使う `proof/lib.rs` をクレートとして直接証明する。対象はこの判定関数で、コマンドの変換や JavaScript は含まない。
+
+使い捨てのコピーで `proof/lib.rs` の `in_stock && !already_reserved` を `in_stock` に変える。在庫が残っていて同じ注文がすでに予約済みという組み合わせは在庫 1 個の履歴には現れず、`test:rust` は通る。Lean の仕様はこの組み合わせも含めて検証するため `prove` は失敗する。
+
+## 在庫予約のサンプルを動かす
+
+配布用の `tenkei-0.1.0.tgz` を空のディレクトリに置く。手元で作る場合は末尾のビルド手順を使う。
+
+```sh
+npm init -y
+npm install --save-dev ./tenkei-0.1.0.tgz
+./node_modules/.bin/tenkei init stock
+cd stock
+npm install --save-dev ../tenkei-0.1.0.tgz
+npm run replay
+```
+
+`init` は新しいディレクトリを作る。既存のディレクトリを指定すると終了コード 2 を返す。Rust 版の CLI も同じ名前なので、この例では npm がインストールした実行ファイルを指定している。
+
+在庫 1 に対して 2 回予約すると、最初の予約だけが成立する。出力は `verified 2 steps (stock.no_oversell)` になる。初期化も比較するが、操作数には含めない。
+
+`driver.js` の `remaining > 0` を `remaining >= 0` に変更して、もう一度 `npm run replay` を実行する。2 回目の予約が成立すると、終了コード 1 と次の差分が返る。
+
+```json
+{"law":"stock.no_oversell","step":2,"path":"/accepted","expected":false,"actual":true}
+```
+
+変更を戻して次に進む。
+
+## 仕様とアプリを差し替える
+
+```sh
+npm install --save-dev --save-exact @informalsystems/quint@0.33.1
+npm test
+```
+
+初回に Quint が GitHub Releases から評価器をダウンロードする場合がある。
+
+1. `stock.qnt` の `command` に操作を、`observation` に期待する結果を記録する。初期状態にも両方を置く。
+2. `driver.js` のデフォルトエクスポートで操作を受け取り、実装から読み取った JSON 値またはその Promise を返す。テスト専用のデータを用意し、初期操作で状態をリセットする。
+3. `npm test` で現在の仕様を実行する。これは `tenkei check stock.no_oversell stock.qnt reserveTest driver.js` を呼ぶ。Quint が出力した一時トレースを検査し、最初の差分で止まる。
+4. `npm run replay` には固定の `stock.itf.json` を使う。期待値を意図的に変更したときは、次のコマンドで更新し、差分を確認する。
+
+```sh
+./node_modules/.bin/quint test stock.qnt --match='^reserveTest$' --seed=1 --out-itf=stock.itf.json
+npm run replay
+```
+
+`check` と `replay` は一致時に 0、不一致時に 1、入力または実行のエラー時に 2 を返す。ドライバーは現在の Node.js プロセスで実行されるため、自分で管理するコードだけを指定する。
+
+## Node.js とブラウザーから呼び出す
+
+```js
+import { loadTenkei, replay } from "tenkei";
+import drive from "./driver.js";
+
+export async function verify(source) {
+  const result = await replay(await loadTenkei(), "stock.no_oversell", source, drive);
+  if (result.mismatch) throw new Error(JSON.stringify(result.mismatch));
+  return result.steps;
+}
+```
+
+`source` には ITF ファイルの本文を渡す。Node.js は同梱の Wasm をファイルから読み込む。Vite でブラウザー向けにビルドする場合は Wasm をアセットとして配信する。独自の配信先を使う場合は `tenkei/browser` から `loadTenkei` をインポートし、初回呼び出しに Wasm の URL を渡す。配信用のバイナリは `tenkei/tenkei_bg.wasm` から取得できる。
+
+- `tenkei` は再生、反例の再生、キャンペーン、プローブ、キュー、fetch 制御、変異計測を提供する。
+- `tenkei/campaign` から履歴、モデル、ドライバー、違反を表す型をインポートできる。
+- Node.js 専用の `tenkei/quint` は Quint の実行、`tenkei/data` は JavaScript 固有の値の変換を扱う。
+- `verifyQuint` を使う場合は Rust 版 CLI を別途インストールし、`tenkei` オプションに実行ファイルの絶対パスを指定する。
+
+## リポジトリから配布物を作る
+
+Rust、Cargo、Node.js 24 以上を用意して、リポジトリのルートで実行する。
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.128 --locked
+npm ci --ignore-scripts
+npm run npm:smoke -- --browser
+mkdir -p target/packages
+npm pack --pack-destination target/packages
+```
+
+ブラウザー検査には Chrome が必要になる。必要に応じて `CHROME_BIN` で実行ファイルを指定する。`npm run npm:smoke` だけなら Chrome は不要。検査では npm のキャッシュを空にした一時ディレクトリに配布物をオフラインでインストールし、CLI、型定義、意図的な不具合の検出を確認する。
+
+## TanStack Oracles と併用する
+
+`@tanstack/oracles` で各操作の結果を `observe(String(step), value)` として順番に記録する。ステップ 0 は初期状態。モデルは ITF から取り出した期待値の配列を返す。`oracleProperty` の `check` から `tenkei` が公開する `traceVerdict` を呼ぶ。
+
+```ts
+import { loadTenkei, traceVerdict, type Json } from "tenkei";
+import type { Observation } from "@tanstack/oracles";
+
+const bindings = await loadTenkei();
+const check = (_history: unknown, observations: readonly Observation[], expected: Json[]) =>
+  traceVerdict(bindings, "stock.no_oversell", expected, observations);
+```
+
+到達報告用の `reach` はステップ番号から除く。重複や欠番、`undefined` の応答は違反として返す。通常の JSON 以外を比較する場合は [比較用エンコーダー](tanstack-compatibility.md) を使う。仮想時計が必要な場合は `@sinonjs/fake-timers@15` をアプリに追加し、`tenkei/clock` から `withOracleClock` を読み込む。

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Evaluate Tenkei feedback"
+  short_description: "Reproduce and resolve oracle review findings"
+  default_prompt: "Use $tenkei-evaluate-review to evaluate each review finding against the original implementation and report evidence."

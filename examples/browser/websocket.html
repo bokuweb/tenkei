@@ -1,0 +1,40 @@
+<!doctype html>
+<output></output>
+<script type="module">
+  import { recordIO, replayIO } from "/ts/io.ts";
+  const output = document.querySelector("output");
+  const reserve = () => new Promise(resolve => {
+    const socket = new WebSocket("ws://127.0.0.1:" + new URL(location.href).searchParams.get("port"));
+    let reply;
+    socket.onopen = () => socket.send("reserve");
+    socket.onmessage = event => { reply = event.data; };
+    socket.onclose = event => resolve([reply, event.code, event.reason].join("/"));
+  });
+  const driver = async () => {
+    const response = await fetch("/stock-events");
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    const readEvent = async () => {
+      let text = "";
+      while (!text.endsWith("\n\n")) {
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error("Incomplete stock event");
+        text += chunk.value;
+      }
+      return text.trim();
+    };
+    const first = await readEvent();
+    const reply = await reserve();
+    const ack = await fetch("/stock-ack", { method: "POST", body: reply });
+    if (ack.status !== 204 || ack.body !== null) throw new Error("Unexpected acknowledgement");
+    const second = await readEvent();
+    if (!(await reader.read()).done) throw new Error("Unexpected stock event");
+    return [first, reply, second].join("/");
+  };
+  try {
+    const { tape, value } = await recordIO(driver);
+    output.textContent = value + " " + await replayIO(JSON.parse(JSON.stringify(tape)), driver);
+  } catch (error) {
+    output.textContent = String(error);
+  }
+  await fetch("/tenkei-result?value=" + encodeURIComponent(output.textContent));
+</script>

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Explore Tenkei"
+  short_description: "Find a law and reproduce a boundary case"
+  default_prompt: "Use $tenkei-explore to find a useful law for this API and demonstrate the smallest revealing history."

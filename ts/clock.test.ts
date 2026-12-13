@@ -1,0 +1,160 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { pathToFileURL } from "node:url";
+import { createCampaign } from "./campaign.ts";
+import type { CampaignBindings } from "./campaign.ts";
+import { setImmediate as nextImmediate } from "node:timers/promises";
+import { OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns } from "./clock.ts";
+
+const realTimers = [Date, setTimeout, clearTimeout, setInterval, clearInterval] as const;
+
+function assertTimersRestored() {
+  assert.deepEqual([Date, setTimeout, clearTimeout, setInterval, clearInterval], realTimers);
+}
+
+test("advances virtual Date, runs microtasks between callbacks and discards unused timers", async () => {
+  const observed: Array<[string, number]> = [];
+  await withOracleClock(async () => {
+    assert.equal(new Date().getTime(), 100);
+    assert.equal(Date(), new realTimers[0](100).toString());
+    const far = setTimeout(() => observed.push(["cancelled", Date.now()]), 8000);
+    clearTimeout(far);
+    setTimeout((label: string) => {
+      observed.push([label, Date.now()]);
+      queueMicrotask(() => observed.push(["microtask", Date.now()]));
+    }, 0, "zero");
+    await new Promise<void>((done) => {
+      setTimeout(() => {
+        observed.push(["default", Date.now()]);
+        setTimeout(() => {
+          observed.push(["nested", Date.now()]);
+          done();
+        }, 20);
+      });
+    });
+    setTimeout(() => observed.push(["outside the body", Date.now()]), 40);
+  }, { now: 100 });
+
+  assert.deepEqual(observed, [["zero", 100], ["microtask", 100], ["default", 100], ["nested", 120]]);
+  assertTimersRestored();
+});
+
+test("real idle work can schedule a later virtual callback", async () => {
+  const [, hostTimeout] = realTimers;
+  const value = await withOracleClock(async () => {
+    await new Promise<void>((done) => { hostTimeout(done, 15); });
+    return new Promise<number>((done) => { setTimeout(() => done(Date.now()), 5000); });
+  }, { now: 10 });
+  assert.equal(value, 5010);
+  assertTimersRestored();
+});
+
+test("a repeating timer fails after exactly the selected number of callbacks", async () => {
+  const observed: number[] = [];
+  await assert.rejects(withOracleClock(() => new Promise(() => {
+    setInterval(() => observed.push(Date.now()), 2);
+  }), { maxTimers: 3 }), (error) => {
+    assert.ok(error instanceof OracleClockLimitError);
+    assert.equal(error.law, "bounded clock");
+    assert.equal(error.checkpoint, "clock");
+    assert.equal(error.maxTimers, 3);
+    return true;
+  });
+  assert.deepEqual(observed, [2, 4, 6]);
+  assertTimersRestored();
+  assert.equal(await withOracleClock(() => 17, { maxTimers: 0 }), 17);
+  assertTimersRestored();
+});
+
+test("rejects overlapping scopes and restores ambient APIs after rejected work", async () => {
+  const failure = new Error("driver rejected");
+  let open!: () => void;
+  const outer = withOracleClock(async () => {
+    await new Promise<void>((done) => { open = done; });
+    throw failure;
+  }, { now: 43 });
+  await assert.rejects(withOracleClock(() => 0), /clock scope is already active/);
+  assert.equal(Date.now(), 43);
+  open();
+  await assert.rejects(outer, (error) => error === failure);
+  assertTimersRestored();
+  assert.equal(await withOracleClock(() => Date.now()), 0);
+});
+
+test("failed promise-based timer callbacks retain their own error and restore ambient APIs", async () => {
+  const failure = new Error("timer rejected");
+  await assert.rejects(withOracleClock(() => new Promise(() => {
+    setTimeout(async () => {
+      await new Promise<void>((done) => { setTimeout(done, 30); });
+      throw failure;
+    }, 0);
+  })), (error) => error === failure);
+  assertTimersRestored();
+});
+
+test("an opt-in host-turn bound stops idle work even when it schedules no timers", async () => {
+  await assert.rejects(withOracleClock(() => new Promise(() => {}), { maxIdleTurns: 2 }), (error) => {
+    assert.ok(error instanceof OracleClockIdleError);
+    assert.equal(error.maxIdleTurns, 2);
+    return true;
+  });
+  assertTimersRestored();
+});
+
+test("withinTurns counts real event-loop turns and recognizes rejected promises", async () => {
+  assert.equal(await withinTurns(new Promise(() => {}), 2), false);
+  assert.equal(await withinTurns(Promise.resolve(1), 0), true);
+  assert.equal(await withinTurns(Promise.reject(new Error("rejected")), 0), true);
+  assert.equal(await withinTurns(nextImmediate(), 1), true);
+  assert.throws(() => withinTurns(Promise.resolve(), -1), RangeError);
+});
+
+test("the Wasm campaign observes an ambient timer across separate driver calls", async () => {
+  const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
+  const wasm = await import(pathToFileURL(resolve(directory, "tenkei.js")).href);
+  await wasm.default({ module_or_path: readFileSync(resolve(directory, "tenkei_bg.wasm")) });
+  const bindings: CampaignBindings = wasm;
+  const campaign = createCampaign(
+    bindings,
+    () => [
+      { step: 0, name: "scheduled", expected: { elapsed: 0, completed: false } },
+      { step: 1, name: "completed", expected: { elapsed: 2500, completed: true } },
+    ],
+    () => {
+      const start = Date.now();
+      let completed = false;
+      let background: Promise<void>;
+      return async (command) => {
+        if (command === "schedule") {
+          background = new Promise<void>((done) => {
+            setTimeout(() => {
+              completed = true;
+              done();
+            }, 2500);
+          });
+        } else {
+          await background;
+        }
+        return { value: { elapsed: Date.now() - start, completed }, reached: [] };
+      };
+    },
+  );
+  const result = await withOracleClock(() => campaign.evaluate(
+    "host.timer", { id: "background timer", commands: ["schedule", "complete"] },
+  ), { now: 19_000, maxTimers: 1 });
+  assert.deepEqual(result, { ok: true, value: { reach: {}, violation: null } });
+  assertTimersRestored();
+});
+
+test("reports rejected timer callbacks from other JavaScript realms", async () => {
+  const original = Date;
+  const callback: () => Promise<void> = runInNewContext('(async () => { throw new Error("realm callback"); })');
+  await assert.rejects(
+    withOracleClock(() => new Promise<never>(() => setTimeout(callback, 0)), { maxIdleTurns: 3 }),
+    /realm callback/,
+  );
+  assert.equal(Date, original);
+});
