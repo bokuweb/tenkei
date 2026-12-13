@@ -4,6 +4,8 @@ The npm package runs Tenkei's Rust engine through WebAssembly. Use Node.js 24 or
 
 If Node.js runs out of work before a CLI command finishes, Tenkei exits with code 2. For example, a driver can return a promise that never resolves without scheduling any work. An unfinished capture discards its own incomplete file. Check the exit code before consuming a recording or a report. Use a separate timeout for a driver that keeps the event loop busy.
 
+When you use `once(port, "message")` for the last reply from a Worker, Node.js can unref the port after delivering the reply. If the driver still needs the peer’s `close` event, call `port.ref()` after that reply and await the close notification. The peer must close its port.
+
 ## Start a Tenkei project
 
 Start in an empty directory with the local archive. To build it from source, see [Build and test](../README.md#build-and-test). The generated project has one development dependency, Tenkei.
