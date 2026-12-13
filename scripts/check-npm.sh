@@ -79,31 +79,38 @@ assert.equal(cli("offline", "recording.json", "external.js").status, 0);
 writeFileSync("external.js", readFileSync("external.js", "utf8").replace('"load"', '"unexpected"'));
 assert.equal(cli("offline", "recording.json", "external.js").status, 2);
 writeFileSync("stock.js", driver);
-writeFileSync("callback.js", `
+for (const kind of ["abort", "timer"]) {
+  const file = kind + "-callback.json";
+  writeFileSync("callback.js", `
 import stock from "./stock.js";
 import { appendFile } from "node:fs/promises";
 export default command => {
   if (command === "start") {
-    const controller = new AbortController();
-    controller.signal.onabort = async () => {
+    const audit = async () => {
       await appendFile("rollback.log", "cancelled");
       throw Error("rollback failed");
     };
-    controller.abort();
+    if ("${kind}" === "timer") setTimeout(audit, 10);
+    else {
+      const controller = new AbortController();
+      controller.signal.onabort = audit;
+      controller.abort();
+    }
   }
   return stock(command);
 };`);
-const callback = cli("capture-node", "stock.no_oversell", "stock.itf.json", "callback.js", "callback.json");
-assert.equal(callback.status, 2);
-assert.equal(callback.stderr.trim(), "rollback failed");
-assert.equal(JSON.parse(readFileSync("callback.json", "utf8")).failure.exception.step, "callback");
-assert.equal(readFileSync("rollback.log", "utf8"), "cancelled");
-unlinkSync("rollback.log");
-const callbackReplay = cli("offline", "callback.json", "callback.js");
-assert.equal(callbackReplay.status, 2);
-assert.equal(callbackReplay.stderr, callback.stderr);
-assert.throws(() => readFileSync("rollback.log"), { code: "ENOENT" });
-console.log("Replayed a rejected abort handler without repeating the audit write.");
+  const callback = cli("capture-node", "stock.no_oversell", "stock.itf.json", "callback.js", file);
+  assert.equal(callback.status, 2);
+  assert.equal(callback.stderr.trim(), "rollback failed");
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).failure.exception.step, "callback");
+  assert.equal(readFileSync("rollback.log", "utf8"), "cancelled");
+  unlinkSync("rollback.log");
+  const callbackReplay = cli("offline", file, "callback.js");
+  assert.equal(callbackReplay.status, 2);
+  assert.equal(callbackReplay.stderr, callback.stderr);
+  assert.throws(() => readFileSync("rollback.log"), { code: "ENOENT" });
+  console.log(`Replayed a rejected ${kind} callback without repeating the audit write.`);
+}
 
 const delayedDriver = `
 import { appendFile } from "node:fs/promises";

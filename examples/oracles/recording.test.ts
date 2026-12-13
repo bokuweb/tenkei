@@ -566,7 +566,7 @@ test("a failed reservation records a delayed audit and detects input drift witho
   }
 }, 30000);
 
-test("a rejected abort handler preserves a complete Quint history and replays its audit offline", async () => {
+test.each(["abort", "timer"])("a rejected %s callback preserves a complete Quint history and replays its audit offline", async kind => {
   const dir = await mkdtemp(join(tmpdir(), "tenkei-callback-"));
   try {
     const id = "stock.no_oversell";
@@ -581,12 +581,16 @@ test("a rejected abort handler preserves a complete Quint history and replays it
       let remaining = 1;
       return (command: Json) => {
         if (command === "start") {
-          const controller = new AbortController();
-          controller.signal.onabort = async () => {
+          const write = async () => {
             await writeFile(audit, payload);
             if (broken) throw failure;
           };
-          controller.abort();
+          if (kind === "timer") setImmediate(write);
+          else {
+            const controller = new AbortController();
+            controller.signal.onabort = write;
+            controller.abort();
+          }
           if (failCommand) throw commandError;
         }
         const accepted = remaining > 0;

@@ -5,6 +5,7 @@ import fs, { readFileSync, statSync, writeFileSync } from "node:fs";
 import { appendFile, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate as immediate, setInterval as interval, setTimeout as timeout } from "node:timers";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -1625,4 +1626,76 @@ test("manual handlers work with an inherited signal getter on a host controller 
   } finally {
     globalThis.AbortController = original;
   }
+});
+
+test("driver timers wait for returned promises across a host gate and preserve native arguments", async t => {
+  const output = join(fixture(t), "audit");
+  const options = { settleTimeoutMs: 1000 };
+  for (const kind of ["timeout", "immediate", "interval"]) {
+    const driver = (payload = kind) => {
+      const gate = delay(65);
+      return () => {
+        async function write(this: NodeJS.Timeout | NodeJS.Immediate, body: string, path: string) {
+          assert.equal(this, handle);
+          if (kind === "interval") clearInterval(this as NodeJS.Timeout);
+          await gate;
+          await appendFile(path, body);
+        }
+        const handle = kind === "immediate" ? immediate(write, payload, output)
+          : kind === "interval" ? interval(write, 5, payload, output)
+          : timeout(write, 5, payload, output);
+      };
+    };
+    const { tape } = await recordNodeIO(driver(), options);
+    assert.equal(tape.calls.length, 1);
+    assert.equal(readFileSync(output, "utf8"), kind);
+    await rm(output);
+    await replayNodeIO(tape, driver(), options);
+    await assert.rejects(replayNodeIO(tape, driver("changed"), options), { kind: "drift" });
+    assert.equal(fs.existsSync(output), false);
+  }
+});
+
+test("timer callback errors reject the run and stop failed intervals", async () => {
+  const failure = new RangeError("audit failure");
+  const options = { settleTimeoutMs: 1000 };
+  for (const driver of [
+    () => { setTimeout(() => { throw failure; }, 5); },
+    () => { setImmediate(async () => { throw failure; }); },
+    () => { setInterval(async () => { throw failure; }, 5); },
+  ]) {
+    await assert.rejects(recordNodeIO(driver, options), error => error === failure);
+    await assert.rejects(replayNodeIO({ version: 2, calls: [] }, driver, options), error => error === failure);
+  }
+});
+
+test("a returned timer promise cannot outlive the settlement deadline unnoticed", async () => {
+  const options = { settleTimeoutMs: 50 };
+  const driver = () => { setImmediate(() => new Promise<void>(() => {})); };
+  await assert.rejects(recordNodeIO(driver, options), { kind: "pending" });
+  await assert.rejects(replayNodeIO({ version: 2, calls: [] }, driver, options), { kind: "pending" });
+});
+
+test("a timer can refresh its handle after awaiting a host promise", async () => {
+  const options = { settleTimeoutMs: 1000 };
+  let writes = 0;
+  const driver = () => {
+    const gate = delay(60);
+    let ticks = 0;
+    return (io: IOContext) => {
+      const handle = setTimeout(async function (this: NodeJS.Timeout) {
+        assert.equal(this, handle);
+        if (++ticks === 1) {
+          await gate;
+          this.refresh();
+        } else {
+          await io.call("audit", ticks, () => ++writes);
+        }
+      }, 5);
+    };
+  };
+  const { tape } = await recordNodeIO(driver(), options);
+  assert.equal(tape.calls.length, 1);
+  await replayNodeIO(tape, driver(), options);
+  assert.equal(writes, 1);
 });

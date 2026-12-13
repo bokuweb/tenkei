@@ -528,7 +528,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
     });
     if (options.settleTimeoutMs !== undefined) {
       const owned = () => active.getStore()?.session === io;
-      undo.push(trackDriverTimers(owned, io.track));
+      undo.push(trackDriverTimers(owned, io));
       undo.push(trackDriverSignals(owned, io));
     }
     const context = { session: io, handles, channels };
