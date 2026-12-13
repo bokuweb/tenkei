@@ -1229,3 +1229,71 @@ test("watch iterators must close and watchFile checks listener removal order", {
   await replayNodeIO(tape, () => driver());
   await assert.rejects(replayNodeIO(tape, () => driver(true)), { kind: "drift" });
 });
+
+test("bounded settlement keeps Node interception through a read that schedules a write", async t => {
+  const root = fixture(t);
+  const input = join(root, "amount");
+  const output = join(root, "audit");
+  writeFileSync(input, "2");
+  const options = { settleTimeoutMs: 2000 };
+  const outcomes: string[] = [];
+  function driver() {
+    void readFile(input, "utf8")
+      .then(n => appendFile(output, n))
+      .then(() => outcomes.push("saved"), error => outcomes.push(error.code));
+  }
+  const { tape } = await recordNodeIO(driver, options);
+  assert.deepEqual(outcomes, ["saved"]);
+  assert.equal(readFileSync(output, "utf8"), "2");
+  assert.equal(tape.calls.length, 2);
+  await rm(input);
+  await rm(output);
+  await replayNodeIO(tape, driver, options);
+  assert.deepEqual(outcomes, ["saved", "saved"]);
+  assert.equal(fs.existsSync(output), false);
+});
+
+test("an awaited read can still queue a write through a chain of promise callbacks", async t => {
+  const root = fixture(t);
+  const input = join(root, "amount");
+  const output = join(root, "audit");
+  writeFileSync(input, "3");
+  const options = { settleTimeoutMs: 2000 };
+  let write!: Promise<void>;
+  async function driver() {
+    const read = readFile(input, "utf8");
+    let later = read;
+    for (let i = 0; i < 12; i++) later = later.then(value => value);
+    write = later.then(value => appendFile(output, value));
+    await read;
+  }
+  const { tape } = await recordNodeIO(driver, options);
+  await write;
+  assert.equal(tape.calls.length, 2);
+  await rm(input);
+  await rm(output);
+  await replayNodeIO(tape, driver, options);
+  await write;
+  assert.equal(fs.existsSync(output), false);
+});
+
+test("a replay error keeps the fallback write inside the failed session", async t => {
+  const root = fixture(t);
+  const input = join(root, "amount");
+  const output = join(root, "fallback");
+  writeFileSync(input, "1");
+  const options = { settleTimeoutMs: 2000 };
+  const { tape } = await recordNodeIO(() => readFile(input), options);
+  let write!: Promise<void>;
+  const replay = replayNodeIO(tape, async () => {
+    const read = readFile(join(root, "changed"));
+    let later = read.catch(() => Buffer.from("fallback"));
+    for (let i = 0; i < 15; i++) later = later.then(value => value);
+    write = later.then(value => appendFile(output, value));
+    void write.catch(() => {});
+    await read;
+  }, options);
+  await assert.rejects(replay, { kind: "drift" });
+  await assert.rejects(write, { kind: "drift" });
+  assert.equal(fs.existsSync(output), false);
+});

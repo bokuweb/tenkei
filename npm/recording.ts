@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Driver, Json, Mismatch, OracleBindings, Step } from "../ts/index.ts";
 import { encodeObservation } from "../ts/json.ts";
-import { recordIO, replayIO, type IOContext, type IOTape } from "../ts/io.ts";
+import { recordIO, replayIO, type IOContext, type IOOptions, type IOTape } from "../ts/io.ts";
 import { recordNodeIO, replayNodeIO, type NodeIOOptions, type NodeIOTape } from "../ts/node-io.ts";
 
 type DriverException = { step: number | "setup"; name: string; message: string };
@@ -29,7 +29,9 @@ export type Recording = {
   | { version: 2; tape: NodeIOTape }
 );
 
-export type FailureCapture = { directory: string } & (
+export const defaultSettleTimeoutMs = 5000;
+
+export type FailureCapture = { directory: string } & IOOptions & (
   | { mode: "web" }
   | { mode: "node" } & NodeIOOptions
 );
@@ -110,7 +112,10 @@ export async function captureFailure(options: FailureCapture,
   if (!options.directory?.trim() || (options.mode !== "web" && options.mode !== "node")) {
     throw new Error("Expected a failure directory and web or node capture mode");
   }
-  const { value, tape } = options.mode === "node" ? await recordNodeIO(run, options) : await recordIO(run);
+  const { settleTimeoutMs = defaultSettleTimeoutMs } = options;
+  const { value, tape } = options.mode === "node"
+    ? await recordNodeIO(run, { workerMemory: options.workerMemory, settleTimeoutMs })
+    : await recordIO(run, { settleTimeoutMs });
   let failure: GeneratedFailure;
   if ("error" in value) {
     failure = { historyIndex, seed, exception: describeException(value.step, value.error) };

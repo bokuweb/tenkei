@@ -7,16 +7,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadTenkei, replay } from "./dist/npm/node.js";
 import { recordIO } from "./dist/ts/io.js";
 import { recordNodeIO } from "./dist/ts/node-io.js";
-import { describeException, recordingReplay, runHistory } from "./dist/npm/recording.js";
+import { defaultSettleTimeoutMs, describeException, recordingReplay, runHistory } from "./dist/npm/recording.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
 const usage = `Usage: tenkei init [--oracles] <new-directory>
        tenkei oracle-gaps [options]
        tenkei oracle-replay [options] <test-file>
        tenkei replay <law> <trace.itf.json> <driver.js>
-       tenkei capture <law> <trace.itf.json> <driver.js> <new-recording.json>
-       tenkei capture-node [--worker-memory] <law> <trace.itf.json> <driver.js> <new-recording.json>
-       tenkei offline [--worker-memory] <recording.json> <driver.js>
+       tenkei capture [--settle-timeout-ms N] <law> <trace.itf.json> <driver.js> <new-recording.json>
+       tenkei capture-node [--worker-memory] [--settle-timeout-ms N] <law> <trace.itf.json> <driver.js> <new-recording.json>
+       tenkei offline [--worker-memory] [--settle-timeout-ms N] <recording.json> <driver.js>
        tenkei check <law> <spec.qnt> <test> <driver.js>`;
 
 async function init(directory, oracles) {
@@ -107,10 +107,16 @@ async function main([command, ...args]) {
   }
   const oracles = command === "init" && args[0] === "--oracles";
   if (oracles) args.shift();
-  const options = {};
-  if ((command === "capture-node" || command === "offline") && args[0] === "--worker-memory") {
-    args.shift();
-    options.workerMemory = "messages";
+  const options = { settleTimeoutMs: defaultSettleTimeoutMs };
+  if (["capture", "capture-node", "offline"].includes(command)) {
+    while (args[0]?.startsWith("--")) {
+      const flag = args.shift();
+      if (flag === "--worker-memory" && command !== "capture" && !options.workerMemory) {
+        options.workerMemory = "messages";
+      } else if (flag === "--settle-timeout-ms" && /^[1-9][0-9]*$/.test(args[0])) {
+        options.settleTimeoutMs = Number(args.shift());
+      } else throw new Error(usage);
+    }
   }
   if (args.some(value => !value || value.startsWith("-"))) throw new Error(usage);
   if (command === "init" && args.length === 1) return init(args[0], oracles);
@@ -147,7 +153,7 @@ async function main([command, ...args]) {
   if (capture) {
     const file = await open(args[3], "wx", 0o600);
     try {
-      const { value, tape } = await (node ? recordNodeIO(run, options) : recordIO(run));
+      const { value, tape } = await (node ? recordNodeIO(run, options) : recordIO(run, options));
       result = value;
       const failure = value instanceof CommandFailure
         ? { source: "itf", exception: describeException(value.step, value.error) }

@@ -423,3 +423,58 @@ test("parallel fetches replay in the order readers receive their responses", asy
   assert.deepEqual(recorded.value, urls.map(url => new URL(url).pathname));
   for (let i = 0; i < 5; i++) assert.deepEqual(await replayIO(recorded.tape, driver), recorded.value);
 });
+
+test("settlement preserves the outstanding effects of a failed batch and their finish order", async () => {
+  const options = { settleTimeoutMs: 2000 };
+  let hits = 0;
+  const events: string[] = [];
+  const drive = async (io: IOContext, key = "stock") => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const slow = io.call(key, 1, async () => {
+      hits++;
+      await gate;
+      return "available";
+    }).then(value => events.push(value));
+    const fast = io.call("reserve", 1, () => {
+      hits++;
+      throw Error("rejected");
+    });
+    try {
+      await Promise.all([slow, fast]);
+    } catch (error) {
+      events.push((error as Error).message);
+      release();
+    }
+  };
+  const { tape } = await recordIO(drive, options);
+  assert.deepEqual(events, ["rejected", "available"]);
+  assert.deepEqual(tape.calls.map(({ finish, outcome }) => [finish, outcome]), [[1, "return"], [0, "throw"]]);
+  events.length = 0;
+  await replayIO(tape, drive, options);
+  assert.deepEqual(events, ["rejected", "available"]);
+  await assert.rejects(replayIO(tape, io => drive(io, "other"), options), failure("drift"));
+  assert.equal(hits, 2);
+});
+
+test("a bounded wait rejects stuck effects and releases the scope without saving partial results", async () => {
+  const original = fetch;
+  for (const settleTimeoutMs of [0, -1, NaN, Infinity, 1.5, 2 ** 31]) {
+    let ran = false;
+    await assert.rejects(recordIO(() => { ran = true; }, { settleTimeoutMs }));
+    assert.equal(ran, false);
+  }
+  let release!: () => void;
+  const stuck = new Promise<void>(resolve => { release = resolve; });
+  let late!: Promise<void>;
+  await assert.rejects(recordIO(io => {
+    late = io.call("slow", null, () => stuck);
+    void late.catch(() => {});
+  }, { settleTimeoutMs: 30 }), failure("pending"));
+  assert.equal(fetch, original);
+  release();
+  await assert.rejects(late, failure("pending"));
+  const { tape } = await recordIO(io => io.call("ready", null, () => 1));
+  assert.equal(tape.calls.length, 1);
+  assert.equal(await replayIO(tape, io => io.call("ready", null, () => 2)), 1);
+});

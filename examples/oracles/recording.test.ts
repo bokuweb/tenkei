@@ -415,3 +415,106 @@ test.each(["capture", "capture-node"])("%s keeps a thrown command and reuses the
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a rejected batch preserves a late effect and still rejects a changed call on replay", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "tenkei-late-"));
+  try {
+    const id = "stock.no_oversell";
+    let live = 0;
+    const events: string[] = [];
+    const failure = Error("reservation rejected");
+    const factory = (key: string) => (io: import("tenkei/io").IOContext) => async () => {
+      void io.call("notify", key, async () => {
+        live++;
+        await new Promise(resolve => setTimeout(resolve, 25));
+        return "sent";
+      }).then(value => events.push(value), () => {});
+      throw failure;
+    };
+    const createDriver = factory("first");
+    const { checks } = await quintChecks({
+      id, source: { spec: "npm/template/stock.qnt", test: "reserveTest" },
+      capture: { mode: "web", directory }, createDriver,
+    });
+    if (!Array.isArray(checks.histories)) throw Error("Expected enumerated histories");
+    const [plan] = checks.histories;
+    await expect(checks.driver(plan, () => {})).rejects.toBe(failure);
+    expect(events).toEqual(["sent"]);
+    const [file] = await readdir(directory);
+    const recording = JSON.parse(await readFile(join(directory, file), "utf8"));
+    expect(recording.tape.calls).toHaveLength(1);
+    const replay = async (driver: typeof createDriver) => {
+      const { checks: offline } = await quintChecks({ id, recording, createDriver: driver });
+      await offline.driver(plan, () => {});
+    };
+    await expect(replay(createDriver)).rejects.toBe(failure);
+    expect(events).toEqual(["sent", "sent"]);
+    await expect(replay(factory("other"))).rejects.toMatchObject({ kind: "drift" });
+    await expect(replay(() => async () => { throw failure; })).rejects.toMatchObject({ kind: "unused" });
+    expect(live).toBe(1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("capture-node keeps a late write on a thrown command and replays it without touching disk", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-late-node-"));
+  try {
+    const cli = resolve("npm/cli.js");
+    const driver = join(dir, "driver.mjs");
+    const path = join(dir, "tape.json");
+    const input = join(dir, "stock");
+    const output = join(dir, "audit");
+    await writeFile(input, "1");
+    const program = `
+      import { readFile, writeFile } from "node:fs/promises";
+      export default () => {
+        void readFile(${JSON.stringify(input)}, "utf8")
+          .then(value => writeFile(${JSON.stringify(output)}, value))
+          .catch(() => {});
+        throw Error("batch aborted");
+      }
+    `;
+    await writeFile(driver, program);
+    const run = (...args: string[]) => promisify(execFile)(process.execPath, [cli, ...args]);
+    const failure = { code: 2, stderr: "batch aborted\n" };
+    await expect(run("capture-node", "stock.no_oversell", "npm/template/stock.itf.json", driver, path))
+      .rejects.toMatchObject(failure);
+    expect(await readFile(output, "utf8")).toBe("1");
+    expect(JSON.parse(await readFile(path, "utf8")).tape.calls).toHaveLength(2);
+    await rm(input);
+    await rm(output);
+    await expect(run("offline", path, driver)).rejects.toMatchObject(failure);
+    await expect(stat(output)).rejects.toMatchObject({ code: "ENOENT" });
+    await writeFile(driver, program.replace(JSON.stringify(output), JSON.stringify(output + ".changed")));
+    await expect(run("offline", path, driver)).rejects.toMatchObject({
+      code: 2, stderr: expect.stringContaining("I/O input changed at index 1"),
+    });
+    await expect(stat(output + ".changed")).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("a capture deadline leaves no partial file and never runs an invalid configuration", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-deadline-"));
+  try {
+    const driver = join(dir, "driver.mjs");
+    const path = join(dir, "tape.json");
+    await writeFile(driver, `
+      export default (command, io) => {
+        void io.call("batch", command, () => new Promise(() => {}));
+        throw Error("aborted");
+      }
+    `);
+    const run = (ms: string) => promisify(execFile)(process.execPath, [
+      resolve("npm/cli.js"), "capture", "--settle-timeout-ms", ms,
+      "stock.no_oversell", "npm/template/stock.itf.json", driver, path,
+    ]);
+    await expect(run("0")).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("Usage:") });
+    await expect(run("30")).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("Timed out") });
+    await expect(stat(path)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

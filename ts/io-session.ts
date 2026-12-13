@@ -16,12 +16,15 @@ export type IOCodec<T> = {
   decode(data: unknown): T;
 };
 
+export type IOOptions = { settleTimeoutMs?: number };
+
 export type IOContext = {
   call<T>(name: string, input: unknown, live: () => T | PromiseLike<T>, codec?: IOCodec<T>): Promise<T>;
 };
 
 export type Session = IOContext & {
   readonly failed: boolean;
+  run<T>(driver: () => T | PromiseLike<T>): Promise<Result<T>>;
   dispatchFirst(): void;
   sync<T>(name: string, input: unknown, live: () => T, hash: (text: string) => string, codec?: IOCodec<T>): T;
   onSync<T>(name: string, input: unknown, hash: (text: string) => string, receive: (value: T) => unknown, codec?: IOCodec<T>): () => void;
@@ -213,11 +216,17 @@ let active = false;
 
 async function scope<T>(
   mode: { record: Entry[] } | { replay: Entry[] },
-  driver: (io: Session) => T | PromiseLike<T>,
+  driver: (io: Session) => Promise<Result<T>>,
+  { settleTimeoutMs }: IOOptions,
   deliveryTurn?: () => Promise<void>,
   outside?: <R>(action: () => R) => R,
 ): Promise<T> {
   if (active) throw new IOReplayError("busy", "An I/O scope is already active");
+  if (settleTimeoutMs !== undefined &&
+      (!Number.isInteger(settleTimeoutMs) || settleTimeoutMs < 1 || settleTimeoutMs > 2_147_483_647)) {
+    throw new IOReplayError("invalid", "settleTimeoutMs must be an integer from 1 to 2147483647");
+  }
+  const pending = settleTimeoutMs === undefined ? undefined : new Set<Promise<unknown>>();
   const original = Object.getOwnPropertyDescriptor(globalThis, "fetch");
   const liveFetch = globalThis.fetch;
   let started = 0;
@@ -323,9 +332,41 @@ async function scope<T>(
     return result.value;
   }
 
-  async function performEffect<R>(
+  function performEffect<R>(
     identify: () => Promise<string>, live: () => R | PromiseLike<R>, codec?: IOCodec<R>,
-    replayTurn = deliveryTurn,
+    replayTurn = deliveryTurn ?? (pending ? eventTurn : undefined),
+  ): Promise<R> {
+    const effect = executeEffect(identify, live, codec, replayTurn);
+    if (pending) {
+      pending.add(effect);
+      const release = () => pending.delete(effect);
+      effect.then(release, release);
+    }
+    return effect;
+  }
+
+  async function run<R>(driver: () => R | PromiseLike<R>): Promise<Result<R>> {
+    if (!pending) return { outcome: "return", value: await driver() };
+    const result = await invoke(driver);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(fail(new IOReplayError("pending", "Timed out waiting for outstanding I/O"))), settleTimeoutMs);
+    });
+    try {
+      do {
+        if (!failure && pending.size) await Promise.race([Promise.allSettled(pending), timeout]);
+        await Promise.race([(deliveryTurn ?? eventTurn)(), timeout]);
+        if (failure) throw failure;
+      } while (pending.size);
+      return result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function executeEffect<R>(
+    identify: () => Promise<string>, live: () => R | PromiseLike<R>, codec?: IOCodec<R>,
+    replayTurn?: () => Promise<void>,
   ): Promise<R> {
     const index = start();
     let result: Result<R>;
@@ -333,6 +374,7 @@ async function scope<T>(
       if ("record" in mode) {
         const [key, observed] = await Promise.all([identify(), invoke(live)]);
         if (deliveryTurn) await deliveryTurn();
+        if (pending && failure) throw failure;
         result = observed;
         save(mode.record, index, key, result, codec);
       } else {
@@ -349,6 +391,7 @@ async function scope<T>(
           waiting.delete(entry.finish);
         }
         if (replayTurn) await replayTurn();
+        if (pending && failure) throw failure;
         result = consume(entry, codec);
       }
     } catch (error) {
@@ -509,6 +552,7 @@ async function scope<T>(
     const session: Session = {
       get failed() { return !closed && failure !== undefined; },
       sync,
+      run,
       dispatchFirst: () => resume(true),
       onSync(name, input, hash, receive, codec) {
         const key = hash(encode(["sync", name, input]));
@@ -523,10 +567,11 @@ async function scope<T>(
       },
       call: (name, input, live, codec) => performEffect(() => fingerprint(["call", name, input]), live, codec),
     };
-    const value = await withWebSockets(() => driver(session), (name, input, live) =>
+    const result = await withWebSockets(() => driver(session), (name, input, live) =>
       performEffect(() => input instanceof Blob
         ? input.arrayBuffer().then(bytes => fingerprint(["websocket", name, bytes]))
         : fingerprint(["websocket", name, input]), live, undefined, deliveryTurn ?? eventTurn), outside);
+    const value = result.outcome === "return" ? result.value : undefined;
     if (value instanceof Response && responses.has(value) && !value.bodyUsed && !value.body?.locked) {
       await value.clone().arrayBuffer();
     }
@@ -537,7 +582,8 @@ async function scope<T>(
     if ("replay" in mode && started !== mode.replay.length) {
       throw new IOReplayError("unused", `${mode.replay.length - started} unused I/O calls`);
     }
-    return value;
+    if (result.outcome === "throw") throw result.error;
+    return result.value;
   } finally {
     closed = true;
     for (const stop of streams) stop();
@@ -549,15 +595,21 @@ async function scope<T>(
 }
 
 export async function recordSession<T>(
-  driver: (io: Session) => T | PromiseLike<T>,
+  driver: (io: Session) => Promise<Result<T>>,
+  options: IOOptions,
   deliveryTurn?: () => Promise<void>,
   outside?: <R>(action: () => R) => R,
 ): Promise<{ value: T; tape: IOTape }> {
   const tape: IOTape = { version: 1, calls: [] };
-  const value = await scope({ record: tape.calls }, driver, deliveryTurn, outside);
+  const value = await scope({ record: tape.calls }, driver, options, deliveryTurn, outside);
   return { value, tape };
 }
 
-export async function replaySession<T>(tape: unknown, driver: (io: Session) => T | PromiseLike<T>, deliveryTurn?: () => Promise<void>): Promise<T> {
-  return scope({ replay: parse(tape) }, driver, deliveryTurn);
+export async function replaySession<T>(
+  tape: unknown,
+  driver: (io: Session) => Promise<Result<T>>,
+  options: IOOptions,
+  deliveryTurn?: () => Promise<void>,
+): Promise<T> {
+  return scope({ replay: parse(tape) }, driver, options, deliveryTurn);
 }

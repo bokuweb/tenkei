@@ -4,14 +4,14 @@ import { loadTenkei, traceVerdict, type Driver, type Json, type Step } from "./n
 import { runRustChecks, type RustChecks } from "./rust-checks.ts";
 import type { NodeIOOptions } from "../ts/node-io.ts";
 import type { IOContext } from "../ts/io.ts";
-import { captureFailure, recordingReplay, runHistory, type FailureCapture, type Recording } from "./recording.ts";
+import { captureFailure, defaultSettleTimeoutMs, recordingReplay, runHistory, type FailureCapture, type Recording } from "./recording.ts";
 
 export * from "@tanstack/oracles";
 export type { FailureCapture, Recording } from "./recording.ts";
 export { runRustChecks, type RustChecks } from "./rust-checks.ts";
 export { verifyKani } from "./kani.ts";
 export { recordNodeIO, replayNodeIO, type NodeIOOptions } from "../ts/node-io.ts";
-export { recordIO, replayIO } from "../ts/io.ts";
+export { recordIO, replayIO, type IOOptions } from "../ts/io.ts";
 export { proveAnneal, proveExpanded } from "./anneal.ts";
 export { generateQuintTraces, verifyQuint, createQuintModel } from "../ts/quint.ts";
 
@@ -24,14 +24,14 @@ type Source =
   | {
       recording: Recording;
       capture?: never;
-      workerMemory?: NodeIOOptions["workerMemory"];
       createDriver: (io: IOContext) => Driver | Promise<Driver>;
-    };
+    } & NodeIOOptions;
 
 function recordedDriver(input: Extract<Source, { recording: Recording }>) {
   const playback = recordingReplay(input.recording);
+  const { workerMemory, settleTimeoutMs = defaultSettleTimeoutMs } = input;
   return (run: (driver: Driver) => Promise<void>) =>
-    playback(input.recording.tape, async io => run(await input.createDriver(io)), { workerMemory: input.workerMemory });
+    playback(input.recording.tape, async io => run(await input.createDriver(io)), { workerMemory, settleTimeoutMs });
 }
 
 export async function quintChecks(input: Source & RustChecks & { id: string }) {

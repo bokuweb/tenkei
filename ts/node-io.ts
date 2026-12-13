@@ -18,7 +18,7 @@ import { Descriptors, byteView, descriptorOps, digest, fileRead, fileVector } fr
 import { Watchers } from "./node-watch.ts";
 import { Directories } from "./node-directory.ts";
 import { launchWorker } from "./node-worker.ts";
-import { IOReplayError, recordSession, replaySession, type IOContext, type IOCodec, type IOTape, type Session } from "./io-session.ts";
+import { IOReplayError, recordSession, replaySession, type IOContext, type IOOptions, type IOCodec, type IOTape, type Session } from "./io-session.ts";
 import { Channels } from "./node-channel.ts";
 import { connectSocket, connectTLS, listenServer } from "./node-socket.ts";
 import { createDatagram } from "./node-datagram.ts";
@@ -289,7 +289,7 @@ async function openFile(io: Session, args: unknown[], open: () => Promise<FileHa
   return file;
 }
 
-export type NodeIOOptions = { workerMemory?: "messages" };
+export type NodeIOOptions = IOOptions & { workerMemory?: "messages" };
 
 async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOptions) {
   const shared = options.workerMemory === "messages" ? new WeakSet<SharedArrayBuffer>() : undefined;
@@ -517,9 +517,10 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
       install(childProcess, key, "sync", "child_process." + key, key.endsWith("Sync"));
     }
     syncBuiltinESMExports();
-    const value = await active.run({ session: io, handles, channels }, () => channels.run(() => driver({
+    const drive = () => driver({
       call: (name, input, live, codec) => io.call(name, input, () => active.exit(live), codec),
-    })));
+    });
+    const value = await active.run({ session: io, handles, channels }, () => channels.run(() => io.run(drive)));
     if (watchers.size) return io.unsupported("unclosed watch iterator");
     if (directories.size) return io.unsupported("unclosed directory");
     if (descriptors.size) return io.unsupported("unclosed file descriptor");
@@ -540,7 +541,7 @@ async function withNodeIO<T>(io: Session, driver: Driver<T>, options: NodeIOOpti
 export type NodeIOTape = { version: 2; calls: IOTape["calls"] };
 
 export async function recordNodeIO<T>(driver: Driver<T>, options: NodeIOOptions = {}): Promise<{ value: T; tape: NodeIOTape }> {
-  const { value, tape } = await recordSession(io => withNodeIO(io, driver, options), () => setImmediate(), action => active.exit(action));
+  const { value, tape } = await recordSession(io => withNodeIO(io, driver, options), options, () => setImmediate(), action => active.exit(action));
   return { value, tape: { version: 2, calls: tape.calls } };
 }
 
@@ -548,5 +549,5 @@ export async function replayNodeIO<T>(tape: unknown, driver: Driver<T>, options:
   if (!tape || typeof tape !== "object" || !("version" in tape) || tape.version !== 2 || !("calls" in tape)) {
     throw new IOReplayError("invalid", "Expected a Node I/O recording");
   }
-  return replaySession({ version: 1, calls: tape.calls }, io => withNodeIO(io, driver, options), () => setImmediate());
+  return replaySession({ version: 1, calls: tape.calls }, io => withNodeIO(io, driver, options), options, () => setImmediate());
 }
