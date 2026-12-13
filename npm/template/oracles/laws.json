@@ -1,0 +1,14 @@
+[
+  {
+    "id": "stock.no_oversell",
+    "file": "stock.oracle.test.js",
+    "authority": "stock.qnt",
+    "histories": 1
+  },
+  {
+    "id": "stock.unknown",
+    "file": "stock.oracle.test.js",
+    "authority": "driver.js",
+    "histories": { "runs": 20 }
+  }
+]

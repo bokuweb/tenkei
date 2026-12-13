@@ -62,6 +62,21 @@ if ORACLE_PROPERTY=stock.missing ORACLE_SEED=42 ORACLE_PATH=0 npm run oracle:rep
   exit 1
 fi
 grep -q "never ran: stock.missing" missing.log
+cp stock.oracle.test.js original.js
+for change in budget authority missing; do
+  case "$change" in
+    budget) sed 's/runs: 20/runs: 1/' original.js ;;
+    authority) sed 's/authority: "stock.qnt"/authority: "driver.js"/' original.js ;;
+    missing) awk '/^oracleProperty\(/{if (++count == 2) exit} {print}' original.js ;;
+  esac >stock.oracle.test.js
+  if npm run verify:oracles >drift.log 2>&1; then
+    echo "Verification accepted a changed law registration: $change" >&2
+    exit 1
+  fi
+  grep -q 'Law manifest' drift.log || { cat drift.log >&2; exit 1; }
+done
+mv original.js stock.oracle.test.js
+echo 'Rejected reduced runs, a changed authority and a missing law.'
 ORACLE_PROPERTY=stock.missing ORACLE_PATH=0 TENKEI_RUST=prove npm run verify:oracles
 cp driver.js original.js
 echo 'export function unchecked(quantity) { return quantity > 0; }' >>driver.js

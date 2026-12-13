@@ -17,7 +17,7 @@ Exercise a failing control on a disposable copy. In the stock driver allow `rema
 
 ## Set up TanStack Oracles with Quint
 
-For a new Vitest project, run `./node_modules/.bin/tenkei init --oracles orders` from a directory with the local installation and archive. Inside `orders`, install the same archive with `npm install --save-dev ../tenkei-0.1.0.tgz`. Run `npm run verify:oracles` to lint, test and check mutations with seed 42. Update the baseline file in `verify-oracles.js` when renaming the test. Use `npm test` for fresh inputs. Check `gaps/results.json` for provisional status, excluded files, nondeterminism and survivors. Keep the literal `owns` paths when adapting the laws to the application.
+For a new Vitest project, run `./node_modules/.bin/tenkei init --oracles orders` from a directory with the local installation and archive. Inside `orders`, install the same archive with `npm install --save-dev ../tenkei-0.1.0.tgz`. Run `npm run verify:oracles` to lint, test and check mutations with seed 42. Commit `laws.json` alongside the test. Compare its IDs, test paths, authorities and history counts with the intended design before updating it. Use `npm test` for fresh inputs. Check `gaps/results.json` for provisional status, excluded files, nondeterminism and survivors. Keep the literal `owns` paths when adapting the laws to the application.
 
 Run `ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown ORACLE_UNIT='random seed: generated' npm run oracle:replay` and check that the named property ran. For an actual failure use the values printed by that run. Keep `npm run replay` for the recorded ITF.
 

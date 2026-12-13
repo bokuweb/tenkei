@@ -43,7 +43,7 @@ async function init(directory, oracles) {
     for (const file of ["lib.rs", "Spec.lean", "Proof.lean", "LICENSE-MIT", "request.json"]) {
       await copyFile(new URL(`../examples/anneal/${file}`, import.meta.url), join(proof, file), constants.COPYFILE_EXCL);
     }
-    for (const file of ["stock.oracle.test.js", "stock.rs", "eslint.config.js", "verify-oracles.js"]) {
+    for (const file of ["stock.oracle.test.js", "stock.rs", "eslint.config.js", "laws.json", "verify-oracles.js"]) {
       await copyFile(new URL(`./template/oracles/${file}`, import.meta.url), join(directory, file), constants.COPYFILE_EXCL);
     }
     for (const name of ["@tanstack/oracles", "@tanstack/eslint-plugin-oracles", "@informalsystems/quint",

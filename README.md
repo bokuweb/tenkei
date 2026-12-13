@@ -53,7 +53,9 @@ npm run verify:oracles
 
 Open [the test](npm/template/oracles/stock.oracle.test.js). The first law runs the Quint reservation history through `driver.js`. The second uses fast-check to generate unknown commands and checks that rejecting one preserves the last item.
 
-Use `npm run verify:oracles` for a repeatable decision in CI or an agent loop. It clears replay selectors, runs ESLint, runs the laws with seed 42 and checks fresh mutations with the same seed. It rejects provisional results, exclusions, nondeterminism, an empty mutation set and mutations without a detecting law. Inspect `gaps/summary.md` and `gaps/results.json`. Update the baseline filename in [verify-oracles.js](npm/template/oracles/verify-oracles.js) if you rename the test.
+Use `npm run verify:oracles` for a repeatable decision in CI or an agent loop. It clears replay selectors, runs ESLint, runs the laws with seed 42 and checks fresh mutations with the same seed. It rejects provisional results, exclusions, nondeterminism, an empty mutation set and mutations without a detecting law. Inspect `gaps/summary.md` and `gaps/results.json`. Keep [laws.json](npm/template/oracles/laws.json) under version control.
+
+During verification, Tenkei compares the registrations reported by TanStack Oracles with the law IDs, test files, authorities and history counts in `laws.json`. Reducing `stock.unknown` from 20 generated runs to one fails this check even if every mutation is detected. Update the file when you deliberately change the contract. Review assertions and calibrations separately. Registration counts alone cannot establish that they still enforce the rule.
 
 Use `npm test` to explore fresh inputs. Keep a failing history as a regression case and run it against the proposed fix. The raw command `npm run gaps -- --seed 42` can exit successfully with surviving mutations.
 
