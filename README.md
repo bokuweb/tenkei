@@ -97,6 +97,26 @@ target/debug/tenkei conform stock.no_oversell --trace target/stock/stock.itf.jso
 
 Repeat `--trace` for each run. Use `--reference` for additional required coverage without executing that file. The JSON report includes missing and unexpected states and edges. Exit codes are 0 for agreement, 1 for divergence or missing coverage and 2 for invalid input or driver failure.
 
+### Keep reviewed transitions in CI
+
+Two histories can cover the same number of states and edges while checking different operations. For example, replacing the second `reserve` with `retry` can remove the sold-out reservation check even if both commands return the same value.
+
+Save a passing report from the reviewed revision. Use the same law name when you run the candidate. Keep the reviewed file outside the candidate's control.
+
+```sh
+# Run on the reviewed revision
+target/debug/tenkei conform stock.no_oversell --trace stock.itf.json \
+  -- ./my-driver > reviewed.json
+
+# Run on the candidate revision with the saved report
+target/debug/tenkei conform stock.no_oversell --trace stock.itf.json \
+  --coverage-base reviewed.json -- ./my-driver
+```
+
+A passing candidate must retain every reviewed state and transition. Additional states and transitions are allowed. Missing IDs appear in `coverageLoss` and cause exit 1. An invalid report, failed baseline or different law causes exit 2. In a Cargo test, use `current.missing_from(&reviewed)?.is_empty()` with two passing `tenkei::conformance::Report` values.
+
+Rust and Wasm use SHA-256 over compact JSON with sorted object keys. A transition includes the previous observation, command and next observation. Keep the original traces for review. IDs cover distinct states and edges, so they cannot establish how often an edge ran or the order of a whole history.
+
 ### Explore concurrent responses
 
 A stock refresh can return after a reservation and put a sold-out item back on screen. Run the [Rust example](examples/queue_exploration.rs) to find and replay that order.
