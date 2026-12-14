@@ -819,6 +819,99 @@ cargo run --locked -- lint --oracle tests/campaign.rs --model tests/campaign.rs#
 probes.record("todo#already_exists", already_exists);
 ```
 
+### Rust のドメイン型を検査する
+
+次のオプションは個別に指定できます。既存の `--production`、`--oracle`、`--model` だけを指定した場合、ドメインの検査は実行しません。
+
+```sh
+tenkei lint --domain src
+tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
+```
+
+| オプション | 規則名 | 検査内容 |
+| --- | --- | --- |
+| `--domain` | `domain-private-field` | 単一の文字列型やスカラー型を直接持つ構造体で、そのフィールドを公開している |
+| `--domain` | `domain-derive` | 上記の型で `Default` または `Deserialize` を derive している。入れ子の `cfg_attr` も対象 |
+| `--domain` | `domain-impl` | 上記の型に `From`、`Default`、`Deserialize` を実装している |
+| `--domain` | `domain-constructor` | 上記の型の公開関連関数が `Self` またはその型を直接返している。レシーバーを持つメソッドは対象外 |
+| `--domain` | `domain-primitive` | 構造体や enum のフィールドに `String`、`str`、数値型、`bool`、`char` がある。型引数の内側も調べる。非公開の単一フィールドを直接包むタプル newtype は除く |
+| `--domain-deps` | `domain-dependency` | パッケージの Cargo.toml に通常依存またはビルド依存がある。開発依存は対象外 |
+| `--domain-clippy` | `domain-wildcard` | enum の match で Clippy の `wildcard_enum_match_arm` に該当する分岐がある |
+
+`domain-primitive` は JSON に `"level": "warning"` が付き、警告だけなら終了コードは `0` です。ほかの規則に違反すると `1`、入力やビルドのエラーは `2` です。
+
+`--domain` には Rust ファイルかソースディレクトリを指定します。ディレクトリ内の `.rs` を再帰的に読み、ファイルをまたぐ型と impl を末尾の型名で対応付けます。同名の型は区別できず、型エイリアスの解決やマクロ展開は行いません。`--domain-clippy` だけが Cargo でライブラリをビルドするため、Clippy が必要です。
+
+### ドメイン設計を追加で検査する
+
+`tenkei lint --domain-design src` で以下の12規則を有効にします。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
+
+| 規則名 | 重大度 | 検査内容 |
+| --- | --- | --- |
+| `domain-mutable-access` | エラー | プリミティブ型を直接包む newtype での `DerefMut`、`AsMut`、`BorrowMut` の実装や、プリミティブ型の可変参照を直接返す公開メソッド |
+| `domain-impure` | エラー | 時計、乱数、環境変数、ファイル、通信などを扱う既知の関数の直接呼び出し |
+| `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` への代入後に `?`、`return Err(...)`、末尾の `Err(...)` がある |
+| `domain-unchecked-try-from` | 警告 | プリミティブ型を直接包む newtype の `TryFrom` が、入力をそのまま `Ok(Self(value))` などで返す。`Error = Infallible` と `!` は除く |
+| `domain-erased-error` | 警告 | 公開 API の戻り値で `anyhow::Result<T>`、`eyre::Result<T>`、`Result<T, Box<dyn Error>>` などを使い、具体的なエラー型を隠している |
+| `domain-multiple-options` | 警告 | 同じ構造体に直接の `Option` フィールドが2つ以上ある |
+| `domain-public-field` | 警告 | 構造体のフィールドを公開している |
+| `domain-primitive-alias` | 警告 | `type UserId = u64` のようにプリミティブ型やその参照に別名を付けている |
+| `domain-primitive-argument` | 警告 | 公開関数の引数がプリミティブ型やその参照になっている |
+| `domain-public-setter` | 警告 | `&mut self` を受け取る公開メソッドの名前が `set_` で始まる |
+| `domain-string-error` | 警告 | 戻り値の `Result` のエラー型が `String` や `&str` になっている |
+| `domain-async` | 警告 | 関数やメソッドが `async fn` で宣言されている |
+
+公開範囲に `pub(crate)` なども含めます。構文による検査なので、例えば `domain-impure` は `use std::time::SystemTime as Clock` を経由した `Clock::now()` を検出できますが、外部関数の内部やレシーバーの型までは追跡しません。警告だけなら終了コードは `0` です。
+
+例えば支払い処理で、検証が失敗しても注文が支払い済みのまま残る可能性があれば、状態を書き換える行に `domain-mutation-before-error` が出ます。
+
+```rust
+fn pay(&mut self, receipt: Receipt) -> Result<(), PaymentError> {
+    self.state = State::Paid;
+    receipt.validate()?;
+    Ok(())
+}
+```
+
+この例では `receipt.validate()?` を代入の前に移すと、検証に失敗したときに元の状態を保てます。検査対象はメソッド直下の代入と複合代入です。`self.state = next_state()?` は右辺の成功後に代入されるため、この文だけでは警告しません。分岐ごとの状態や、別のメソッドでの変更、失敗時の復元処理までは追跡しません。
+
+### Clippy で補える検査
+
+Clippy の [制限ルール一覧](https://clippy.rust-lang.org/stable/index.html) から必要なものだけを選べます。以下はドメイン用ライブラリでの例です。これらは Tenkei のオプションから自動で有効にはなりません。
+
+```sh
+cargo clippy --lib -- \
+  -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::unreachable \
+  -D clippy::result_unit_err -W clippy::struct_excessive_bools \
+  -W clippy::fn_params_excessive_bools -W clippy::disallowed_types
+```
+
+`clippy.toml` では `bool` の許容数や禁止型を指定できます。禁止型は検査対象全体に適用されます。
+
+```toml
+max-struct-bools = 0
+max-fn-params-bools = 0
+disallowed-types = ["f32", "f64", "std::cell::RefCell", "std::sync::Mutex"]
+```
+
+### Rust の lint をコメントで除外する
+
+Tenkei の診断の行の直前に、独立した行で `// tenkei-ignore 規則名` を書きます。対象は直後の1行の指定規則だけです。規則名の後に理由を添えられます。Tenkei の既存の Rust lint にも使えます。単独で実行した Clippy には適用されません。
+
+```rust
+struct Draft {
+    // tenkei-ignore domain-primitive 外部仕様で文字列のまま保持する
+    external_id: String,
+    title: Title,
+}
+```
+
+```toml
+[dependencies]
+# tenkei-ignore domain-dependency 共有の識別子型のみ利用する
+shared-id = { workspace = true }
+```
+
 ### 非同期ドライバーと再現性
 
 Rust では同期版と同じモデルを、`evaluate_async`、`run_campaign_async`、`calibrate_async`、`shrink_async`、`replay_async` に渡せます。ドライバーの初期化と操作を待機します。モデルにも外部実行が必要な場合は `evaluate_with_async_model`、`shrink_with_async_model` などを使います。関数を呼び出すアプリが async ランタイムを用意します。

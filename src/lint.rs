@@ -12,6 +12,10 @@ use syn::{
     spanned::Spanned, visit::Visit,
 };
 
+mod domain;
+
+pub const USAGE: &str = "tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] [--domain <file|src-dir>] [--domain-design <file|src-dir>] [--domain-deps <Cargo.toml>] [--domain-clippy <Cargo.toml>]";
+
 #[derive(Serialize, Ord, PartialOrd, Eq, PartialEq)]
 struct Diagnostic {
     file: String,
@@ -19,6 +23,21 @@ struct Diagnostic {
     column: usize,
     rule: &'static str,
     message: String,
+    #[serde(skip_serializing_if = "Level::is_error")]
+    level: Level,
+}
+
+#[derive(Serialize, Ord, PartialOrd, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Level {
+    Error,
+    Warning,
+}
+
+impl Level {
+    fn is_error(&self) -> bool {
+        *self == Self::Error
+    }
 }
 
 struct Findings<'a> {
@@ -28,21 +47,33 @@ struct Findings<'a> {
 
 impl Findings<'_> {
     fn report(&mut self, span: Span, rule: &'static str, message: impl Into<String>) {
+        self.emit(Level::Error, span, rule, message.into());
+    }
+
+    fn emit(&mut self, level: Level, span: Span, rule: &'static str, message: String) {
         let start = span.start();
         self.diagnostics.push(Diagnostic {
             file: self.file.to_owned(),
             line: start.line,
             column: start.column + 1,
             rule,
-            message: message.into(),
+            message,
+            level,
         });
     }
 }
 
 enum Target<'a> {
-    Oracle(&'a str),
-    Production(&'a str),
-    Model { file: &'a str, function: &'a str },
+    Domain(&'a str, domain::Checks),
+    Dependencies(&'a str),
+    Clippy(&'a str),
+    Source(&'a str, SourceKind<'a>),
+}
+
+enum SourceKind<'a> {
+    Oracle,
+    Production,
+    Model(&'a str),
 }
 
 fn targets(args: &[String]) -> Result<Vec<Target<'_>>, Box<dyn Error>> {
@@ -53,8 +84,20 @@ fn targets(args: &[String]) -> Result<Vec<Target<'_>>, Box<dyn Error>> {
             .next()
             .ok_or_else(|| format!("missing value for {flag}"))?;
         match flag {
-            "--oracle" if !value.is_empty() => targets.push(Target::Oracle(value)),
-            "--production" if !value.is_empty() => targets.push(Target::Production(value)),
+            "--domain" if !value.is_empty() => {
+                targets.push(Target::Domain(value, domain::Checks::Types))
+            }
+            "--domain-design" if !value.is_empty() => {
+                targets.push(Target::Domain(value, domain::Checks::Design))
+            }
+            "--domain-deps" if !value.is_empty() => targets.push(Target::Dependencies(value)),
+            "--domain-clippy" if !value.is_empty() => targets.push(Target::Clippy(value)),
+            "--oracle" if !value.is_empty() => {
+                targets.push(Target::Source(value, SourceKind::Oracle))
+            }
+            "--production" if !value.is_empty() => {
+                targets.push(Target::Source(value, SourceKind::Production))
+            }
             "--model" => {
                 let (file, function) = value
                     .rsplit_once('#')
@@ -62,22 +105,40 @@ fn targets(args: &[String]) -> Result<Vec<Target<'_>>, Box<dyn Error>> {
                         !file.is_empty() && function.split("::").all(|part| !part.is_empty())
                     })
                     .ok_or("expected --model <source.rs#function>")?;
-                targets.push(Target::Model { file, function });
+                targets.push(Target::Source(file, SourceKind::Model(function)));
             }
             _ => return Err(format!("invalid lint option: {flag}").into()),
         }
     }
     if targets.is_empty() {
-        return Err("lint requires --oracle <source.rs>, --production <source.rs>, or --model <source.rs#function>".into());
+        return Err(format!("lint requires a target. Usage: {USAGE}").into());
     }
     Ok(targets)
 }
 
 pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
+    if matches!(args, [flag] if flag == "--help" || flag == "-h") {
+        println!(
+            "{USAGE}\nSuppress a rule on the next line with // tenkei-ignore <rule> (# in Cargo.toml)."
+        );
+        return Ok(0);
+    }
     let mut diagnostics = Vec::new();
     for target in targets(args)? {
-        let file = match target {
-            Target::Oracle(file) | Target::Production(file) | Target::Model { file, .. } => file,
+        let (file, kind) = match target {
+            Target::Domain(path, checks) => {
+                diagnostics.extend(domain::sources(path, checks)?);
+                continue;
+            }
+            Target::Dependencies(path) => {
+                diagnostics.extend(domain::dependencies(path)?);
+                continue;
+            }
+            Target::Clippy(path) => {
+                diagnostics.extend(domain::clippy(path)?);
+                continue;
+            }
+            Target::Source(file, kind) => (file, kind),
         };
         let source = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
         let syntax = syn::parse_file(&source).map_err(|error| format!("{file}: {error}"))?;
@@ -85,11 +146,11 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
             file,
             diagnostics: Vec::new(),
         };
-        let result = match target {
-            Target::Oracle(_) | Target::Production(_) => {
+        let mut result = match kind {
+            SourceKind::Oracle | SourceKind::Production => {
                 let mut lint = SourceLint {
                     findings,
-                    production: matches!(target, Target::Production(_)),
+                    production: matches!(kind, SourceKind::Production),
                     disabled_module: false,
                     development_only: false,
                     imports: Vec::new(),
@@ -99,7 +160,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                 lint.visit_file(&syntax);
                 lint.findings
             }
-            Target::Model { function, .. } => {
+            SourceKind::Model(function) => {
                 let (items, entry) = locate_model(&syntax.items, function).ok_or_else(|| {
                     format!("{file}: expected exactly one inline function named {function}")
                 })?;
@@ -111,23 +172,26 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                         _ => None,
                     })
                     .collect();
-                let mut lint = ModelLint {
+                let mut lint = EffectLint {
                     findings,
                     imports: vec![imports],
-                    functions,
-                    visited: BTreeSet::new(),
+                    scope: EffectScope::Model {
+                        functions,
+                        visited: BTreeSet::new(),
+                    },
                     bindings: Vec::new(),
                 };
                 lint.visit_function(entry);
                 lint.findings
             }
         };
+        suppress(&source, &mut result.diagnostics);
         diagnostics.extend(result.diagnostics);
     }
     diagnostics.sort_unstable();
     diagnostics.dedup();
     println!("{}", serde_json::to_string_pretty(&diagnostics)?);
-    Ok(i32::from(!diagnostics.is_empty()))
+    Ok(i32::from(diagnostics.iter().any(|d| d.level.is_error())))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -585,7 +649,7 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
             self.findings.report(
                 node.path().span(),
                 "no-oracle-disable",
-                "Tenkei lint rules cannot be disabled inline",
+                "Rust attributes cannot disable Tenkei rules. Use // tenkei-ignore <rule> on the preceding line",
             );
         }
         syn::visit::visit_attribute(self, node);
@@ -662,6 +726,28 @@ fn development_only(attr: &Attribute) -> bool {
     })
 }
 
+fn development_expr(expr: &Expr) -> bool {
+    let attrs = match expr {
+        // syn attaches statement attributes to the left operand of assignments.
+        Expr::Assign(e) => return development_expr(&e.left),
+        Expr::Binary(e) => return development_expr(&e.left),
+        Expr::Field(e) => &e.attrs,
+        Expr::Index(e) => &e.attrs,
+        Expr::Unary(e) => &e.attrs,
+        Expr::Path(e) => &e.attrs,
+        Expr::Paren(e) => &e.attrs,
+        Expr::MethodCall(e) => &e.attrs,
+        Expr::Block(e) => &e.attrs,
+        Expr::Call(e) => &e.attrs,
+        Expr::If(e) => &e.attrs,
+        Expr::Match(e) => &e.attrs,
+        Expr::Return(e) => &e.attrs,
+        Expr::Try(e) => &e.attrs,
+        _ => return false,
+    };
+    attrs.iter().any(development_only)
+}
+
 fn unparen(expr: &Expr) -> &Expr {
     match expr {
         Expr::Paren(paren) => unparen(&paren.expr),
@@ -689,6 +775,22 @@ fn valid_probe_name(expr: &Expr) -> bool {
         && site.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
 }
 
+fn compound_assignment(op: &BinOp) -> bool {
+    matches!(
+        op,
+        BinOp::AddAssign(_)
+            | BinOp::SubAssign(_)
+            | BinOp::MulAssign(_)
+            | BinOp::DivAssign(_)
+            | BinOp::RemAssign(_)
+            | BinOp::BitXorAssign(_)
+            | BinOp::BitAndAssign(_)
+            | BinOp::BitOrAssign(_)
+            | BinOp::ShlAssign(_)
+            | BinOp::ShrAssign(_)
+    )
+}
+
 fn safe_condition(condition: &Expr) -> bool {
     struct Condition {
         safe: bool,
@@ -706,19 +808,7 @@ fn safe_condition(condition: &Expr) -> bool {
                 | Expr::Macro(_) => true,
                 Expr::Reference(expr) => expr.mutability.is_some(),
                 Expr::Closure(expr) => matches!(&*expr.body, Expr::Block(_)),
-                Expr::Binary(expr) => matches!(
-                    expr.op,
-                    BinOp::AddAssign(_)
-                        | BinOp::SubAssign(_)
-                        | BinOp::MulAssign(_)
-                        | BinOp::DivAssign(_)
-                        | BinOp::RemAssign(_)
-                        | BinOp::BitXorAssign(_)
-                        | BinOp::BitAndAssign(_)
-                        | BinOp::BitOrAssign(_)
-                        | BinOp::ShlAssign(_)
-                        | BinOp::ShrAssign(_)
-                ),
+                Expr::Binary(expr) => compound_assignment(&expr.op),
                 _ => false,
             };
             if forbidden {
@@ -875,22 +965,35 @@ fn item_imports<'a>(items: impl IntoIterator<Item = &'a Item>) -> Imports {
     imports
 }
 
-struct ModelLint<'a, 'ast> {
+enum EffectScope<'ast> {
+    Model {
+        functions: BTreeMap<String, &'ast ItemFn>,
+        visited: BTreeSet<String>,
+    },
+    Domain,
+}
+
+struct EffectLint<'a, 'ast> {
     findings: Findings<'a>,
     imports: Vec<Imports>,
-    functions: BTreeMap<String, &'ast ItemFn>,
-    visited: BTreeSet<String>,
+    scope: EffectScope<'ast>,
     bindings: Vec<BTreeSet<String>>,
 }
 
-impl<'ast> ModelLint<'_, 'ast> {
+impl<'ast> EffectLint<'_, 'ast> {
     fn visit_function(&mut self, function: &'ast ItemFn) {
-        if !self.visited.insert(function.sig.ident.to_string()) {
+        if let EffectScope::Model { visited, .. } = &mut self.scope
+            && !visited.insert(function.sig.ident.to_string())
+        {
             return;
         }
         let local_imports = self.imports.split_off(1);
-        let parameters = function
-            .sig
+        self.visit_body(&function.sig, &function.block);
+        self.imports.extend(local_imports);
+    }
+
+    fn visit_body(&mut self, signature: &Signature, body: &'ast Block) {
+        let parameters = signature
             .inputs
             .iter()
             .filter_map(|input| match input {
@@ -900,8 +1003,7 @@ impl<'ast> ModelLint<'_, 'ast> {
             .flatten()
             .collect();
         let caller_bindings = std::mem::replace(&mut self.bindings, vec![parameters]);
-        self.visit_block(&function.block);
-        self.imports.extend(local_imports);
+        self.visit_block(body);
         self.bindings = caller_bindings;
     }
 }
@@ -932,7 +1034,7 @@ fn resolve(path: &Path, imports: &[Imports]) -> Vec<String> {
     segments
 }
 
-impl<'ast> Visit<'ast> for ModelLint<'_, 'ast> {
+impl<'ast> Visit<'ast> for EffectLint<'_, 'ast> {
     fn visit_block(&mut self, block: &'ast Block) {
         self.imports
             .push(item_imports(block.stmts.iter().filter_map(
@@ -943,6 +1045,13 @@ impl<'ast> Visit<'ast> for ModelLint<'_, 'ast> {
             )));
         self.bindings.push(BTreeSet::new());
         for stmt in &block.stmts {
+            if matches!(self.scope, EffectScope::Domain) {
+                match stmt {
+                    Stmt::Local(local) if local.attrs.iter().any(development_only) => continue,
+                    Stmt::Expr(expr, _) if development_expr(expr) => continue,
+                    _ => {}
+                }
+            }
             if !matches!(stmt, Stmt::Item(_)) {
                 self.visit_stmt(stmt);
             }
@@ -976,19 +1085,35 @@ impl<'ast> Visit<'ast> for ModelLint<'_, 'ast> {
         {
             let path = resolve(&callee.path, &self.imports);
             let parts: Vec<_> = path.iter().map(String::as_str).collect();
-            if ambient(&parts) {
-                self.findings.report(
-                    callee.path.span(),
-                    "pure-model",
-                    format!(
-                        "move {} into the driver and pass its result as an observation",
-                        path.join("::")
-                    ),
-                );
-            } else if let [function] | ["self", function] = parts.as_slice()
-                && let Some(function) = self.functions.get(*function)
-            {
-                self.visit_function(function);
+            match &self.scope {
+                EffectScope::Domain if ambient(&parts) || domain_io(&parts) => {
+                    self.findings.report(
+                        callee.path.span(),
+                        "domain-impure",
+                        format!(
+                            "Move {} outside the domain and pass in its result",
+                            path.join("::")
+                        ),
+                    );
+                }
+                EffectScope::Model { .. } if ambient(&parts) => {
+                    self.findings.report(
+                        callee.path.span(),
+                        "pure-model",
+                        format!(
+                            "move {} into the driver and pass its result as an observation",
+                            path.join("::")
+                        ),
+                    );
+                }
+                EffectScope::Model { functions, .. } => {
+                    if let [function] | ["self", function] = parts.as_slice()
+                        && let Some(function) = functions.get(*function)
+                    {
+                        self.visit_function(function);
+                    }
+                }
+                EffectScope::Domain => {}
             }
         }
         syn::visit::visit_expr_call(self, call);
@@ -1007,6 +1132,20 @@ fn pattern_names(pattern: &Pat) -> Vec<String> {
     let mut names = Names(Vec::new());
     names.visit_pat(pattern);
     names.0
+}
+
+fn domain_io(parts: &[&str]) -> bool {
+    matches!(
+        parts,
+        [
+            "std" | "tokio",
+            "net",
+            "TcpListener" | "TcpStream" | "UdpSocket",
+            "bind" | "connect"
+        ] | ["reqwest", "get"]
+            | ["reqwest", "blocking", "get"]
+            | ["std", "env", "set_var" | "remove_var" | "set_current_dir"]
+    )
 }
 
 fn ambient(parts: &[&str]) -> bool {
@@ -1045,4 +1184,42 @@ fn ambient(parts: &[&str]) -> bool {
             | ["std", "net", "TcpStream" | "UdpSocket", "connect" | "bind"]
             | ["std", "process", "Command", "new"]
     )
+}
+
+fn ignored_rule(comment: &str) -> Option<&str> {
+    let mut words = comment.split_whitespace();
+    if words.next()? != "tenkei-ignore" {
+        return None;
+    }
+    words.next()
+}
+
+// Only standalone line comments count. A directive inside a raw string, a doc
+// comment or a nested block comment must never silently disable a diagnostic.
+fn suppress(source: &str, diagnostics: &mut Vec<Diagnostic>) {
+    use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
+    if diagnostics.is_empty() || !source.contains("tenkei-ignore") {
+        return;
+    }
+    let mut ignored = BTreeMap::new();
+    let mut offset = 0;
+    let mut line = 1;
+    for token in tokenize(source, FrontmatterAllowed::No) {
+        let end = offset + token.len as usize;
+        let text = &source[offset..end];
+        if matches!(token.kind, TokenKind::LineComment { doc_style: None })
+            && let Some(rule) = ignored_rule(&text[2..])
+            && source[..offset]
+                .rsplit('\n')
+                .next()
+                .unwrap()
+                .trim()
+                .is_empty()
+        {
+            ignored.insert(line + 1, rule);
+        }
+        line += text.bytes().filter(|&b| b == b'\n').count();
+        offset = end;
+    }
+    diagnostics.retain(|d| ignored.get(&d.line).copied() != Some(d.rule));
 }
