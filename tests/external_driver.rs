@@ -118,6 +118,7 @@ echo '[{"remaining":1,"accepted":true},{"remaining":0,"accepted":true},{"remaini
     let coverage = &laws[0]["conformance"];
     assert_eq!(reviewed["states"]["ids"], coverage["stateIds"]);
     assert_eq!(reviewed["transitions"]["ids"], coverage["transitionIds"]);
+    assert_eq!(reviewed["historyIds"], coverage["historyIds"]);
     let base = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(base.path(), &initial.stdout).unwrap();
     assert!(run(stock, Some(base.path())).status.success());
@@ -131,6 +132,7 @@ echo '[{"remaining":1,"accepted":true},{"remaining":0,"accepted":true},{"remaini
     assert_eq!(report["matched"], 1);
     assert_eq!(report["transitions"]["matched"], 2);
     assert_eq!(report["coverageLoss"]["states"], json!([]));
+    assert_eq!(report["coverageLoss"]["histories"], reviewed["historyIds"]);
     assert_eq!(
         report["coverageLoss"]["transitions"]
             .as_array()
@@ -156,6 +158,7 @@ echo '[{"remaining":1,"accepted":true},{"remaining":0,"accepted":true},{"remaini
     for (key, value) in [
         ("law", json!("different")),
         ("status", json!("failed")),
+        ("historyIds", json!([])),
         ("states", json!({})),
     ] {
         let mut invalid = previous.clone();

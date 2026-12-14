@@ -142,9 +142,11 @@ target/debug/tenkei conform stock.no_oversell --trace stock.itf.json \
   --coverage-base reviewed.json -- ./my-driver
 ```
 
-A passing candidate must retain every reviewed state and transition. Additional states and transitions are allowed. Missing IDs appear in `coverageLoss` and cause exit 1. An invalid report, failed baseline or different law causes exit 2. In a Cargo test, use `current.missing_from(&reviewed)?.is_empty()` with two passing `tenkei::conformance::Report` values.
+A passing candidate must retain every reviewed state, transition and complete history. You can add histories or run them in a different order. Missing IDs appear in `coverageLoss` and cause exit 1. An invalid report, failed baseline or different law causes exit 2. In a Cargo test, use `current.missing_from(&reviewed)?.is_empty()` with two passing `tenkei::conformance::Report` values.
 
-Rust and Wasm use SHA-256 over compact JSON with sorted object keys. A transition includes the previous observation, command and next observation. Keep the original traces for review. IDs cover distinct states and edges, so they cannot establish how often an edge ran or the order of a whole history.
+Rust and Wasm use SHA-256 over compact JSON with sorted object keys. A transition includes the previous observation, command and next observation. Each entry in `historyIds` identifies a distinct sequence of commands and expected observations, including step zero. Reordering operations or removing a repeated retry changes the ID even when the same edges remain. Running the same history twice produces one ID. Reference traces contribute states and edges only.
+
+Keep the original traces alongside the reviewed report. If the report predates `historyIds`, regenerate it with the new CLI on the reviewed revision before editing the traces. To extend a scenario, retain the original trace and add the longer one separately.
 
 ### Explore concurrent responses
 

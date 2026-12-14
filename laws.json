@@ -141,6 +141,10 @@
     "conformance": {
       "states": 6,
       "transitions": 5,
+      "distinctHistories": 1,
+      "historyIds": [
+        "a52d11c7c48de57cab8ea579e85a0036e053b198529e12312719796be574b4a6"
+      ],
       "stateIds": [
         "2409c3f48b768f7313605c55562ea3e6caa286580f55ca099fe9b6ac26d1112b",
         "6aac7c399764ffc4e33434a4ad9582662485f1aa60ee85ab454a2b0ff4cbdfa9",

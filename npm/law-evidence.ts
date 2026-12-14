@@ -117,6 +117,7 @@ export function lawEvidence<H, E, P>(options: OraclePropertyOptions<H, E, P>, so
         checkpoints: [...checkpoints].sort(),
         ...(replay && { conformance: {
           states: replay.states.total, transitions: replay.transitions.total,
+          distinctHistories: replay.historyIds.length, historyIds: replay.historyIds,
           stateIds: replay.states.ids, transitionIds: replay.transitions.ids,
         } }),
         calibrations: calibrations.map(({ name, law, history, difference }) =>
