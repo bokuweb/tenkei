@@ -1,3 +1,10 @@
+/// Generate Kani harnesses named `initial_state` and `one_step` in the caller's module.
+///
+/// The caller provides an initial pair, an agreement predicate and two operations
+/// that receive the same input. Kani generates the two states and input independently.
+/// Optional `within` restricts the checked model/input pairs before either operation.
+/// A successful proof says nothing about excluded pairs. Check the coverage goals too.
+#[macro_export]
 macro_rules! refinement {
     (
         state: $state:ty,
@@ -5,6 +12,7 @@ macro_rules! refinement {
         input: $input:ty,
         init: $init:path,
         agrees: $agrees:path,
+        $(within: $within:path,)?
         apply: $apply:path,
         predict: $predict:path,
         unwind: $unwind:literal $(,)?
@@ -23,6 +31,7 @@ macro_rules! refinement {
             let mut model: $model = kani::any();
             let input: $input = kani::any();
             kani::assume($agrees(&state, &model));
+            $(kani::assume($within(&model, &input));)?
             kani::cover!(true, "consistent pre-state");
 
             let actual = $apply(&mut state, &input);

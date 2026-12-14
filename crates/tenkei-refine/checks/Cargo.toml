@@ -1,0 +1,11 @@
+[package]
+name = "tenkei-refine-checks"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tenkei-refine-core = { path = "../core" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

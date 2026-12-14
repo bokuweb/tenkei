@@ -1,3 +1,5 @@
+/// Match every map entry against a unique expected key and value, in any order.
+#[macro_export]
 macro_rules! exact_map {
     ($map:expr, $entries:expr $(,)?) => {{
         let map = &$map;
@@ -22,6 +24,8 @@ macro_rules! exact_map {
     }};
 }
 
+/// Match exactly the present IDs in optional slots. Repeated IDs invalidate the model.
+#[macro_export]
 macro_rules! exact_set {
     ($set:expr, $slots:expr $(,)?) => {{
         let set = &$set;

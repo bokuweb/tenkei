@@ -1,6 +1,4 @@
-include!("reserve.rs");
-include!("refinement.rs");
-include!("projection.rs");
+use tenkei_refine_core::{exact_map, exact_set, refinement};
 
 type State = (Stock, Orders);
 type Model = [Option<u64>; 2];
