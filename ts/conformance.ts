@@ -4,7 +4,7 @@ import { encodeObservation } from "./json.ts";
 export type Transition = { from: Json; command: Json; to: Json };
 export type Coverage<T> = { ids: string[]; total: number; matched: number; missing: T[]; unexpected: T[] };
 export type ConformanceReport = {
-  law: string; histories: number; matched: number;
+  law: string; histories: number; historyIds: string[]; matched: number;
   states: Coverage<Json>; transitions: Coverage<Transition>;
   divergences: { history: number; command: Json; mismatch: Mismatch; driverError?: string }[];
 };

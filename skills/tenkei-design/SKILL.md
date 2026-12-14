@@ -49,7 +49,7 @@ For a stateful app replace the factory with one that constructs a new instance. 
 
 Run `tenkei verify-laws --strict --gaps --base <reviewed-commit> --report verification.json` when the base has a manifest. Check completed laws, invariant names and bounds, checkpoints, calibration, owned files, required states and budgets. For initial adoption or a deliberate design change, generate a candidate with `tenkei verify-laws --update` and review the diff. Keep approval separate from implementation. Never automatically copy a digest from a failing run into the approval flag. Inspect the assertions and calibration behavior as well.
 
-For Rust, save a passing native `conform` report from the reviewed revision. Use `--coverage-base reviewed.json` on the candidate or compare two passing reports with `current.missing_from(&reviewed)?`. Inspect the original histories for each lost state or transition. In npm projects, establish `stateIds` and `transitionIds` on the reviewed histories before changing a count-only manifest. Keep order-sensitive cases as separate regressions. Equal sets of transitions can occur in different sequences.
+For Rust, save a passing native `conform` report from the reviewed revision. Use `--coverage-base reviewed.json` on the candidate or compare two passing reports with `current.missing_from(&reviewed)?`. Inspect the original traces for each lost state, transition or history. Establish `historyIds` on the reviewed revision before editing traces. Preserve the original history when adding a longer sequence. A reference trace alone cannot replace an executed history. Reordering steps or removing a retry changes its ID.
 
 ## Demonstrate sensitivity
 

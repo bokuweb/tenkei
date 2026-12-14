@@ -34,6 +34,9 @@ pub struct Divergence {
 pub struct Report {
     pub law: String,
     pub histories: usize,
+    /// Distinct ordered sequences that matched a driver, excluding reference-only traces.
+    #[serde(rename = "historyIds", deserialize_with = "read_ids")]
+    pub history_ids: BTreeSet<String>,
     pub matched: usize,
     pub states: Coverage,
     pub transitions: Coverage,
@@ -55,11 +58,12 @@ pub enum ReportStatus {
 pub struct CoverageLoss {
     pub states: BTreeSet<String>,
     pub transitions: BTreeSet<String>,
+    pub histories: BTreeSet<String>,
 }
 
 impl CoverageLoss {
     pub fn is_empty(&self) -> bool {
-        self.states.is_empty() && self.transitions.is_empty()
+        self.states.is_empty() && self.transitions.is_empty() && self.histories.is_empty()
     }
 }
 
@@ -118,6 +122,7 @@ impl Report {
         baseline.validate_baseline(&self.law)?;
         self.validate_baseline(&self.law)?;
         Ok(CoverageLoss {
+            histories: &baseline.history_ids - &self.history_ids,
             states: &baseline.states.ids - &self.states.ids,
             transitions: &baseline.transitions.ids - &self.transitions.ids,
         })
@@ -128,6 +133,9 @@ impl Report {
         self.status != Some(ReportStatus::Failed)
             && self.histories > 0
             && self.histories == self.matched
+            && !self.history_ids.is_empty()
+            && self.history_ids.len() <= self.matched
+            && self.history_ids.iter().all(|id| valid_coverage_id(id))
             && self.divergences.is_empty()
             && self.states.total > 0
             && self.states.complete()
@@ -262,6 +270,7 @@ pub fn check(
             }
         }
     }
+    let mut history_ids = BTreeSet::new();
     let mut divergences = Vec::new();
     for (
         history,
@@ -295,6 +304,10 @@ pub fn check(
                 command: steps[mismatch.step].command.clone(),
                 mismatch,
             });
+        } else {
+            let mut history = serde_json::to_value(steps).map_err(|_| "Invalid history")?;
+            history.sort_all_objects();
+            history_ids.insert(format!("{:x}", Sha256::digest(history.to_string())));
         }
     }
     Ok(Report {
@@ -302,6 +315,7 @@ pub fn check(
         coverage_loss: None,
         law: law.into(),
         histories: executions.len(),
+        history_ids,
         matched: executions.len() - divergences.len(),
         states: states.finish(),
         transitions: transitions.finish(),
@@ -393,6 +407,37 @@ mod tests {
         Execution {
             steps,
             observations,
+        }
+    }
+
+    #[test]
+    fn reviewed_history_preserves_order_and_repeated_self_loops() {
+        let run = |commands: &[&str]| {
+            successful_run(
+                commands
+                    .iter()
+                    .map(|command| Step {
+                        command: json!(command),
+                        expected: json!(0),
+                    })
+                    .collect(),
+            )
+        };
+        let original = ["start", "reserve", "retry", "retry"];
+        let baseline = check("stock", &[run(&original)], &[]).unwrap();
+        for changed in [
+            &["start", "retry", "reserve", "retry"][..],
+            &["start", "reserve", "retry"][..],
+        ] {
+            let candidate = check("stock", &[run(changed)], &[]).unwrap();
+            let loss = candidate.missing_from(&baseline).unwrap();
+            assert!(loss.states.is_empty() && loss.transitions.is_empty());
+            assert_eq!(loss.histories, baseline.history_ids);
+            assert!(!loss.is_empty(), "accepted {changed:?}");
+            let reference_only = check("stock", &[run(changed)], &[run(&original).steps]).unwrap();
+            assert_eq!(reference_only.missing_from(&baseline).unwrap(), loss);
+            let extended = check("stock", &[run(changed), run(&original)], &[]).unwrap();
+            assert!(extended.missing_from(&baseline).unwrap().is_empty());
         }
     }
 

@@ -40,11 +40,11 @@ cargo run
 
 複数の保存履歴を検証するときは `target/debug/tenkei conform stock.no_oversell --trace first.itf.json --trace second.itf.json --reference required.itf.json -- ./driver` を使う。各履歴を別プロセスで実行し、参照用の履歴は必要な状態と遷移の集計にだけ使う。不一致またはカバレッジ不足で終了コード 1、入力やドライバーのエラーで 2 を返す。
 
-### レビュー済みの遷移を維持する
+### レビュー済みの遷移と履歴を維持する
 
 `tenkei conform` が成功したときの JSON を基準コミットから取得し、次の実行で `--coverage-base reviewed.json` を指定する。別の操作を加えて件数を揃えても、元の遷移が欠けると終了コード 1 になり、`coverageLoss` に消えた ID が出る。基準レポートの法則が異なる場合、失敗したレポート、ID がない旧形式のレポートは終了コード 2 になる。現在の実行自体に不一致があれば、先に `divergences` や `missing` を確認する。
 
-Rust では、同じ法則で成功した2つの `Report` を `current.missing_from(&reviewed)?` で比較する。ID はキーを再帰的に整列した JSON の SHA-256。観測値と遷移の集合を比較するので、順序や繰り返し回数に関する要件には履歴の再生も必要になる。
+Rust では、同じ法則で成功した2つの `Report` を `current.missing_from(&reviewed)?` で比較する。ID はキーを再帰的に整列した JSON の SHA-256。`historyIds` には初期ステップを含むコマンドと期待値の列ごとに ID が入る。履歴内の順序変更や再試行の削除は `coverageLoss.histories` に出る。独立した履歴の実行順や、同じ履歴を何度実行したかは問わない。旧形式から移行するときは、履歴を編集する前にレビュー済みの版で新しい CLI を使って基準レポートを作り直す。
 
 ### 外部ドライバーの例
 

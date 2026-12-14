@@ -10,17 +10,27 @@ pub struct Change {
     pub after: Value,
 }
 
-const COVERAGE_FIELDS: [(&str, &str); 2] =
-    [("states", "stateIds"), ("transitions", "transitionIds")];
+const COVERAGE_FIELDS: [(&str, &str); 3] = [
+    ("states", "stateIds"),
+    ("transitions", "transitionIds"),
+    ("distinctHistories", "historyIds"),
+];
 
 fn validate_conformance(value: &Value) -> Result<(), String> {
     let has_ids = COVERAGE_FIELDS
         .iter()
         .any(|(_, key)| value.get(key).is_some());
     for (count, key) in COVERAGE_FIELDS {
+        // Earlier manifests recorded only states and transitions.
+        if key == "historyIds" && value.get(count).is_none() && value.get(key).is_none() {
+            continue;
+        }
         let total = value[count]
             .as_u64()
             .ok_or_else(|| format!("Invalid {count}"))?;
+        if key == "historyIds" && (total == 0 || value.get(key).is_none()) {
+            return Err("Expected nonempty historyIds".into());
+        }
         if !has_ids {
             continue;
         }
@@ -252,6 +262,32 @@ mod tests {
         reviewed[0]["conformance"]["policy"] = json!("required");
         let changes = law_changes(&reviewed, &more).unwrap();
         assert_eq!(changes[0].field, "conformance.policy");
+    }
+
+    #[test]
+    fn history_coverage_upgrades_once_and_rejects_removal_or_invalid_ids() {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        let legacy =
+            manifest(json!({"states":1,"transitions":0,"stateIds":[a],"transitionIds":[]}));
+        let with_histories = |count, ids: Value| {
+            let mut next = legacy.clone();
+            next[0]["conformance"]["distinctHistories"] = json!(count);
+            next[0]["conformance"]["historyIds"] = ids;
+            next
+        };
+        let reviewed = with_histories(1, json!([a]));
+        let extended = with_histories(2, json!([a, b]));
+        assert!(law_changes(&legacy, &reviewed).unwrap().is_empty());
+        assert!(law_changes(&reviewed, &extended).unwrap().is_empty());
+        assert!(!law_changes(&reviewed, &legacy).unwrap().is_empty());
+        for invalid in [
+            with_histories(0, json!([])),
+            with_histories(2, json!([a])),
+            with_histories(2, json!([a, a])),
+        ] {
+            assert!(law_changes(&reviewed, &invalid).is_err());
+        }
     }
 
     #[test]

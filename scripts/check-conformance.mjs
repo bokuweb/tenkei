@@ -88,6 +88,24 @@ try {
   assert.equal(review.changes[0].field, "conformance.transitionIds");
   verify(0, "--base", "HEAD", "--approve", review.approval);
 
+  // Both sold-out commands are self-loops with identical observations.
+  const ordered = JSON.parse(trace);
+  const soldOut = ordered.states.at(-1);
+  ordered.states.push({ ...soldOut, "#meta": { index: 3 }, command: "retry" },
+    { ...soldOut, "#meta": { index: 4 }, command: "reserve" });
+  writeFileSync(saved, JSON.stringify(ordered));
+  verify(0, "--strict", "--update");
+  git("add", "laws.json");
+  git("-c", "user.email=test@example.org", "-c", "user.name=Test", "commit", "-qm", "ordered");
+  ordered.states[3].command = "reserve";
+  ordered.states[4].command = "retry";
+  writeFileSync(saved, JSON.stringify(ordered));
+  const reordered = verify(1, "--strict", "--require", "conformance");
+  assert.deepEqual(reordered.checks.contract.detail.changed.map(c => c.field), ["conformance.historyIds"]);
+  verify(0, "--strict", "--update");
+  const delta = verify(1, "--base", "HEAD").checks.baseline.detail.changes;
+  assert.deepEqual(delta.map(c => c.field), ["conformance.historyIds"]);
+
   const inventory = ["examples/oracles/inventory.mjs", "--spec", "examples/oracles/inventory.qnt", "--main", "inventory",
     "--action", "reserve", "--action", "release", "--max-steps", "3"];
   const all = cli(0, ...inventory);
