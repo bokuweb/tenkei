@@ -90,7 +90,19 @@ tenkei lint --domain-clippy Cargo.toml
 
 Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about multiple optional fields, public fields and setters, primitive aliases and public arguments, string errors and async functions. It also flags direct writes to `self` before a possible error return, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
 
-To suppress a Rust CLI lint on the next line, put `// tenkei-ignore domain-primitive` on its own line, replacing `domain-primitive` with the diagnostic's rule name. In Cargo.toml use `# tenkei-ignore domain-dependency`. An optional reason can follow the rule name.
+The design checks also flag direct assignments to state fields, adjacent parameters of the same type, discarded validation results, optional collections and string event tags. These syntax-based warnings are prompts for review.
+
+Set individual levels in `tenkei.toml` in the working directory. CLI flags still select which checks run. Unlisted rules keep their default levels.
+
+```toml
+[lint.rules]
+domain-validation-discarded = "deny"
+domain-swappable-arguments = "off"
+unused-ignore = "warn"
+unknown-rule = "deny"
+```
+
+To suppress a Rust CLI lint on the next line, put `// tenkei-ignore domain-primitive` on its own line, replacing `domain-primitive` with the diagnostic's rule name. In Cargo.toml use `# tenkei-ignore domain-dependency`. An optional reason can follow the rule name. By default, unknown rule names and unused exclusions for active checks produce warnings.
 
 ## Verify a Rust project in CI
 

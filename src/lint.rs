@@ -13,6 +13,7 @@ use syn::{
 };
 
 mod domain;
+mod policy;
 
 pub const USAGE: &str = "tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] [--domain <file|src-dir>] [--domain-design <file|src-dir>] [--domain-deps <Cargo.toml>] [--domain-clippy <Cargo.toml>]";
 
@@ -27,7 +28,7 @@ struct Diagnostic {
     level: Level,
 }
 
-#[derive(Serialize, Ord, PartialOrd, Eq, PartialEq)]
+#[derive(Clone, Copy, Serialize, Ord, PartialOrd, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Level {
     Error,
@@ -119,23 +120,26 @@ fn targets(args: &[String]) -> Result<Vec<Target<'_>>, Box<dyn Error>> {
 pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     if matches!(args, [flag] if flag == "--help" || flag == "-h") {
         println!(
-            "{USAGE}\nSuppress a rule on the next line with // tenkei-ignore <rule> (# in Cargo.toml)."
+            "{USAGE}\nSuppress a rule on the next line with // tenkei-ignore <rule> (# in Cargo.toml).\nSet deny, warn or off under [lint.rules] in tenkei.toml in the working directory."
         );
         return Ok(0);
     }
+    let mut policy = policy::Policy::load()?;
     let mut diagnostics = Vec::new();
     for target in targets(args)? {
         let (file, kind) = match target {
             Target::Domain(path, checks) => {
-                diagnostics.extend(domain::sources(path, checks)?);
+                diagnostics.extend(domain::sources(path, checks, &mut policy)?);
                 continue;
             }
             Target::Dependencies(path) => {
-                diagnostics.extend(domain::dependencies(path)?);
+                diagnostics.extend(domain::dependencies(path, &mut policy)?);
                 continue;
             }
             Target::Clippy(path) => {
-                diagnostics.extend(domain::clippy(path)?);
+                if policy.enabled("domain-wildcard") {
+                    diagnostics.extend(domain::clippy(path, &mut policy)?);
+                }
                 continue;
             }
             Target::Source(file, kind) => (file, kind),
@@ -146,7 +150,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
             file,
             diagnostics: Vec::new(),
         };
-        let mut result = match kind {
+        let result = match kind {
             SourceKind::Oracle | SourceKind::Production => {
                 let mut lint = SourceLint {
                     findings,
@@ -185,9 +189,18 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                 lint.findings
             }
         };
-        suppress(&source, &mut result.diagnostics);
+        policy.scan(
+            file,
+            &source,
+            match kind {
+                SourceKind::Oracle => policy::ORACLE,
+                SourceKind::Production => policy::PRODUCTION,
+                SourceKind::Model(_) => policy::MODEL,
+            },
+        );
         diagnostics.extend(result.diagnostics);
     }
+    policy.apply(&mut diagnostics);
     diagnostics.sort_unstable();
     diagnostics.dedup();
     println!("{}", serde_json::to_string_pretty(&diagnostics)?);
@@ -1184,42 +1197,4 @@ fn ambient(parts: &[&str]) -> bool {
             | ["std", "net", "TcpStream" | "UdpSocket", "connect" | "bind"]
             | ["std", "process", "Command", "new"]
     )
-}
-
-fn ignored_rule(comment: &str) -> Option<&str> {
-    let mut words = comment.split_whitespace();
-    if words.next()? != "tenkei-ignore" {
-        return None;
-    }
-    words.next()
-}
-
-// Only standalone line comments count. A directive inside a raw string, a doc
-// comment or a nested block comment must never silently disable a diagnostic.
-fn suppress(source: &str, diagnostics: &mut Vec<Diagnostic>) {
-    use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
-    if diagnostics.is_empty() || !source.contains("tenkei-ignore") {
-        return;
-    }
-    let mut ignored = BTreeMap::new();
-    let mut offset = 0;
-    let mut line = 1;
-    for token in tokenize(source, FrontmatterAllowed::No) {
-        let end = offset + token.len as usize;
-        let text = &source[offset..end];
-        if matches!(token.kind, TokenKind::LineComment { doc_style: None })
-            && let Some(rule) = ignored_rule(&text[2..])
-            && source[..offset]
-                .rsplit('\n')
-                .next()
-                .unwrap()
-                .trim()
-                .is_empty()
-        {
-            ignored.insert(line + 1, rule);
-        }
-        line += text.bytes().filter(|&b| b == b'\n').count();
-        offset = end;
-    }
-    diagnostics.retain(|d| ignored.get(&d.line).copied() != Some(d.rule));
 }
