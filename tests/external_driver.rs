@@ -112,6 +112,12 @@ echo '[{"remaining":1,"accepted":true},{"remaining":0,"accepted":true},{"remaini
     };
     let initial = run(stock, None);
     assert!(initial.status.success());
+    let reviewed: Value = serde_json::from_slice(&initial.stdout).unwrap();
+    let laws: Value =
+        serde_json::from_str(include_str!("../npm/template/oracles/laws.json")).unwrap();
+    let coverage = &laws[0]["conformance"];
+    assert_eq!(reviewed["states"]["ids"], coverage["stateIds"]);
+    assert_eq!(reviewed["transitions"]["ids"], coverage["transitionIds"]);
     let base = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(base.path(), &initial.stdout).unwrap();
     assert!(run(stock, Some(base.path())).status.success());
@@ -134,7 +140,19 @@ echo '[{"remaining":1,"accepted":true},{"remaining":0,"accepted":true},{"remaini
     );
     assert_eq!(report["status"], "failed");
 
-    let mut previous: Value = serde_json::from_slice(&initial.stdout).unwrap();
+    let parsed: tenkei::conformance::Report = serde_json::from_value(report).unwrap();
+    assert!(!parsed.passed());
+    assert_eq!(parsed.coverage_loss.as_ref().unwrap().transitions.len(), 1);
+    assert!(parsed.validate_baseline("stock").is_err());
+
+    let mut rejected = reviewed.clone();
+    rejected["status"] = json!("failed");
+    assert!(
+        !serde_json::from_value::<tenkei::conformance::Report>(rejected)
+            .unwrap()
+            .passed()
+    );
+    let mut previous = reviewed;
     for (key, value) in [
         ("law", json!("different")),
         ("status", json!("failed")),

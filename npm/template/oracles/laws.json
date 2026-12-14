@@ -26,7 +26,16 @@
     ],
     "conformance": {
       "states": 3,
-      "transitions": 2
+      "transitions": 2,
+      "stateIds": [
+        "02f7b40dea6b4a889f19cd5ea5ea83201d91f6285322622f902940f76b7a8358",
+        "92b72fc6cab16fb19023543a3aedd96bbd453bfff03ae15ffd40fb7baaf3deec",
+        "a286ac3370df0013179a323077e76c8cb65105bfaaa72639de0cf457c9eae34e"
+      ],
+      "transitionIds": [
+        "34c8fc802d6cbae19606e4e38749e2ce7c5d7593709865a4e4aa097522cb0e86",
+        "af4128f443197e76f9a6e89c6bd755a0c401dfb5b6034a57acbe75ffb8210dd7"
+      ]
     },
     "calibrations": [
       {

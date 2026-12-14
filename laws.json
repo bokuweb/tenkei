@@ -140,7 +140,22 @@
     ],
     "conformance": {
       "states": 6,
-      "transitions": 5
+      "transitions": 5,
+      "stateIds": [
+        "2409c3f48b768f7313605c55562ea3e6caa286580f55ca099fe9b6ac26d1112b",
+        "6aac7c399764ffc4e33434a4ad9582662485f1aa60ee85ab454a2b0ff4cbdfa9",
+        "8589799823bab4263a05649f033a7a3f1e3d199cd8ae52637faa7c622da33ef7",
+        "ab9b351166c8d5cd2878fa04d0b6c7a5aa587cd5b9718d783b961691f461851f",
+        "ebeb8b8f185cc3bdfc54142fd280686073bf0e31b062918f7772b8a78b8193c4",
+        "f495ed96d0857b3f35e78c49b7f2ac1c975a77505851004b79ebc7c64866b250"
+      ],
+      "transitionIds": [
+        "19cb47c4efb55b34e2511f07ce6f912d6b459d6c2eca6bd4b63bef6e31ad3e1c",
+        "1ce003ae353a1fcce299637fe3729b6d127df80516698c21ea4248415b536ac8",
+        "3871cc473bc3b7dd75eb6b605401356af13b361b300b0a59438cb7c3c9d189a7",
+        "3e37bc811dea2276f7e6592f821f3c6eb54923dc1ff4e4583a0c57ce9bfcb17a",
+        "f03e883807a230f4cd89eb4c6c526e2b068d9d5d559164e227ec5d1752d45025"
+      ]
     },
     "calibrations": [
       {

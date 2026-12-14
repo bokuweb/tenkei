@@ -3,6 +3,7 @@
 use crate::{Mismatch, Step, compare};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Deserialize)]
@@ -11,22 +12,25 @@ pub struct Execution {
     pub observations: Vec<Value>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Coverage {
+    /// SHA-256 of each distinct required value in compact JSON with sorted object keys.
+    #[serde(deserialize_with = "read_ids")]
+    pub ids: BTreeSet<String>,
     pub total: usize,
     pub matched: usize,
     pub missing: Vec<Value>,
     pub unexpected: Vec<Value>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Divergence {
     pub history: usize,
     pub command: Value,
     pub mismatch: Mismatch,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Report {
     pub law: String,
     pub histories: usize,
@@ -34,14 +38,104 @@ pub struct Report {
     pub states: Coverage,
     pub transitions: Coverage,
     pub divergences: Vec<Divergence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<ReportStatus>,
+    #[serde(rename = "coverageLoss", skip_serializing_if = "Option::is_none")]
+    pub coverage_loss: Option<CoverageLoss>,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportStatus {
+    Passed,
+    Failed,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoverageLoss {
+    pub states: BTreeSet<String>,
+    pub transitions: BTreeSet<String>,
+}
+
+impl CoverageLoss {
+    pub fn is_empty(&self) -> bool {
+        self.states.is_empty() && self.transitions.is_empty()
+    }
+}
+
+fn valid_coverage_id(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+pub(crate) fn valid_coverage_ids<'a>(ids: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut previous = "";
+    for id in ids {
+        if id <= previous || !valid_coverage_id(id) {
+            return false;
+        }
+        previous = id;
+    }
+    true
+}
+
+fn read_ids<'de, D: serde::Deserializer<'de>>(input: D) -> Result<BTreeSet<String>, D::Error> {
+    let ids = Vec::<String>::deserialize(input)?;
+    if !valid_coverage_ids(ids.iter().map(String::as_str)) {
+        return Err(serde::de::Error::custom(
+            "Expected sorted, distinct lowercase SHA-256 coverage IDs",
+        ));
+    }
+    Ok(ids.into_iter().collect())
+}
+
+impl Coverage {
+    fn complete(&self) -> bool {
+        self.matched == self.total
+            && self.total == self.ids.len()
+            && self.missing.is_empty()
+            && self.unexpected.is_empty()
+            && self.ids.iter().all(|id| valid_coverage_id(id))
+    }
 }
 
 impl Report {
+    /// Reject reports that cannot establish full coverage for the requested law.
+    pub fn validate_baseline(&self, law: &str) -> Result<(), &'static str> {
+        if law.trim().is_empty() || self.law != law {
+            return Err("Coverage baseline must describe the same law");
+        }
+        if !self.passed() {
+            return Err("Expected a complete passing coverage report");
+        }
+        Ok(())
+    }
+
+    /// Compare two passing runs of one law. Added coverage is allowed.
+    pub fn missing_from(&self, baseline: &Report) -> Result<CoverageLoss, &'static str> {
+        baseline.validate_baseline(&self.law)?;
+        self.validate_baseline(&self.law)?;
+        Ok(CoverageLoss {
+            states: &baseline.states.ids - &self.states.ids,
+            transitions: &baseline.transitions.ids - &self.transitions.ids,
+        })
+    }
+
     /// All responses matched and every required observation and edge was covered.
     pub fn passed(&self) -> bool {
-        self.divergences.is_empty()
-            && self.states.missing.is_empty()
-            && self.transitions.missing.is_empty()
+        self.status != Some(ReportStatus::Failed)
+            && self.histories > 0
+            && self.histories == self.matched
+            && self.divergences.is_empty()
+            && self.states.total > 0
+            && self.states.complete()
+            && self.transitions.complete()
+            && self
+                .coverage_loss
+                .as_ref()
+                .is_none_or(CoverageLoss::is_empty)
     }
 }
 
@@ -96,11 +190,13 @@ struct Observed {
 }
 
 impl Observed {
-    fn expect(&mut self, value: Value) {
+    fn expect(&mut self, mut value: Value) {
+        value.sort_all_objects();
         self.model.insert(value.to_string(), value);
     }
 
-    fn observe(&mut self, value: Value, matched: bool) {
+    fn observe(&mut self, mut value: Value, matched: bool) {
+        value.sort_all_objects();
         let key = value.to_string();
         if matched {
             self.matched.insert(key.clone());
@@ -115,6 +211,11 @@ impl Observed {
             .filter_map(|(key, value)| (!self.model.contains_key(&key)).then_some(value))
             .collect();
         Coverage {
+            ids: self
+                .model
+                .keys()
+                .map(|key| format!("{:x}", Sha256::digest(key.as_bytes())))
+                .collect(),
             total: self.model.len(),
             matched: self.matched.len(),
             missing: self
@@ -197,6 +298,8 @@ pub fn check(
         }
     }
     Ok(Report {
+        status: None,
+        coverage_loss: None,
         law: law.into(),
         histories: executions.len(),
         matched: executions.len() - divergences.len(),
@@ -256,6 +359,84 @@ mod tests {
                 expected: json!(expected),
             })
             .collect()
+    }
+
+    fn successful_run(steps: Vec<Step>) -> Execution {
+        let observations = steps.iter().map(|step| step.expected.clone()).collect();
+        Execution {
+            steps,
+            observations,
+        }
+    }
+
+    #[test]
+    fn equal_counts_do_not_hide_a_replaced_command() {
+        let baseline = check("buy", &[successful_run(steps())], &[]).unwrap();
+        let mut replacement = steps();
+        replacement[2].command = json!("cancel");
+        let current = check("buy", &[successful_run(replacement)], &[]).unwrap();
+        assert_eq!(current.transitions.total, baseline.transitions.total);
+        let loss = current.missing_from(&baseline).unwrap();
+        assert!(loss.states.is_empty());
+        assert_eq!(
+            loss.transitions,
+            BTreeSet::from([
+                "64e90a453e156ff616e1333f5320eb8df9f441e5403b57c538ad7e3e6ea9dc2a".into()
+            ])
+        );
+    }
+
+    #[test]
+    fn compares_nested_states_independently_of_key_and_history_order() {
+        let run = |value| {
+            successful_run(vec![Step {
+                command: json!("start"),
+                expected: value,
+            }])
+        };
+        let old = run(json!({"z": 0, "a": {"z": 2, "a": 1}}));
+        let baseline = check("buy", &[old, successful_run(steps())], &[]).unwrap();
+        let same = run(json!({"a": {"a": 1, "z": 2}, "z": 0}));
+        let extended = check("buy", &[successful_run(steps()), run(json!(7)), same], &[]).unwrap();
+        assert!(extended.missing_from(&baseline).unwrap().is_empty());
+        let changed = check("buy", &[successful_run(steps()), run(json!(7))], &[]).unwrap();
+        assert_eq!(changed.states.total, baseline.states.total);
+        let loss = changed.missing_from(&baseline).unwrap();
+        assert_eq!(
+            loss.states,
+            BTreeSet::from([
+                "46d53c4304435e89baf03454d66a45c7f4114424fdada811fb91bb68d1bfd12c".into()
+            ])
+        );
+        assert!(loss.transitions.is_empty());
+    }
+
+    #[test]
+    fn only_complete_reports_for_one_law_can_be_compared() {
+        let report = check("buy", &[successful_run(steps())], &[]).unwrap();
+        let mut malformed = json!(report);
+        let ids = malformed["states"]["ids"].as_array_mut().unwrap();
+        ids.push(ids.last().unwrap().clone());
+        assert!(serde_json::from_value::<Report>(malformed).is_err());
+        let mut baseline: Report = serde_json::from_value(json!(report)).unwrap();
+        assert!(report.missing_from(&baseline).unwrap().is_empty());
+        assert!(baseline.validate_baseline("refund").is_err());
+        baseline.states.ids.pop_first();
+        assert!(report.missing_from(&baseline).is_err());
+        baseline.states.ids.insert("A".repeat(64));
+        assert!(report.missing_from(&baseline).is_err());
+
+        let failed = check(
+            "buy",
+            &[Execution {
+                steps: steps(),
+                observations: vec![],
+            }],
+            &[],
+        )
+        .unwrap();
+        assert!(report.missing_from(&failed).is_err());
+        assert!(failed.missing_from(&report).is_err());
     }
 
     #[test]

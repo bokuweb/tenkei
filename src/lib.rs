@@ -27,7 +27,7 @@ pub use itf::{Step, read_counterexample_trace, read_trace};
 use serde::{Deserialize, Serialize, de::Error as _};
 use serde_json::Value;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mismatch {
     pub law: String,
     pub step: usize,

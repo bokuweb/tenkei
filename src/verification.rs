@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Change {
@@ -8,6 +8,85 @@ pub struct Change {
     pub field: String,
     pub before: Value,
     pub after: Value,
+}
+
+const COVERAGE_FIELDS: [(&str, &str); 2] =
+    [("states", "stateIds"), ("transitions", "transitionIds")];
+
+fn validate_conformance(value: &Value) -> Result<(), String> {
+    let has_ids = COVERAGE_FIELDS
+        .iter()
+        .any(|(_, key)| value.get(key).is_some());
+    for (count, key) in COVERAGE_FIELDS {
+        let total = value[count]
+            .as_u64()
+            .ok_or_else(|| format!("Invalid {count}"))?;
+        if !has_ids {
+            continue;
+        }
+        let ids = value[key]
+            .as_array()
+            .ok_or_else(|| format!("Missing {key}"))?;
+        if ids.len() as u64 != total {
+            return Err(format!("{key} length does not match {count}"));
+        }
+        if !crate::conformance::valid_coverage_ids(
+            ids.iter().map(|value| value.as_str().unwrap_or_default()),
+        ) {
+            return Err(format!("Expected sorted, distinct SHA-256 IDs in {key}"));
+        }
+    }
+    Ok(())
+}
+
+fn conformance_changes(law: &str, before: &Value, after: &Value, changes: &mut Vec<Change>) {
+    let mut changed = |field: &str, before: Value, after: Value| {
+        changes.push(Change {
+            law: law.into(),
+            field: format!("conformance.{field}"),
+            before,
+            after,
+        })
+    };
+    for (count, key) in COVERAGE_FIELDS {
+        if before.get(key).is_none() {
+            if before[count].as_u64() > after[count].as_u64() {
+                changed(count, before[count].clone(), after[count].clone());
+            }
+            continue;
+        }
+        if after.get(key).is_none() {
+            changed(key, before[key].clone(), Value::Null);
+            continue;
+        }
+        let old = coverage_ids(&before[key]);
+        let new = coverage_ids(&after[key]);
+        if !old.is_subset(&new) {
+            changed(
+                key,
+                serde_json::json!(old.difference(&new).collect::<Vec<_>>()),
+                serde_json::json!(new.difference(&old).collect::<Vec<_>>()),
+            );
+        }
+    }
+    for (field, value) in before.as_object().unwrap() {
+        if !COVERAGE_FIELDS
+            .iter()
+            .any(|(count, key)| field == count || field == key)
+            && value != &after[field]
+        {
+            changed(field, value.clone(), after[field].clone());
+        }
+    }
+}
+
+fn coverage_ids(value: &Value) -> BTreeSet<&str> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_str().unwrap())
+        .collect()
 }
 
 fn laws(input: &Value) -> Result<BTreeMap<(&str, &str), &Value>, String> {
@@ -22,6 +101,10 @@ fn laws(input: &Value) -> Result<BTreeMap<(&str, &str), &Value>, String> {
         let id = text("id")?;
         let file = text("file")?;
         text("authority")?;
+        if let Some(coverage) = row.get("conformance") {
+            validate_conformance(coverage)
+                .map_err(|err| format!("{file}#{id} conformance: {err}"))?;
+        }
         let count = row["histories"]
             .as_u64()
             .or_else(|| row["histories"]["runs"].as_u64());
@@ -68,7 +151,9 @@ pub fn law_changes(base: &Value, current: &Value) -> Result<Vec<Change>, String>
         };
         for (field, before) in row.as_object().unwrap() {
             let after = &next[field];
-            if !preserves(field, before, after) {
+            if field == "conformance" && before != after && !after.is_null() {
+                conformance_changes(&law, before, after, &mut changes);
+            } else if !preserves(field, before, after) {
                 changes.push(Change {
                     law: law.clone(),
                     field: field.clone(),
@@ -134,6 +219,78 @@ mod tests {
         assert_eq!(law_changes(&next, &base).unwrap().len(), 3);
         assert!(law_changes(&base, &json!([])).is_err());
         assert!(law_changes(&base, &json!([base[0], base[0]])).is_err());
+    }
+
+    fn manifest(coverage: Value) -> Value {
+        json!([{"id":"stock","file":"a","authority":"stock.qnt","histories":1,"conformance":coverage}])
+    }
+
+    #[test]
+    fn conformance_preserves_reviewed_ids_and_reports_only_the_delta() {
+        let (a, b, c) = ("a".repeat(64), "b".repeat(64), "c".repeat(64));
+        let base =
+            manifest(json!({"states":1,"transitions":2,"stateIds":[a],"transitionIds":[a,b]}));
+        let more =
+            manifest(json!({"states":2,"transitions":3,"stateIds":[a,b],"transitionIds":[a,b,c]}));
+        assert!(law_changes(&base, &more).unwrap().is_empty());
+        let mut swapped = base.clone();
+        swapped[0]["conformance"]["transitionIds"][1] = json!(c);
+        let changes = law_changes(&base, &swapped).unwrap();
+        assert_eq!(
+            changes,
+            [Change {
+                law: "a#stock".into(),
+                field: "conformance.transitionIds".into(),
+                before: json!([b]),
+                after: json!([c]),
+            }]
+        );
+        swapped[0]["conformance"]["stateIds"][0] = json!(b);
+        assert_eq!(law_changes(&base, &swapped).unwrap().len(), 2);
+        assert_eq!(law_changes(&more, &base).unwrap().len(), 2);
+        let mut reviewed = base.clone();
+        reviewed[0]["conformance"]["policy"] = json!("required");
+        let changes = law_changes(&reviewed, &more).unwrap();
+        assert_eq!(changes[0].field, "conformance.policy");
+    }
+
+    #[test]
+    fn conformance_upgrades_counts_without_permitting_a_downgrade() {
+        let legacy = manifest(json!({"states":1,"transitions":0}));
+        let protected = manifest(
+            json!({"states":1,"transitions":0,"stateIds":["a".repeat(64)],"transitionIds":[]}),
+        );
+        assert!(law_changes(&legacy, &protected).unwrap().is_empty());
+        assert!(!law_changes(&protected, &legacy).unwrap().is_empty());
+        let larger = manifest(json!({"states":2,"transitions":1}));
+        assert!(law_changes(&legacy, &larger).unwrap().is_empty());
+        assert!(!law_changes(&larger, &protected).unwrap().is_empty());
+        let mut absent = protected.clone();
+        absent[0].as_object_mut().unwrap().remove("conformance");
+        assert!(!law_changes(&protected, &absent).unwrap().is_empty());
+    }
+
+    #[test]
+    fn conformance_rejects_invalid_coverage_on_either_side() {
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let base = manifest(json!({"states":2,"transitions":0}));
+        for invalid in [
+            json!(null),
+            json!({"states":2,"transitions":-1}),
+            json!({"states":2,"transitions":0,"stateIds":[a,b]}),
+            json!({"states":2,"transitions":0,"transitionIds":[]}),
+            json!({"states":2,"transitions":0,"stateIds":[a,b],"transitionIds":null}),
+            json!({"states":2,"transitions":0,"stateIds":[a],"transitionIds":[]}),
+            json!({"states":2,"transitions":0,"stateIds":[a,a],"transitionIds":[]}),
+            json!({"states":2,"transitions":0,"stateIds":[b,a],"transitionIds":[]}),
+            json!({"states":2,"transitions":0,"stateIds":[a,"z".repeat(64)],"transitionIds":[]}),
+            json!({"states":2,"transitions":0,"stateIds":["A".repeat(64),b],"transitionIds":[]}),
+            json!({"states":2,"transitions":0,"stateIds":["a",b],"transitionIds":[]}),
+        ] {
+            let malformed = manifest(invalid);
+            assert!(law_changes(&base, &malformed).is_err(), "{malformed}");
+            assert!(law_changes(&malformed, &base).is_err(), "{malformed}");
+        }
     }
 
     #[test]
