@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { checkConformance, loadTenkei } from "tenkei";
 import { quintConformance } from "tenkei/oracles";
 
@@ -48,6 +48,45 @@ try {
   `);
   assert.match(invoke(2, "capture-node", "stock", fixture, stalled, replaced), /did not finish/);
   assert.equal(readFileSync(replaced, "utf8"), "replacement");
+
+  const verify = (code, ...args) => {
+    const result = spawnSync(process.execPath, [resolve("npm/cli.js"), "verify-laws", "--json", ...args],
+      { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, code, result.stdout + result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const git = (...args) => execFileSync("git", args, { cwd: dir });
+  const api = new URL("../npm/dist/npm/oracles.js", import.meta.url).href;
+  writeFileSync(join(dir, "stock.qnt"), readFileSync("npm/template/stock.qnt"));
+  writeFileSync(join(dir, "driver.mjs"), readFileSync("npm/template/driver.js"));
+  writeFileSync(join(dir, "stock.oracle.test.mjs"), `
+    import { readFileSync } from "node:fs";
+    import { oracleProperty, quintChecks } from "${api}";
+    import drive from "./driver.mjs";
+    const id = "stock";
+    const { checks } = await quintChecks({
+      id, source: { trace: readFileSync("trace.json", "utf8") },
+      createDriver: () => command => drive(command === "retry" ? "reserve" : command),
+    });
+    oracleProperty({ ...checks, id, owns: ["driver.mjs"],
+      law: { statement: "Sell once", authority: "stock.qnt", limits: "two attempts" } });
+  `);
+  const saved = join(dir, "trace.json");
+  writeFileSync(saved, trace);
+  verify(0, "--strict", "--update");
+  git("init", "-q");
+  git("add", "laws.json");
+  git("-c", "user.email=test@example.org", "-c", "user.name=Test", "commit", "-qm", "reviewed");
+  verify(0, "--strict", "--require", "conformance", "--base", "HEAD");
+  const swapped = JSON.parse(trace);
+  swapped.states.at(-1).command = "retry";
+  writeFileSync(saved, JSON.stringify(swapped));
+  const lost = verify(1, "--strict", "--require", "conformance");
+  assert.equal(lost.checks.contract.detail.changed[0].field, "conformance.transitionIds");
+  verify(0, "--strict", "--update");
+  const review = verify(1, "--base", "HEAD").checks.baseline.detail;
+  assert.equal(review.changes[0].field, "conformance.transitionIds");
+  verify(0, "--base", "HEAD", "--approve", review.approval);
 
   const inventory = ["examples/oracles/inventory.mjs", "--spec", "examples/oracles/inventory.qnt", "--main", "inventory",
     "--action", "reserve", "--action", "release", "--max-steps", "3"];
