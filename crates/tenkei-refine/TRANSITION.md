@@ -9,9 +9,12 @@ KANI_FORK="$(cd ../kani && pwd)" bash crates/tenkei-refine/check-transition.sh
 
 The script copies the fork's reservation example into a temporary directory.
 It runs 1,296 native histories against standard collections, then invokes Kani
-on two generated checks using capacity-two collections and unwind 4.
-It expects six coverage goals and checks that each of three deliberately broken
-copies fails at the intended assertion. The script prints the log directory.
+on two generated checks and one comparison with the previous handwritten
+relation. All three use capacity-two collections and unwind 4. The script
+requires eight coverage goals. It changes initial stock, disables duplicate
+rejection, skips decrementing stock and records a wrong ID in separate copies.
+A fifth copy drops the duplicate-ID check in the relation itself.
+Each change must fail at the intended assertion. The script prints the log directory.
 
 Use one `refinement!` invocation per module. Supply the initial pair, the
 relation between implementation and model states, and two operations that
@@ -25,3 +28,17 @@ two duplicate cases and a stock rejection. A sixth checks the precondition is
 satisfiable. The proof covers generated states and a single sequential step.
 It does not establish arbitrary capacity, equivalence to standard collections,
 or completeness of the state generator.
+
+## Define the expected contents
+
+Use [exact_map! and exact_set!](fixtures/projection.rs) inside the relation.
+Pass key-value pairs for the map and optional IDs for the set. The checks
+ignore order, skip absent IDs and reject duplicate expected keys or IDs.
+They also reject missing entries, unexpected entries and wrong values.
+The caller defines how each model field maps to the expected contents.
+
+[The comparison check](fixtures/relation.rs) evaluates the handwritten
+and shared checks on the same arbitrary pair of states. It makes no agreement
+assumption and requires both matches and mismatches to be reachable.
+
+See the [roadmap in Japanese](ROADMAP.md) for the next application and limits.

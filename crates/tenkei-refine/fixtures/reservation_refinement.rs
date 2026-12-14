@@ -1,5 +1,6 @@
 include!("reserve.rs");
 include!("refinement.rs");
+include!("projection.rs");
 
 type State = (Stock, Orders);
 type Model = [Option<u64>; 2];
@@ -12,14 +13,14 @@ fn init() -> (State, Model) {
     ((stock, Orders::new()), [None, None])
 }
 
-fn agrees((stock, orders): &State, &[a, b]: &Model) -> bool {
-    (a.is_none() || a != b)
-        && stock.len() == 2
-        && stock.get(&false) == Some(&u8::from(a.is_none()))
-        && stock.get(&true) == Some(&u8::from(b.is_none()))
-        && orders.len() == usize::from(a.is_some()) + usize::from(b.is_some())
-        && a.is_none_or(|id| orders.contains(&id))
-        && b.is_none_or(|id| orders.contains(&id))
+fn agrees((stock, orders): &State, owners: &Model) -> bool {
+    exact_map!(
+        stock,
+        [
+            (false, u8::from(owners[0].is_none())),
+            (true, u8::from(owners[1].is_none())),
+        ]
+    ) && exact_set!(orders, *owners)
 }
 
 fn apply((stock, orders): &mut State, &(sku, id): &Input) -> Outcome {
