@@ -1,4 +1,7 @@
+mod body;
 mod transitions;
+
+use quote::ToTokens;
 
 use super::{Findings, Level, development_only, is_raw_primitive, type_name};
 use crate::lint::{EffectLint, EffectScope, Imports, item_imports, resolve};
@@ -94,6 +97,54 @@ impl<'a> Design<'a> {
             .emit(Level::Warning, node.span(), rule, message.into());
     }
 
+    fn field(&mut self, field: &syn::Field, owner: &syn::Ident) {
+        if let Type::Path(path) = &field.ty
+            && let Some(part) = path.path.segments.last()
+            && part.ident == "Option"
+            && let Some(inner) = type_arg(part, 0)
+            && matches!(
+                type_name(inner).as_deref(),
+                Some(
+                    "Vec"
+                        | "VecDeque"
+                        | "LinkedList"
+                        | "HashMap"
+                        | "HashSet"
+                        | "BTreeMap"
+                        | "BTreeSet"
+                        | "BinaryHeap"
+                )
+            )
+        {
+            self.warn(
+                &field.ty,
+                "domain-optional-collection",
+                "Consider an empty collection unless absence has a distinct meaning",
+            );
+        }
+        if let Some(name) = &field.ident {
+            let ty = match &field.ty {
+                Type::Reference(r) => r.elem.as_ref(),
+                ty => ty,
+            };
+            let tag = match name.to_string().as_str() {
+                "event_type" | "event_kind" | "command_type" | "command_kind" | "event"
+                | "command" => true,
+                "kind" | "r#type" => {
+                    owner.to_string().ends_with("Event") || owner.to_string().ends_with("Command")
+                }
+                _ => false,
+            };
+            if tag && matches!(type_name(ty).as_deref(), Some("String" | "str")) {
+                self.warn(
+                    name,
+                    "domain-untyped-event",
+                    "Use an enum for the event or command kind",
+                );
+            }
+        }
+    }
+
     fn module(&mut self, items: &'a [Item]) {
         // An inline module has its own import namespace.
         self.effects.imports = vec![item_imports(items)];
@@ -109,6 +160,7 @@ impl<'a> Design<'a> {
                 Item::Struct(s) if production(&s.attrs) => {
                     let mut options = 0;
                     for field in s.fields.iter().filter(|f| production(&f.attrs)) {
+                        self.field(field, &s.ident);
                         if visible(&field.vis) {
                             self.warn(
                                 &field.vis,
@@ -126,6 +178,13 @@ impl<'a> Design<'a> {
                             "domain-multiple-options",
                             "Consider an enum if the optional fields represent exclusive states",
                         );
+                    }
+                }
+                Item::Enum(e) if production(&e.attrs) => {
+                    for variant in e.variants.iter().filter(|v| production(&v.attrs)) {
+                        for field in variant.fields.iter().filter(|f| production(&f.attrs)) {
+                            self.field(field, &e.ident);
+                        }
                     }
                 }
                 Item::Type(t) if production(&t.attrs) && primitive(&t.ty) => {
@@ -222,11 +281,18 @@ impl<'a> Design<'a> {
             );
         }
         if public {
+            let mut previous = None;
             for input in &sig.inputs {
-                if let FnArg::Typed(arg) = input
-                    && production(&arg.attrs)
-                    && primitive(&arg.ty)
-                {
+                let FnArg::Typed(arg) = input else { continue };
+                if !production(&arg.attrs) {
+                    continue;
+                }
+                let ty = arg.ty.to_token_stream().to_string();
+                if previous.as_ref() == Some(&ty) {
+                    self.warn(&arg.pat,"domain-swappable-arguments","Adjacent parameters have the same type. Consider distinct role types or named fields");
+                }
+                previous = Some(ty);
+                if primitive(&arg.ty) {
                     self.warn(
                         &arg.ty,
                         "domain-primitive-argument",
@@ -258,6 +324,7 @@ impl<'a> Design<'a> {
             }
         }
         if let Some(block) = body {
+            body::check(self, block, public && sig.receiver().is_some());
             self.effects.visit_body(sig, block);
         }
     }

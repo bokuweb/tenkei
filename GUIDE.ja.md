@@ -844,7 +844,7 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 
 ### ドメイン設計を追加で検査する
 
-`tenkei lint --domain-design src` で以下の12規則を有効にします。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
+`tenkei lint --domain-design src` で以下の17規則を有効にします。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
 
 | 規則名 | 重大度 | 検査内容 |
 | --- | --- | --- |
@@ -853,6 +853,11 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 | `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` への代入後に `?`、`return Err(...)`、末尾の `Err(...)` がある |
 | `domain-unchecked-try-from` | 警告 | プリミティブ型を直接包む newtype の `TryFrom` が、入力をそのまま `Ok(Self(value))` などで返す。`Error = Infallible` と `!` は除く |
 | `domain-erased-error` | 警告 | 公開 API の戻り値で `anyhow::Result<T>`、`eyre::Result<T>`、`Result<T, Box<dyn Error>>` などを使い、具体的なエラー型を隠している |
+| `domain-transition-bypass` | 警告 | 公開メソッドが `self.state` や `self.status` に変数・列挙子・リテラル・構造体を直接代入する。検証済みの代入も候補になる |
+| `domain-swappable-arguments` | 警告 | 公開関数やメソッドで隣り合う引数の型の表記が同じ。例は `from: AccountId, to: AccountId` |
+| `domain-validation-discarded` | 警告 | `validate()` や `validate_*` の結果を文末のセミコロンや `let _ =` で破棄する。`is_ok()`、`is_err()`、`ok()`、`err()` を経由した場合も対象 |
+| `domain-optional-collection` | 警告 | 構造体や enum のフィールドに `Option<Vec<T>>` や `Option<HashMap<K, V>>` などがあり、未設定と空を区別する必要があるか確認したい場合 |
+| `domain-untyped-event` | 警告 | `event_type`、`command_kind` などのフィールドや、名前が `Event` または `Command` で終わる型の `kind` などに文字列を使う |
 | `domain-multiple-options` | 警告 | 同じ構造体に直接の `Option` フィールドが2つ以上ある |
 | `domain-public-field` | 警告 | 構造体のフィールドを公開している |
 | `domain-primitive-alias` | 警告 | `type UserId = u64` のようにプリミティブ型やその参照に別名を付けている |
@@ -894,9 +899,26 @@ max-fn-params-bools = 0
 disallowed-types = ["f32", "f64", "std::cell::RefCell", "std::sync::Mutex"]
 ```
 
+### Rust の lint の重大度を設定する
+
+`tenkei lint` の実行ディレクトリにある `tenkei.toml` で、規則ごとに重大度を指定できます。対象は従来どおり CLI オプションで選びます。例えば次の設定で `tenkei lint --domain-design src` を実行すると、検証結果の破棄で終了コードが `1` になり、同じ型の引数に関する警告は出ません。
+
+```toml
+[lint.rules]
+domain-validation-discarded = "deny"
+domain-impure = "warn"
+domain-swappable-arguments = "off"
+unknown-rule = "deny"
+unused-ignore = "warn"
+```
+
+`deny` はエラー、`warn` は警告、`off` は無効です。省略した規則には既定値を使います。設定に未知の規則名や無効な重大度がある場合は終了コード `2` で設定エラーを返します。既存の `pure-model` や `no-disabled` などにも適用できます。
+
 ### Rust の lint をコメントで除外する
 
 Tenkei の診断の行の直前に、独立した行で `// tenkei-ignore 規則名` を書きます。対象は直後の1行の指定規則だけです。規則名の後に理由を添えられます。Tenkei の既存の Rust lint にも使えます。単独で実行した Clippy には適用されません。
+
+規則名が不明または空なら `unknown-rule`、実行対象の規則で直後の行に指摘がなければ `unused-ignore` がコメントの行に出ます。どちらも既定では警告です。複数の検査対象を指定した場合は、結果をまとめてから判定します。未選択の規則や `off` の規則は未使用の判定から除きます。`--domain-clippy` 単体では、Clippy が対象の指摘を返したファイルだけでコメントを検査します。
 
 ```rust
 struct Draft {

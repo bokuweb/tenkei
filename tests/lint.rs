@@ -839,3 +839,171 @@ pub fn legacy() -> Result<(), anyhow::Error> { todo!() }
         .collect();
     assert_eq!(lines, [3, 4, 5]);
 }
+
+#[test]
+fn design_checks_event_fields_adjacent_parameters_and_discarded_results() {
+    let source = r#"struct OrderEvent {
+    kind: String,
+    items: Option<Vec<Item>>,
+    note: Option<Note>,
+    #[cfg(test)] command: String,
+}
+enum Message<'a> {
+    Start { command_type: &'a str },
+    Batch(Option<std::collections::BTreeSet<Id>>),
+    #[cfg(test)] Test(Option<Vec<Item>>),
+}
+impl Order {
+    pub fn transfer(&mut self, from: AccountId, to: AccountId, amount: Amount) {
+        self.state = State::Moving;
+        let _ = self.validate();
+        validate_owner(from).is_ok();
+        if self.validate().is_err() { return; }
+        self.status = transition();
+        // tenkei-ignore domain-transition-bypass explicit recovery
+        self.status = Status::Reset;
+        #[cfg(test)] validate_test();
+    }
+    fn internal(&mut self, a: Id, b: Id) { self.state = State::New; }
+}
+pub fn checked(a: Id<Src>, b: Id<Dst>) -> Result<(), Invalid> {
+    validate(a)?;
+    validate(b)
+}
+"#;
+    let ds = report(lint(source, &["--domain-design", "oracle.rs"]), 0);
+    let actual: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["level"], "warning");
+            (d["rule"].as_str().unwrap(), d["line"].as_u64().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("domain-multiple-options", 1),
+            ("domain-untyped-event", 2),
+            ("domain-optional-collection", 3),
+            ("domain-untyped-event", 8),
+            ("domain-optional-collection", 9),
+            ("domain-swappable-arguments", 13),
+            ("domain-transition-bypass", 14),
+            ("domain-validation-discarded", 15),
+            ("domain-validation-discarded", 16),
+        ]
+    );
+}
+
+#[test]
+fn ignore_diagnostics_are_scoped_to_requested_rules_and_combined_across_models() {
+    let source = r##"// tenkei-ignore pure-model
+fn first() { std::env::vars(); }
+// tenkei-ignore pure-model
+fn second() {}
+// tenkei-ignore domain-primitive
+struct Draft { id: Id }
+  // tenkei-ignore pure-modle
+fn other() {}
+// tenkei-ignore
+const COMMENT: &str = r#"
+// tenkei-ignore fake
+"#;
+// tenkei-ignore unknown-rule
+// tenkei-ignore legacy-custom-rule
+fn legacy() {}
+"##;
+    let ds = report(
+        lint(
+            source,
+            &["--model", "oracle.rs#first", "--model", "oracle.rs#second"],
+        ),
+        0,
+    );
+    let actual: Vec<_> = ds
+        .iter()
+        .map(|d| (d["rule"].as_str().unwrap(), d["line"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("unused-ignore", 3),
+            ("unknown-rule", 7),
+            ("unknown-rule", 9)
+        ]
+    );
+    assert_eq!(ds[1]["column"], 3);
+}
+
+#[test]
+fn dependency_ignore_checks_skip_toml_strings() {
+    let source = r#"[package]
+name="domain"
+description="""
+# tenkei-ignore typo
+"""
+# tenkei-ignore domain-dependency
+[dependencies]
+# tenkei-ignore domain-dependency
+shared="1"
+# tenkei-ignore another-typo
+"#;
+    let ds = report(lint(source, &["--domain-deps", "oracle.rs"]), 0);
+    assert_eq!(ds.len(), 2);
+    assert_eq!(ds[0]["rule"], "unused-ignore");
+    assert_eq!(ds[0]["line"], 6);
+    assert_eq!(ds[1]["rule"], "unknown-rule");
+    assert_eq!(ds[1]["line"], 10);
+}
+
+#[test]
+fn config_adjusts_levels_without_enabling_unrequested_targets() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("domain.rs"),
+        r#"struct Draft {
+    // tenkei-ignore domain-public-field
+    pub id: Id,
+    items: Option<Vec<Item>>,
+    count: u32,
+}
+fn io() { std::env::vars(); }
+// tenkei-ignore domain-async
+fn sync() {}
+"#,
+    )
+    .unwrap();
+    let run = |rules: &str| {
+        fs::write(
+            dir.path().join("tenkei.toml"),
+            format!("[lint.rules]\n{rules}"),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["lint", "--domain-design", "domain.rs"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap()
+    };
+    let rules = r#"domain-impure="warn"
+domain-public-field="off"
+domain-primitive="deny"
+unused-ignore="off"
+"#;
+    let ds = report(run(rules), 0);
+    assert_eq!(ds.len(), 2);
+    assert_eq!(ds[1]["rule"], "domain-impure");
+    assert_eq!(ds[1]["level"], "warning");
+    let ds = report(run(&format!("{rules}domain-optional-collection='deny'")), 1);
+    assert_eq!(ds[0]["rule"], "domain-optional-collection");
+    assert!(ds[0].get("level").is_none());
+    for invalid in [
+        "domain-typo='off'",
+        "domain-impure='allow'",
+        "domain-async=true",
+    ] {
+        let out = run(invalid);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("tenkei.toml"));
+    }
+}

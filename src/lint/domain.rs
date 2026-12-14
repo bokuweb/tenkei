@@ -1,5 +1,8 @@
 // Adapted from willinckii/asa-next-prototype, packages/asa-domain/tests/domain_lint.rs.
-use super::{Diagnostic, Findings, Level, development_only, ignored_rule, suppress};
+use super::{
+    Diagnostic, Findings, Level, development_only,
+    policy::{self, Policy},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
@@ -37,7 +40,7 @@ fn collect(dir: &Path, paths: &mut Vec<PathBuf>) -> std::io::Result<()> {
     Ok(())
 }
 
-pub(super) fn sources(path: &str, checks: Checks) -> Report {
+pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report {
     let mut paths = Vec::new();
     if Path::new(path).is_dir() {
         collect(Path::new(path), &mut paths).map_err(|e| format!("{path}: {e}"))?;
@@ -62,7 +65,7 @@ pub(super) fn sources(path: &str, checks: Checks) -> Report {
             file: &file,
             diagnostics: Vec::new(),
         };
-        let mut result = match checks {
+        let result = match checks {
             Checks::Types => {
                 let mut lint = DomainLint {
                     names: &names.0,
@@ -73,7 +76,14 @@ pub(super) fn sources(path: &str, checks: Checks) -> Report {
             }
             Checks::Design => design::check(&syntax, &names.0, findings),
         };
-        suppress(&source, &mut result.diagnostics);
+        policy.scan(
+            &file,
+            &source,
+            match checks {
+                Checks::Types => policy::TYPES,
+                Checks::Design => policy::DESIGN,
+            },
+        );
         diagnostics.extend(result.diagnostics);
     }
     Ok(diagnostics)
@@ -290,9 +300,10 @@ fn is_raw_primitive(name: &str) -> bool {
 
 // Read declarations directly to retain their locations, including optional,
 // renamed, workspace-inherited and target-specific dependencies.
-pub(super) fn dependencies(file: &str) -> Report {
+pub(super) fn dependencies(file: &str, policy: &mut Policy) -> Report {
     let source = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
     let manifest = toml_edit::Document::parse(&source).map_err(|e| format!("{file}: {e}"))?;
+    policy.scan(file, &source, policy::DEPS);
     let root = manifest.as_table();
     if !root.contains_key("package") {
         return Err(format!("{file}: expected a package manifest").into());
@@ -319,14 +330,6 @@ pub(super) fn dependencies(file: &str) -> Report {
                 let mut lines = prefix.rsplit('\n');
                 let column = lines.next().unwrap().chars().count() + 1;
                 let rule = "domain-dependency";
-                if lines
-                    .next()
-                    .and_then(|s| s.trim_start().strip_prefix('#'))
-                    .and_then(ignored_rule)
-                    == Some(rule)
-                {
-                    continue;
-                }
                 diagnostics.push(Diagnostic {
                     file: file.to_owned(),
                     line: prefix.bytes().filter(|&b| b == b'\n').count() + 1,
@@ -343,7 +346,7 @@ pub(super) fn dependencies(file: &str) -> Report {
 
 // Only this explicit target runs a build. Clippy provides the enum type
 // information that a syntax-only wildcard check would lack.
-pub(super) fn clippy(manifest: &str) -> Report {
+pub(super) fn clippy(manifest: &str, policy: &mut Policy) -> Report {
     let root = Command::new("cargo")
         .args([
             "locate-project",
@@ -408,8 +411,12 @@ pub(super) fn clippy(manifest: &str) -> Report {
         return Err(errors.into());
     }
     let mut result = Vec::new();
-    for (path, mut diagnostics) in files {
-        suppress(&fs::read_to_string(path)?, &mut diagnostics);
+    for (path, diagnostics) in files {
+        policy.scan(
+            &path.to_string_lossy(),
+            &fs::read_to_string(&path)?,
+            policy::CLIPPY,
+        );
         result.extend(diagnostics);
     }
     Ok(result)
