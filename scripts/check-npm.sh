@@ -204,7 +204,10 @@ export default async command => {
   }
   port1.postMessage(command);
   const [done] = await once(port1, "message");
-  if (done) await exit;
+  if (done) {
+    port1.ref();
+    await exit;
+  }
   return { remaining: Atomics.load(state, 0), accepted: Atomics.load(state, 1) === 1 };
 };`;
 writeFileSync("shared-driver.js", sharedDriver);

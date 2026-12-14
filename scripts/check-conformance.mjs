@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkConformance, loadTenkei } from "tenkei";
@@ -10,13 +10,45 @@ const wasm = await loadTenkei();
 const trace = readFileSync("npm/template/stock.itf.json", "utf8");
 const steps = JSON.parse(wasm.parseTrace(trace));
 const dir = mkdtempSync(join(tmpdir(), "tenkei-conformance-"));
-function cli(code, ...args) {
-  const result = spawnSync(process.execPath, ["npm/cli.js", "conform", "quantity", ...args], { encoding: "utf8" });
+function invoke(code, ...args) {
+  const result = spawnSync(process.execPath, ["npm/cli.js", ...args], { encoding: "utf8" });
   assert.equal(result.status, code, result.stderr + result.stdout);
-  return code === 2 ? result.stderr : JSON.parse(result.stdout);
+  return code === 2 ? result.stderr : result.stdout;
+}
+function cli(code, ...args) {
+  const output = invoke(code, "conform", "quantity", ...args);
+  return code === 2 ? output : JSON.parse(output);
 }
 
 try {
+  const fixture = "npm/template/stock.itf.json";
+  const stalled = join(dir, "stalled.mjs");
+  writeFileSync(stalled, "export default async () => new Promise(() => {});");
+  assert.match(invoke(2, "replay", "stock", fixture, stalled), /did not finish/);
+  assert.match(cli(2, stalled, "--trace", fixture), /did not finish/);
+  for (const command of ["capture", "capture-node"]) {
+    const output = join(dir, command + ".json");
+    assert.match(invoke(2, command, "stock", fixture, stalled, output), /did not finish/);
+    assert.equal(existsSync(output), false);
+    invoke(0, command, "stock", fixture, "npm/template/driver.js", output);
+    const recording = readFileSync(output, "utf8");
+    assert.equal(JSON.parse(recording).law, "stock");
+    assert.match(invoke(2, "offline", output, stalled), /did not finish/);
+    assert.match(invoke(2, command, "stock", fixture, stalled, output), /EEXIST/);
+    assert.equal(readFileSync(output, "utf8"), recording);
+  }
+
+  const replaced = join(dir, "replaced.json");
+  writeFileSync(stalled, `
+    import { renameSync, writeFileSync } from "node:fs";
+    const output = process.argv.at(-1);
+    renameSync(output, output + ".moved");
+    writeFileSync(output, "replacement");
+    process.exit(0);
+  `);
+  assert.match(invoke(2, "capture-node", "stock", fixture, stalled, replaced), /did not finish/);
+  assert.equal(readFileSync(replaced, "utf8"), "replacement");
+
   const inventory = ["examples/oracles/inventory.mjs", "--spec", "examples/oracles/inventory.qnt", "--main", "inventory",
     "--action", "reserve", "--action", "release", "--max-steps", "3"];
   const all = cli(0, ...inventory);

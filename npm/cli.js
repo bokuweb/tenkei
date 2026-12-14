@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { constants, realpathSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, open, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import fs, { constants, realpathSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -213,7 +213,15 @@ async function main([command, ...args]) {
   };
   let result;
   if (capture) {
-    const file = await open(args[3], "wx", 0o600);
+    const path = resolve(args[3]);
+    const file = await open(path, "wx", 0o600);
+    const { fstatSync, lstatSync, unlinkSync } = fs;
+    const discard = () => {
+      const owned = fstatSync(file.fd, { bigint: true });
+      const current = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+      if (current?.dev === owned.dev && current.ino === owned.ino) unlinkSync(path);
+    };
+    process.once("exit", discard);
     try {
       const { value, tape } = node
         ? await recordNodeSession(run, options, (prior, error) =>
@@ -225,13 +233,14 @@ async function main([command, ...args]) {
         : undefined;
       await file.writeFile(JSON.stringify({ version: tape.version, law, trace: source, tape, failure }));
     } catch (error) {
-      await unlink(args[3]);
+      discard();
       if (result instanceof CommandFailure) {
         console.error(describeException(result.step, result.error).message);
         console.error("Tenkei could not save the recording");
       }
       throw error;
     } finally {
+      process.off("exit", discard);
       await file.close();
     }
     if (result instanceof CommandFailure) throw result.error;
@@ -249,7 +258,13 @@ async function main([command, ...args]) {
   }
 }
 
+function unfinished() {
+  process.exitCode = 2;
+  console.error("Tenkei did not finish before Node.js exited");
+}
+
+process.once("exit", unfinished);
 main(process.argv.slice(2)).catch(error => {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 2;
-});
+}).finally(() => process.off("exit", unfinished));
