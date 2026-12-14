@@ -95,3 +95,75 @@ fn conform_checks_saved_histories_and_required_edges() {
     assert_eq!(run(&[], "exit 1").status.code(), Some(2));
     assert_eq!(run(&["--timeout-ms", "0"], script).status.code(), Some(2));
 }
+
+#[test]
+fn reviewed_edges_cannot_be_replaced_at_the_same_count() {
+    let stock = "npm/template/stock.itf.json";
+    let mut trace: Value = serde_json::from_str(&std::fs::read_to_string(stock).unwrap()).unwrap();
+    let script = r#"cat >/dev/null
+echo '[{"remaining":1,"accepted":true},{"remaining":0,"accepted":true},{"remaining":0,"accepted":false}]'"#;
+    let run = |file: &str, baseline: Option<&std::path::Path>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tenkei"));
+        cmd.args(["conform", "stock", "--trace", file]);
+        if let Some(path) = baseline {
+            cmd.arg("--coverage-base").arg(path);
+        }
+        cmd.args(["--", "sh", "-c", script]).output().unwrap()
+    };
+    let initial = run(stock, None);
+    assert!(initial.status.success());
+    let reviewed: Value = serde_json::from_slice(&initial.stdout).unwrap();
+    let laws: Value =
+        serde_json::from_str(include_str!("../npm/template/oracles/laws.json")).unwrap();
+    let coverage = &laws[0]["conformance"];
+    assert_eq!(reviewed["states"]["ids"], coverage["stateIds"]);
+    assert_eq!(reviewed["transitions"]["ids"], coverage["transitionIds"]);
+    let base = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(base.path(), &initial.stdout).unwrap();
+    assert!(run(stock, Some(base.path())).status.success());
+
+    trace["states"][2]["command"] = json!("retry");
+    let new = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(new.path(), trace.to_string()).unwrap();
+    let changed = run(new.path().to_str().unwrap(), Some(base.path()));
+    assert_eq!(changed.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&changed.stdout).unwrap();
+    assert_eq!(report["matched"], 1);
+    assert_eq!(report["transitions"]["matched"], 2);
+    assert_eq!(report["coverageLoss"]["states"], json!([]));
+    assert_eq!(
+        report["coverageLoss"]["transitions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(report["status"], "failed");
+
+    let parsed: tenkei::conformance::Report = serde_json::from_value(report).unwrap();
+    assert!(!parsed.passed());
+    assert_eq!(parsed.coverage_loss.as_ref().unwrap().transitions.len(), 1);
+    assert!(parsed.validate_baseline("stock").is_err());
+
+    let mut rejected = reviewed.clone();
+    rejected["status"] = json!("failed");
+    assert!(
+        !serde_json::from_value::<tenkei::conformance::Report>(rejected)
+            .unwrap()
+            .passed()
+    );
+    let mut previous = reviewed;
+    for (key, value) in [
+        ("law", json!("different")),
+        ("status", json!("failed")),
+        ("states", json!({})),
+    ] {
+        let mut invalid = previous.clone();
+        invalid[key] = value;
+        std::fs::write(base.path(), invalid.to_string()).unwrap();
+        assert_eq!(run(stock, Some(base.path())).status.code(), Some(2));
+    }
+    previous["states"]["ids"] = json!([]);
+    std::fs::write(base.path(), previous.to_string()).unwrap();
+    assert_eq!(run(stock, Some(base.path())).status.code(), Some(2));
+}

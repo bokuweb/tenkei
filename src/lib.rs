@@ -27,15 +27,28 @@ pub use itf::{Step, read_counterexample_trace, read_trace};
 use serde::{Deserialize, Serialize, de::Error as _};
 use serde_json::Value;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mismatch {
     pub law: String,
     pub step: usize,
     pub path: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub expected: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub actual: Option<Value>,
+}
+
+// Only an absent field uses the default None. JSON null is an observed value.
+fn present_value<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(input).map(Some)
 }
 
 pub fn compare(law: &str, expected: &[Value], actual: &[Value]) -> Result<(), Mismatch> {

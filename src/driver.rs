@@ -9,7 +9,7 @@ use std::{
 use serde_json::Value;
 use tenkei::{
     Step, compare,
-    conformance::{self, Execution},
+    conformance::{self, Execution, ReportStatus},
     process::{Completion, run as execute},
     read_trace,
 };
@@ -79,7 +79,7 @@ fn drive(
     Ok(actual)
 }
 
-pub const CONFORM_USAGE: &str = "tenkei conform <law> --trace <itf>... [--reference <itf>]... [--timeout-ms <ms>] -- <program> [args...]";
+pub const CONFORM_USAGE: &str = "tenkei conform <law> --trace <itf>... [--reference <itf>]... [--coverage-base <report.json>] [--timeout-ms <ms>] -- <program> [args...]";
 
 pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     let Some((law, rest)) = args.split_first() else {
@@ -92,6 +92,7 @@ pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     };
     let mut histories = Vec::new();
     let mut references = Vec::new();
+    let mut coverage_base = None;
     let mut timeout = None;
     for pair in options.chunks(2) {
         let [flag, value] = pair else {
@@ -100,6 +101,7 @@ pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
         match flag.as_str() {
             "--trace" => histories.push(value),
             "--reference" => references.push(value),
+            "--coverage-base" if coverage_base.is_none() => coverage_base = Some(value),
             "--timeout-ms" if timeout.is_none() => timeout = Some(value.parse::<u64>()?),
             _ => return Err(CONFORM_USAGE.into()),
         }
@@ -108,6 +110,17 @@ pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     if histories.is_empty() || law.trim().is_empty() || timeout == 0 {
         return Err(CONFORM_USAGE.into());
     }
+    let baseline = if let Some(path) = coverage_base {
+        let report: conformance::Report =
+            serde_json::from_str(&read_json_source(File::open(path)?)?)?;
+        if report.status != Some(ReportStatus::Passed) {
+            return Err("Expected a passing conform report for --coverage-base".into());
+        }
+        report.validate_baseline(law)?;
+        Some(report)
+    } else {
+        None
+    };
     let load = |file: &&String| -> Result<Vec<Step>, Box<dyn Error>> {
         let steps = read_trace(&read_json_source(File::open(file)?)?)?;
         if steps.is_empty() {
@@ -125,10 +138,22 @@ pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
             observations,
         });
     }
-    let report = conformance::check(law, &executions, &required)?;
+    let mut report = conformance::check(law, &executions, &required)?;
+    if let Some(base) = baseline
+        && report.passed()
+    {
+        report.coverage_loss = Some(report.missing_from(&base)?);
+    }
     let passed = report.passed();
+    report.status = Some(if passed {
+        ReportStatus::Passed
+    } else {
+        ReportStatus::Failed
+    });
     let mut json = serde_json::to_value(report)?;
-    json["status"] = Value::from(if passed { "passed" } else { "failed" });
+    if let Some(path) = coverage_base {
+        json["coverageBase"] = Value::from(path.as_str());
+    }
     json["model"] = Value::from("not_run");
     json["scope"] = serde_json::json!({ "traces": histories });
     json["reference"] = serde_json::to_value(references)?;

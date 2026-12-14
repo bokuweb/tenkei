@@ -115,7 +115,10 @@ export function lawEvidence<H, E, P>(options: OraclePropertyOptions<H, E, P>, so
         }),
         states: source.states ?? [], measured: source.measured ?? [], workRatio: work?.ratio,
         checkpoints: [...checkpoints].sort(),
-        ...(replay && { conformance: { states: replay.states.total, transitions: replay.transitions.total } }),
+        ...(replay && { conformance: {
+          states: replay.states.total, transitions: replay.transitions.total,
+          stateIds: replay.states.ids, transitionIds: replay.transitions.ids,
+        } }),
         calibrations: calibrations.map(({ name, law, history, difference }) =>
           ({ name, law, history, difference: difference instanceof RegExp ? String(difference) : difference })),
       };

@@ -2,7 +2,7 @@ import type { Driver, Json, Mismatch, OracleBindings, Step } from "./index.ts";
 import { encodeObservation } from "./json.ts";
 
 export type Transition = { from: Json; command: Json; to: Json };
-export type Coverage<T> = { total: number; matched: number; missing: T[]; unexpected: T[] };
+export type Coverage<T> = { ids: string[]; total: number; matched: number; missing: T[]; unexpected: T[] };
 export type ConformanceReport = {
   law: string; histories: number; matched: number;
   states: Coverage<Json>; transitions: Coverage<Transition>;
