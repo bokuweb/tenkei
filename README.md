@@ -4,7 +4,7 @@
 
 Tenkei is a Rust verification framework for testing design decisions against running code. Describe the behavior in [Quint](https://quint-lang.org/), run the same commands against your application and keep failing histories as regression tests.
 
-[Start with Rust](#start-a-rust-project) · [Add a Cargo test](#use-tenkei-in-an-existing-crate) · [Run in CI](#verify-a-rust-project-in-ci) · [Choose a proof](#choose-a-rust-check) · [TypeScript and WebAssembly](#typescript-and-webassembly)
+[Start with Rust](#start-a-rust-project) · [Add a Cargo test](#use-tenkei-in-an-existing-crate) · [Run in CI](#verify-a-rust-project-in-ci) · [Choose a proof](#choose-a-rust-check) · [TypeScript and WebAssembly](#typescript-and-webassembly) · [Agent skills](#agent-skills)
 
 ## Start a Rust project
 
@@ -258,15 +258,27 @@ JavaScript projects use `oracleProperty` and the npm CLI’s `verify-laws`. The 
 
 ## Agent skills
 
-Tenkei ships nine [skills](skills/) with the Rust crate and npm package. This checkout links them under `.agents/skills` and `.claude/skills`. For Cargo projects, start with [tenkei-setup](skills/tenkei-setup/SKILL.md) from the matching source checkout.
+Start with [`$tenkei`](skills/tenkei/SKILL.md). Describe the behavior you care about. The skill selects the relevant checks, runs them and reports their limits. With no additional instructions it looks at the current change or failing check. Use [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) for initial adoption or an upgrade.
 
-In a Node project with Tenkei installed, run the following from the package root to add project-local links for Codex. Use `.claude` in place of `.agents` for Claude Code. The script preserves existing skills and requires symlink support.
+```text
+$tenkei Verify that retrying a reservation cannot deduct stock twice.
+$tenkei Replay this failure and fix the first divergence.
+$tenkei-setup Connect this crate to Tenkei and run a passing and failing check.
+```
+
+This checkout already exposes the skills to Codex and Claude Code. In another project, run one of these commands from its root. Use `.claude` instead of `.agents` for Claude Code.
 
 ```sh
+# Rust projects can use a matching checkout or unpacked crate without Node
+sh /absolute/path/to/tenkei/skills/tenkei-setup/scripts/link.sh .agents
+
+# Projects with the npm package installed
 node node_modules/tenkei/skills/tenkei-setup/scripts/link.mjs .agents
 ```
 
-You can also open `node_modules/tenkei/skills/<name>/SKILL.md` directly.
+The shell installer uses absolute links to local files. Keep them out of version control. The npm installer uses relative links. Both preserve existing skills. You can also open `skills/tenkei/SKILL.md` in either distribution directly.
+
+### Specialized skills
 
 | Skill | Example request |
 | --- | --- |
