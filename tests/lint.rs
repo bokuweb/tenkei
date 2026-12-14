@@ -414,3 +414,428 @@ fn instrument(probe: &mut Probes, mut other: Option<OtherProbe>, name: &str) {
         .collect();
     assert_eq!(observed, [8, 13]);
 }
+
+#[test]
+fn domain_checks_are_opt_in_and_follow_impls_across_files() {
+    let source = r#"
+#[cfg_attr(feature="wire", derive(core::default::Default), cfg_attr(unix, derive(serde::Deserialize)))]
+pub struct Sequence(pub(crate) i32);
+struct Label(String);
+#[cfg(test)] mod tests { pub struct Fixture(pub i32); }
+"#;
+    assert!(report(lint(source, &["--production", "oracle.rs"]), 0).is_empty());
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("types")).unwrap();
+    fs::write(dir.path().join("types/id.rs"), source).unwrap();
+    fs::write(
+        dir.path().join("impls.rs"),
+        r#"
+impl From<i32> for Sequence {}
+impl Sequence {
+    pub(crate) fn unchecked(x:i32)->Sequence { Self(x) }
+    pub fn try_new(x:i32)->Result<Self, Error> { todo!() }
+    pub fn clone(&self)->Self { todo!() }
+    #[cfg(test)] pub fn fixture()->Self { todo!() }
+}
+impl From<Label> for String {}
+impl Label { pub fn empty()->Self { todo!() } }
+"#,
+    )
+    .unwrap();
+    let diagnostics = report(
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["lint", "--domain", "."])
+            .current_dir(dir.path())
+            .output()
+            .unwrap(),
+        1,
+    );
+    let rules: Vec<_> = diagnostics
+        .iter()
+        .map(|d| d["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        rules,
+        [
+            "domain-impl",
+            "domain-constructor",
+            "domain-constructor",
+            "domain-derive",
+            "domain-derive",
+            "domain-private-field",
+            "domain-primitive"
+        ]
+    );
+}
+
+#[test]
+fn primitive_fields_only_warn_and_ignore_is_rule_and_line_specific() {
+    let diagnostics = report(
+        lint(
+            r#"struct Label(String);
+struct Draft {
+    // tenkei-ignore domain-primitive legacy representation
+    id: u64,
+    title: Option<Box<std::string::String>>,
+}
+enum State<'a> { Ready(Label), Rejected(&'a str), #[cfg(test)] Fixture(bool) }
+// tenkei-ignore domain-private-field
+pub struct Count(pub i32);
+"#,
+            &["--domain", "oracle.rs"],
+        ),
+        0,
+    );
+    let lines: Vec<_> = diagnostics
+        .iter()
+        .map(|d| {
+            assert_eq!(d["level"], "warning");
+            assert_eq!(d["rule"], "domain-primitive");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(lines, [5, 7, 9]);
+}
+
+#[test]
+fn only_standalone_comments_suppress_existing_rust_rules() {
+    let diagnostics = report(
+        lint(
+            r##"fn model() {
+    // tenkei-ignore pure-model
+    std::env::vars();
+    let _ = r#"
+// tenkei-ignore pure-model
+"#; std::env::vars();
+    /*
+// tenkei-ignore pure-model
+    */ std::env::vars();
+    std::env::vars(); // tenkei-ignore pure-model
+    std::env::vars();
+}"##,
+            &["--model", "oracle.rs#model"],
+        ),
+        1,
+    );
+    let lines: Vec<_> = diagnostics
+        .iter()
+        .map(|d| d["line"].as_u64().unwrap())
+        .collect();
+    assert_eq!(lines, [6, 9, 10, 11]);
+}
+
+#[test]
+fn domain_dependencies_include_build_and_target_but_skip_dev() {
+    let diagnostics = report(
+        lint(
+            r#"[package]
+name="domain"
+[dependencies]
+# tenkei-ignore domain-dependency
+allowed="1"
+alias={package="actual",optional=true,version="1"}
+[build-dependencies]
+generator.workspace=true
+[target.'cfg(unix)'.dependencies.extra]
+version="1"
+[dev-dependencies]
+serde="1"
+"#,
+            &["--domain-deps", "oracle.rs"],
+        ),
+        1,
+    );
+    let lines: Vec<_> = diagnostics
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-dependency");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(lines, [6, 8, 9]);
+}
+
+#[test]
+fn clippy_checks_enum_wildcards_and_respects_line_exclusions() {
+    if !Command::new("cargo")
+        .args(["clippy", "--version"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname='domain'\nedition='2024'\n[lib]\npath='lib.rs'\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("lib.rs"),
+        r#"#![deny(clippy::wildcard_enum_match_arm)]
+pub enum E { A, B, C }
+pub fn f(e: E) -> bool {
+    match e { E::A => true,
+        // tenkei-ignore domain-wildcard
+        _ => false }
+}
+pub fn g(e: E) -> bool {
+    match e { E::B => true,
+        _ => false }
+}
+"#,
+    )
+    .unwrap();
+    let diagnostics = report(
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["lint", "--domain-clippy", "Cargo.toml"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap(),
+        1,
+    );
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["rule"], "domain-wildcard");
+    assert_eq!(diagnostics[0]["line"], 10);
+}
+
+#[test]
+fn domain_design_warnings_are_separate_and_suppressible() {
+    let source = r#"type UserId = u64;
+struct Draft {
+    pub(crate) name: Name,
+    saved: Option<Time>,
+    deleted: std::option::Option<Time>,
+}
+impl Draft {
+    pub fn set_name(&mut self, name: Name) {}
+    fn set_private(&mut self, name: Name) {}
+    pub async fn submit(&self, id: &str) -> Result<(), String> { send().await }
+}
+// tenkei-ignore domain-primitive-alias external identifier
+type External = String;
+struct One { one: Option<Name>, #[cfg(test)] extra: Option<Name> }
+pub trait Service { fn get(key: UserId) -> Result<Name, &'static str>; }
+fn private(x: bool) -> Result<(), ()> { Ok(()) }
+#[cfg(test)] mod fixtures { pub async fn f(x: String) {} }
+"#;
+    assert!(report(lint(source, &["--domain", "oracle.rs"]), 0).is_empty());
+    let ds = report(lint(source, &["--domain-design", "oracle.rs"]), 0);
+    let actual: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["level"], "warning");
+            (d["rule"].as_str().unwrap(), d["line"].as_u64().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("domain-primitive-alias", 1),
+            ("domain-multiple-options", 2),
+            ("domain-public-field", 3),
+            ("domain-public-setter", 8),
+            ("domain-async", 10),
+            ("domain-primitive-argument", 10),
+            ("domain-string-error", 10),
+            ("domain-string-error", 15),
+        ]
+    );
+}
+
+#[test]
+fn domain_design_finds_mutable_newtype_access_across_files() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("types.rs"),
+        "struct Label(String); struct Other(Label);",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("methods.rs"),
+        r#"impl std::ops::DerefMut for Label {}
+impl AsMut<str> for Label {}
+impl std::borrow::BorrowMut<str> for Label {}
+impl Label {
+    pub fn raw(&mut self) -> &mut String { &mut self.0 }
+    pub fn view(&self) -> &str { &self.0 }
+    fn private(&mut self) -> &mut String { &mut self.0 }
+    // tenkei-ignore domain-mutable-access
+    pub fn exempt(&mut self) -> &mut str { &mut self.0 }
+}
+impl AsMut<Label> for Other {}
+#[cfg(test)] impl Label { pub fn test(&mut self) -> &mut String { todo!() } }
+"#,
+    )
+    .unwrap();
+    let ds = report(
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["lint", "--domain-design", "."])
+            .current_dir(dir.path())
+            .output()
+            .unwrap(),
+        1,
+    );
+    let lines: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-mutable-access");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(lines, [1, 2, 3, 5]);
+}
+
+#[test]
+fn domain_design_checks_effects_in_functions_and_methods_with_scoped_imports() {
+    let ds = report(
+        lint(
+            r#"use std::time::SystemTime as Clock;
+use std::env::vars as read;
+fn helper() { Clock::now(); }
+fn shadow(read: fn()) { read(); }
+mod child {
+    fn pure() { read(); }
+    fn io() { use std::fs as disk; disk::read("x"); }
+}
+impl Service {
+    fn run(&self) {
+        read();
+        rand::rng();
+        tokio::net::TcpListener::bind(addr);
+        // tenkei-ignore domain-impure
+        std::env::var("ALLOW");
+        #[cfg(test)] std::env::var("TEST");
+    }
+}
+#[test] fn fixture() { Clock::now(); }
+"#,
+            &["--domain-design", "oracle.rs"],
+        ),
+        1,
+    );
+    let lines: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-impure");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(lines, [3, 7, 11, 12, 13]);
+}
+
+#[test]
+fn warns_about_writes_before_failure_but_not_fallible_rhs_or_closures() {
+    let source = r#"impl Order {
+    fn pay(&mut self) -> Result<(), Failure> {
+        self.state = State::Paid;
+        let receipt = charge()?;
+        Ok(())
+    }
+    fn cancel(&mut self) -> Result<(), Failure> {
+        self.count += 1;
+        if expired() { return Err(Failure); }
+        Ok(())
+    }
+    fn reset(&mut self) -> Result<(), Failure> {
+        *self = initial();
+        Err(Failure)
+    }
+    fn safe(&mut self) -> Result<(), Failure> {
+        self.state = validate()?;
+        let later = || { nested()?; Ok(()) };
+        let future = async { return Err(Failure); };
+        Ok(())
+    }
+    fn allowed(&mut self) -> Result<(), Failure> {
+        // tenkei-ignore domain-mutation-before-error keep attempt count
+        self.attempts += 1;
+        retry()?;
+        Ok(())
+    }
+    fn owned(mut self) -> Result<Self, Failure> {
+        self.count += 1;
+        validate()?;
+        Ok(self)
+    }
+    fn test_only(&mut self) -> Result<(), Failure> {
+        #[cfg(test)] self.attempts += 1;
+        check()?;
+        self.state = initial();
+        #[cfg(test)] check()?;
+        Ok(())
+    }
+}"#;
+    let ds = report(lint(source, &["--domain-design", "oracle.rs"]), 0);
+    let lines: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-mutation-before-error");
+            assert_eq!(d["level"], "warning");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(lines, [3, 8, 13]);
+}
+
+#[test]
+fn unchecked_try_from_is_limited_to_direct_wrapping_with_fallible_error() {
+    let source = r#"struct Count(u32);
+impl TryFrom<u32> for Count {
+    type Error = Invalid;
+    fn try_from(x:u32) -> Result<Self, Invalid> { Ok(Self(x)) }
+}
+struct Name { value: String }
+impl std::convert::TryFrom<String> for Name {
+    type Error = Invalid;
+    fn try_from(value:String) -> Result<Self, Invalid> { return Ok(Name { value }); }
+}
+struct Checked(u32);
+impl TryFrom<u32> for Checked {
+    type Error = Invalid;
+    fn try_from(x:u32) -> Result<Self, Invalid> { validate(x)?; Ok(Self(x)) }
+}
+struct Id(u32);
+impl TryFrom<u32> for Id {
+    type Error = std::convert::Infallible;
+    fn try_from(x:u32) -> Result<Self, Self::Error> { Ok(Self(x)) }
+}
+struct Data(Other);
+impl TryFrom<Other> for Data {
+    type Error = Invalid;
+    fn try_from(x:Other) -> Result<Self, Invalid> { Ok(Self(x)) }
+}"#;
+    let ds = report(lint(source, &["--domain-design", "oracle.rs"]), 0);
+    let lines: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-unchecked-try-from");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(lines, [4, 9]);
+}
+
+#[test]
+fn erased_errors_are_reported_only_on_public_results() {
+    let source = r#"use anyhow::Result as AnyResult;
+use eyre::Report;
+pub fn load() -> AnyResult<Order> { todo!() }
+pub trait Store { fn save(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>; }
+pub(crate) fn run() -> Result<(), Report> { todo!() }
+pub fn typed() -> anyhow::Result<(), SaveError> { todo!() }
+fn internal() -> anyhow::Result<()> { todo!() }
+pub fn concrete() -> Result<(), Box<SaveError>> { todo!() }
+// tenkei-ignore domain-erased-error compatibility
+pub fn legacy() -> Result<(), anyhow::Error> { todo!() }
+"#;
+    let ds = report(lint(source, &["--domain-design", "oracle.rs"]), 0);
+    let lines: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-erased-error");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(lines, [3, 4, 5]);
+}

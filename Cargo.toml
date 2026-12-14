@@ -33,6 +33,8 @@ wasm-bindgen-futures = { version = "=0.4.78", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tempfile = "3"
+ra-ap-rustc_lexer = "0.190"
+toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 syn = { version = "2", features = ["full", "visit", "visit-mut"] }
 quote = "1"
 proc-macro2 = { version = "1", features = ["span-locations"] }

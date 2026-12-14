@@ -75,6 +75,23 @@ Step zero is the initial state. The first mismatch includes a JSON Pointer in `p
 
 Use strings, booleans, records, lists and JavaScript-safe integers in the two trace fields. Tuples become arrays. Project sets and maps to ordered lists in Quint. For JavaScript-specific values, see the [data encoders](ts/data.ts).
 
+## Opt in to Rust domain checks
+
+Run any combination of these checks with the Rust CLI.
+
+```sh
+tenkei lint --domain src
+tenkei lint --domain-design src
+tenkei lint --domain-deps Cargo.toml
+tenkei lint --domain-clippy Cargo.toml
+```
+
+`--domain` scans a file or source directory for exposed newtype fields and construction paths that can bypass validation. Raw primitive fields produce a non-failing `domain-primitive` warning. The scan matches types by name within each target. `--domain-deps` flags normal and build dependencies in a package manifest. Only `--domain-clippy` builds the library, using Clippy to check wildcard enum match arms.
+
+Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about multiple optional fields, public fields and setters, primitive aliases and public arguments, string errors and async functions. It also flags direct writes to `self` before a possible error return, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
+
+To suppress a Rust CLI lint on the next line, put `// tenkei-ignore domain-primitive` on its own line, replacing `domain-primitive` with the diagnostic's rule name. In Cargo.toml use `# tenkei-ignore domain-dependency`. An optional reason can follow the rule name.
+
 ## Verify a Rust project in CI
 
 Run `cargo test --locked --test stock` for the integration test above. For the generated project, use the saved-history command from the quickstart. Commit the lockfile and fixtures. Run a separate job with Quint on PATH to check the current specification.

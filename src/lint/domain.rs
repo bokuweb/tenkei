@@ -1,0 +1,416 @@
+// Adapted from willinckii/asa-next-prototype, packages/asa-domain/tests/domain_lint.rs.
+use super::{Diagnostic, Findings, Level, development_only, ignored_rule, suppress};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+use syn::{
+    ImplItem, ItemImpl, ItemMod, ItemStruct, Meta, Token, Type, TypePath, Visibility,
+    punctuated::Punctuated,
+    spanned::Spanned,
+    visit::{self, Visit},
+};
+
+mod design;
+
+pub(super) enum Checks {
+    Types,
+    Design,
+}
+
+type Report = Result<Vec<Diagnostic>, Box<dyn Error>>;
+
+fn collect(dir: &Path, paths: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let path = entry.path();
+        if kind.is_dir() {
+            collect(&path, paths)?;
+        } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
+            paths.push(path);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn sources(path: &str, checks: Checks) -> Report {
+    let mut paths = Vec::new();
+    if Path::new(path).is_dir() {
+        collect(Path::new(path), &mut paths).map_err(|e| format!("{path}: {e}"))?;
+        paths.sort();
+    } else {
+        paths.push(PathBuf::from(path));
+    }
+    let mut files = Vec::new();
+    let mut names = RawNewtypes::default();
+    for path in paths {
+        let file = path.display().to_string();
+        let source = fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?;
+        let syntax = syn::parse_file(&source).map_err(|e| format!("{file}: {e}"))?;
+        if !syntax.attrs.iter().any(development_only) {
+            names.visit_file(&syntax);
+            files.push((file, source, syntax));
+        }
+    }
+    let mut diagnostics = Vec::new();
+    for (file, source, syntax) in files {
+        let findings = Findings {
+            file: &file,
+            diagnostics: Vec::new(),
+        };
+        let mut result = match checks {
+            Checks::Types => {
+                let mut lint = DomainLint {
+                    names: &names.0,
+                    findings,
+                };
+                lint.visit_file(&syntax);
+                lint.findings
+            }
+            Checks::Design => design::check(&syntax, &names.0, findings),
+        };
+        suppress(&source, &mut result.diagnostics);
+        diagnostics.extend(result.diagnostics);
+    }
+    Ok(diagnostics)
+}
+
+#[derive(Default)]
+struct RawNewtypes(BTreeSet<String>);
+
+impl<'ast> Visit<'ast> for RawNewtypes {
+    fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
+        if !item.attrs.iter().any(development_only) && raw_field(item).is_some() {
+            self.0.insert(item.ident.to_string());
+        }
+    }
+
+    fn visit_item_mod(&mut self, item: &'ast ItemMod) {
+        if !item.attrs.iter().any(development_only) {
+            visit::visit_item_mod(self, item);
+        }
+    }
+}
+
+struct DomainLint<'a> {
+    names: &'a BTreeSet<String>,
+    findings: Findings<'a>,
+}
+
+impl DomainLint<'_> {
+    fn derives(&mut self, name: &syn::Ident, meta: &Meta) {
+        let Meta::List(list) = meta else { return };
+        if list.path.is_ident("derive") {
+            if let Ok(paths) =
+                list.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)
+            {
+                for path in paths {
+                    if let Some(part) = path.segments.last()
+                        && (part.ident == "Default" || part.ident == "Deserialize")
+                    {
+                        self.findings.report(
+                            part.ident.span(),
+                            "domain-derive",
+                            format!(
+                                "{name}: derive({}) can bypass checked construction",
+                                part.ident
+                            ),
+                        );
+                    }
+                }
+            }
+        } else if list.path.is_ident("cfg_attr")
+            && let Some(attrs) = super::args(list)
+        {
+            for attr in attrs.iter().skip(1) {
+                self.derives(name, attr);
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for DomainLint<'_> {
+    fn visit_item_mod(&mut self, item: &'ast ItemMod) {
+        if !item.attrs.iter().any(development_only) {
+            visit::visit_item_mod(self, item);
+        }
+    }
+
+    fn visit_item_enum(&mut self, item: &'ast syn::ItemEnum) {
+        if !item.attrs.iter().any(development_only) {
+            visit::visit_item_enum(self, item);
+        }
+    }
+
+    fn visit_variant(&mut self, item: &'ast syn::Variant) {
+        if !item.attrs.iter().any(development_only) {
+            visit::visit_variant(self, item);
+        }
+    }
+
+    fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
+        if item.attrs.iter().any(development_only) {
+            return;
+        }
+        if let Some(field) = raw_field(item) {
+            if !matches!(field.vis, Visibility::Inherited) {
+                self.findings.report(
+                    field.vis.span(),
+                    "domain-private-field",
+                    format!("{}: keep the raw field private", item.ident),
+                );
+            }
+            for attr in &item.attrs {
+                self.derives(&item.ident, &attr.meta);
+            }
+            if field.ident.is_none() && matches!(field.vis, Visibility::Inherited) {
+                return;
+            }
+        }
+        visit::visit_item_struct(self, item);
+    }
+
+    fn visit_field(&mut self, field: &'ast syn::Field) {
+        if !field.attrs.iter().any(development_only) {
+            RawTypes(&mut self.findings).visit_type(&field.ty);
+        }
+    }
+
+    fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
+        if item.attrs.iter().any(development_only) {
+            return;
+        }
+        let Some(name) = type_name(&item.self_ty) else {
+            return;
+        };
+        if !self.names.contains(&name) {
+            return;
+        }
+        if let Some((_, path, _)) = &item.trait_ {
+            if let Some(part) = path.segments.last()
+                && matches!(
+                    part.ident.to_string().as_str(),
+                    "From" | "Default" | "Deserialize"
+                )
+            {
+                self.findings.report(
+                    part.ident.span(),
+                    "domain-impl",
+                    format!(
+                        "{name}: impl {} can bypass checked construction",
+                        part.ident
+                    ),
+                );
+            }
+            return;
+        }
+        for member in &item.items {
+            if let ImplItem::Fn(method) = member
+                && !method.attrs.iter().any(development_only)
+                && !matches!(method.vis, Visibility::Inherited)
+                && method.sig.receiver().is_none()
+                && let syn::ReturnType::Type(_, output) = &method.sig.output
+                && let Some(result) = type_name(output)
+                && (result == "Self" || result == name)
+            {
+                let method = &method.sig.ident;
+                self.findings.report(
+                    method.span(),
+                    "domain-constructor",
+                    format!("{name}::{method} returns {result} directly. Return a checked Result"),
+                );
+            }
+        }
+    }
+}
+
+struct RawTypes<'a, 'b>(&'a mut Findings<'b>);
+
+impl<'ast> Visit<'ast> for RawTypes<'_, '_> {
+    fn visit_type_path(&mut self, ty: &'ast TypePath) {
+        if let Some(part) = ty.path.segments.last()
+            && is_raw_primitive(&part.ident.to_string())
+        {
+            self.0.emit(
+                Level::Warning,
+                part.ident.span(),
+                "domain-primitive",
+                format!(
+                    "Field uses raw type {}. Use a domain type for this value.",
+                    part.ident
+                ),
+            );
+        }
+        visit::visit_type_path(self, ty);
+    }
+}
+
+fn type_name(ty: &Type) -> Option<String> {
+    let Type::Path(path) = ty else {
+        return None;
+    };
+    path.path.segments.last().map(|part| part.ident.to_string())
+}
+
+fn raw_field(item: &ItemStruct) -> Option<&syn::Field> {
+    let field = item.fields.iter().next()?;
+    if item.fields.len() != 1 || field.attrs.iter().any(development_only) {
+        return None;
+    }
+    is_raw_primitive(&type_name(&field.ty)?).then_some(field)
+}
+
+fn is_raw_primitive(name: &str) -> bool {
+    matches!(
+        name,
+        "String"
+            | "str"
+            | "bool"
+            | "char"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "usize"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "isize"
+            | "f32"
+            | "f64"
+    )
+}
+
+// Read declarations directly to retain their locations, including optional,
+// renamed, workspace-inherited and target-specific dependencies.
+pub(super) fn dependencies(file: &str) -> Report {
+    let source = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let manifest = toml_edit::Document::parse(&source).map_err(|e| format!("{file}: {e}"))?;
+    let root = manifest.as_table();
+    if !root.contains_key("package") {
+        return Err(format!("{file}: expected a package manifest").into());
+    }
+    let targets = root
+        .get("target")
+        .and_then(|item| item.as_table_like())
+        .into_iter()
+        .flat_map(|table| table.iter())
+        .filter_map(|(_, item)| item.as_table_like());
+    let mut diagnostics = Vec::new();
+    for table in std::iter::once(root as &dyn toml_edit::TableLike).chain(targets) {
+        for kind in ["dependencies", "build-dependencies", "build_dependencies"] {
+            let Some(deps) = table.get(kind).and_then(|item| item.as_table_like()) else {
+                continue;
+            };
+            for (name, _) in deps.iter() {
+                let start = deps
+                    .key(name)
+                    .and_then(|k| k.span())
+                    .ok_or("missing dependency span")?
+                    .start;
+                let prefix = &source[..start];
+                let mut lines = prefix.rsplit('\n');
+                let column = lines.next().unwrap().chars().count() + 1;
+                let rule = "domain-dependency";
+                if lines
+                    .next()
+                    .and_then(|s| s.trim_start().strip_prefix('#'))
+                    .and_then(ignored_rule)
+                    == Some(rule)
+                {
+                    continue;
+                }
+                diagnostics.push(Diagnostic {
+                    file: file.to_owned(),
+                    line: prefix.bytes().filter(|&b| b == b'\n').count() + 1,
+                    column,
+                    rule,
+                    message: format!("Move {kind} entry {name} out of the domain crate"),
+                    level: Level::Error,
+                });
+            }
+        }
+    }
+    Ok(diagnostics)
+}
+
+// Only this explicit target runs a build. Clippy provides the enum type
+// information that a syntax-only wildcard check would lack.
+pub(super) fn clippy(manifest: &str) -> Report {
+    let root = Command::new("cargo")
+        .args([
+            "locate-project",
+            "--workspace",
+            "--message-format",
+            "plain",
+            "--manifest-path",
+            manifest,
+        ])
+        .output()?;
+    if !root.status.success() {
+        return Err(String::from_utf8_lossy(&root.stderr).into_owned().into());
+    }
+    let workspace = String::from_utf8(root.stdout)?;
+    let dir = Path::new(workspace.trim())
+        .parent()
+        .ok_or("missing workspace directory")?;
+    let output = Command::new("cargo")
+        .args([
+            "clippy",
+            "--lib",
+            "--no-deps",
+            "--message-format=json",
+            "--manifest-path",
+            manifest,
+            "--",
+            "--force-warn",
+            "clippy::wildcard_enum_match_arm",
+        ])
+        .output()?;
+    let mut files = BTreeMap::<PathBuf, Vec<Diagnostic>>::new();
+    let mut errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    for line in String::from_utf8(output.stdout)?.lines() {
+        let event: serde_json::Value = serde_json::from_str(line)?;
+        let msg = &event["message"];
+        if msg["level"] == "error" {
+            errors.push_str(msg["rendered"].as_str().unwrap_or(line));
+        }
+        if msg["code"]["code"] != "clippy::wildcard_enum_match_arm" {
+            continue;
+        }
+        let span = msg["spans"]
+            .as_array()
+            .and_then(|spans| spans.iter().find(|s| s["is_primary"] == true))
+            .ok_or("missing Clippy span")?;
+        let path = dir.join(span["file_name"].as_str().ok_or("missing Clippy path")?);
+        files.entry(path.clone()).or_default().push(Diagnostic {
+            file: path.display().to_string(),
+            line: span["line_start"].as_u64().ok_or("missing Clippy line")? as usize,
+            column: span["column_start"]
+                .as_u64()
+                .ok_or("missing Clippy column")? as usize,
+            rule: "domain-wildcard",
+            message: msg["message"]
+                .as_str()
+                .ok_or("missing Clippy message")?
+                .to_owned(),
+            level: Level::Error,
+        });
+    }
+    if !output.status.success() {
+        return Err(errors.into());
+    }
+    let mut result = Vec::new();
+    for (path, mut diagnostics) in files {
+        suppress(&fs::read_to_string(path)?, &mut diagnostics);
+        result.extend(diagnostics);
+    }
+    Ok(result)
+}
