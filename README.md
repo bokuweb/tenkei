@@ -357,6 +357,7 @@ The suite regenerates the [Todo fixture](fixtures/todo-lifecycle.itf.json), comp
 - [npm package and browser setup](docs/npm.md)
 - [Rust CLI and external drivers](docs/rust.md)
 - [Inventory, booking, collaborative editing, optimistic updates and approvals](docs/apps.md)
+- [Tenkei and E2E testing: replaying histories in existing browser tests](docs/e2e.md)
 - [Playbook development workflow](docs/development.md)
 - [TanStack Oracles compatibility and limits](docs/tanstack-compatibility.md)
 
