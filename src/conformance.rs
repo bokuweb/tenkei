@@ -341,6 +341,33 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn mismatch_round_trip_distinguishes_null_from_a_missing_field() {
+        for (expected, actual) in [
+            (json!({"x": null}), json!({})),
+            (json!({}), json!({"x": null})),
+        ] {
+            let failed = check(
+                "null",
+                &[Execution {
+                    steps: vec![Step {
+                        command: json!("start"),
+                        expected,
+                    }],
+                    observations: vec![actual],
+                }],
+                &[],
+            )
+            .unwrap();
+            let saved = serde_json::to_value(&failed).unwrap();
+            let decoded: Report = serde_json::from_value(saved).unwrap();
+            assert_eq!(
+                decoded.divergences[0].mismatch,
+                failed.divergences[0].mismatch
+            );
+        }
+    }
+
+    #[test]
     fn action_product_is_ordered_and_never_truncated() {
         assert_eq!(
             action_paths(2, 2, 4).unwrap(),
