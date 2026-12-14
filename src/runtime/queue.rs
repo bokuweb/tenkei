@@ -1,7 +1,9 @@
+use super::{RunReport, RunStop};
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeSet, VecDeque},
     future::{Future, poll_fn},
+    hash::{DefaultHasher, Hash, Hasher},
     pin::pin,
     rc::{Rc, Weak},
     task::{Poll, Waker},
@@ -46,6 +48,7 @@ struct Request {
 
 struct State {
     choices: std::vec::IntoIter<u64>,
+    branches: Option<Vec<Branch>>,
     pending: VecDeque<Request>,
     released: Vec<String>,
 }
@@ -62,6 +65,7 @@ impl QueueSchedule {
     pub fn new(choices: Vec<u64>) -> Self {
         Self(Rc::new(RefCell::new(State {
             choices: choices.into_iter(),
+            branches: None,
             pending: VecDeque::new(),
             released: Vec::new(),
         })))
@@ -138,24 +142,36 @@ impl QueueSchedule {
     /// ready. An empty queue keeps the next choice for a later request.
     pub fn release_one(&self) -> bool {
         let gate = {
-            let mut state = self.0.borrow_mut();
+            let state = &mut *self.0.borrow_mut();
             if state.pending.is_empty() {
                 return false;
             }
-            let index = match state.choices.next() {
-                Some(choice) => {
-                    let mut seen = BTreeSet::new();
-                    let queues: Vec<_> = state
-                        .pending
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(index, request)| {
-                            seen.insert(request.queue.as_str()).then_some(index)
-                        })
-                        .collect();
-                    queues[(choice % queues.len() as u64) as usize]
+            let choice = state.choices.next();
+            let index = if choice.is_some() || state.branches.is_some() {
+                let mut seen = BTreeSet::new();
+                let queues: Vec<_> = state
+                    .pending
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, request)| {
+                        seen.insert(request.queue.as_str()).then_some(index)
+                    })
+                    .collect();
+                let width = queues.len() as u64;
+                if let Some(branches) = &mut state.branches {
+                    let mut heads = DefaultHasher::new();
+                    for &index in &queues {
+                        let request = &state.pending[index];
+                        (&request.queue, &request.label).hash(&mut heads);
+                    }
+                    branches.push(Branch {
+                        width,
+                        heads: heads.finish(),
+                    });
                 }
-                None => 0,
+                queues[(choice.unwrap_or_default() % width) as usize]
+            } else {
+                0
             };
             let request = state.pending.remove(index).expect("selected pending gate");
             state.released.push(request.label);
@@ -217,4 +233,95 @@ impl Drop for Wait {
     fn drop(&mut self) {
         self.0.close(false);
     }
+}
+
+#[derive(PartialEq, Eq)]
+struct Branch {
+    width: u64,
+    heads: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum QueueStop<E> {
+    /// The application check returned an error.
+    Violation(E),
+    /// The runtime did not finish or the driver left gates unreleased.
+    Incomplete { stop: RunStop, pending: usize },
+    /// The ordered queue heads changed while retracing the prefix.
+    Diverged { step: usize },
+    /// The run budget ran out before all release orders were checked.
+    RunLimit,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct QueueFailure<E> {
+    pub runs: usize,
+    /// Replay with `QueueSchedule::new`. At the run limit this is the next untested prefix.
+    pub choices: Vec<u64>,
+    /// Labels released during the failing run. Empty at the run limit.
+    pub released: Vec<String>,
+    pub reason: QueueStop<E>,
+}
+
+/// Explore queue releases depth first, starting with FIFO. Return the number of runs
+/// only after all orders complete. A run with no releases counts as one order.
+///
+/// Create a fresh application and runtime for each call. Use a finite turn limit
+/// and return the report from `Runtime::run_queued` or an application violation.
+/// Keep all inputs except the release order deterministic. Prefix checks compare
+/// fingerprints of active queue names and head labels. They cannot detect
+/// hidden state changes or guarantee deterministic application behavior.
+pub fn explore_queues<E>(
+    max_runs: usize,
+    mut run: impl FnMut(&QueueSchedule) -> Result<RunReport, E>,
+) -> Result<usize, QueueFailure<E>> {
+    let mut choices = Vec::new();
+    let mut prefix = Vec::new();
+    for runs in 1..=max_runs {
+        let schedule = QueueSchedule::new(choices.clone());
+        schedule.0.borrow_mut().branches = Some(Vec::new());
+        let outcome = run(&schedule);
+        let branches = schedule.0.borrow_mut().branches.take().unwrap();
+        let pending = schedule.pending_count();
+        let drift = prefix
+            .iter()
+            .enumerate()
+            .position(|(i, branch)| branches.get(i) != Some(branch));
+        let reason = match outcome {
+            Err(error) => Some(QueueStop::Violation(error)),
+            Ok(report) if report.stop != RunStop::Idle || pending != 0 => {
+                Some(QueueStop::Incomplete {
+                    stop: report.stop,
+                    pending,
+                })
+            }
+            Ok(_) => drift.map(|step| QueueStop::Diverged { step }),
+        };
+        choices.resize(branches.len(), 0);
+        if let Some(reason) = reason {
+            return Err(QueueFailure {
+                runs,
+                choices,
+                released: schedule.released(),
+                reason,
+            });
+        }
+        let Some(step) = branches
+            .iter()
+            .enumerate()
+            .rposition(|(i, branch)| choices[i] + 1 < branch.width)
+        else {
+            return Ok(runs);
+        };
+        choices.truncate(step + 1);
+        choices[step] += 1;
+        prefix = branches;
+        prefix.truncate(step + 1);
+    }
+    Err(QueueFailure {
+        runs: max_runs,
+        choices,
+        released: Vec::new(),
+        reason: QueueStop::RunLimit,
+    })
 }

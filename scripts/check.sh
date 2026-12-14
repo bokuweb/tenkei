@@ -13,6 +13,7 @@ cmp "$fixture" "$scratch/regenerated.itf.json"
 TMPDIR="$scratch" node examples/generate.ts "$scratch" 1
 
 cargo test --locked
+cargo run --locked --example queue_exploration
 TMPDIR="$scratch" cargo test --locked --test quint_replay -- --ignored
 cargo build --locked --bin tenkei --example todo --example campaign
 sh ./scripts/check-instrument.sh

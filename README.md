@@ -97,6 +97,20 @@ target/debug/tenkei conform stock.no_oversell --trace target/stock/stock.itf.jso
 
 Repeat `--trace` for each run. Use `--reference` for additional required coverage without executing that file. The JSON report includes missing and unexpected states and edges. Exit codes are 0 for agreement, 1 for divergence or missing coverage and 2 for invalid input or driver failure.
 
+### Explore concurrent responses
+
+A stock refresh can return after a reservation and put a sold-out item back on screen. Run the [Rust example](examples/queue_exploration.rs) to find and replay that order.
+
+```sh
+cargo run --locked --example queue_exploration
+```
+
+The FIFO run passes. `tenkei::runtime::explore_queues` finds the stale display when the reservation arrives first. `QueueSchedule::new(vec![1, 0])` reproduces it. Applying only newer revisions keeps the item sold out in both orders.
+
+Give each run a fresh application and runtime. Return the report from `Runtime::run_queued` or an application error. Each queue releases in FIFO order. Tenkei explores choices between active queues as requests arrive and leave. Only explicitly gated responses are under its control. The rest of the application must behave deterministically.
+
+A violation includes the release labels and choices for replay. A stalled runtime, a changed prefix, or an exhausted budget fails the check. At the run limit, the choices describe the next untested prefix.
+
 ### Collect Rust runtime evidence
 
 ```sh
