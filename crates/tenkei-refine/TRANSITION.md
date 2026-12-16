@@ -1,5 +1,8 @@
 # Check reservation and billing transitions with Kani
 
+These transition checks run with Rust and Kani. They require no Lean toolchain.
+The [roadmap](ROADMAP.md#slean-の採用を見送る理由) records the toolchain decision and the evidence needed to revisit it.
+
 Use a development build of [the collection fork](https://github.com/bokuweb/kani/tree/dfec42d8f99b89227d5a05dc1c7b7f32b8135b30)
 with CBMC on PATH. From the Tenkei root, run
 
