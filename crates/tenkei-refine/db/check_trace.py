@@ -1,5 +1,5 @@
+import argparse
 import json
-import sys
 from collections import defaultdict
 from itertools import product
 from pathlib import Path
@@ -89,5 +89,37 @@ def verify(directory):
             raise ValueError(trace[-1])
 
 
+def dynamo_expected(event):
+    result, state = event["actual"]
+    if result == "23514":
+        result = "condition_failed"
+    elif result == "40001":
+        result = "conflict"
+    return [result, state]
+
+
+def verify_dynamo(directory):
+    def postgres_steps():
+        for name in ("z3.jsonl", "allocations.jsonl"):
+            with (directory / name).open() as source:
+                next(source)
+                yield from map(json.loads, source)
+
+    count = 0
+    with (directory / "dynamo.jsonl").open() as source:
+        for pg, event in zip(postgres_steps(), map(json.loads, source), strict=True):
+            expected = dynamo_expected(pg)
+            if event != {**pg, "actual": expected, "expected": expected}:
+                raise ValueError(event)
+            count += 1
+    print(f"dynamo.jsonl: matched {count} PostgreSQL observations")
+
+
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--dynamo", action="store_true")
+    args = parser.parse_args()
+    verify(args.directory)
+    if args.dynamo:
+        verify_dynamo(args.directory)

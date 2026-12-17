@@ -14,7 +14,12 @@ if (( $# )); then
     cargo run --quiet --locked --example quota_schedules > "$work/orders.json"
     uv run --no-project quota_z3.py --orders "$work/orders.json" > "$work/z3.jsonl"
     uv run --no-project allocations_z3.py --orders "$work/orders.json" > "$work/allocations.jsonl"
-    python3 check_trace.py "$work"
+    if [[ -n ${DYNAMODB_LOCAL_PORT:-} ]]; then
+        uv run --no-project dynamo_z3.py --results "$work" --port "$DYNAMODB_LOCAL_PORT" > "$work/dynamo.jsonl"
+        python3 check_trace.py "$work" --dynamo
+    else
+        python3 check_trace.py "$work"
+    fi
     if [[ $1 == --z3-only ]]; then
         exit 0
     fi
