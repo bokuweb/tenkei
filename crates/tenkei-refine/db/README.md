@@ -52,7 +52,9 @@ arbitrary transaction histories, or external notifications.
 
 Run the same check as the `quota-z3` CI job from the repository root.
 It requires Cargo, Python 3, and uv. The script prints the results directory
-and saves the Tenkei schedules in `orders.json` and observations in `z3.jsonl`.
+and saves the Tenkei schedules in `orders.json`. The single-row replay writes
+`z3.jsonl`. The [multi-row replay](#replay-write-skew-across-rows) writes
+`allocations.jsonl`.
 CI uploads these files as the `quota-z3` artifact, including partial traces on failure.
 
 ```sh
@@ -83,7 +85,7 @@ over-limit input. A database constraint rejects the second update with
 SQLSTATE `23514`. A version check detects a stale snapshot for either
 input. The retry revalidates the new row without a database constraint.
 
-The full trace contains 36 runs across two inputs, six schedules, and
+The single-row trace contains 36 runs across two inputs, six schedules, and
 three protection modes. Each run has four steps. Eight runs add a retry.
 The trace checker requires all runs and their steps, including the four
 intentional violations. The first JSON line reports the symbolic result.
@@ -135,3 +137,43 @@ case must fail at `B.retry` with 1 unit used and a limit of 0.
     grep -F '"actual": ["updated", {"used": 1, "capacity": 0,'
 )
 ```
+
+## Replay write skew across rows
+
+[The allocation driver](allocations_z3.py) starts with an empty pool. Each
+client reads the sum of all allocations in its own transaction. If the
+request fits, the client inserts a receipt and an allocation under its own
+key. A third connection checks both tables after each step.
+
+Z3 minimizes the capacity, then A's and B's positive quantities. A requests
+less than B so a swapped quantity is visible. Both requests fit individually.
+
+| Case | Capacity | A | B | Expected result after a serializable retry |
+| --- | ---: | ---: | ---: | --- |
+| violation | 2 | 1 | 2 | Reject the second request |
+| boundary | 3 | 1 | 2 | Accept the second request |
+| wide | 2147483647 | 1 | 2147483647 | Reject the second request |
+
+The driver uses the same six orders as the single-row check. Both clients
+read zero before either commits in four orders. Under REPEATABLE READ,
+both inserts commit in those orders. The total exceeds capacity for
+`violation` and `wide`. Under SERIALIZABLE the second transaction fails with
+SQLSTATE `40001`. Its receipt and allocation must both be absent before the
+driver starts a fresh transaction and reads the sum again.
+
+Run one case from the repository root. Use the saved `orders.json` from CI
+in place of the generated file to reproduce an earlier run.
+
+```sh
+mkdir -p target
+cargo run --quiet --locked --example quota_schedules > target/orders.json
+uv run --no-project crates/tenkei-refine/db/allocations_z3.py --orders target/orders.json --case wide --index 1 --mode serializable
+```
+
+The full allocation trace covers 36 runs. It includes 144 scheduled steps
+and 12 retries. The first line, `serialized_violation`, reports whether two
+serial decisions can exceed capacity under exact integer arithmetic.
+The driver adds the PostgreSQL sum and the request in Python. Narrowing
+that addition to a wrapping signed 32-bit integer would admit the second
+request in the wide case. The replay fixes the transaction boundaries
+and excludes interference during retry.

@@ -27,6 +27,7 @@ jobs:
           path: |
             ${{ steps.replay.outputs.results }}/orders.json
             ${{ steps.replay.outputs.results }}/z3.jsonl
+            ${{ steps.replay.outputs.results }}/allocations.jsonl
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 45
