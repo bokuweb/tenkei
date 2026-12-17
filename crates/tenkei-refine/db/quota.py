@@ -60,7 +60,7 @@ def retry(conn, original, field, value):
     return write(conn, latest, field, value)
 
 
-def replay(a, b, observer, name, *, constraint=True):
+def setup_quota(a, b, observer, name, *, constraint=True, initial: Quota = INITIAL):
     schema = sql.Identifier(name)
     observer.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
     for conn in (a, b, observer):
@@ -73,7 +73,14 @@ def replay(a, b, observer, name, *, constraint=True):
     )
     if constraint:
         observer.execute("ALTER TABLE quota ADD CHECK (used >= 0 AND used <= capacity)")
-    observer.execute("INSERT INTO quota VALUES (1, 4, 10, 1, 1)")
+    observer.execute(
+        "INSERT INTO quota VALUES (1, %s, %s, %s, %s)",
+        (initial.used, initial.capacity, initial.version, initial.generation),
+    )
+
+
+def replay(a, b, observer, name, *, constraint=True):
+    setup_quota(a, b, observer, name, constraint=constraint)
     left, right = read(a), read(b)
     if left != INITIAL or right != INITIAL:
         raise AssertionError((left, right))
