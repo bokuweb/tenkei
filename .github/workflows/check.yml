@@ -18,8 +18,21 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install uv==0.13.4
+      - name: Install DynamoDB Local
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 'https://s3.us-west-2.amazonaws.com/dynamodb-local/dynamodb_local_latest.tar.gz?versionId=N8xrK36lMqN6zMZzcqduL7zlP4fPWNvV' -o local.tar.gz
+          echo '55b425a9a42cfc728436eaf0e4ae64d688b64d177c99c4f4c4d7e3dbb3ac6c09  local.tar.gz' | sha256sum --check
+          tar xzf local.tar.gz
       - id: replay
-        run: bash crates/tenkei-refine/db/check.sh --z3-only
+        env:
+          DYNAMODB_LOCAL_PORT: 29385
+        run: |
+          java -Djava.library.path="$RUNNER_TEMP/DynamoDBLocal_lib" -jar "$RUNNER_TEMP/DynamoDBLocal.jar" -inMemory -sharedDb -disableTelemetry -port "$DYNAMODB_LOCAL_PORT" &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -sS --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$DYNAMODB_LOCAL_PORT/" -o /dev/null
+          bash crates/tenkei-refine/db/check.sh --z3-only
       - uses: actions/upload-artifact@v4
         if: always() && steps.replay.outputs.results != ''
         with:
@@ -28,6 +41,7 @@ jobs:
             ${{ steps.replay.outputs.results }}/orders.json
             ${{ steps.replay.outputs.results }}/z3.jsonl
             ${{ steps.replay.outputs.results }}/allocations.jsonl
+            ${{ steps.replay.outputs.results }}/dynamo.jsonl
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 45

@@ -50,7 +50,7 @@ arbitrary transaction histories, or external notifications.
 
 ## Generate conflicting updates with Z3
 
-Run the same check as the `quota-z3` CI job from the repository root.
+Run the PostgreSQL portion of the `quota-z3` CI job from the repository root.
 It requires Cargo, Python 3, and uv. The script prints the results directory
 and saves the Tenkei schedules in `orders.json`. The single-row replay writes
 `z3.jsonl`. The [multi-row replay](#replay-write-skew-across-rows) writes
@@ -177,3 +177,41 @@ The driver adds the PostgreSQL sum and the request in Python. Narrowing
 that addition to a wrapping signed 32-bit integer would admit the second
 request in the wide case. The replay fixes the transaction boundaries
 and excludes interference during retry.
+
+## Replay on DynamoDB Local
+
+Start DynamoDB Local in a separate terminal from its installation directory.
+
+```sh
+java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoDBLocal.jar -inMemory -sharedDb -disableTelemetry -port 29385
+```
+
+Run both databases from the repository root. The driver uses local credentials,
+connects to 127.0.0.1 and removes its temporary table after replay.
+
+```sh
+DYNAMODB_LOCAL_PORT=29385 bash crates/tenkei-refine/db/check.sh --z3-only
+```
+
+The driver replays the inputs and steps in the two PostgreSQL traces.
+It reads each item with strong consistency and compares the result and
+stored state after every step. The mode names identify the PostgreSQL
+runs. They do not describe DynamoDB isolation levels.
+
+| PostgreSQL mode | DynamoDB write |
+| --- | --- |
+| `unguarded` | Update without a condition |
+| `check_only` | Compare the new value with the other stored field |
+| `guarded` | Also check version and generation, then reread on conflict |
+| `repeatable_read` | Decrement remaining capacity and create both records in one transaction |
+| `serializable` | Also require the remaining capacity to match the earlier read, then reread on conflict |
+
+The driver checks that receipt amounts match allocations and that the
+remaining capacity plus allocations equals the original capacity.
+For comparison it maps SQLSTATE `23514` to `condition_failed` and
+`40001` to `conflict`. CI includes `dynamo.jsonl` in the `quota-z3`
+artifact. To check the downloaded files with Python 3.10 or later, run
+`python3 crates/tenkei-refine/db/check_trace.py DIRECTORY --dynamo`.
+
+The replay fixes the order of the two clients. It does not exercise
+AWS network failures, replication or simultaneous requests in flight.
