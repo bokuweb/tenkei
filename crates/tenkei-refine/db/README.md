@@ -50,12 +50,17 @@ arbitrary transaction histories, or external notifications.
 
 ## Generate conflicting updates with Z3
 
-Run the optional solver experiment from the repository root. The script
-uses its own uv dependencies. The default database checks do not need Z3.
+Run the same check as the `quota-z3` CI job from the repository root.
+It requires Cargo, Python 3, and uv. The script prints the results directory
+and saves the Tenkei schedules in `orders.json` and observations in `z3.jsonl`.
+CI uploads these files as the `quota-z3` artifact, including partial traces on failure.
 
 ```sh
-uv run --no-project crates/tenkei-refine/db/quota_z3.py
+bash crates/tenkei-refine/db/check.sh --z3-only
 ```
+
+Use `--z3` to include the fixed PostgreSQL examples and Kani checks.
+Running without arguments keeps the original checks and does not install Z3.
 
 Two clients read the same row. One lowers the limit and the other increases
 usage. Each change must be legal against the original row. Z3 minimizes
@@ -66,11 +71,37 @@ the initial usage, initial limit, new limit, and new usage in that order.
 | Over limit | 0 of 1 | 0 | 1 | Reject the second edit |
 | Exactly full | 0 of 2 | 1 | 1 | Accept the second edit |
 
-The script replays each input in both write orders against temporary
-PostgreSQL tables. With no protection, the first case commits an invalid
-row. A database constraint rejects the second update with SQLSTATE `23514`.
-A version check detects the stale snapshot. The retry then checks the new
-row without relying on the database constraint.
+[Tenkei](../../../examples/quota_schedules.rs) enumerates the six ways
+to interleave A's read and limit change with B's read and usage change.
+Each client reads before it writes. The driver rejects missing, repeated,
+or invalid schedules before it selects a single order.
+
+In two serial orders the second client sees the first update. It rejects
+an invalid change before SQL. In four overlapping orders both clients read
+the initial state. The unguarded writes then violate the limit for the
+over-limit input. A database constraint rejects the second update with
+SQLSTATE `23514`. A version check detects a stale snapshot for either
+input. The retry revalidates the new row without a database constraint.
+
+The full trace contains 36 runs across two inputs, six schedules, and
+three protection modes. Each run has four steps. Eight runs add a retry.
+The trace checker requires all runs and their steps, including the four
+intentional violations. The first JSON line reports the symbolic result.
+
+### Replay one failure
+
+Use the saved schedule file and the `index`, `case`, and `mode` fields of
+the failing JSON line. To generate the schedules again and replay the order
+where both clients read before A commits first, run the following commands.
+
+```sh
+mkdir -p target
+cargo run --quiet --locked --example quota_schedules > target/orders.json
+uv run --no-project crates/tenkei-refine/db/quota_z3.py --orders target/orders.json --index 1 --case violation --mode guarded
+```
+
+The replay recomputes minimized inputs using the pinned solver. A retry
+runs immediately after the conflict.
 
 The fixed example exceeds the limit by three. A faulty retry that permits
 one extra unit still rejects it. The generated case exceeds the limit by
@@ -86,20 +117,21 @@ the model and arbitrary SQL.
 
 From the repository root, run the following commands in a shell. They
 change only a temporary copy. The fixed examples pass. The generated
-case must fail at `retry` with 1 unit used and a limit of 0.
+case must fail at `B.retry` with 1 unit used and a limit of 0.
 
 ```sh
 (
   set -eu
   tmp=$(mktemp -d)
+  cargo run --quiet --locked --example quota_schedules > "$tmp/orders.json"
   cd crates/tenkei-refine/db
   cp quota_z3.py "$tmp/"
   sed 's/candidate.used <= candidate.capacity:/candidate.used <= candidate.capacity + 1:/' quota.py > "$tmp/quota.py"
   uv run --no-project "$tmp/quota.py" > "$tmp/fixed.jsonl"
-  if uv run --no-project "$tmp/quota_z3.py" > "$tmp/generated.jsonl"; then
+  if uv run --no-project "$tmp/quota_z3.py" --orders "$tmp/orders.json" --index 1 --case violation --mode guarded > "$tmp/generated.jsonl"; then
     exit 1
   fi
-  tail -1 "$tmp/generated.jsonl" | grep -F '"step": "retry"' |
+  tail -1 "$tmp/generated.jsonl" | grep -F '"step": "B.retry"' |
     grep -F '"actual": ["updated", {"used": 1, "capacity": 0,'
 )
 ```
