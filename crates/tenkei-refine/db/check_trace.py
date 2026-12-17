@@ -5,12 +5,9 @@ from itertools import product
 from pathlib import Path
 
 
-def verify(directory):
-    orders = json.loads((directory / "orders.json").read_text())
-    summary, *events = map(
-        json.loads, (directory / "z3.jsonl").read_text().splitlines()
-    )
-    if summary != {"revalidation_violation": "unsat"}:
+def traces(path, orders, query, cases, modes, retry_mode):
+    summary, *events = map(json.loads, path.read_text().splitlines())
+    if summary != {query: "unsat"}:
         raise ValueError(summary)
     runs = defaultdict(list)
     for event in events:
@@ -19,30 +16,77 @@ def verify(directory):
             raise ValueError(event)
         runs[key].append(event)
 
-    cases = {"violation": (0, 1, 0, 1), "boundary": (0, 2, 1, 1)}
-    required = set(product(range(6), cases, ("unguarded", "check_only", "guarded")))
+    required = set(product(range(6), cases, modes))
     if runs.keys() != required:
         raise ValueError(f"unexpected or missing runs: {runs.keys() ^ required}")
     for (index, case, mode), trace in runs.items():
         order = orders[index]
         overlap = order[1].endswith(".read")
         steps = order.copy()
-        if overlap and mode == "guarded":
+        if overlap and mode == retry_mode:
             steps.append(order[-1].replace(".commit", ".retry"))
         if [e["step"] for e in trace] != steps:
             raise ValueError(f"wrong steps for {index}, {case}, {mode}")
         for event in trace:
-            values = event["inputs"]
-            if (
-                tuple(values[k] for k in ("used", "capacity", "lowered", "raised"))
-                != cases[case]
-            ):
-                raise ValueError(f"unexpected minimized inputs: {values}")
+            if event["inputs"] != cases[case]:
+                raise ValueError(f"unexpected minimized inputs: {event['inputs']}")
+        yield case, mode, overlap, trace
+    print(f"{path.name}: verified {len(runs)} runs and {len(events)} observations")
+
+
+def verify(directory):
+    orders = json.loads((directory / "orders.json").read_text())
+    quota = {
+        "violation": {"used": 0, "capacity": 1, "lowered": 0, "raised": 1},
+        "boundary": {"used": 0, "capacity": 2, "lowered": 1, "raised": 1},
+    }
+    for case, mode, overlap, trace in traces(
+        directory / "z3.jsonl",
+        orders,
+        "revalidation_violation",
+        quota,
+        ("unguarded", "check_only", "guarded"),
+        "guarded",
+    ):
         final = trace[-1]["actual"][1]
         broken = final["used"] > final["capacity"]
         if broken != (overlap and case == "violation" and mode == "unguarded"):
             raise ValueError(trace[-1])
-    print(f"Verified {len(runs)} runs and {len(events)} observations")
+
+    allocations = {
+        "violation": {"capacity": 2, "a": 1, "b": 2},
+        "boundary": {"capacity": 3, "a": 1, "b": 2},
+        "wide": {"capacity": 2147483647, "a": 1, "b": 2147483647},
+    }
+    for case, mode, overlap, trace in traces(
+        directory / "allocations.jsonl",
+        orders,
+        "serialized_violation",
+        allocations,
+        ("repeatable_read", "serializable"),
+        "serializable",
+    ):
+        inputs = allocations[case]
+        if overlap and mode == "serializable":
+            before, failed, retried = [e["actual"] for e in trace[-3:]]
+            if failed != ["40001", before[1]]:
+                raise ValueError(trace[-2])
+            outcome = "accepted" if case == "boundary" else "rejected"
+            if retried[0] != outcome:
+                raise ValueError(trace[-1])
+        for event in trace:
+            _, state = event["actual"]
+            rows = state["allocations"]
+            if state["receipts"] != sorted(rows) or any(
+                amount != inputs[actor.lower()] for actor, amount in rows.items()
+            ):
+                raise ValueError(event)
+        final = trace[-1]["actual"][1]["allocations"]
+        over = sum(final.values()) > inputs["capacity"]
+        if over != (overlap and case != "boundary" and mode == "repeatable_read"):
+            raise ValueError(trace[-1])
+        if len(final) != (2 if over or case == "boundary" else 1):
+            raise ValueError(trace[-1])
 
 
 if __name__ == "__main__":

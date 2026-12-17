@@ -13,6 +13,7 @@ if (( $# )); then
     fi
     cargo run --quiet --locked --example quota_schedules > "$work/orders.json"
     uv run --no-project quota_z3.py --orders "$work/orders.json" > "$work/z3.jsonl"
+    uv run --no-project allocations_z3.py --orders "$work/orders.json" > "$work/allocations.jsonl"
     python3 check_trace.py "$work"
     if [[ $1 == --z3-only ]]; then
         exit 0
