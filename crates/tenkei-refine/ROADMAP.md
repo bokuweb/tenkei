@@ -76,4 +76,12 @@ Kani で更新候補の組み立て、許可条件、更新後の制約を検査
 
 - [容量と履歴長の評価](https://github.com/bokuweb/kani/tree/dfec42d8f99b89227d5a05dc1c7b7f32b8135b30/scripts/collection-scale) では、注文 8 件と 16 件は各 5 回とも 10 秒を超えた。短い検査は初期状態と 1 遷移を優先する。長い履歴には別の時間枠を設ける。
 - 標準実装との比較を複数の業務例で再現できたら、コレクションモデルを Kani upstream に提案する。採用までは fork のコミットを固定する。
-- 容量に依存しない性質が必要になった段階で Lean を評価する。対象は初期条件、遷移による不変条件の保存、生成可能な状態の範囲と実装との対応。slean は Lean の証明を検査する処理系の候補として、互換性を確認してから選ぶ。
+- 容量に依存しない性質が必要になった段階で公式 Lean を評価する。対象は初期条件、遷移による不変条件の保存、生成可能な状態の範囲と実装との対応。
+
+### slean の採用を見送る理由
+
+tenkei-refine では slean の採用を見送り、導入手順や CI の前提に含めない。[現在の遷移検査](TRANSITION.md) は Rust と Kani で実行できる。
+
+slean 1.2.0 の [リンク設定](https://github.com/vjeux/slean/blob/v4.36.0-slean.1.2.0/xtask/src/stdlib.rs#L2217-L2232) は `all-rust` と呼ぶ構成でも Lean の `Init`、`Std` と元の実装を残す。1.5.0 の [LRAT 証明書検査](https://github.com/vjeux/slean/blob/v4.36.0-slean.1.5.0/crates/slean-sat-lean/src/lrat.rs#L98-L130) には、入力を変換・解析できない場合に元の実装へ処理を渡す経路がある。この経路の存在だけでは、[エクスポート済み証明を読むカーネル](https://github.com/vjeux/slean/blob/38b02f38dcd005b108cab880a83c51783ed034f0/crates/slean-kcheck/src/lib.rs#L241-L246) の独立性や健全性は判断できない。
+
+独立した検査器として再評価する際は、対象バージョンとビルド設定を固定し、リンク対象と実行時の委譲先を記録する。公式 Lean を導入していないオフライン環境で、正しい証明の受理と壊した証明の拒否を再現し、検査に使われた実装を確認する。
