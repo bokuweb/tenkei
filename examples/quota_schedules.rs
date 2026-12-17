@@ -5,11 +5,17 @@ use tenkei::{
 };
 
 fn main() {
+    let (steps, count): ([&[&str]; 2], _) =
+        match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+            [] => ([&["read", "commit"]; 2], 6),
+            [flag] if flag == "--outbox" => ([&["commit", "receive", "ack"], &["crash"]], 4),
+            _ => panic!("usage: quota_schedules [--outbox]"),
+        };
     let mut orders = Vec::new();
-    let runs = explore_queues::<()>(6, |queue| {
+    let runs = explore_queues::<()>(count, |queue| {
         let mut runtime = Runtime::new(TieBreak::Fifo);
-        for actor in ["A", "B"] {
-            for step in ["read", "commit"] {
+        for (actor, actions) in ["A", "B"].into_iter().zip(steps) {
+            for step in actions {
                 runtime
                     .spawn(queue.schedule(actor, &format!("{actor}.{step}"), ready(())))
                     .unwrap();
@@ -20,6 +26,6 @@ fn main() {
         Ok(report)
     })
     .unwrap();
-    assert_eq!(runs, 6);
+    assert_eq!(runs, count);
     println!("{}", serde_json::to_string(&orders).unwrap());
 }

@@ -23,10 +23,12 @@ def number(value):
 
 
 class Run:
-    def __init__(self, client, table, initial):
+    def __init__(self, client, table, initial, *, prefix=None):
         self.client = client
         self.table = table
-        self.prefix = uuid4().hex
+        self.prefix = prefix or uuid4().hex
+        if initial is None:
+            return
         client.put_item(
             TableName=table,
             Item={**self.key(), **{k: number(v) for k, v in initial.items()}},
@@ -171,21 +173,18 @@ def replay(client, table, events):
             raise AssertionError(event)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--results", type=Path, required=True)
-    parser.add_argument("--port", type=int, required=True)
-    args = parser.parse_args()
-    with redirect_stdout(sys.stderr):
-        verify(args.results)
-    client = boto3.client(
+def local_client(port):
+    return boto3.client(
         "dynamodb",
-        endpoint_url=f"http://127.0.0.1:{args.port}",
+        endpoint_url=f"http://127.0.0.1:{port}",
         region_name="us-east-1",
         aws_access_key_id="local",
         aws_secret_access_key="local",
         config=Config(proxies={}, retries={"max_attempts": 0}),
     )
+
+
+def create_table(client):
     table = "tenkei-" + uuid4().hex
     client.create_table(
         TableName=table,
@@ -193,6 +192,18 @@ def main():
         AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}],
         BillingMode="PAY_PER_REQUEST",
     )
+    return table
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--port", type=int, required=True)
+    args = parser.parse_args()
+    with redirect_stdout(sys.stderr):
+        verify(args.results)
+    client = local_client(args.port)
+    table = create_table(client)
     try:
         for filename in ("z3.jsonl", "allocations.jsonl"):
             _, *events = map(

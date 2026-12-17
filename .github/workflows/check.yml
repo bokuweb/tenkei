@@ -33,6 +33,7 @@ jobs:
           trap 'kill "$server"' EXIT
           curl -sS --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$DYNAMODB_LOCAL_PORT/" -o /dev/null
           bash crates/tenkei-refine/db/check.sh --z3-only
+          bash crates/tenkei-refine/db/check.sh --outbox
       - uses: actions/upload-artifact@v4
         if: always() && steps.replay.outputs.results != ''
         with:
@@ -42,6 +43,14 @@ jobs:
             ${{ steps.replay.outputs.results }}/z3.jsonl
             ${{ steps.replay.outputs.results }}/allocations.jsonl
             ${{ steps.replay.outputs.results }}/dynamo.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.replay.outputs.outbox != ''
+        with:
+          name: outbox
+          path: |
+            ${{ steps.replay.outputs.outbox }}/outbox.json
+            ${{ steps.replay.outputs.outbox }}/pg-outbox.jsonl
+            ${{ steps.replay.outputs.outbox }}/dynamo-outbox.jsonl
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 45
