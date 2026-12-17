@@ -1,2 +1,3 @@
 /core/target/
 /checks/target/
+/db/__pycache__/

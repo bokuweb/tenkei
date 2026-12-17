@@ -47,3 +47,59 @@ version overflow as a rejected write. Nulls are covered only by PostgreSQL.
 The two checks are independent. Kani does not execute the SQL. The replay
 covers selected read and commit orders, not simultaneous lock acquisition,
 arbitrary transaction histories, or external notifications.
+
+## Generate conflicting updates with Z3
+
+Run the optional solver experiment from the repository root. The script
+uses its own uv dependencies. The default database checks do not need Z3.
+
+```sh
+uv run --no-project crates/tenkei-refine/db/quota_z3.py
+```
+
+Two clients read the same row. One lowers the limit and the other increases
+usage. Each change must be legal against the original row. Z3 minimizes
+the initial usage, initial limit, new limit, and new usage in that order.
+
+| Case | Initial usage and limit | New limit | New usage | Retry after conflict |
+| --- | --- | --- | --- | --- |
+| Over limit | 0 of 1 | 0 | 1 | Reject the second edit |
+| Exactly full | 0 of 2 | 1 | 1 | Accept the second edit |
+
+The script replays each input in both write orders against temporary
+PostgreSQL tables. With no protection, the first case commits an invalid
+row. A database constraint rejects the second update with SQLSTATE `23514`.
+A version check detects the stale snapshot. The retry then checks the new
+row without relying on the database constraint.
+
+The fixed example exceeds the limit by three. A faulty retry that permits
+one extra unit still rejects it. The generated case exceeds the limit by
+one and exposes that error.
+
+The symbolic check covers nonnegative PostgreSQL integer values and one
+pair of edits with no intervening writer during retry. An unsatisfiable
+violation query applies to the arithmetic model. The PostgreSQL replay
+checks concrete inputs. Neither result establishes equivalence between
+the model and arbitrary SQL.
+
+### Reproduce the missed off-by-one error
+
+From the repository root, run the following commands in a shell. They
+change only a temporary copy. The fixed examples pass. The generated
+case must fail at `retry` with 1 unit used and a limit of 0.
+
+```sh
+(
+  set -eu
+  tmp=$(mktemp -d)
+  cd crates/tenkei-refine/db
+  cp quota_z3.py "$tmp/"
+  sed 's/candidate.used <= candidate.capacity:/candidate.used <= candidate.capacity + 1:/' quota.py > "$tmp/quota.py"
+  uv run --no-project "$tmp/quota.py" > "$tmp/fixed.jsonl"
+  if uv run --no-project "$tmp/quota_z3.py" > "$tmp/generated.jsonl"; then
+    exit 1
+  fi
+  tail -1 "$tmp/generated.jsonl" | grep -F '"step": "retry"' |
+    grep -F '"actual": ["updated", {"used": 1, "capacity": 0,'
+)
+```
