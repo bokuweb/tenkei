@@ -215,3 +215,51 @@ artifact. To check the downloaded files with Python 3.10 or later, run
 
 The replay fixes the order of the two clients. It does not exercise
 AWS network failures, replication or simultaneous requests in flight.
+
+## Replay a crash and a lost reply
+
+Run the PostgreSQL check from the repository root with Cargo, uv and
+Python 3.10 or later. Set `DYNAMODB_LOCAL_PORT` to compare it with a
+[running DynamoDB Local instance](#replay-on-dynamodb-local).
+
+```sh
+bash crates/tenkei-refine/db/check.sh --outbox
+DYNAMODB_LOCAL_PORT=29385 bash crates/tenkei-refine/db/check.sh --outbox
+```
+
+Tenkei inserts a process exit before or after each of three operations.
+The worker commits a request for 3 of 10 units, applies the notification
+at the receiver, then records delivery. Each test kills the application
+worker at one boundary. The database stays up.
+
+A new process retries the original request with the same ID. If the first
+commit succeeded, the retry returns the stored quantity. Otherwise it
+creates the receipt. Two more processes each try to deliver pending work.
+Finally, the driver requests 4 units with the same ID and expects
+`mismatch`. The stock must stay at 7 and the receipt must still say 3.
+
+The table shows how many times the receiver applies the notification
+after recovery. The zero and the two are required counterexamples.
+
+| Worker exits | Direct send | Outbox | Outbox with receiver deduplication |
+| --- | ---: | ---: | ---: |
+| Before commit | 1 | 1 | 1 |
+| After commit, before receipt by the receiver | 0 | 1 | 1 |
+| After receipt, before delivery acknowledgement | 1 | 2 | 1 |
+| After acknowledgement | 1 | 1 | 1 |
+
+All modes commit the stock change and unique receipt together. The outbox
+modes also store a pending flag on the receipt. The receiver uses a separate
+write in the same database. Deduplication makes that write conditional on
+the absence of a prior effect for the ID. This models a receiver that can
+store its own effect atomically. It does not test an external provider,
+concurrent workers or a database crash.
+
+The CI job saves `outbox.json`, `pg-outbox.jsonl` and `dynamo-outbox.jsonl`
+in the `outbox` artifact. Each line records the order, mode, request ID,
+step, reply and state. Check a downloaded artifact with these commands.
+
+```sh
+python3 crates/tenkei-refine/db/check_outbox.py DIRECTORY
+cmp DIRECTORY/pg-outbox.jsonl DIRECTORY/dynamo-outbox.jsonl
+```

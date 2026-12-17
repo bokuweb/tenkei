@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if (( $# > 1 )) || [[ $# == 1 && $1 != --z3 && $1 != --z3-only ]]; then
-    echo "usage: $0 [--z3|--z3-only]" >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --z3 && $1 != --z3-only && $1 != --outbox ]]; then
+    echo "usage: $0 [--z3|--z3-only|--outbox]" >&2
     exit 2
 fi
 work=$(mktemp -d)
 echo "Results in $work"
+if [[ ${1:-} == --outbox ]]; then
+    if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+        echo "outbox=$work" >> "$GITHUB_OUTPUT"
+    fi
+    cargo run --quiet --locked --example quota_schedules -- --outbox > "$work/outbox.json"
+    uv run --no-project outbox.py --orders "$work/outbox.json" > "$work/pg-outbox.jsonl"
+    python3 check_outbox.py "$work"
+    if [[ -n ${DYNAMODB_LOCAL_PORT:-} ]]; then
+        uv run --no-project outbox.py --orders "$work/outbox.json" --port "$DYNAMODB_LOCAL_PORT" > "$work/dynamo-outbox.jsonl"
+        cmp "$work/pg-outbox.jsonl" "$work/dynamo-outbox.jsonl"
+    fi
+    exit 0
+fi
 if (( $# )); then
     if [[ -n ${GITHUB_OUTPUT:-} ]]; then
         echo "results=$work" >> "$GITHUB_OUTPUT"
