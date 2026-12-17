@@ -4,10 +4,13 @@
 # ///
 """Generate minimal stale quota updates and replay them against PostgreSQL."""
 
+import argparse
 import json
 import tempfile
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, replace
+from itertools import permutations
+from pathlib import Path
 
 import pgserver
 import psycopg
@@ -63,18 +66,35 @@ def witnesses():
         yield case, Witness(*(model[var].as_long() for var in variables))
 
 
-def replay(a, b, observer, case, inputs, order, mode):
+def load_orders(path):
+    orders = json.loads(path.read_text())
+    legal = [
+        list(order)
+        for order in permutations(["A.read", "A.commit", "B.read", "B.commit"])
+        if all(
+            order.index(f"{actor}.read") < order.index(f"{actor}.commit")
+            for actor in "AB"
+        )
+    ]
+    if (
+        not isinstance(orders, list)
+        or len(orders) != len(legal)
+        or any(order not in orders for order in legal)
+    ):
+        raise ValueError("expected all six distinct FIFO orders")
+    return orders
+
+
+def replay(a, b, observer, case, inputs, index, order, mode):
     initial = Quota(inputs.used, inputs.capacity, 1, 1)
-    name = f"{case}_{order[0]}_{mode}"
+    name = f"{case}_{index}_{mode}"
     setup_quota(a, b, observer, name, initial=initial, constraint=mode == "check_only")
-    left, right = read(a), read(b)
-    if left != initial or right != initial:
-        raise AssertionError((left, right, initial))
 
     def check(step, result, outcome, state):
         event = {
             "case": case,
             "inputs": asdict(inputs),
+            "index": index,
             "order": order,
             "mode": mode,
             "step": step,
@@ -85,33 +105,58 @@ def replay(a, b, observer, case, inputs, order, mode):
         if event["actual"] != event["expected"]:
             raise AssertionError(event)
 
-    values = {"capacity": inputs.lowered, "used": inputs.raised}
-    first, second = order
-    intermediate = replace(initial, version=2, **{first: values[first]})
-    merged = Quota(inputs.raised, inputs.lowered, 3, 1)
+    clients = {"A": (a, "capacity", inputs.lowered), "B": (b, "used", inputs.raised)}
+    snapshots = {}
     guarded = mode == "guarded"
-    check(
-        "first",
-        write(a, left, first, values[first], guard=guarded),
-        "updated",
-        intermediate,
-    )
-    result = write(b, right, second, values[second], guard=guarded)
-    if guarded:
-        check("stale", result, "conflict", intermediate)
-        result = retry(b, right, second, values[second])
-        if case == "violation":
-            check("retry", result, "invalid", intermediate)
+    overlap = order[1].endswith(".read")
+    expected = initial
+    merged = Quota(inputs.raised, inputs.lowered, 3, 1)
+    for label in order:
+        actor, step = label.split(".")
+        conn, field, value = clients[actor]
+        if step == "read":
+            snapshots[actor] = read(conn)
+            check(label, asdict(snapshots[actor]), asdict(expected), expected)
+            continue
+
+        snapshot = snapshots[actor]
+        candidate = replace(snapshot, **{field: value})
+        result = "invalid"
+        if 0 <= candidate.used <= candidate.capacity:
+            result = write(conn, snapshot, field, value, guard=guarded)
+
+        if expected == initial:
+            expected = (
+                replace(initial, capacity=inputs.lowered, version=2)
+                if actor == "A"
+                else replace(initial, used=inputs.raised, version=2)
+            )
+            check(label, result, "updated", expected)
+        elif overlap and guarded:
+            check(label, result, "conflict", expected)
+            retried = retry(conn, snapshot, field, value)
+            if case == "violation":
+                check(actor + ".retry", retried, "invalid", expected)
+            else:
+                check(actor + ".retry", retried, "updated", merged)
+        elif case == "violation" and not overlap:
+            check(label, result, "invalid", expected)
+        elif case == "violation" and mode == "check_only":
+            check(label, result, "23514", expected)
         else:
-            check("retry", result, "updated", merged)
-    elif mode == "check_only" and case == "violation":
-        check("stale", result, "23514", intermediate)
-    else:
-        check("stale", result, "updated", merged)
+            check(label, result, "updated", merged)
 
 
 def main():
-    cases = list(witnesses())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--orders", type=Path, required=True)
+    parser.add_argument("--index", type=int, choices=range(6))
+    parser.add_argument("--case", choices=("violation", "boundary"))
+    modes = ("unguarded", "check_only", "guarded")
+    parser.add_argument("--mode", choices=modes)
+    args = parser.parse_args()
+    orders = load_orders(args.orders)
+    cases = dict(witnesses())
     with (
         pgserver.get_server(tempfile.mkdtemp(), cleanup_mode="delete") as server,
         ExitStack() as stack,
@@ -120,10 +165,12 @@ def main():
             stack.enter_context(psycopg.connect(server.get_uri(), autocommit=True))
             for _ in range(3)
         ]
-        for case, inputs in cases:
-            for order in (("capacity", "used"), ("used", "capacity")):
-                for mode in ("unguarded", "check_only", "guarded"):
-                    replay(*connections, case, inputs, order, mode)
+        for case in [args.case] if args.case else cases:
+            for index, order in enumerate(orders):
+                if args.index is not None and args.index != index:
+                    continue
+                for mode in [args.mode] if args.mode else modes:
+                    replay(*connections, case, cases[case], index, order, mode)
 
 
 if __name__ == "__main__":
