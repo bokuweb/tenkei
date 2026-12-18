@@ -9,7 +9,11 @@ fn main() {
         match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
             [] => ([&["read", "commit"]; 2], 6),
             [flag] if flag == "--outbox" => ([&["commit", "receive", "ack"], &["crash"]], 4),
-            _ => panic!("usage: quota_schedules [--outbox]"),
+            [flag] if flag == "--leases" => (
+                [&["receive", "ack"], &["expire", "claim", "receive", "ack"]],
+                15,
+            ),
+            _ => panic!("usage: quota_schedules [--outbox|--leases]"),
         };
     let mut orders = Vec::new();
     let runs = explore_queues::<()>(count, |queue| {
