@@ -14,6 +14,9 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [状態到達の比較](../benchmarks/oracles/reach-run.mjs)では、構築履歴が宣言した状態に到達しなければ通常実行でも再生でも両者が失敗する。Tenkei は再生コマンドを含む `OracleModelError` で報告する。アプリの法則違反には加算しない。[固定シードと追加抽出を含む 3 条件](../benchmarks/oracles/replay.md#構築履歴が宣言した状態に到達しない場合)で両者の再生引数が一致した。
 
+[再生時の ID と履歴名](../benchmarks/oracles/replay.md#posix-シェルでの履歴名)も比較した。上流から移植した ID の一意性 2 条件と独自の POSIX シェルの引用 3 条件が両者で成功した。Tenkei の再生行は環境変数の代入を出力する。TanStack が続けて出力するパッケージマネージャーと CLI の引数は移植していない。
+
+- [投入失敗後の観測](../benchmarks/oracles/README.md#投入と実行の両方が失敗する場合)には Tenkei の `settleQueue` を使える。投入ごとの失敗理由を残し、受け付けたジョブの終了も確認する。
 - [遅延ジョブの比較](../benchmarks/oracles/README.md#遅れて届く拒否)では両者のドライバーで Tenkei の `waitForIdle` を使った。同期述語で 2 回続けて空きを確認し、上限内に確認できない場合は例外を投げる。[あとのターンで追加する処理](../benchmarks/oracles/README.md#キューが空になった後の追加)は `producers` に Promise を渡して追跡できる。TanStack の互換 API の集計には含めない。
 - [Vitest の例](../examples/oracles/compat.test.ts)では `oracleProperty(options, (name, body, timeout) => test(name, body, timeout))` と書くと、ほかの法則の登録先を変更せずに実行できる。
 - 法則と非同期制御だけを使う場合は `tenkei/oracles/core` から読み込める。同じ法則を両方の入口で実行し、既知の違反の検出結果が一致することを CI で確認する。

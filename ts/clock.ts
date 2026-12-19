@@ -104,6 +104,16 @@ export async function waitForIdle(
   throw new Error("Could not confirm idle state within host turn budget " + maxTurns);
 }
 
+export async function settleQueue<T>(
+  isIdle: () => boolean,
+  maxTurns: number,
+  producers: readonly PromiseLike<T>[],
+): Promise<{ turns: number; producers: PromiseSettledResult<Awaited<T>>[] }> {
+  const settled = Promise.allSettled(producers);
+  const turns = await waitForIdle(isIdle, maxTurns, { producers: producers.length ? [settled] : [] });
+  return { turns, producers: await settled };
+}
+
 /** Check whether a promise fulfills or rejects within the specified host turns. */
 export function withinTurns(promise: PromiseLike<unknown>, turns: number): Promise<boolean> {
   if (!Number.isSafeInteger(turns) || turns < 0) {
