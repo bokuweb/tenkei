@@ -60,6 +60,9 @@ jobs:
             ${{ steps.replay.outputs.outbox }}/clocks.json
             ${{ steps.replay.outputs.outbox }}/pg-clocks.jsonl
             ${{ steps.replay.outputs.outbox }}/dynamo-clocks.jsonl
+            ${{ steps.replay.outputs.outbox }}/time-bounds.json
+            ${{ steps.replay.outputs.outbox }}/pg-bounds.jsonl
+            ${{ steps.replay.outputs.outbox }}/dynamo-bounds.jsonl
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 45
