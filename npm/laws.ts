@@ -126,6 +126,7 @@ export type OraclePropertyOptions<H, E, P = H> = {
   calibrations?: readonly Calibration<H, P>[];
   owns?: readonly string[];
   quintSteps?: (history: H) => Step[];
+  repeatFirst?: number;
   timeout?: number;
   work?: { ratio: number };
 };
@@ -168,6 +169,9 @@ type Event = (kind: "registered" | "failed" | "passed" | "replay", evidence?: Ev
 const registrations = new Map<string, Set<string>>();
 export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions<H, E, P>, registerTest: Register = register) {
   const { id, owns = [], work, law, histories } = options;
+  if (options.repeatFirst !== undefined && (!Number.isSafeInteger(options.repeatFirst) || options.repeatFirst < 1)) {
+    throw new Error(id + " repeatFirst must be a positive safe integer");
+  }
   assertRegisteredOracleProperty(id);
   const file = sourceFile();
   const ids = registrations.get(file) ?? new Set<string>();
@@ -418,7 +422,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     return;
   }
   const evidence = process.env.TENKEI_VERIFICATION ? lawEvidence(options, source, file, wasm) : undefined;
-  let first = true;
+  let repeatsLeft = options.repeatFirst ?? 1;
   let nextPath: string | undefined;
   const onNext = process.env.TENKEI_ORACLE_EVENTS ? (path: string) => { nextPath = path; } : undefined;
   for (const example of examples(source, config.selection, seed, siblings, onNext)) {
@@ -452,8 +456,8 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       }
       continue;
     }
-    if (first || process.env.TENKEI_STRICT === "1") {
-      first = false;
+    if (repeatsLeft > 0 || process.env.TENKEI_STRICT === "1") {
+      repeatsLeft--;
       const repeated = await evaluate(example);
       checkRepeat(id, example, result, repeated);
     }

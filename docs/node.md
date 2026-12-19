@@ -26,6 +26,12 @@ Open [the test](../npm/template/oracles/stock.oracle.test.js). The first law run
 
 Use `npm run verify:oracles` for a repeatable decision in CI or an agent loop. It clears replay selectors, checks JS and TS syntax and law rules in Wasm, runs the laws with seed 42 and checks fresh mutations with the same seed. It rejects provisional results, exclusions, nondeterminism, an empty mutation set and mutations without a detecting law. Inspect `gaps/summary.md` and `gaps/results.json`. Keep [laws.json](../npm/template/oracles/laws.json) under version control.
 
+### Repeat a prefix of a campaign
+
+Use `oracleProperty({ ...options, repeatFirst: 3 })` to run each of the first three visited histories twice. The default is 1. Use a positive safe integer. Fixed and constructed histories count toward this limit. Reset external state on each driver invocation. Tenkei compares the plan, observations, model result, reached states and failure.
+
+Strict verification repeats every history. Path replay still runs once. To reproduce nondeterminism, rerun the campaign with the same seed and repeat setting.
+
 ### Protect the reviewed laws in CI
 
 Run the same command locally and on a pull request. Fetch the destination commit first. In CI, replace `origin/main` with the pull request's base SHA.
