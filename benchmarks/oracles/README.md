@@ -1837,6 +1837,65 @@ node benchmarks/oracles/index-cost.mjs "$b/cost.json" --order
 node benchmarks/oracles/four-trace.mjs "$b/trace.json"
 ```
 
+## 平坦な行のフィールド読み取り
+
+[変更前](https://github.com/bokuweb/tenkei/commit/8bc0e92)は recordField が行と子の値を読み、標準の複製に戻す場合は専用の Symbol を返した。変更後は自身のフィールドで getter がないことを確認し、列挙しているループで値を読む。関数と Symbol は引き続き標準の複製に戻す。添字の文字列を使い回す試作は単独評価で短縮を確認できず、採用しなかった。
+
+### 互換性と検出率
+
+[公開テストと実プロジェクト](field-public.json)は @tanstack/oracles 0.0.7、上流 8b8a3d1 の選定 5 ファイルで両者 107/107。Day.js、qs、p-queue の既知障害は両者 7/7、差のある生成入力は両者 47/47。週単位の丸めで差が消える例を含めると両者 7/8。障害を含む 6 回の検査時間中央値は TanStack 17.9 ms（16.6〜18.7）、Tenkei 19.1 ms（18.5〜19.2）。起動込みは 344 ms と 275 ms。実行数と判定数が異なる。
+
+浅いコピーへの書き込みで既知障害が隠れる Day.js の 2 障害 × 2 形式は Tenkei 新旧が 4/4、TanStack が 0/4 を検出。修正版の誤検出は各 0/12。[入力順序の変化](field-drift.json)は Tenkei 新旧が 2/2、TanStack が 0/2 を報告した。既知障害の重複と入力の診断は検出率に加算しない。
+
+### Day.js の検査時間
+
+Node 24.24.0、macOS arm64、Day.js 1.11.10、Vitest 4.1.12。seed 42、16,383 行、32 回生成、実行順全 6 通り。4 件差し替えは末尾の行または子を同じ値の別オブジェクトに替えた。TanStack は 38 回実行・32 回判定・128 件差し替え、Tenkei 新旧は各 33 回実行・33 回判定・132 件差し替え。断続的な共有は 3 回に 1 回だけ参照を共有した。検査時間の中央値（ms）と組ごとの短縮率を示す。負の短縮率は悪化を表す。
+
+| 入力 | TanStack | Tenkei 変更前 | Tenkei 変更後 | 短縮率中央値（最小〜最大） | 短縮 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [平坦・4 件差し替え](field-replace.json) | 106.52 | 189.73 | 184.31 | 2.33%（-3.84〜8.12%） | 4/6 |
+| [入れ子・4 件差し替え](field-replace.json) | 105.81 | 241.84 | 242.39 | 2.11%（-5.02〜3.52%） | 4/6 |
+| [平坦・断続的な共有](field-alias.json) | 107.31 | 190.02 | 193.62 | -1.27%（-3.79〜0.28%） | 1/6 |
+| [入れ子・断続的な共有](field-alias.json) | 106.63 | 252.99 | 251.30 | 0.50%（-1.29〜5.32%） | 4/6 |
+| [平坦・4 件差し替え再測定](field-repeat.json) | 105.56 | 185.99 | 185.57 | -0.36%（-2.11〜2.42%） | 2/6 |
+| [入れ子・4 件差し替え再測定](field-repeat.json) | 105.87 | 244.13 | 238.64 | 1.92%（-4.15〜28.02%） | 4/6 |
+
+平坦な 4 件差し替えの短縮は 6/12 組。断続的な共有では 5/6 組で悪化した。初回の差し替え計測の終盤に小規模な診断を並行実行したため、再測定も掲載した。[別実行の CPU プロファイル](field-profile.json)では初期コピー以下の hitCount は平坦で 142/504 → 140/503、入れ子で 234/663 → 238/649。初期コピーが占める割合は大きく変わらず、Day.js 全体の高速化は確認できなかった。
+
+### 単独評価と V8
+
+[平坦な行の単独評価](flat-cost.mjs)は amount と unit を持つ行を 12 回評価する。ドライバーが先頭を変更し、モデルと判定が元の値を読めることを確認して末尾 4 行を差し替える。入力作成と起動を除き、初期コピー、読み手向け複製と判定を含む。各 6 回交互に実行したスレッド CPU 中央値（ms、括弧内は最小〜最大）。Maglev 無効時の計測と V8 のトレースはそれぞれ別プロセスで実行した。
+
+| Node と行数 | 変更前 | 変更後 | 短縮 | Maglev 無効時の中央値（前 → 後） |
+| --- | ---: | ---: | ---: | ---: |
+| [v22.24.0 平坦16,383](field-node22.json) | 46.24（45.75〜48.80） | 46.06（45.44〜46.20） | 5/6 | 46.26 → 46.19 |
+| [v24.24.0 平坦16,383](field-node24.json) | 42.39（41.45〜42.85） | 41.18（40.82〜41.56） | 6/6 | 43.70 → 43.21 |
+| [v24.24.0 平坦16,383 再測定](field-again.json) | 42.91（41.73〜45.22） | 41.74（41.08〜42.13） | 5/6 | 43.80 → 43.38 |
+| [v26.15.0 平坦16,383](field-node26.json) | 39.43（39.18〜43.27） | 39.31（38.33〜39.93） | 3/6 | 41.37 → 40.83 |
+| [v24.24.0 平坦2,046](field-small.json) | 9.00（8.87〜9.20） | 8.80（8.63〜9.13） | 4/6 | 10.20 → 10.15 |
+| [v24.24.0 入れ子16,383](field-nested.json) | 61.40（60.25〜63.15） | 60.22（59.76〜60.63） | 5/6 | 62.62 → 61.52 |
+
+Node 24 の平坦 16,383 行で 11/12 組が短縮した。組ごとの短縮率中央値は初回 2.40%、再測定 3.93%。Node 26 では 3/6 組にとどまる。[前回の変更だけを比較した対照](field-prior.json)では 899ac45 → 8bc0e92 が 42.39 → 42.18 ms（4/6 組短縮）で、前回 Day.js で見た悪化は再現しなかった。Node 24 のこの行数では対照も今回も historyCopier の脱最適化は各プロセス 6 回で理由も同じ。脱最適化の減少では今回の差を説明できない。
+
+### 再現手順
+
+現行の npm パッケージをビルドし、8bc0e92 でビルドした npm/dist の中身を npm/dist/baseline に配置する。Vitest のレポートを共有するため順に実行する。単独評価の 16,383 行は Node 22.24.0、24.24.0、26.15.0 に切り替えて実行する。前回の対照は現行側に 8bc0e92、baseline 側に 899ac45 のビルドを置き、現行の計測スクリプトを使う。
+
+```sh
+b=target/oracles/flat-trace
+mkdir -p "$b"
+node benchmarks/oracles/compare.mjs "$b/public.json"
+node benchmarks/oracles/order-drift.mjs "$b/drift.json"
+for run in replace repeat; do
+  node benchmarks/oracles/nested-run.mjs --sustained --replace-count 4 "$b/$run.json" --baseline --thread
+done
+node benchmarks/oracles/nested-run.mjs --sustained --intermittent "$b/alias.json" --baseline --thread
+node benchmarks/oracles/profile-run.mjs "$b/profile" --sizes --replace-count 4 --baseline
+node benchmarks/oracles/four-trace.mjs "$b/small.json" 2046
+node benchmarks/oracles/four-trace.mjs "$b/nested.json"
+node benchmarks/oracles/four-trace.mjs "$b/$(node -v).json" 16383
+```
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。

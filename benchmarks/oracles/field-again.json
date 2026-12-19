@@ -1,0 +1,163 @@
+{
+  "node": "v24.24.0",
+  "v8": "13.6.233.17-node.66",
+  "flatRows": 16383,
+  "results": [
+    {
+      "engine": "baseline",
+      "round": 0,
+      "threadMs": 45.215,
+      "noMaglevMs": 45.278,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 0,
+      "threadMs": 42.131,
+      "noMaglevMs": 45.917,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 1,
+      "threadMs": 41.369,
+      "noMaglevMs": 43.395,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 1,
+      "threadMs": 42.557,
+      "noMaglevMs": 43.641,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 2,
+      "threadMs": 44.541,
+      "noMaglevMs": 43.828,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 2,
+      "threadMs": 42.032,
+      "noMaglevMs": 43.78,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 3,
+      "threadMs": 41.077,
+      "noMaglevMs": 43.359,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 3,
+      "threadMs": 43.271,
+      "noMaglevMs": 43.779,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 4,
+      "threadMs": 42.404,
+      "noMaglevMs": 44.166,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 4,
+      "threadMs": 41.617,
+      "noMaglevMs": 43.166,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 5,
+      "threadMs": 41.856,
+      "noMaglevMs": 43.238,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 5,
+      "threadMs": 41.729,
+      "noMaglevMs": 43.641,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    }
+  ]
+}
