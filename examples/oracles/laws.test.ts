@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -116,6 +116,30 @@ if (scenario === "probe" || scenario === "missing-probe") {
     assert.equal(wrong.status, 1);
     assert.match(wrong.output, /absent shrink candidate/);
     assert.equal(wrong.event.kind, "registered");
+  });
+
+  test("a checked replay distinguishes input drift from a repaired property", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tenkei-expected-"));
+    try {
+      const first = run("generated", { TENKEI_SAVE_FAILURES: dir });
+      const [name] = readdirSync(dir);
+      const selection = {
+        ORACLE_PROPERTY: first.event.id, ORACLE_UNIT: first.event.unit, ORACLE_PATH: first.event.path,
+        TENKEI_EXPECT_CASE: join(dir, name),
+      };
+      const repaired = run("repaired", selection);
+      assert.equal(repaired.status, 0, repaired.output);
+      assert.equal(repaired.event.caseChecked, true);
+      const drift = run("repaired", { ...selection, ORACLE_PATH: "0" });
+      assert.equal(drift.status, 1);
+      assert.match(drift.output, /Replay input mismatch/);
+      assert.equal(drift.event.kind, "registered");
+      const broad = run("repaired", { TENKEI_EXPECT_CASE: selection.TENKEI_EXPECT_CASE });
+      assert.equal(broad.status, 1);
+      assert.match(broad.output, /requires a seed and path replay/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   for (const kind of ["finite", "fixed", "constructed"]) {

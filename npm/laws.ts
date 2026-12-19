@@ -26,6 +26,10 @@ export type { DeclaredState, ReadonlyHistory, ConstructedHistory, FixedHistory, 
 
 const wasm = await loadTenkei();
 
+function readCase(path: string): Regression {
+  return JSON.parse(wasm.parseRegressionCase(readFileSync(path, "utf8")));
+}
+
 export type OracleLaw = {
   statement: string; authority: string; limits: string;
   invariants?: readonly string[];
@@ -139,7 +143,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
   };
   event("registered");
   const input = process.env.TENKEI_REGRESSION;
-  const saved: Regression | undefined = input ? JSON.parse(wasm.parseRegressionCase(readFileSync(input, "utf8"))) : undefined;
+  const saved = input ? readCase(input) : undefined;
   if (saved && (id !== saved.property || saved.file !== projectPath(file))) return;
   logEvidence({ kind: "registered", id, file: projectPath(file) });
   if (!oracleReplaySkips(id)) {
@@ -153,6 +157,14 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   const { id, calibrations = [], work } = options;
   const config = runConfig();
   const replay = config.selection.kind === "replay";
+  const expectedPath = process.env.TENKEI_EXPECT_CASE;
+  const expectedCase = expectedPath === undefined ? undefined : readCase(expectedPath);
+  if (expectedCase) {
+    if (!replay || saved) throw new OracleModelError("TENKEI_EXPECT_CASE requires a seed and path replay");
+    if (expectedCase.property !== id || expectedCase.file !== projectPath(file)) {
+      throw new OracleModelError(`Replay target mismatch for ${id} in ${projectPath(file)}`);
+    }
+  }
   const seed = "arbitrary" in source ? oraclePropertyOptions(source.runs, id).seed : config.selection.seed ?? 0;
   const states = [...source.states ?? [], ...source.measured ?? []];
   const names = states.map(state => typeof state === "string" ? state : state.name);
@@ -336,6 +348,9 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   const evidence = process.env.TENKEI_VERIFICATION ? lawEvidence(options, source, file, wasm) : undefined;
   let first = true;
   for (const example of examples(source, config.selection, seed)) {
+    if (expectedCase && !isDeepStrictEqual(example.history, expectedCase.reduced)) {
+      throw new OracleModelError(`Replay input mismatch for ${id}, seed ${seed}, path ${example.path}. Check the generator or use tenkei replay-case.`);
+    }
     oracleRoute(example.route);
     const result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
     if (!result) throw new OracleModelError("No driver trace for " + id);
@@ -360,7 +375,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         await calibrate(example, result);
         if (coverage.pending(selected.name)) throw new OracleModelError("Calibration never ran: " + selected.name);
       }
-      const evidence = { seed, path: example.path, unit: example.unit };
+      const evidence = { seed, path: example.path, unit: example.unit, caseChecked: expectedCase !== undefined };
       event("replay", evidence);
       recordOracleFiniteReplay(id, { seed, path: example.path, failed: false, file });
       return;
