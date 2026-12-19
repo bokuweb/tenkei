@@ -6,6 +6,7 @@ from pathlib import Path
 import bounds
 import clocks
 import leases
+import recovery
 import renewals
 
 
@@ -64,3 +65,4 @@ if __name__ == "__main__":
     renewals.verify(directory)
     clocks.verify(directory)
     bounds.verify(directory)
+    recovery.verify(directory)

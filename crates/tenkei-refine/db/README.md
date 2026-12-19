@@ -266,6 +266,7 @@ cmp DIRECTORY/pg-leases.jsonl DIRECTORY/dynamo-leases.jsonl
 cmp DIRECTORY/pg-renewals.jsonl DIRECTORY/dynamo-renewals.jsonl
 cmp DIRECTORY/pg-clocks.jsonl DIRECTORY/dynamo-clocks.jsonl
 cmp DIRECTORY/pg-bounds.jsonl DIRECTORY/dynamo-bounds.jsonl
+cmp DIRECTORY/pg-recovery.jsonl DIRECTORY/dynamo-recovery.jsonl
 ```
 
 ## Replay a lease takeover
@@ -390,3 +391,32 @@ attempts use the slow and fast extremes described above. The model
 assumes the bounds hold. Z3 finds counterexamples if either bound is
 exceeded by one tick. The tests do not measure production clock error
 or guarantee that a database accepts a write within a fixed time.
+
+## Pause and resume lease writes
+
+The `--outbox` check replays a monitor reporting loss and recovery of
+the clock error bound. Each receipt starts in clock epoch 1. A pause
+moves it to 2 and recovery moves it to 3. Even epochs block lease writes.
+A monitor advances the epoch only if the previous value still matches.
+This epoch tracks clock changes independently of the lease token that
+identifies the worker.
+
+Tenkei interleaves sampling and applying a write with pause and resume
+in six orders. The worker tries a claim, renewal or acknowledgement.
+The `current_only` control replaces the sample's epoch with the latest
+one just before writing. The `sample_epoch` check keeps the original
+epoch and compares it in the same conditional write as the lease change.
+
+Both approaches block writes while paused. After recovery, the control
+accepts three requests sampled before the pause and three sampled during
+it. The original epoch blocks all six. The test then repeats both monitor
+messages and retries pending work with a fresh sample. Every run ends
+with one receiver effect, including cases where delivery preceded the
+pause. Four additional races send the same transition from two connections
+over two pause and resume cycles. Only one update may succeed per race.
+
+The artifact includes `recovery.json`, `pg-recovery.jsonl` and
+`dynamo-recovery.jsonl`. Each trace records nine observations for each
+of 36 runs plus four race results. The monitor is scripted. The check
+starts protecting a receipt when its pause commits. It does not detect
+clock faults or propagate a pause across multiple receipts.
