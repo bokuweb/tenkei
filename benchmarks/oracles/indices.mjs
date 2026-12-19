@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
-const baseline = process.argv.includes("--baseline");
+const denseBaseline = process.argv.includes("--dense-baseline");
+const baseline = denseBaseline || process.argv.includes("--baseline");
 const { oracleProperty, pass } = baseline ? await import("../../npm/dist/baseline/npm/laws.js")
   : await import("../../npm/dist/npm/laws.js");
 const source = Array.from({ length: 16383 }, (_, n) => ({ n }));
@@ -21,10 +22,13 @@ oracleProperty({
 }, (_, body) => { execute = body; });
 
 const descriptor = Object.getOwnPropertyDescriptor;
+const rows = new WeakSet(source);
 let indexDescriptors = 0;
+let fieldDescriptors = 0;
 try {
   Object.getOwnPropertyDescriptor = (target, key) => {
     if (target === source && typeof key === "number") indexDescriptors++;
+    if (key === "n" && rows.has(target)) fieldDescriptors++;
     return descriptor(target, key);
   };
   await execute();
@@ -34,5 +38,6 @@ try {
 assert.equal(checks, 2);
 assert.equal(source.at(-1).n, source.length - 1);
 const intrinsic = typeof Object.prototype.__lookupGetter__ === "function";
-assert.equal(indexDescriptors / checks, baseline || !intrinsic ? source.length : 1);
-console.log({ baseline, intrinsic, checks, rows: source.length, indexDescriptors });
+assert.equal(indexDescriptors / checks, (baseline && !denseBaseline) || !intrinsic ? source.length : 1);
+assert.equal(fieldDescriptors / checks, baseline || !intrinsic ? source.length : 0);
+console.log({ baseline, intrinsic, checks, rows: source.length, indexDescriptors, fieldDescriptors });

@@ -18,8 +18,10 @@ for (const file of files) {
   reference ??= trials;
   assert.deepEqual(trials, reference);
   console.log(String(file), "median min max");
-  for (const shape of new Set(timings.map(t => t.shape))) {
-    const rows = timings.filter(t => t.shape === shape);
+  const multiple = new Set(timings.map(t => t.size)).size > 1;
+  const label = t => multiple ? t.shape + "/" + t.size : t.shape;
+  for (const shape of new Set(timings.map(label))) {
+    const rows = timings.filter(t => label(t) === shape);
     const times = engine => rows.filter(t => t.engine === engine);
     for (const engine of ["tanstack", "baseline", "tenkei"]) {
       const samples = times(engine);
