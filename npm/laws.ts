@@ -7,7 +7,7 @@ import { encodeOracleComparison, encodeOracleData, OracleDataError } from "../ts
 import { createProbes, type ProbeControl } from "../ts/probe.ts";
 import type { Step } from "./node.ts";
 import { loadTenkei } from "./node-loader.ts";
-import { checkRepeat, hasSharedReference, lawEvidence, logEvidence, projectPath, saveCase, visit, type Regression } from "./law-evidence.ts";
+import { checkRepeat, hasSharedReferenceOrAccessor, lawEvidence, logEvidence, projectPath, saveCase, visit, type Regression } from "./law-evidence.ts";
 import { withLawWork } from "./gap-work.ts";
 import { oracleRoute } from "./route.ts";
 import { assertRegisteredOracleProperty, oraclePropertyOptions, oracleReplaySkips, prefix, recordOracleFiniteReplay, runConfig } from "./law-config.ts";
@@ -364,7 +364,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       ...Array.from(different, item => "Different failure: " + item),
       ...(values ? [inspect(values, { depth: null })] : []),
       ...(artifact ? ["Saved " + artifact] : []),
-      ...(saving && !artifact ? ["Case not saved because JSON cannot preserve shared references."] : []),
+      ...(saving && !artifact ? ["Case not saved because JSON cannot preserve shared references or accessors."] : []),
       ...(saved ? [] : [replayCommand(current)]),
     ].join("\n"), { cause });
     if (values) Object.assign(error, values, { showDiff: true });
@@ -423,7 +423,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   const onNext = process.env.TENKEI_ORACLE_EVENTS ? (path: string) => { nextPath = path; } : undefined;
   for (const example of examples(source, config.selection, seed, siblings, onNext)) {
     if (replay) replayRuns++;
-    if (expectedCase && (hasSharedReference(example.history) || !isDeepStrictEqual(example.history, expectedCase.reduced))) {
+    if (expectedCase && (hasSharedReferenceOrAccessor(example.history) || !isDeepStrictEqual(example.history, expectedCase.reduced))) {
       throw new OracleModelError(`Replay input mismatch for ${id}, seed ${seed}, path ${example.path}. Check the generator or use tenkei replay-case.`);
     }
     oracleRoute(example.route);

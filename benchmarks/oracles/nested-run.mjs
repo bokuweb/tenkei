@@ -3,8 +3,10 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { run } from "./runner.mjs";
 
-const aliases = process.argv[2] === "--aliases";
-const output = resolve(process.argv[aliases ? 3 : 2] ?? resolve(import.meta.dirname, aliases ? "alias-results.json" : "nested-results.json"));
+const aliases = ["--aliases", "--batch"].includes(process.argv[2]);
+const batch = process.argv[2] === "--batch";
+const name = batch ? "reader" : aliases ? "alias" : "nested";
+const output = resolve(process.argv[aliases ? 3 : 2] ?? resolve(import.meta.dirname, name + "-results.json"));
 process.chdir(import.meta.dirname);
 mkdirSync(".generated", { recursive: true });
 const log = resolve(".generated/requests.json");
@@ -19,12 +21,16 @@ const report = {
 
 function measure(engine, id, fixed, shape, mode, size) {
   rmSync(log, { force: true });
+  const runs = batch && size > 3 ? 32 : 1;
   const { tests, ms } = run(engine, "nested.test.mjs", fixed, {
-    ORACLE_PROPERTY: id, ORACLE_SEED: "42", ORACLE_PATH: "0", ORACLE_UNIT: "random seed: generated",
+    REQUEST_ID: id, ORACLE_SEED: "42", REQUEST_RUNS: String(runs),
+    ...(runs === 1 && { ORACLE_PROPERTY: id, ORACLE_PATH: "0", ORACLE_UNIT: "random seed: generated" }),
     REQUEST_SHAPE: shape, REQUEST_COPY: mode, REQUEST_COUNT: String(size), REQUEST_LOG: log,
   });
   const active = tests.filter(t => t.status !== "skipped");
-  assert.equal(active.length, 1);
+  const extra = runs > 1 && engine === "tanstack" ? 3 : 0;
+  assert.deepEqual(active.slice(1).map(t => [t.fullName, t.status]),
+    Array.from({ length: extra }, (_, i) => [id + " determinism: generated " + i, "passed"]));
   const [test] = active;
   assert.equal(test.fullName, engine === "tanstack" ? id + " random seed: generated" : id);
   const { calls, checks, converted, modeled, received, checked, input, modelInput, actual, expected, suiteMs } =
@@ -32,9 +38,11 @@ function measure(engine, id, fixed, shape, mode, size) {
   const months = id === "months";
   assert.equal(size % 3, 0);
   const unique = shape === "shared" ? size / 3 * 2 : size;
-  const processed = mode === "split" ? size : unique;
-  assert.deepEqual([calls, checks, converted, modeled], [1, 1, processed, unique]);
-  if (aliases) assert.deepEqual([received, checked], [unique, unique]);
+  const processed = mode === "split" ? size : mode === "merge" ? 1 : unique;
+  const judgments = runs + Number(runs > 1 && engine !== "tanstack");
+  const executions = judgments + 2 * extra;
+  assert.deepEqual([calls, checks, converted, modeled], [executions, judgments, processed * executions, unique * judgments]);
+  if (aliases) assert.deepEqual([received, checked], [unique * executions, unique * judgments]);
   const rate = months ? 2628000000 : 60000;
   const correct = rate * unique;
   const observed = fixed ? rate * processed : months ? 2592000000 * processed : "NaN";
@@ -52,7 +60,7 @@ function measure(engine, id, fixed, shape, mode, size) {
     assert.deepEqual(modelInput, shared ? rewritten : input);
     report.trials.push({ engine, id, fixed, shape, mode, ...(aliases && { received, converted, modeled, checked }), actual, expected, status: test.status });
   } else {
-    report.timings.push({ engine, shape, size, ms, suiteMs, actual, expected });
+    report.timings.push({ engine, shape, size, ...(batch && { runs, calls, converted, modeled, checks }), ms, suiteMs, actual, expected });
   }
 }
 
@@ -61,6 +69,7 @@ for (const id of ["months", "partial"]) {
     for (const shape of aliases ? ["shared"] : ["records", "nested"]) {
       const modes = ["readonly", "slice", "deep"];
       if (aliases && fixed) modes.push("split");
+      if (batch && fixed) modes.push("merge");
       for (const mode of modes) {
         for (const engine of engines) measure(engine, id, fixed, shape, mode, 3);
       }

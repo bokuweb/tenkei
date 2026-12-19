@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { hasSharedReference } from "../../npm/law-evidence.ts";
+import { hasSharedReferenceOrAccessor } from "../../npm/law-evidence.ts";
 import { oracleProperty, violation } from "../../npm/laws.ts";
 
 const fixture = process.env.TENKEI_ALIAS_FIXTURE;
@@ -13,10 +13,11 @@ const id = "requests.identity";
 if (fixture) {
   const first = { quantity: 1 };
   const second = fixture === "shared" ? first : { ...first };
+  const other = fixture === "getter" ? { get item() { return first; } } : { item: second };
   oracleProperty({
     id,
     law: { statement: "Reject duplicate requests", authority: "requests", limits: "two requests" },
-    histories: [[{ item: first }, { item: second }]],
+    histories: [[{ item: first }, other]],
     driver: () => { console.log("ran driver"); },
     model: () => false,
     check: () => violation("accepted", "duplicate request", id),
@@ -26,8 +27,9 @@ if (fixture) {
     const cycle: unknown[] = [];
     cycle.push(cycle);
     const record = { get value() { throw new Error("unexpected getter"); } };
-    assert.equal(hasSharedReference([record, cycle]), true);
-    assert.equal(hasSharedReference([record, {}, {}]), false);
+    assert.equal(hasSharedReferenceOrAccessor(cycle), true);
+    assert.equal(hasSharedReferenceOrAccessor([record]), true);
+    assert.equal(hasSharedReferenceOrAccessor([{}, {}]), false);
   });
 
   test("JSON cases preserve independent objects and refuse changed reference identity", () => {
@@ -51,6 +53,10 @@ if (fixture) {
       assert.match(shared, /OracleViolation/);
       assert.match(shared, /shared references/);
       assert.match(shared, /Replay: .*ORACLE_PATH=0/);
+      const getter = run("getter", save);
+      assert.match(getter, /OracleViolation/);
+      assert.match(getter, /accessors/);
+      assert.match(getter, /Replay: .*ORACLE_PATH=0/);
       assert.deepEqual(readdirSync(dir), ["events.jsonl"]);
       const event = JSON.parse(readFileSync(events, "utf8").trim().split("\n").at(-1)!);
       assert.equal(event.kind, "failed");
@@ -58,6 +64,9 @@ if (fixture) {
       const file = readdirSync(dir).find(name => name.endsWith(".json"))!;
       const replay = { ORACLE_PROPERTY: id, ORACLE_PATH: event.path, TENKEI_EXPECT_CASE: join(dir, file) };
       assert.match(run("distinct", replay), /ran driver/);
+      const changed = run("getter", replay);
+      assert.match(changed, /Replay input mismatch/);
+      assert.doesNotMatch(changed, /ran driver/);
       const drift = run("shared", replay);
       assert.match(drift, /Replay input mismatch/);
       assert.doesNotMatch(drift, /ran driver/);
