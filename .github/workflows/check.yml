@@ -134,6 +134,8 @@ jobs:
           node benchmarks/oracles/nested-run.mjs --nested-aliases --checks-only target/oracles/nested-aliases/results.json
           node benchmarks/oracles/nested-run.mjs --child-aliases --checks-only target/oracles/child-aliases/results.json
           node benchmarks/oracles/nested-run.mjs --multi-child --checks-only target/oracles/multi-child/results.json
+          node benchmarks/oracles/indices.mjs
+          node --import 'data:text/javascript,delete Object.prototype.__lookupGetter__' benchmarks/oracles/indices.mjs
           node benchmarks/oracles/nested-run.mjs --batch target/oracles/reader/results.json
           node benchmarks/oracles/repeat-run.mjs target/oracles/repeat/results.json
           node benchmarks/oracles/constructed.mjs target/oracles/constructed/results.json
