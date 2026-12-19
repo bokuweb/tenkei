@@ -188,5 +188,12 @@ function snapshot(value: unknown, ordered: boolean): EncodedOracleData {
     }
   }
 
-  return encode(value, "$");
+  try {
+    return encode(value, "$");
+  } catch (cause) {
+    if (cause instanceof RangeError) {
+      throw new OracleDataError("Observation exceeds the encoding limit", { cause });
+    }
+    throw cause;
+  }
 }
