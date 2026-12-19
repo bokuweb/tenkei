@@ -97,6 +97,31 @@ test("replaying the same array rechecks changed fields and replacement children"
   assert.equal(reads, 1);
 });
 
+test("returning to an array rebuilds aliases after a different input and a getter", async () => {
+  const first = { n: 1 };
+  const other = { n: 5 };
+  const a = [{ child: first }, { child: first }];
+  const b = [{ child: other }, { child: first }];
+  const seen: number[][] = [];
+  let reads = 0;
+  await execute<typeof a, void>({
+    id: "snapshot.return", law, histories: [a, b, a, a, a, a],
+    driver(rows) { rows[0].child.n = 99; },
+    model() {},
+    check(rows) {
+      rows[0].child.n++;
+      seen.push(rows.map(row => row.child.n));
+      if (seen.length === 3) a[1].child = other;
+      if (seen.length === 5) a[1] = { get child() { reads++; return first; } };
+      if (seen.length === 6) a[1] = { child: other };
+      return pass;
+    },
+  });
+  assert.deepEqual(seen, [[2, 2], [2, 2], [6, 1], [2, 5], [2, 5], [2, 2], [2, 5]]);
+  assert.equal(reads, 1);
+  assert.deepEqual([first.n, other.n], [1, 5]);
+});
+
 test("non-cloneable inputs fail before the driver without invoking proxy traps", async () => {
   const proxy = new Proxy({}, { ownKeys() { throw new Error("unexpected trap"); } });
   for (const [i, value] of [proxy, [proxy], [Symbol()], [{ bad: Symbol() }], [{ nested: { bad: () => 0 } }]].entries()) {

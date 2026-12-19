@@ -14,6 +14,7 @@ if (!files.length) files.push(...["cpu-single", "sustained-results", "sustained-
 let reference;
 for (const file of files) {
   const { trials, timings } = JSON.parse(readFileSync(file));
+  assert.ok(timings.length, "no timing samples in " + file);
   assert.equal(trials.length, timings.some(t => t.shape.endsWith("shared")) ? 48 : 72);
   reference ??= trials;
   assert.deepEqual(trials, reference);
@@ -28,11 +29,11 @@ for (const file of files) {
       console.log(shape, engine, "suite ms", range(samples.map(t => t.suiteMs)), "total ms", range(samples.map(t => t.ms)));
       if ("threadMs" in samples[0]) console.log(shape, engine, "thread ms", range(samples.map(t => t.threadMs)));
     }
+    const work = t => [t.size, t.runs, t.calls, t.checks, t.converted, t.modeled, t.fresh, t.generated, t.actual, t.expected];
     for (const key of "threadMs" in rows[0] ? ["suiteMs", "ms", "threadMs"] : ["suiteMs", "ms"]) {
       const before = times("baseline");
       const changes = times("tenkei").map((sample, i) => {
-        assert.deepEqual([sample.size, sample.runs, sample.calls, sample.checks, sample.actual],
-          [before[i].size, before[i].runs, before[i].calls, before[i].checks, before[i].actual]);
+        assert.deepEqual(work(sample), work(before[i]));
         return 100 * (1 - sample[key] / before[i][key]);
       });
       console.log(shape, key, "paired reduction %", range(changes), "faster", changes.filter(x => x > 0).length);
