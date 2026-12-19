@@ -90,7 +90,7 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
   let identities: Set<object> | undefined;
   brands.previous = undefined;
   function replaceAt(order: object[], index: number, value: object) {
-    if (++replacements <= 2) {
+    if (++replacements <= 16) {
       if (order.includes(value)) return false;
     } else {
       identities ??= new Set(order);

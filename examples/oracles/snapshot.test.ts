@@ -214,32 +214,36 @@ test("replacement children can become aliases of later or newly inserted childre
   assert.deepEqual(source.map(row => row.item.n), [8, 8, 3]);
 });
 
-test("several replacements preserve aliases to earlier, later and newly inserted children", async () => {
-  for (let target = 0; target < 6; target++) {
-    const source = Array.from({ length: 6 }, () => ({ child: { n: 1 } }));
-    let checks = 0;
-    const observations: number[][] = [];
-    await execute<typeof source, void>({
-      id: "snapshot.changes." + target, law, histories: [source, source, source],
-      driver(rows) { rows[3].child.n = -1; },
-      model() {},
-      check(rows) {
-        rows[3].child.n++;
-        observations.push(rows.map(row => row.child.n));
-        if (++checks === 2) {
-          for (let i = 0; i < 4; i++) source[i].child = { n: 1 };
-          source[3].child = source[target].child;
-        }
-        return pass;
-      },
-    });
-    const original = [1, 1, 1, 2, 1, 1];
-    const changed = original.slice();
-    changed[target] = 2;
-    assert.deepEqual(observations, [original, original, changed, changed]);
-    assert.ok(source.every(row => row.child.n === 1));
-  }
-});
+for (const count of [4, 16, 17, 18]) {
+  test(`${count} replacements preserve aliases to earlier, later and newly inserted children`, async () => {
+    const last = count - 1;
+    for (let target = 0; target < count + 2; target++) {
+      const source = Array.from({ length: count + 2 }, () => ({ child: { n: 1 } }));
+      let checks = 0;
+      const observations: number[][] = [];
+      await execute<typeof source, void>({
+        id: `snapshot.changes.${count}.${target}`, law, histories: [source, source, source],
+        driver(rows) { rows[last].child.n = -1; },
+        model() {},
+        check(rows) {
+          rows[last].child.n++;
+          observations.push(rows.map(row => row.child.n));
+          if (++checks === 2) {
+            for (let i = 0; i < count; i++) source[i].child = { n: 1 };
+            source[last].child = source[target].child;
+          }
+          return pass;
+        },
+      });
+      const original = Array<number>(count + 2).fill(1);
+      original[last] = 2;
+      const changed = original.slice();
+      changed[target] = 2;
+      assert.deepEqual(observations, [original, original, changed, changed]);
+      assert.ok(source.every(row => row.child.n === 1));
+    }
+  });
+}
 
 test("a fourth replacement with a changed prototype still preserves the Date brand", async () => {
   const source: object[] = [{}, {}, {}, {}];
