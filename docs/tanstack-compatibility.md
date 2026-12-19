@@ -10,7 +10,7 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 - [Vitest の例](../examples/oracles/compat.test.ts)では `oracleProperty(options, (name, body, timeout) => test(name, body, timeout))` と書くと、ほかの法則の登録先を変更せずに実行できる。
 - 法則と非同期制御だけを使う場合は `tenkei/oracles/core` から読み込める。同じ法則を両方の入口で実行し、既知の違反の検出結果が一致することを CI で確認する。
-- [fastCheckCampaign](../benchmarks/oracles/replay.md) で fast-check の生成器を渡すと、探索、縮小、再生を実行できる。p-queue の同時実行数違反で 3 シードの履歴と縮小パスが両ランナーで一致した。構築履歴は未対応。
+- [fastCheckCampaign](../benchmarks/oracles/replay.md) で fast-check の生成器を渡すと、探索、縮小、再生を実行できる。p-queue の同時実行数違反で 3 シードの履歴と縮小パスが両ランナーで一致した。構築履歴は第 2 引数に元の生成器を渡すと使える。[比較実験](../benchmarks/oracles/README.md#構築履歴の効果)では最初の違反が一致した。TanStack は違反後も残りのテスト単位を実行する。Tenkei はその法則の最初の違反で停止する。
 - [既存の縮小パス](../benchmarks/oracles/replay.md)を使うときは元の fast-check 生成器を渡す。生成した履歴を再生する単位に対応する。
 - `oracle-gaps --project tsconfig.json` は対象プロジェクトの TypeScript で変異前と各変異後の型を検査する。パス別名と再エクスポートを通じて利用側で型エラーになる変異は診断とともに `results.json` の `excluded` に残す。元から型エラーがあれば停止する。候補ごとにプロジェクトを再検査するため、大きい場合は `--only` で絞る。
 

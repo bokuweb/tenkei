@@ -59,3 +59,29 @@ test("fixed and random batches use their own fast-check seed in order", async ()
   const constructed = [{ name: "wrapped", enters: [], build: (value: number[]) => value }];
   assert.throws(() => [...examples({ ...plan, constructed }, selection, 42)], /constructed/);
 });
+
+test("constructed examples use the fixed seed, then the campaign seed for drawn bases", async () => {
+  const { examples } = await import("../../npm/law-histories.ts");
+  const values = fc.array(fc.integer({ min: 0, max: 50 }), { maxLength: 8 });
+  const arbitrary = fastCheckCampaign(params => fc.sample(values, params), values);
+  const build = (base: number[]) => [...base.slice(0, 6), 40, 50];
+  const source = {
+    runs: 1, fixedSeeds: [7], bases: 2, drawnBases: 1, arbitrary,
+    constructed: [{ name: "pair", enters: ["added"], build }],
+  };
+  const fixed = fc.sample(values, { seed: 7, numRuns: 2 });
+  const random = fc.sample(values, { seed: 42, numRuns: 3 });
+  const cases = [...examples(source, { kind: "broad", seed: 42 }, 42)];
+  assert.deepEqual(cases.map(t => t.history), [
+    ...fixed.map(build), build(random[2]), fixed[0], ...random.map(build), random[0],
+  ]);
+  assert.deepEqual(cases.slice(0, 3).map(t => [t.seed, t.path]), [[7, "0"], [7, "1"], [42, "2"]]);
+  const failure = fc.check(fc.property(values, xs => xs.reduce((a, b) => a + b, 0) < 85),
+    { seed: 42, examples: [[[]], [[]], [build(random[2])]], numRuns: 3 });
+  const selection = { kind: "replay", seed: 42, property: "sum", unit: "random seed: pair", path: failure.counterexamplePath! } as const;
+  assert.match(selection.path, /^2:.*:/);
+  assert.deepEqual([...examples(source, selection, 42)].map(t => t.history), failure.counterexample);
+  assert.throws(() => [...examples(source, { ...selection, path: "2:9999" }, 42)], /absent/);
+  const invalid = [{ name: "bad", enters: [], build: () => [51] }];
+  assert.throws(() => [...examples({ ...source, constructed: invalid }, { kind: "broad", seed: 42 }, 42)], /Cannot shrink/);
+});

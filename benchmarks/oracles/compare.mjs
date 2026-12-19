@@ -1,9 +1,10 @@
+import { run } from "./runner.mjs";
 import { startup } from "./startup.mjs";
 import { campaigns } from "./campaigns.mjs";
 import { asyncCompatibility } from "./async-compat.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { cases, generated, inputs, seed, observe, subjects } from "./subjects.mjs";
@@ -17,30 +18,6 @@ const source = execFileSync("curl", ["-fsSL", "--retry", "3", url], { encoding: 
 assert.equal(createHash("sha256").update(source).digest("hex"), "2b8f87909b2b26ae1cff10ee7d5d357def78cd3ff47f08b90392e0e16ef4728d");
 mkdirSync(".generated", { recursive: true });
 const engines = ["tanstack", "tenkei"];
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(ORACLE_|ACME_ORACLE_|OTHER_ORACLE_)/.test(key)));
-
-function run(engine, file, fixedOnly = false, variables = {}) {
-  const report = ".generated/report.json";
-  rmSync(report, { force: true });
-  const start = performance.now();
-  const child = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", file,
-    "--reporter=json", "--outputFile=" + report], {
-    env: {
-      ...env, ENGINE: engine, FIXED_ONLY: fixedOnly ? "1" : "0",
-      MEASURE_PACKAGE: file.endsWith(".test.mjs") ? "1" : "0",
-      ...(file.includes("config.test") ? {} : { ORACLE_SEED: String(seed) }), ...variables,
-    }, encoding: "utf8", timeout: 30_000,
-  });
-  const ms = Math.round(performance.now() - start);
-  assert.ok([0, 1].includes(child.status), child.error?.message ?? child.stderr);
-  const result = JSON.parse(readFileSync(report));
-  assert.equal(result.testResults.length, 1);
-  const tests = result.testResults[0].assertionResults;
-  assert.ok(tests.length && tests.every(t => ["passed", "failed"].includes(t.status) || (variables.ORACLE_PATH && t.status === "skipped")));
-  assert.equal(child.status, Number(tests.some(t => t.status === "failed")));
-  return { tests, ms };
-}
-
 const results = { revision, node: process.version, platform: process.platform, arch: process.arch,
   dependencies: JSON.parse(readFileSync("package.json")).dependencies, seed, inputs, config: {}, observations: {}, trials: {} };
 for (const engine of engines) {

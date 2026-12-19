@@ -27,6 +27,8 @@ enum Source {
         fixed: Vec<String>,
         bases: u32,
         constructed: Vec<Construction>,
+        #[serde(default)]
+        constructed_first: bool,
     },
 }
 
@@ -100,6 +102,7 @@ impl HistoryPlan {
                 fixed,
                 bases,
                 constructed,
+                constructed_first,
             } => {
                 if seeds.iter().any(|s| s.unsigned_abs() > MAX_SAFE) {
                     return Err(JsError::new("Invalid fixed seed"));
@@ -156,6 +159,9 @@ impl HistoryPlan {
                     batch.construction = Some(i);
                     batch.sample = Some((seed as i32).wrapping_add(i as i32));
                     random.push((bases, batch));
+                }
+                if constructed_first {
+                    random.rotate_left(1);
                 }
             }
         }

@@ -118,6 +118,7 @@ jobs:
           npm ci --prefix benchmarks/oracles --ignore-scripts
           node --test benchmarks/oracles/replay.test.ts
           node benchmarks/oracles/compare.mjs target/oracles/comparison/results.json
+          node benchmarks/oracles/constructed.mjs target/oracles/constructed/results.json
       - run: npm run npm:smoke -- --browser
       - run: npm run crate:smoke
       - run: cargo test --locked --test quint_verify -- --ignored

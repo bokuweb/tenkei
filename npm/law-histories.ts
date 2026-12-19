@@ -54,6 +54,36 @@ export type Example<H> = {
   candidates?: () => Iterable<Example<H>>;
 };
 
+function* constructedBatch<H>(
+  arbitrary: FastCheckCampaign<H>,
+  construct: ConstructedHistory<H>,
+  batch: Batch,
+): Generator<Example<H>> {
+  const shrinker = arbitrary.constructed!;
+  const { start, end, seed, route, unit } = batch;
+  const bases = arbitrary.samples({ seed: batch.sample!, numRuns: end });
+  if (bases.length !== end) throw new Error("Incomplete fast-check construction bases");
+  const from = (history: H, path: string, context?: unknown): Example<H> => ({
+    history, seed, route, unit: unit!, path,
+    *candidates() {
+      let index = 0;
+      for (const next of shrinker.shrink(history, context)) {
+        yield from(next.value, path + ":" + index++, next.context);
+      }
+    },
+  });
+  for (let i = start; i < end; i++) {
+    const history = construct.build(bases[i]) as H;
+    if (!shrinker.canShrinkWithoutContext(history)) {
+      throw new Error("Cannot shrink constructed history " + construct.name);
+    }
+    const root = from(history, String(i));
+    root.enters = construct.enters;
+    root.ref = { constructed: construct.name };
+    yield replayAt(root, batch.shrink);
+  }
+}
+
 function* campaignBatch<H>(arbitrary: FastCheckCampaign<H>, batch: Batch): Generator<Example<H>> {
   const { seed, route, unit, start, end, shrink } = batch;
   const from = (history: H, path: string): Example<H> => ({
@@ -125,15 +155,15 @@ export function* examples<H>(source: Source<H>, selection: OracleSelection, seed
       (selection.kind !== "replay" || selection.unit !== "random seed: generated")) {
     throw new Error("fastCheckReplay requires a replay of the random seed: generated unit");
   }
-  if ("arbitrary" in source && "samples" in source.arbitrary && source.constructed?.length) {
-    throw new Error("fastCheckCampaign does not support constructed histories");
+  if ("arbitrary" in source && "samples" in source.arbitrary && source.constructed?.length && !source.arbitrary.constructed) {
+    throw new Error("Pass the fast-check arbitrary to fastCheckCampaign for constructed histories");
   }
   const plan = new wasm.HistoryPlan(JSON.stringify({
     seed, replay: selection.kind === "replay" ? selection : null,
     source: "enumerated" in source ? { kind: "enumerated", count: source.enumerated.length } : {
       kind: "generated", runs: source.runs, multiplier: runConfig().multiplier,
       seeds: source.fixedSeeds ?? [], fixed: source.fixed?.map(item => item.name) ?? [],
-      bases: source.bases ?? 5,
+      bases: source.bases ?? 5, constructed_first: "samples" in source.arbitrary,
       constructed: source.constructed?.map(item => ({
         name: item.name, drawn: item.drawnBases ?? source.drawnBases ?? 0,
       })) ?? [],
@@ -153,7 +183,8 @@ export function* examples<H>(source: Source<H>, selection: OracleSelection, seed
           ref: { fixed: fixed.name }, enters: fixed.enters,
         };
       } else if ("samples" in source.arbitrary) {
-        yield* campaignBatch(source.arbitrary, batch);
+        if (batch.construction === null) yield* campaignBatch(source.arbitrary, batch);
+        else yield* constructedBatch(source.arbitrary, source.constructed![batch.construction], batch);
       } else {
         const construct = batch.construction === null ? undefined : source.constructed![batch.construction];
         for (let i = batch.start; i < batch.end; i++) {
