@@ -2,13 +2,11 @@ import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import {
   differs, forwardCut, oracleFixedSeed, oracleProperty, oracleRouteOf, pass, readOracleRunConfig,
-  scheduleFrom, setOracleTest, useOracleClock, withOracleClock, withinTurns,
+  scheduleFrom, useOracleClock, withOracleClock, withinTurns,
 } from "../../npm/oracles.ts";
 import { loadTenkei, traceVerdict } from "../../npm/node.ts";
 
 const wasm = await loadTenkei();
-
-setOracleTest((name, body, timeout) => test(name, body, timeout));
 
 oracleProperty({
   id: "clock.deadline",
@@ -32,7 +30,7 @@ oracleProperty({
     history: { enumerated: 0 },
     corrupt: () => [{ checkpoint: "expiry", value: 2 }],
   }],
-});
+}, (name, body, timeout) => test(name, body, timeout));
 
 test("Wasm compares data by value including unordered containers and error causes", () => {
   const values = [

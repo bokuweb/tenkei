@@ -4,6 +4,14 @@ const wasm = await loadTenkei();
 type Word = () => number;
 type Shrink<T> = (value: T) => Iterable<T>;
 
+export type FastCheckReplay<T> = {
+  replay: (params: { seed: number; path: string; numRuns: 1 }) => readonly T[];
+};
+
+export function fastCheckReplay<T>(replay: FastCheckReplay<T>["replay"]): FastCheckReplay<T> {
+  return { replay };
+}
+
 export class Arbitrary<T> {
   readonly draw: (next: Word) => T;
   readonly shrink: Shrink<T>;
