@@ -26,6 +26,8 @@ function copySamples(nodes, samples) {
 const args = process.argv.slice(2);
 const sizes = args.includes("--sizes");
 const single = args.includes("--single");
+const fresh = args.includes("--fresh");
+if (fresh && (!sizes || single)) throw new Error("--fresh requires --sizes and multiple runs");
 const dir = resolve(args.find(arg => !arg.startsWith("--")) ?? (single ? "target/oracles/cpu-single" : "target/oracles/cpu"));
 process.chdir(import.meta.dirname);
 mkdirSync(dir, { recursive: true });
@@ -40,14 +42,15 @@ for (const engine of engines) for (const size of sizes ? [255, 2046, 16383] : [1
     const { tests } = run(engine, "nested.test.mjs", true, {
       ORACLE_SEED: "42", TENKEI_STRICT: "0", REQUEST_ID: "months", REQUEST_RUNS: single ? "1" : "32",
       ...(single && { ORACLE_PROPERTY: "months", ORACLE_PATH: "0", ORACLE_UNIT: "random seed: generated" }),
-      REQUEST_SHAPE: shape, REQUEST_COPY: "readonly", REQUEST_COUNT: String(size), REQUEST_LOG: log, REQUEST_PROFILE: file,
+      REQUEST_FRESH: fresh ? "1" : "0", REQUEST_SHAPE: shape, REQUEST_COPY: "readonly", REQUEST_COUNT: String(size), REQUEST_LOG: log, REQUEST_PROFILE: file,
     });
     const active = tests.filter(t => t.status !== "skipped");
     assert.equal(active.length, single || engine !== "tanstack" ? 1 : 4);
     assert.ok(active.every(t => t.status === "passed"));
-    const { calls, checks, historyClones, modeled, converted, received, checked, actual, expected } = JSON.parse(readFileSync(log));
+    const { calls, checks, generated, historyClones, modeled, converted, received, checked, actual, expected } = JSON.parse(readFileSync(log));
     const upstream = engine === "tanstack";
     assert.deepEqual([calls, checks], single ? [1, 1] : upstream ? [38, 32] : [33, 33]);
+    if (fresh) assert.ok(generated >= 32);
     const shared = shape.endsWith("shared");
     const unique = shared ? size / 3 * 2 : size;
     assert.deepEqual([converted, modeled], [calls * unique, checks * unique]);
@@ -66,7 +69,7 @@ for (const engine of engines) for (const size of sizes ? [255, 2046, 16383] : [1
     if (engine === "tenkei") assert.equal(historyClones, 0, shape);
     console.log(engine, size, shape, historyClones, cloneSamples, samples.length);
     const counts = upstream ? { initialSamples: null, readerSamples: null } : copySamples(nodes, samples);
-    summary.push({ engine, shape, size, calls, checks, historyClones, cloneSamples, ...counts, samples: samples.length, top });
+    summary.push({ engine, shape, size, ...(fresh && { fresh, generated }), calls, checks, historyClones, cloneSamples, ...counts, samples: samples.length, top });
   }
 }
 writeFileSync(resolve(dir, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
