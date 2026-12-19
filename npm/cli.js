@@ -23,7 +23,7 @@ const usage = `Usage: tenkei init <new-directory>
        tenkei promote <case.json>
        tenkei lint <file>...
        tenkei oracle-gaps [options]
-       tenkei oracle-replay [--env-prefix <name>] [--expect-case <case.json> | --siblings <count>] <test-file>
+       tenkei oracle-replay [--env-prefix <name>] [--expect-case <case.json> | --siblings <count> | --root] <test-file>
        tenkei verify <spec.qnt> --invariant <name> --max-steps <n> [native verify options] (requires TENKEI_NATIVE)
        tenkei replay-counterexample [--unit-path <pointer>] <law> <verification.json> <driver.js>
        tenkei replay <law> <trace.itf.json> <driver.js>
@@ -83,11 +83,21 @@ function replayPrefix() {
   return candidates[0] ?? "ORACLE";
 }
 
-async function replayProperty(file, prefix = replayPrefix(), expectedCase, siblings) {
+async function replayProperty(file, prefix = replayPrefix(), { expectedCase, siblings, root } = {}) {
   const wasm = await loadTenkei();
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith(prefix + "_")));
   const { selection } = readOracleConfig(wasm, environment, { prefix });
   if (selection.kind !== "replay") throw new Error(`Set ${prefix}_PROPERTY, ${prefix}_SEED and ${prefix}_PATH for replay`);
+  if (root) {
+    if (process.env.TENKEI_REPLAY_SIBLINGS !== undefined || process.env.TENKEI_EXPECT_CASE !== undefined) {
+      throw new Error("--root cannot be combined with TENKEI_REPLAY_SIBLINGS or TENKEI_EXPECT_CASE");
+    }
+    const parts = selection.path.split(":");
+    if (selection.unit !== "random seed: generated" || parts.length < 2 || parts.some(n => Number(n) > 0xffffffff)) {
+      throw new Error("--root requires a random seed: generated shrink path");
+    }
+    selection.path = parts[0];
+  }
   if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`Replay requires an existing test file: ${file}`);
   }
@@ -96,6 +106,7 @@ async function replayProperty(file, prefix = replayPrefix(), expectedCase, sibli
     const events = join(directory, "events.jsonl");
     await writeFile(events, "");
     const env = { ...process.env, TENKEI_ORACLE_EVENTS: events, TENKEI_REPLAY_PREFIX: prefix };
+    if (root) env[prefix + "_PATH"] = selection.path;
     if (expectedCase) env.TENKEI_EXPECT_CASE = resolve(expectedCase);
     if (siblings) env.TENKEI_REPLAY_SIBLINGS = siblings;
     const result = spawnSync(process.execPath, ["--test", resolve(file)], { stdio: "inherit", env });
@@ -168,18 +179,22 @@ async function main([command, ...args]) {
     return command === "lint" ? runLint(args) : runGaps(args);
   }
   if (command === "oracle-replay") {
-    let prefix, expectedCase, siblings;
+    let prefix, mode;
     while (args[0]?.startsWith("--")) {
       const flag = args.shift();
+      if (flag === "--root" && !mode) {
+        mode = { root: true };
+        continue;
+      }
       const value = args.shift();
       if (!value || value.startsWith("--")) throw new Error(usage);
       if (flag === "--env-prefix" && !prefix) prefix = value;
-      else if (flag === "--expect-case" && !expectedCase && !siblings) expectedCase = value;
-      else if (flag === "--siblings" && !siblings && !expectedCase && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))) siblings = value;
+      else if (flag === "--expect-case" && !mode) mode = { expectedCase: value };
+      else if (flag === "--siblings" && !mode && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))) mode = { siblings: value };
       else throw new Error(usage);
     }
     if (args.length !== 1 || !args[0]) throw new Error(usage);
-    return replayProperty(args[0], prefix, expectedCase, siblings);
+    return replayProperty(args[0], prefix, mode);
   }
   if (command === "init" && args[0] === "--oracles") args.shift();
   const options = { settleTimeoutMs: defaultSettleTimeoutMs };

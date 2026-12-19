@@ -6,8 +6,10 @@ import fc from "fast-check";
 import { run } from "./runner.mjs";
 import { scenarios } from "./transfer.mjs";
 
-const sweep = process.argv[2] === "--sweep";
-const output = resolve(process.argv[sweep ? 3 : 2] ?? join(import.meta.dirname, sweep ? "sweep-results.json" : "siblings-results.json"));
+const roots = process.argv[2] === "--roots";
+const sweep = roots || process.argv[2] === "--sweep";
+const profile = roots ? "root" : sweep ? "sweep" : "siblings";
+const output = resolve(process.argv[sweep ? 3 : 2] ?? join(import.meta.dirname, profile + "-results.json"));
 process.chdir(import.meta.dirname);
 const read = file => JSON.parse(readFileSync(file, "utf8"));
 const jobs = fc.array(fc.integer({ min: 0, max: 4 }), { minLength: 1, maxLength: 8 });
@@ -25,7 +27,7 @@ function execute(subject, seed, path, fixed, engine, additional, capture = false
   const filter = subject === "qs";
   const id = filter ? "old.filter" : fixed ? "concurrency.fixed" : "concurrency.old";
   const file = filter ? "transfer.test.mjs" : "campaign.test.mjs";
-  const cap = engine === "tanstack" ? 32 : 1 + additional;
+  const cap = engine === "tanstack" && path.includes(":") ? 32 : 1 + additional;
   const candidates = fc.sample(filter ? scenarios.filter.inputs : jobs, { seed, path, numRuns: cap });
   const histories = [];
   let failed = false;
@@ -69,6 +71,10 @@ function execute(subject, seed, path, fixed, engine, additional, capture = false
     assert.equal(failurePath, parts.join(":"), message);
   }
   const result = { effects, values, failurePath, ms };
+  if (roots) {
+    assert.ok(Number.isFinite(test.duration));
+    result.testMs = test.duration;
+  }
   if (capture) {
     const records = readFileSync(events, "utf8").trim().split("\n").map(line => JSON.parse(line));
     const completed = records.filter(r => r.id === id && r.kind === "replay");
@@ -112,6 +118,27 @@ function compareSavedPaths() {
   }
 }
 
+function comparePair(subject, seed, path, fixed, additional) {
+  const order = seed % 2 ? ["tanstack", "tenkei"] : ["tenkei", "tanstack"];
+  const results = {};
+  for (const engine of order) {
+    results[engine] = execute(subject, seed, path, fixed, engine, engine === "tenkei" ? additional : 0);
+  }
+  const { ms: tanstack, testMs: tanstackTest, ...matched } = results.tanstack;
+  const { ms: tenkei, testMs: tenkeiTest, ...actual } = results.tenkei;
+  assert.deepEqual(actual, matched);
+  return { matched, tanstack, tenkei, tanstackTest, tenkeiTest };
+}
+
+function compareRoots(subject, seed, fixed, rootIndex) {
+  for (const path of new Set(["0", String(rootIndex)])) {
+    const { matched, ...timings } = comparePair(subject, seed, path, fixed, 0);
+    assert.equal(matched.effects.length, 1);
+    if (path === String(rootIndex)) assert.equal(matched.failurePath, fixed ? undefined : path);
+    report.trials.push({ subject, seed, fixed, path, rootIndex, ...matched, ...timings });
+  }
+}
+
 function compareBudgets() {
   for (let seed = 1; seed <= 20; seed++) {
     for (const subject of ["qs", "p-queue"]) {
@@ -121,12 +148,11 @@ function compareBudgets() {
       assert.ok(root.failed);
       const path = (root.numRuns - 1) + ":0";
       for (const fixed of [false, true]) {
-        const order = seed % 2 ? ["tanstack", "tenkei"] : ["tenkei", "tanstack"];
-        const trials = {};
-        for (const engine of order) trials[engine] = execute(subject, seed, path, fixed, engine, engine === "tenkei" ? 31 : 0);
-        const { ms: tanstack, ...matched } = trials.tanstack;
-        const { ms: tenkei, ...actual } = trials.tenkei;
-        assert.deepEqual(actual, matched);
+        if (roots) {
+          compareRoots(subject, seed, fixed, root.numRuns - 1);
+          continue;
+        }
+        const { matched, tanstack, tenkei } = comparePair(subject, seed, path, fixed, 31);
         const { effects, values, failurePath } = matched;
         const five = execute(subject, seed, path, fixed, "tenkei", 4);
         assert.deepEqual(five.effects, effects.slice(0, 5));
@@ -149,6 +175,7 @@ function compareBudgets() {
     }
     console.log("verified seed", seed);
   }
+  if (roots) return;
   report.budgets = [1, 2, 3, 4, 5, 32].map(limit => {
     const rows = report.trials;
     const writes = fixed => rows.filter(t => t.fixed === fixed).reduce((sum, t) => sum + Math.min(limit, t.writes), 0);

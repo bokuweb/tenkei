@@ -31,6 +31,7 @@ function fixture(engine, file, property, broken = false) {
 import { appendFileSync } from "node:fs";
 import fc from "fast-check";
 import * as api from "${local ? core : "@tanstack/oracles"}";
+${local ? "if (process.env.CUSTOM_PROPERTY) api.configureOracles({ envPrefix: 'CUSTOM' });" : ""}
 const values = fc.integer({ min: 0, max: 100 });
 const arbitrary = ${local ? "api.fastCheckCampaign(params => fc.sample(values, params))" : "values"};
 api.oracleProperty({
@@ -111,6 +112,26 @@ try {
   }
   const witness = join(cwd, "witness.jsonl");
   const selection = { ORACLE_PATH: "0:0", ORACLE_REPLAY_WITNESS: witness };
+  const custom = run("tenkei", target, id, undefined, ["--root", "--env-prefix", "CUSTOM"], {
+    CUSTOM_PROPERTY: id, CUSTOM_UNIT: "random seed: generated", CUSTOM_SEED: "42", CUSTOM_PATH: "2:0",
+  });
+  assert.equal(custom.status, 0, custom.output);
+  assert.deepEqual(custom.executions, [target]);
+  assert.match(custom.output, /with seed 42 and path 2\s/);
+  const root = run("tenkei", target, id, undefined, ["--root"], { ORACLE_PATH: "1:1:0", ORACLE_REPLAY_WITNESS: witness });
+  assert.equal(root.status, 0, root.output);
+  assert.deepEqual(root.executions, [target]);
+  assert.equal(JSON.parse(readFileSync(witness, "utf8")).path, "1");
+  writeFileSync(witness, "");
+  for (const variables of [
+    {}, { ORACLE_PATH: "0:x" }, { ORACLE_PATH: "0:4294967296" },
+    { ORACLE_PATH: "0:0", ORACLE_UNIT: "fixed seed: generated" },
+    { ORACLE_PATH: "0:0", TENKEI_REPLAY_SIBLINGS: "1" }, { ORACLE_PATH: "0:0", TENKEI_EXPECT_CASE: "x" },
+  ]) {
+    const invalid = run("tenkei", target, id, undefined, ["--root"], variables);
+    assert.equal(invalid.status, 2, invalid.output);
+    assert.deepEqual(invalid.executions, []);
+  }
   const expanded = run("tenkei", target, id, undefined, ["--siblings", "2"], selection);
   assert.equal(expanded.status, 0, expanded.output);
   assert.match(expanded.output, /checked 3 histories/);
@@ -126,7 +147,10 @@ try {
   assert.deepEqual(resumed.executions, [target, target, target, target]);
   assert.doesNotMatch(resumed.output, /Next candidate/);
 
-  for (const flags of [["--siblings", "0"], ["--siblings", "1.5"], ["--siblings", "1", "--expect-case", "x"]]) {
+  for (const flags of [
+    ["--siblings", "0"], ["--siblings", "1.5"], ["--siblings", "1", "--expect-case", "x"],
+    ["--root", "--siblings", "1"], ["--expect-case", "x", "--root"], ["--root", "--root"],
+  ]) {
     const invalid = run("tenkei", target, id, undefined, flags, selection);
     assert.equal(invalid.status, 2, invalid.output);
     assert.deepEqual(invalid.executions, []);
@@ -136,6 +160,13 @@ try {
   assert.deepEqual(invalidPath.executions, []);
   fixture("tenkei", target, id, "nonzero");
   writeFileSync(witness, "");
+  const exact = run("tenkei", target, id, undefined, [], { ORACLE_PATH: "0:0" });
+  assert.equal(exact.status, 0, exact.output);
+  assert.deepEqual(exact.executions, [target]);
+  const original = run("tenkei", target, id, undefined, ["--root"], { ORACLE_PATH: "0:0" });
+  assert.equal(original.status, 1, original.output);
+  assert.deepEqual(original.executions, [target]);
+  assert.match(original.output, /ORACLE_PATH=0(?![:0-9])/);
   const later = run("tenkei", target, id, undefined, ["--siblings", "2"], selection);
   assert.equal(later.status, 1, later.output);
   assert.deepEqual(later.executions, [target, target]);

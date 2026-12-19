@@ -36,6 +36,8 @@ CI ではマージ先のコミットを取得し、`--base` にその SHA を渡
 
 シードと縮小パスが今も保存時の入力を選ぶか確認するには、失敗時の環境変数を設定し、`tenkei oracle-replay --expect-case <case.json> <test-file>` を実行する。ファイル、法則 ID、縮小後の入力が異なればドライバーを実行せず失敗する。[使い方と制限](../benchmarks/oracles/replay.md#保存した入力と照合する)を参照。
 
+縮小前の入力だけを再生するには `tenkei oracle-replay --root <test-file>` を使う。[対象のパスと制限](../benchmarks/oracles/replay.md#縮小前の入力を再生する)を確認する。
+
 `fastCheckCampaign` の縮小パスでは、`tenkei oracle-replay --siblings 1 <test-file>` で直後の候補も試せる。既定は指定入力だけ。上限まで成功し、次の候補があれば CLI に再開用のパスを表示する。追加探索はドライバーを再実行するため、副作用のある処理は隔離する。[指定方法と制限](../benchmarks/oracles/replay.md#後続候補の探索)を参照。
 
 ## Quint と実装の状態・遷移を照合する
