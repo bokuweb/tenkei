@@ -6,6 +6,13 @@ export const histories = fc.record({
   jobs: fc.array(fc.constantFrom("ok", "throw", "reject", "read"), { minLength: 1, maxLength: 8 }),
 });
 
+export const delayedHistories = fc.record({
+  capacity: fc.integer({ min: 1, max: 3 }),
+  clear: fc.boolean(),
+  delay: fc.integer({ min: 2, max: 6 }),
+  jobs: fc.array(fc.constantFrom("ok", "reject"), { minLength: 1, maxLength: 4 }),
+}).map(h => ({ ...h, jobs: [...h.jobs, "read"] }));
+
 export function model({ capacity, clear, jobs }) {
   const read = jobs.indexOf("read");
   const admitted = read < 0 ? jobs : jobs.slice(0, clear ? Math.min(capacity, read) : read);

@@ -71,6 +71,25 @@ function nextHostTurn(): Promise<void> {
   });
 }
 
+export async function waitForIdle(isIdle: () => boolean, maxTurns: number): Promise<number> {
+  if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) {
+    throw new RangeError("maxTurns must be a positive safe integer");
+  }
+  const sample = () => {
+    const idle = isIdle();
+    if (typeof idle !== "boolean") throw new TypeError("isIdle must return a boolean");
+    return idle;
+  };
+  let previous = sample();
+  for (let turns = 1; turns <= maxTurns; turns++) {
+    await nextHostTurn();
+    const current = sample();
+    if (previous && current) return turns;
+    previous = current;
+  }
+  throw new Error("Could not confirm idle state within host turn budget " + maxTurns);
+}
+
 /** Check whether a promise fulfills or rejects within the specified host turns. */
 export function withinTurns(promise: PromiseLike<unknown>, turns: number): Promise<boolean> {
   if (!Number.isSafeInteger(turns) || turns < 0) {

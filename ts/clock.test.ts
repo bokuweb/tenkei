@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { createCampaign } from "./campaign.ts";
 import type { CampaignBindings } from "./campaign.ts";
 import { setImmediate as nextImmediate } from "node:timers/promises";
-import { OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns } from "./clock.ts";
+import { OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns, waitForIdle } from "./clock.ts";
 
 const realTimers = [Date, setTimeout, clearTimeout, setInterval, clearInterval] as const;
 
@@ -157,4 +157,17 @@ test("reports rejected timer callbacks from other JavaScript realms", async () =
     /realm callback/,
   );
   assert.equal(Date, original);
+});
+
+test("idle confirmation restarts when work resumes during the extra turn", async () => {
+  const states = [true, false, true, true];
+  assert.equal(await waitForIdle(() => states.shift()!, 3), 3);
+  assert.equal(await waitForIdle(() => true, 1), 1);
+  let ready = false;
+  setImmediate(() => { ready = true; });
+  await assert.rejects(waitForIdle(() => ready, 1), /host turn budget 1/);
+  await assert.rejects(waitForIdle(() => false, 2), /host turn budget 2/);
+  await assert.rejects(waitForIdle(() => true, 0), RangeError);
+  await assert.rejects(waitForIdle(() => { throw new Error("probe failed"); }, 2), /probe failed/);
+  await assert.rejects(waitForIdle(() => 1 as unknown as boolean, 2), TypeError);
 });

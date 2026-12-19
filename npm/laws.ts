@@ -340,6 +340,13 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       evidence?.conformance();
       await fail(example, result.failure);
     }
+    try {
+      coverage.observe([...result.reached], [...example.enters ?? []]);
+    } catch (cause) {
+      if (replay) recordOracleFiniteReplay(id, { seed, path: example.path, failed: true, file });
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new OracleModelError(id + ": " + reason + "\n" + replayCommand(example), { cause });
+    }
     if (replay) {
       if (config.calibration !== null) {
         const selected = calibrations.find(fault => fault.name === config.calibration);
@@ -361,7 +368,6 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     }
     evidence?.recordQuint(example, result);
     evidence?.observe(example, result);
-    coverage.observe([...result.reached], [...example.enters ?? []]);
     await calibrate(example, result);
   }
   for (const [name, refs] of Object.entries(options.probeHistories ?? {})) {
