@@ -788,6 +788,65 @@ node benchmarks/oracles/cpu-report.mjs "$b/single.json" "$b/again.json" "$b/batc
 
 CI は `--nested-aliases --checks-only` で両者の 32 判定を実行する。プロファイルでは Tenkei の上記入力で履歴全体を structuredClone に渡していないことを検査する。所要時間にしきい値は設けない。
 
+## 異なる親が同じ子を持つ履歴
+
+[変更前](https://github.com/bokuweb/tenkei/commit/bb91b51)は、異なる行の子が同一オブジェクトだと履歴全体を深く複製した。変更後は、子が再登場したときだけ、どの行のどのキーを参照するか記録する。各読み手のコピー内でこの参照を復元する。共有元の行に独立した子が複数あり、記録からキーを一つに決められないときは従来の深いコピーに戻す。親と子をまたぐ参照、さらに深い入れ子、getter も同様。
+
+[回帰テスト](../../examples/oracles/snapshot.test.ts)では、親 3 行の各 2 フィールドが子を共有する組み合わせ 203 通りを列挙した。各フィールドに書き込み、同じ子を参照する箇所だけに変更が伝わり、次の読み手と元の入力が変化しないことを確認した。この列挙は 6 フィールドに限り、任意のグラフの証明ではない。
+
+### Day.js の検出結果
+
+3 行の親はすべて別で、子の duration は [A, B, A] の順。A と B は同値の別オブジェクトで、それぞれ一度だけ月換算または部分期間の加算を行う。各実装 16 条件、変更前を含め計 48 判定。月換算の正解は 5,256,000,000 ms。Day.js 1.11.9 は 5,184,000,000 ms を返す。配列の浅いコピーに結果を書き戻すと TanStack のモデルもこの値を読み取り、差が消える。以下は既知の 2 障害を別の条件で観測した結果で、全体の分母には加えない。
+
+| 条件 | TanStack 0.0.7 | Tenkei 変更前 | Tenkei 変更後 |
+| --- | ---: | ---: | ---: |
+| 旧版で読み取りのみ、または深いコピーに書き戻したときの検出 | 4/4 | 4/4 | 4/4 |
+| 旧版で浅いコピーに書き戻したときの検出 | 0/2 | 2/2 | 2/2 |
+| 修正版 1.11.10 の上記 3 条件での誤検出 | 0/6 | 0/6 | 0/6 |
+| 修正版で A の二重処理と B の除外を注入したときの検出 | 4/4 | 4/4 | 4/4 |
+
+### 実行時間と CPU
+
+Node 24.24.0、macOS arm64、Vitest 4.1.12、seed 42。Day.js 1.11.10 の月換算で 16,383 行を処理した。親の個数を確認し、子の参照で重複を除く時間も含む。共有ありでは各実行で 10,922 件、共有なしでは 16,383 件の変換を確認した。単発は path 0 で各 1 回実行・判定。32 回生成では再現性確認を含め TanStack が 38 回実行・32 回判定、Tenkei は各 33 回。3 実装の順序を全 6 通り入れ替えた。表は検査時間の中央値（ms）と変更前より短かった組数。
+
+| 入力 | TanStack | Tenkei 変更前 | Tenkei 変更後 | 短縮 |
+| --- | ---: | ---: | ---: | ---: |
+| [子を共有・単発](children-single.json) | 9.91 | 47.30 | 24.63 | 6/6 |
+| [子を共有・再測定](children-again.json) | 10.40 | 40.19 | 20.96 | 6/6 |
+| [子を共有・32 回](children-batch.json) | 187.96 | 1,040.51 | 408.30 | 6/6 |
+| 共有なし・単発 | 11.29 | 24.94 | 25.12 | 3/6 |
+| 共有なし・再測定 | 11.30 | 28.11 | 29.48 | 2/6 |
+| 共有なし・32 回 | 231.73 | 455.53 | 458.19 | 2/6 |
+
+子を共有する 32 回生成の検査時間は 1,030.40〜1,064.33 ms から 397.79〜413.42 ms になった。組ごとの短縮率中央値は検査 60.99%、ワーカースレッド CPU 61.37%、起動込み 49.41%。TanStack は検査 185.97〜191.62 ms で引き続き速い。共有なしでは 455.53 → 458.19 ms と測定範囲が重なり、改善は確認できない。
+
+[単発](children-once.json)と[32 回生成](children-many.json)の V8 プロファイルは時間計測と別に各条件 1 回取得した。子の共有時に全履歴を structuredClone に渡した回数は単発 4 → 0 回、32 回生成 132 → 0 回。structuredClone 自身のサンプルは 448/692 → 0/391、2,627/3,345 → 0/1,331。変更前の historyCopier は重複を検出した時点で戻るので、後続の複製は initialSamples に入らない。変更後の 32 回生成では初期コピーが 526/1,331、ベンチマーク側の参照の数え上げが 285/1,331 サンプルを占めた。
+
+初めに子のコピーを Map に記録する案も試した。子の共有がなくても各行で Map を引き直し、親だけを共有する 32 回生成で 6/6 組の検査時間が増えたため採用しなかった。
+採用した方式でも[親だけを共有する従来の条件](children-parent.json)は 32 回生成で検査中央値が 301.86 → 311.04 ms。スレッド CPU は 6/6 組で増え、組ごとの増加率中央値は 1.92%。この条件では子の参照で重複を除く処理がないので、表の時間とは直接比較できない。
+
+[公開テストと障害比較](children-public.json)は @tanstack/oracles 0.0.7 と上流 8b8a3d1 の選定 5 ファイルで両者 107/107。既知の障害 7/7 件と生成入力で差の出る 47/47 件を両者が検出した。週数への丸めでは両者が月換算の差を見逃した。6 回の検査時間中央値は TanStack 18.7 ms、Tenkei 19.4 ms。起動込みは各 355.5 ms、283.5 ms。実行と判定が各 432/144 回と 234/234 回なので 1 回あたりの速さには換算できない。
+
+### 再実行
+
+[ビルドの準備](#再実行)で bb91b51 の npm/dist を現行ビルド後の npm/dist/baseline に置く。Vitest の出力先を共用するため順に実行する。
+
+```sh
+b=target/oracles/links
+node benchmarks/oracles/profile-run.mjs "$b/once" --single --baseline
+node benchmarks/oracles/profile-run.mjs "$b/many" --baseline
+node benchmarks/oracles/nested-run.mjs --child-aliases --batch "$b/batch.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --nested-aliases --batch "$b/parent.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --child-aliases "$b/single.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --child-aliases "$b/again.json" --baseline --thread
+node benchmarks/oracles/cpu-report.mjs "$b/single.json" "$b/again.json" "$b/batch.json"
+node benchmarks/oracles/cpu-report.mjs "$b/parent.json"
+node benchmarks/oracles/compare.mjs "$b/public.json"
+node benchmarks/oracles/nested-run.mjs --child-aliases --checks-only "$b/ci.json"
+node benchmarks/oracles/nested-run.mjs --checks-only "$b/independent.json"
+node benchmarks/oracles/nested-run.mjs --external "$b/external.json"
+```
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。

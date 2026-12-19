@@ -79,6 +79,7 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
     else if (keys) for (const key of keys) copy[key] = { ...row[key] as object };
     return copy;
   }
+  const links: { row: number; key: string; owner: number; original: string }[] = [];
   let aliases: Uint32Array | undefined;
   const plan = new Array(source.length);
   for (let i = 0; i < source.length; i++) {
@@ -100,11 +101,20 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
       if (!dataField(row, key)) return;
       const child = row[key];
       if (child === null || typeof child !== "object") continue;
-      if (!plainRecord(child) || firstIndex.has(child)) return;
+      const origin = firstIndex.get(child);
+      if (origin !== undefined) {
+        if (origin >= 0) return;
+        const owner = -origin - 1;
+        const original = owner === i ? keys : children[owner];
+        if (typeof original !== "string") return;
+        links.push({ row: i, key, owner, original });
+        continue;
+      }
+      if (!plainRecord(child)) return;
       for (const field in child) {
         if (!dataField(child, field) || (child[field] !== null && typeof child[field] === "object")) return;
       }
-      firstIndex.set(child, -1);
+      firstIndex.set(child, -i - 1);
       if (keys === undefined) keys = key;
       else if (typeof keys === "string") keys = [keys, key];
       else keys.push(key);
@@ -116,18 +126,23 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
     }
   }
   const history = plan as P;
-  if (!aliases) {
+  if (!aliases && !links.length) {
     if (children.length) return { history, copy: () => plan.map(copyRow) as P };
     return { history, copy: () => plan.map(row => ({ ...row })) as P };
   }
+  function connect(rows: Record<string, unknown>[]) {
+    for (const { row, key, owner, original } of links) rows[row][key] = rows[owner][original];
+  }
+  connect(plan);
   const indices = aliases;
   const copyRows = () => {
     const copy = new Array(plan.length);
-    for (let i = 0; i < indices.length; i++) {
-      const first = indices[i];
+    for (let i = 0; i < plan.length; i++) {
+      const first = indices?.[i];
       if (first) copy[i] = copy[first - 1];
       else copy[i] = children.length ? copyRow(plan[i], i) : { ...plan[i] };
     }
+    connect(copy);
     return copy as P;
   };
   return { history, copy: copyRows };
