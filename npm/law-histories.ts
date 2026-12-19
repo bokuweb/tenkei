@@ -56,6 +56,19 @@ export type Example<H> = {
 
 export function validateCampaign<H>(id: string, source: Source<H>) {
   if (!("arbitrary" in source) || !("samples" in source.arbitrary)) return;
+  if (source.states || source.measured) {
+    const required = (source.states ?? []).map(state => typeof state === "string" ? state : state.name);
+    const constructions = source.constructed ?? [];
+    const named = new Set(constructions.flatMap(item => item.enters));
+    const missing = required.filter(name => !named.has(name));
+    if (missing.length) throw new Error(`${id}: no constructed history enters ${missing.join(", ")}`);
+    for (const item of constructions) {
+      const extra = item.enters.filter(name => !required.includes(name));
+      if (extra.length) {
+        throw new Error(`${id}: constructed history "${item.name}" names undeclared states ${extra.join(", ")}`);
+      }
+    }
+  }
   const { samples, constructed: shrinker } = source.arbitrary;
   if (!shrinker) {
     if (source.constructed?.length) throw new Error("Pass the fast-check arbitrary to fastCheckCampaign for constructed histories");
@@ -123,9 +136,9 @@ function* campaignBatch<H>(arbitrary: FastCheckCampaign<H>, batch: Batch): Gener
       let index = 0;
       while (true) {
         const values = arbitrary.samples({ seed, path: path + ":" + index, numRuns: batchSize });
-        if (!values.length) return;
         if (values.length > batchSize) throw new Error("Too many fast-check shrink candidates");
         for (const value of values) yield from(value, path + ":" + index++);
+        if (values.length < batchSize) return;
       }
     },
   });

@@ -26,7 +26,10 @@ function execute(engine, selection = {}) {
   const tests = JSON.parse(readFileSync(report)).testResults[0].assertionResults;
   const passed = tests.filter(t => t.status === "passed");
   if (selection.ORACLE_PROPERTY) assert.equal(passed.length, 0);
-  else assert.ok(passed.some(t => t.fullName.startsWith("reach.populated")));
+  else {
+    assert.ok(passed.some(t => t.fullName.startsWith("reach.populated")));
+    assert.ok(passed.some(t => t.fullName === (engine === "tenkei" ? "reach.savedPresent" : "reach.savedPresent fixed history: target")));
+  }
   return tests.filter(t => t.status === "failed");
 }
 
@@ -48,7 +51,18 @@ function command(engine, failures, { id, unit, seed, path }) {
 try {
   for (const engine of ["tanstack", "tenkei"]) {
     const failures = execute(engine);
-    assert.equal(failures.length, engine === "tanstack" ? 4 : 3);
+    assert.equal(failures.length, engine === "tanstack" ? 5 : 4);
+    const name = engine === "tanstack" ? "reach.savedMissing fixed history: target" : "reach.savedMissing";
+    const message = failures.find(t => t.fullName === name)?.failureMessages[0];
+    assert.match(message, /did not enter nonempty/);
+    if (engine === "tenkei") {
+      const replay = execute(engine, {
+        ORACLE_PROPERTY: "reach.savedMissing", ORACLE_PATH: "1", ORACLE_UNIT: "fixed history: target",
+      });
+      assert.equal(replay.length, 1);
+      assert.equal(replay[0].fullName, name);
+      assert.match(replay[0].failureMessages[0], /^OracleModelError: .*did not enter nonempty/);
+    }
     for (const example of expected) {
       const selection = command(engine, failures, example);
       const replay = execute(engine, selection);
