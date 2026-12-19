@@ -71,11 +71,25 @@ function nextHostTurn(): Promise<void> {
   });
 }
 
-export async function waitForIdle(isIdle: () => boolean, maxTurns: number): Promise<number> {
+export async function waitForIdle(
+  isIdle: () => boolean,
+  maxTurns: number,
+  { producers = [] }: { producers?: readonly PromiseLike<unknown>[] } = {},
+): Promise<number> {
   if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) {
     throw new RangeError("maxTurns must be a positive safe integer");
   }
+  let submissions: Completion<void> = { kind: "returned", value: undefined };
+  if (producers.length) {
+    submissions = { kind: "pending" };
+    Promise.all(producers).then(
+      () => { submissions = { kind: "returned", value: undefined }; },
+      error => { submissions = { kind: "threw", error }; },
+    );
+  }
   const sample = () => {
+    if (submissions.kind === "threw") throw submissions.error;
+    if (submissions.kind === "pending") return false;
     const idle = isIdle();
     if (typeof idle !== "boolean") throw new TypeError("isIdle must return a boolean");
     return idle;

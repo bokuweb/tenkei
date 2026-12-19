@@ -4,14 +4,15 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import fc from "fast-check";
-import { histories as immediateHistories, delayedHistories, model } from "./burst.mjs";
+import { profiles, model } from "./burst.mjs";
 import { run } from "./runner.mjs";
 
-const delayed = process.argv[2] === "--delayed";
-const histories = delayed ? delayedHistories : immediateHistories;
-const baseline = delayed ? "early" : "result";
-const filename = delayed ? "delayed-results.json" : "burst-results.json";
-const output = resolve(process.argv[delayed ? 3 : 2] ?? import.meta.dirname + "/" + filename);
+const args = process.argv.slice(2);
+const profile = args[0]?.startsWith("--") ? args.shift().slice(2) : "burst";
+if (!Object.hasOwn(profiles, profile)) throw new Error("Unknown profile " + profile);
+const { histories, baseline } = profiles[profile];
+const delayed = profile !== "burst";
+const output = resolve(args[0] ?? import.meta.dirname + "/" + profile + "-results.json");
 process.chdir(import.meta.dirname);
 process.env.TZ = "UTC";
 mkdirSync(".generated", { recursive: true });
@@ -21,13 +22,15 @@ const engines = ["tanstack", "tenkei"];
 const results = {
   node: process.version, platform: process.platform, arch: process.arch,
   dependencies: JSON.parse(readFileSync("package.json")).dependencies,
-  ...(delayed ? { baseline: "one turn", delay: [2, 6] } : {}),
+  ...(delayed ? { delay: [2, 6] } : {}),
+  ...(profile === "producers" ? { baseline: "queue only", gap: [2, 5] }
+    : delayed ? { baseline: "one turn" } : {}),
   runs: 128, outcomes: {}, fixed: [], mixed: [],
 };
 
 function execute(engine, seed, fixed, path) {
   rmSync(file, { force: true });
-  const variables = { ORACLE_SEED: String(seed), BURST_DELAYED: delayed ? "1" : "0" };
+  const variables = { ORACLE_SEED: String(seed), BURST_PROFILE: profile };
   if (path) Object.assign(variables, {
     ORACLE_PROPERTY: "limitA.full", ORACLE_UNIT: "random seed: generated", ORACLE_PATH: path,
   });
@@ -59,7 +62,9 @@ function execute(engine, seed, fixed, path) {
       }
       if (delayed) {
         expected.early = [];
-        expected.turns = Math.ceil(expected.started.length / history.capacity) * history.delay + 1;
+        const batches = Math.ceil(expected.started.length / history.capacity);
+        expected.turns = (history.gap ?? 0) + batches * history.delay + 1;
+        if (history.gap) expected.queueOnlyTurns = 1;
       }
       assert.deepEqual(actual, expected);
     }
@@ -98,7 +103,7 @@ function check(seed, fixed, { records, reported }) {
 
 results.strictExit = {};
 for (const version of ["limitA", "limitB"]) {
-  const child = spawnSync(process.execPath, ["--unhandled-rejections=strict", "burst-strict.mjs", version, delayed ? "3" : "0"],
+  const child = spawnSync(process.execPath, ["--unhandled-rejections=strict", "burst-strict.mjs", version, delayed ? "3" : "0", profile === "producers" ? "2" : "0"],
     { encoding: "utf8", timeout: 5000 });
   assert.equal(child.stdout.trim(), "caught read");
   assert.equal(child.status, version === "limitA" ? 1 : 0, child.stderr);

@@ -1,7 +1,7 @@
 import { run } from "./runner.mjs";
 import { startup } from "./startup.mjs";
 import { campaigns } from "./campaigns.mjs";
-import { asyncCompatibility } from "./async-compat.mjs";
+import { publicCompatibility } from "./public-compat.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -35,7 +35,7 @@ for (const engine of engines) {
 
 results.startup = startup();
 results.campaigns = campaigns(run);
-results.controls = asyncCompatibility(run, revision);
+results.controls = publicCompatibility(run, revision);
 results.edges = {};
 for (const engine of engines) {
   const { tests } = run(engine, "scheduler-edge.test.mjs");

@@ -11,7 +11,7 @@ async function delayedJob(kind, index, delay) {
   return index;
 }
 
-async function observe({ version, history: { capacity, clear, jobs, delay } }) {
+async function observe({ version, history: { capacity, clear, jobs, delay, gap = 0 } }) {
   const limit = (version === "limitA" ? limitA : limitB)(capacity);
   const unhandled = [];
   const started = [];
@@ -26,7 +26,8 @@ async function observe({ version, history: { capacity, clear, jobs, delay } }) {
   });
   const onUnhandled = error => unhandled.push(error.message);
   process.on("unhandledRejection", onUnhandled);
-  try {
+  async function submit() {
+    for (let i = 0; i < gap; i++) await turn();
     const output = limit.map(input, ({ kind, index }) => {
       started.push(index);
       if (delay) return delayedJob(kind, index, delay);
@@ -35,14 +36,29 @@ async function observe({ version, history: { capacity, clear, jobs, delay } }) {
       return index;
     });
     if (failedRead && clear) limit.clearQueue();
-    const result = await output.then(() => "ok", error => error.message);
-    await turn();
+    return output.then(() => "ok", error => error.message);
+  }
+  const idle = () => limit.activeCount === 0 && limit.pendingCount === 0;
+  try {
     const observation = {};
-    if (clock) {
-      observation.early = [...unhandled];
-      observation.turns = 1 + await clock.waitForIdle(
-        () => limit.activeCount === 0 && limit.pendingCount === 0, 4 * 6 + 1,
-      );
+    let result;
+    if (gap) {
+      await limit(() => undefined);
+      const producer = submit();
+      const early = clock.waitForIdle(idle, 30).then(turns => {
+        observation.early = [...unhandled];
+        observation.queueOnlyTurns = turns;
+      });
+      observation.turns = await clock.waitForIdle(idle, 30, { producers: [producer] });
+      await early;
+      result = await producer;
+    } else {
+      result = await submit();
+      await turn();
+      if (clock) {
+        observation.early = [...unhandled];
+        observation.turns = 1 + await clock.waitForIdle(idle, 4 * 6 + 1);
+      }
     }
     return { result, started, active: limit.activeCount, pending: limit.pendingCount, unhandled, ...observation };
   } finally {

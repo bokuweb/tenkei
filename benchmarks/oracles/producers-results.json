@@ -1,0 +1,332 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "delay": [
+    2,
+    6
+  ],
+  "baseline": "queue only",
+  "gap": [
+    2,
+    5
+  ],
+  "runs": 128,
+  "outcomes": {
+    "1": {
+      "turns": {
+        "5": 9,
+        "6": 13,
+        "7": 19,
+        "8": 23,
+        "9": 15,
+        "10": 17,
+        "11": 12,
+        "12": 5,
+        "13": 3,
+        "15": 2,
+        "16": 4,
+        "19": 2,
+        "21": 2,
+        "23": 1,
+        "24": 1
+      },
+      "historiesWithUnhandled": 95,
+      "afterClear": 48,
+      "firstFailure": 1,
+      "path": "0:0:0:0:1:1",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "delay": 2,
+          "jobs": [
+            "reject",
+            "read"
+          ],
+          "gap": 2
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ],
+          "early": [],
+          "queueOnlyTurns": 1,
+          "turns": 5
+        }
+      }
+    },
+    "42": {
+      "turns": {
+        "5": 8,
+        "6": 12,
+        "7": 16,
+        "8": 23,
+        "9": 23,
+        "10": 8,
+        "11": 14,
+        "12": 9,
+        "13": 3,
+        "14": 2,
+        "15": 2,
+        "16": 4,
+        "17": 1,
+        "21": 1,
+        "22": 1,
+        "23": 1
+      },
+      "historiesWithUnhandled": 92,
+      "afterClear": 44,
+      "firstFailure": 1,
+      "path": "0:1:0:0:0:1:1",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "delay": 2,
+          "jobs": [
+            "reject",
+            "read"
+          ],
+          "gap": 2
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ],
+          "early": [],
+          "queueOnlyTurns": 1,
+          "turns": 5
+        }
+      }
+    },
+    "20261108": {
+      "turns": {
+        "5": 9,
+        "6": 11,
+        "7": 15,
+        "8": 21,
+        "9": 19,
+        "10": 20,
+        "11": 8,
+        "12": 9,
+        "13": 2,
+        "14": 4,
+        "15": 2,
+        "16": 3,
+        "17": 1,
+        "18": 3,
+        "24": 1
+      },
+      "historiesWithUnhandled": 90,
+      "afterClear": 41,
+      "firstFailure": 1,
+      "path": "0:1:0:0:1",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "delay": 2,
+          "jobs": [
+            "reject",
+            "ok",
+            "read"
+          ],
+          "gap": 2
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0,
+            1
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ],
+          "early": [],
+          "queueOnlyTurns": 1,
+          "turns": 7
+        }
+      }
+    }
+  },
+  "fixed": [
+    {
+      "seed": 1,
+      "digest": "04b9cb5278270c7175890658cf4ffd46b3400f7da3e009531a8530ad07f70b9a",
+      "tanstack": {
+        "ms": 302,
+        "suiteMs": 56.06724999999999
+      },
+      "tenkei": {
+        "ms": 314,
+        "suiteMs": 55.10391600000001
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "c2b46623b0137983757fc47f476330935c02f9003804a652ef30214c2176da31",
+      "tanstack": {
+        "ms": 284,
+        "suiteMs": 53.387208
+      },
+      "tenkei": {
+        "ms": 297,
+        "suiteMs": 48.51174999999999
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "5c9f0a65857ddbc6bd777050fe46a74f40db146f81d15621c0f2b8a3d29d0b69",
+      "tanstack": {
+        "ms": 278,
+        "suiteMs": 49.853624999999994
+      },
+      "tenkei": {
+        "ms": 289,
+        "suiteMs": 49.38512499999999
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "04b9cb5278270c7175890658cf4ffd46b3400f7da3e009531a8530ad07f70b9a",
+      "tanstack": {
+        "ms": 280,
+        "suiteMs": 49.826666999999986
+      },
+      "tenkei": {
+        "ms": 290,
+        "suiteMs": 48.929625
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "c2b46623b0137983757fc47f476330935c02f9003804a652ef30214c2176da31",
+      "tanstack": {
+        "ms": 284,
+        "suiteMs": 55.80895800000002
+      },
+      "tenkei": {
+        "ms": 317,
+        "suiteMs": 53.978708
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "5c9f0a65857ddbc6bd777050fe46a74f40db146f81d15621c0f2b8a3d29d0b69",
+      "tanstack": {
+        "ms": 286,
+        "suiteMs": 50.34429200000001
+      },
+      "tenkei": {
+        "ms": 308,
+        "suiteMs": 49.459500000000006
+      }
+    }
+  ],
+  "mixed": [
+    {
+      "seed": 1,
+      "digest": "2a42d8ed5d9cc63b1edb02558e0dedb9a67c96df9af7ac04b2440af284f1c04f",
+      "tanstack": {
+        "ms": 364,
+        "suiteMs": 75.927958
+      },
+      "tenkei": {
+        "ms": 315,
+        "suiteMs": 74.807916
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "d59a7ab6238d78411ac2fd515bbb04ec90ae790271b53ed932bdc2d04353df72",
+      "tanstack": {
+        "ms": 307,
+        "suiteMs": 76.64425
+      },
+      "tenkei": {
+        "ms": 317,
+        "suiteMs": 75.68125
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "75ccc1187cfd88b65b193dcc05a27480195532a09243409fd6340857a200239d",
+      "tanstack": {
+        "ms": 304,
+        "suiteMs": 75.908209
+      },
+      "tenkei": {
+        "ms": 317,
+        "suiteMs": 75.311709
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "2a42d8ed5d9cc63b1edb02558e0dedb9a67c96df9af7ac04b2440af284f1c04f",
+      "tanstack": {
+        "ms": 305,
+        "suiteMs": 75.490041
+      },
+      "tenkei": {
+        "ms": 316,
+        "suiteMs": 75.22016699999999
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "d59a7ab6238d78411ac2fd515bbb04ec90ae790271b53ed932bdc2d04353df72",
+      "tanstack": {
+        "ms": 303,
+        "suiteMs": 76.755875
+      },
+      "tenkei": {
+        "ms": 316,
+        "suiteMs": 75.68375
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "75ccc1187cfd88b65b193dcc05a27480195532a09243409fd6340857a200239d",
+      "tanstack": {
+        "ms": 308,
+        "suiteMs": 76.05333399999999
+      },
+      "tenkei": {
+        "ms": 320,
+        "suiteMs": 76.13050000000001
+      }
+    }
+  ],
+  "strictExit": {
+    "limitA": 1,
+    "limitB": 0
+  }
+}

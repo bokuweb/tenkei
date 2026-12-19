@@ -477,6 +477,42 @@
     }
   ],
   "controls": {
+    "config-oracle.property.test.ts": {
+      "control": "configuration",
+      "sha256": "3d3030b9c89b2794f0bc3dbc6a28dd8e68725de6dcca6e5f1ba0b37fd3cf8190",
+      "tanstack": {
+        "total": 33,
+        "passed": 33,
+        "failed": [],
+        "calls": 278,
+        "inputsSHA256": "49cc14ac0eab7f7b5eb520230a487ec728f06a9784ea161dc284a2ccefa084dd"
+      },
+      "tenkei": {
+        "total": 33,
+        "passed": 33,
+        "failed": [],
+        "calls": 278,
+        "inputsSHA256": "49cc14ac0eab7f7b5eb520230a487ec728f06a9784ea161dc284a2ccefa084dd"
+      }
+    },
+    "route-oracle.property.test.ts": {
+      "control": "routes",
+      "sha256": "bedc25d84fe2bfcdf6bf3ae2fb1f55e135636578af0eb63fe9614e92adee7757",
+      "tanstack": {
+        "total": 28,
+        "passed": 28,
+        "failed": [],
+        "calls": 363,
+        "inputsSHA256": "de396cc2aec9bdaa20779cfede0afddefd37fd6b1eb84e8fbfb512a8f5619a34"
+      },
+      "tenkei": {
+        "total": 28,
+        "passed": 28,
+        "failed": [],
+        "calls": 363,
+        "inputsSHA256": "de396cc2aec9bdaa20779cfede0afddefd37fd6b1eb84e8fbfb512a8f5619a34"
+      }
+    },
     "within-turns-oracle.property.test.ts": {
       "control": "withinTurns",
       "sha256": "00e080704fe1ce1a8ba9c1642ff69e306a9cac9ba33d41e764be9ea8425a1218",
