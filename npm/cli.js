@@ -72,7 +72,18 @@ async function init(directory) {
   console.log(`Created ${directory}. Install Tenkei and run npm run verify:oracles.`);
 }
 
-async function replayProperty(file, prefix = "ORACLE") {
+function replayPrefix() {
+  const candidates = Object.keys(process.env)
+    .filter(key => key.endsWith("_PROPERTY") && key !== "_PROPERTY")
+    .map(key => key.slice(0, -"_PROPERTY".length))
+    .filter(name => process.env[name + "_SEED"] !== undefined && process.env[name + "_PATH"] !== undefined);
+  if (candidates.length > 1) {
+    throw new Error(`Multiple replay prefixes (${candidates.join(", ")}). Select one with --env-prefix`);
+  }
+  return candidates[0] ?? "ORACLE";
+}
+
+async function replayProperty(file, prefix = replayPrefix()) {
   const wasm = await loadTenkei();
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith(prefix + "_")));
   const { selection } = readOracleConfig(wasm, environment, { prefix });
@@ -85,7 +96,7 @@ async function replayProperty(file, prefix = "ORACLE") {
     const events = join(directory, "events.jsonl");
     await writeFile(events, "");
     const result = spawnSync(process.execPath, ["--test", resolve(file)], {
-      stdio: "inherit", env: { ...process.env, TENKEI_ORACLE_EVENTS: events },
+      stdio: "inherit", env: { ...process.env, TENKEI_ORACLE_EVENTS: events, TENKEI_REPLAY_PREFIX: prefix },
     });
     if (result.error) throw result.error;
     if (result.status !== 0) {
