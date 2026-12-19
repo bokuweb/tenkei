@@ -31,6 +31,20 @@ node --test benchmarks/oracles/replay.test.ts examples/oracles/history.test.ts
 TanStack Oracles 0.0.7 でも同じ生成器と仮説で、シード 1 から 2 回縮小してパス `1:1:3` と反例 `[35, 50]` を得た。
 テストは fast-check で再生成したパスを Tenkei に渡し、ドライバーがその反例だけを受け取り、法則違反を報告したことを確認する。
 
+## 縮小前の入力を再生する
+
+`random seed: generated` の縮小パスを受け取ったら、`--root` で最初の番号が示す入力だけを再生できる。たとえば `0:0` なら `0`、`1:1:3` なら `1` を 1 回実行する。
+
+```sh
+ORACLE_SEED=19 ORACLE_PATH=0:0 ORACLE_PROPERTY=concurrency.old \
+  ORACLE_UNIT='random seed: generated' \
+  tenkei oracle-replay --root queue.test.mjs
+```
+
+`queue.test.mjs` は対象アプリの Node テストに置き換える。Vitest や TanStack Oracles では `ORACLE_PATH=0` のように先頭の番号だけを渡す。生成器や依存の版が変わると元の入力を復元できない場合がある。CLI はパスの構文を検査するが、子候補の存在は確かめない。
+
+`--root` と `--siblings`、`--expect-case` は併用できない。環境変数 `TENKEI_REPLAY_SIBLINGS` と `TENKEI_EXPECT_CASE` も外す。縮小後の入力も調べるには、隔離した環境で `--root` を外してもう一度実行する。
+
 ## 後続候補の探索
 
 既定では指定した 1 入力だけを実行する。修正後に近い入力も検査するには、再生行に `--siblings N` を追加する。N は追加でドライバーを呼ぶ回数の上限を表す正の整数。たとえば次の設定ではパス `3:1:3` が成功し、次の候補があれば `3:1:4` まで試す。

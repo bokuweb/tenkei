@@ -68,6 +68,8 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
 
 To check that a seed and path still select the saved input, use the original replay variables with `tenkei oracle-replay --expect-case "$case_file" stock.oracle.test.js`. The file, property ID and generated input must match the saved file, property and reduced input before the driver runs. The test module and generator still run. With Vitest, set `TENKEI_EXPECT_CASE` to the case path alongside the replay variables.
 
+Use `tenkei oracle-replay --root <test-file>` with a `random seed: generated` shrink path to run the original input once. For example, `1:1:3` selects `1`. Keep the same seed and generator. Use this option on its own, without `--siblings` or `--expect-case`.
+
 A replay normally runs one input. For a shrunk `fastCheckCampaign` path in the `random seed: generated` unit, use `tenkei oracle-replay --siblings 1 <test-file>` to try one more candidate under the same parent if the selected input passes. Vitest accepts `TENKEI_REPLAY_SIBLINGS=1`. Isolate writes because every candidate runs the driver. The first failure stops exploration and prints its own replay path. Omit the option when replaying that failure or checking a saved case.
 
 When a bounded search passes and another candidate exists, the CLI prints the next path. Keep the generator, seed, property and unit unchanged and replace the path to continue. Tenkei samples one extra candidate to check availability without running the driver for that candidate. This resumes input selection only. It does not restore application state.
