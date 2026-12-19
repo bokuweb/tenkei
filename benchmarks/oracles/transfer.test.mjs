@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, test } from "vitest";
 import fc from "fast-check";
 import { observe, subjects } from "./subjects.mjs";
@@ -41,6 +41,7 @@ for (const [name, scenario] of Object.entries(scenarios)) {
       histories: { arbitrary, runs: 32, fixedSeeds: [] },
       model: scenario.expected,
       driver: (history, publish) => {
+        if (process.env.SIBLING_LOG) appendFileSync(process.env.SIBLING_LOG, JSON.stringify(history) + "\n");
         const value = observe({ run: target => scenario.observe(target, history) }, process.env.FIXED_ONLY === "1" ? subjects.fixed : subject);
         records.push({ history, value });
         publish("value", value);
