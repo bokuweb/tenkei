@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
 import fc from "fast-check";
 import { run } from "./runner.mjs";
 import { scenarios } from "./transfer.mjs";
 
-const output = resolve(process.argv[2] ?? join(import.meta.dirname, "siblings-results.json"));
+const sweep = process.argv[2] === "--sweep";
+const output = resolve(process.argv[sweep ? 3 : 2] ?? join(import.meta.dirname, sweep ? "sweep-results.json" : "siblings-results.json"));
 process.chdir(import.meta.dirname);
 const read = file => JSON.parse(readFileSync(file, "utf8"));
-const queues = read("results.json").campaigns;
-const filters = read("transfer-results.json").cases;
 const jobs = fc.array(fc.integer({ min: 0, max: 4 }), { minLength: 1, maxLength: 8 });
 const report = {
   node: process.version, platform: process.platform, arch: process.arch,
@@ -19,8 +19,9 @@ mkdirSync(".generated", { recursive: true });
 const dir = mkdtempSync(resolve(".generated/siblings-"));
 const log = join(dir, "effects");
 const trace = join(dir, "trace.json");
+const events = join(dir, "events.jsonl");
 
-function execute(subject, seed, path, fixed, engine, additional) {
+function execute(subject, seed, path, fixed, engine, additional, capture = false) {
   const filter = subject === "qs";
   const id = filter ? "old.filter" : fixed ? "concurrency.fixed" : "concurrency.old";
   const file = filter ? "transfer.test.mjs" : "campaign.test.mjs";
@@ -29,16 +30,19 @@ function execute(subject, seed, path, fixed, engine, additional) {
   const histories = [];
   let failed = false;
   for (const candidate of candidates) {
-    const history = filter && candidate.length === 1 && candidate[0] === false ? [true] : candidate;
+    const history = !sweep && filter && candidate.length === 1 && candidate[0] === false ? [true] : candidate;
     histories.push(history);
-    failed = !fixed && (filter ? history.includes(false) : history.includes(4) && history[1] > 0);
+    failed = !fixed && (filter ? history.includes(false) : history.includes(4) && (sweep || history[1] > 0));
     if (failed) break;
   }
   assert.ok(histories.length);
   writeFileSync(log, "");
+  if (capture) writeFileSync(events, "");
   const { tests, ms } = run(engine, file, fixed, {
     ORACLE_SEED: String(seed), ORACLE_PATH: path, ORACLE_PROPERTY: id, ORACLE_UNIT: "random seed: generated",
-    TRANSFER_CHANGE: "single", TRANSFER_LOG: trace, JOB_REQUIRE_SECOND: "1", SIBLING_LOG: log,
+    TRANSFER_LOG: trace, SIBLING_LOG: log,
+    ...(!sweep && { TRANSFER_CHANGE: "single", JOB_REQUIRE_SECOND: "1" }),
+    ...(capture && { TENKEI_ORACLE_EVENTS: events }),
     ...(additional && { TENKEI_REPLAY_SIBLINGS: String(additional) }),
   });
   const active = tests.filter(t => t.status !== "skipped");
@@ -64,10 +68,22 @@ function execute(subject, seed, path, fixed, engine, additional) {
     failurePath = message.match(/ORACLE_PATH=([0-9:]+)/)?.[1];
     assert.equal(failurePath, parts.join(":"), message);
   }
-  return { effects, values, failurePath, ms };
+  const result = { effects, values, failurePath, ms };
+  if (capture) {
+    const records = readFileSync(events, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    const completed = records.filter(r => r.id === id && r.kind === "replay");
+    assert.equal(completed.length, failed ? 0 : 1);
+    if (!failed) {
+      assert.equal(completed[0].replayRuns, effects.length);
+      result.nextPath = completed[0].nextPath;
+    }
+  }
+  return result;
 }
 
-try {
+function compareSavedPaths() {
+  const queues = read("results.json").campaigns;
+  const filters = read("transfer-results.json").cases;
   for (const { seed, path } of queues) {
     for (const subject of ["qs", "p-queue"]) {
       const selected = subject === "qs" ? filters[seed].filter.path : path;
@@ -94,6 +110,56 @@ try {
       console.log(seed, subject, "verified");
     }
   }
+}
+
+function compareBudgets() {
+  for (let seed = 1; seed <= 20; seed++) {
+    for (const subject of ["qs", "p-queue"]) {
+      const filter = subject === "qs";
+      const arbitrary = filter ? scenarios.filter.inputs : jobs;
+      const root = fc.check(fc.property(arbitrary, h => !h.includes(filter ? false : 4)), { seed, numRuns: 32 });
+      assert.ok(root.failed);
+      const path = (root.numRuns - 1) + ":0";
+      for (const fixed of [false, true]) {
+        const order = seed % 2 ? ["tanstack", "tenkei"] : ["tenkei", "tanstack"];
+        const trials = {};
+        for (const engine of order) trials[engine] = execute(subject, seed, path, fixed, engine, engine === "tenkei" ? 31 : 0);
+        const { ms: tanstack, ...matched } = trials.tanstack;
+        const { ms: tenkei, ...actual } = trials.tenkei;
+        assert.deepEqual(actual, matched);
+        const { effects, values, failurePath } = matched;
+        const five = execute(subject, seed, path, fixed, "tenkei", 4);
+        assert.deepEqual(five.effects, effects.slice(0, 5));
+        assert.deepEqual(five.values, values.slice(0, 5));
+        assert.equal(five.failurePath, effects.length <= 5 ? failurePath : undefined);
+        const first = execute(subject, seed, path, fixed, "tenkei", 1, true);
+        const nextPath = first.nextPath;
+        assert.equal(nextPath, effects.length > 2 ? (root.numRuns - 1) + ":2" : undefined);
+        const parts = [first];
+        if (nextPath) parts.push(execute(subject, seed, nextPath, fixed, "tenkei", 29, true));
+        assert.deepEqual(parts.flatMap(t => t.effects), effects);
+        assert.deepEqual(parts.flatMap(t => t.values), values);
+        assert.equal(parts.at(-1).failurePath, failurePath);
+        report.trials.push({
+          subject, seed, fixed, path, writes: effects.length, failurePath, nextPath,
+          tanstack, tenkei, fiveMs: five.ms, splitMs: parts.map(t => t.ms),
+          digest: createHash("sha256").update(JSON.stringify(matched)).digest("hex"),
+        });
+      }
+    }
+    console.log("verified seed", seed);
+  }
+  report.budgets = [1, 2, 3, 4, 5, 32].map(limit => {
+    const rows = report.trials;
+    const writes = fixed => rows.filter(t => t.fixed === fixed).reduce((sum, t) => sum + Math.min(limit, t.writes), 0);
+    const detected = subject => rows.filter(t => !t.fixed && t.subject === subject && t.failurePath && t.writes <= limit).length;
+    return { limit, qs: detected("qs"), queue: detected("p-queue"), oldWrites: writes(false), fixedWrites: writes(true) };
+  });
+}
+
+try {
+  if (sweep) compareBudgets();
+  else compareSavedPaths();
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(output, JSON.stringify(report, null, 2) + "\n");
 } finally {
