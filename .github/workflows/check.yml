@@ -118,6 +118,7 @@ jobs:
           npm ci --prefix benchmarks/oracles --ignore-scripts
           node --test benchmarks/oracles/replay.test.ts
           node benchmarks/oracles/compare.mjs target/oracles/comparison/results.json
+          node benchmarks/oracles/transfer-run.mjs target/oracles/transfer/results.json
           node benchmarks/oracles/constructed.mjs target/oracles/constructed/results.json
           (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run registration.test.ts)
           node benchmarks/oracles/admission-run.mjs target/oracles/admission/results.json

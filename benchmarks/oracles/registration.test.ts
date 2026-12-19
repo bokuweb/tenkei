@@ -69,3 +69,36 @@ tenkei.oracleProperty({
   driver: (h, publish) => publish("job", h),
   check: (_, trace, expected) => tenkei.differs("job", "id", trace[0].value, expected) ?? tenkei.pass,
 }, test);
+
+for (const [name, states, measured, enters, error] of [
+  ["missing", ["full"], [], [], /no constructed history enters full/],
+  ["extra", ["full"], [], ["full", "empty"], /names undeclared states empty/],
+  ["counted", ["full"], ["empty"], ["full", "empty"], /names undeclared states empty/],
+] as const) {
+  const id = "states." + name;
+  const options = {
+    id,
+    law: { statement: "Track occupancy", authority: "queue", limits: "One job" },
+    model: (h: number) => h,
+    driver: (h: number, publish: (key: string, value: number) => void) => publish("job", h),
+    check: () => ({ kind: "pass" } as const),
+    reached: () => ["full"],
+  };
+  const histories = {
+    runs: 1, fixedSeeds: [], states: [...states], measured: [...measured],
+    constructed: [{ name: "insert", enters: [...enters], build: identity }],
+  };
+  for (const runner of ["tanstack", "tenkei"]) {
+    let failure: unknown;
+    try {
+      if (runner === "tanstack") {
+        tanstack.oracleProperty({ ...options, histories: { ...histories, arbitrary: values } });
+      } else {
+        tenkei.oracleProperty({ ...options, histories: { ...histories, arbitrary: campaign } }, test);
+      }
+    } catch (cause) {
+      failure = cause;
+    }
+    test(runner + " " + id, () => assert.match(String(failure), error));
+  }
+}

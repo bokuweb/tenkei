@@ -11,14 +11,22 @@ const cases = [
   { name: "populated", build: () => [1] },
   { name: "drawn", fixedSeeds: [7], drawnBases: 1, build: batch => batch.length === 2 ? [] : [1] },
   { name: "fixed", fixedSeeds: [7], build: batch => batch.length === 3 ? [] : [1] },
+  ...[[], [1]].map(history => ({
+    name: history.length ? "savedPresent" : "savedMissing",
+    build: () => [1],
+    fixed: [
+      { name: "control", history: [1] },
+      { name: "target", history, enters: ["nonempty"] },
+    ],
+  })),
 ];
 
-for (const { name, fixedSeeds = [], drawnBases = 0, build } of cases) {
+for (const { name, fixedSeeds = [], drawnBases = 0, fixed, build } of cases) {
   api.oracleProperty({
     id: "reach." + name,
     law: { statement: "A batch preserves its length", authority: "batch", limits: "Three items" },
     histories: {
-      arbitrary, runs: 1, fixedSeeds, bases: 1, drawnBases, states: ["nonempty"],
+      arbitrary, runs: 1, fixed, fixedSeeds, bases: 1, drawnBases, states: ["nonempty"],
       constructed: [{ name: "insert", enters: ["nonempty"], build }],
     },
     model: batch => batch.length,

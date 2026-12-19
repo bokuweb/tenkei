@@ -90,11 +90,16 @@ test("sibling shrink paths keep fast-check order across multiple batches", async
   const { examples } = await import("../../npm/law-histories.ts");
   const values = fc.integer({ min: 0, max: 1_000_000 });
   const seed = 42;
-  const arbitrary = fastCheckCampaign(params => fc.sample(values, params));
+  const pages: string[] = [];
+  const arbitrary = fastCheckCampaign(params => {
+    if (params.path) pages.push(params.path);
+    return fc.sample(values, params);
+  });
   const [root] = examples({ runs: 1, arbitrary }, { kind: "broad", seed }, seed);
   const siblings = [...root.candidates!()];
   const expected = fc.sample(values, { seed, path: "0:0", numRuns: 100 });
   assert.equal(expected.length, 20);
+  assert.deepEqual(pages, ["0:0", "0:8", "0:16"]);
   assert.deepEqual(siblings.map(t => [t.path, t.history]), expected.map((value, i) => ["0:" + i, value]));
   const last = siblings.at(-1)!;
   assert.deepEqual([...last.candidates!()].map(t => t.history),
