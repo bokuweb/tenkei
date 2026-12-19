@@ -6,35 +6,56 @@ import { join } from "node:path";
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORACLE_")));
 const directory = mkdtempSync(join(tmpdir(), "tenkei-reach-"));
+const expected = [
+  { id: "reach.empty", seed: "42", path: "0", unit: "random seed: insert" },
+  { id: "reach.drawn", seed: "42", path: "1", unit: "fixed seed 7: insert" },
+  { id: "reach.fixed", seed: "7", path: "0", unit: "fixed seed 7: insert" },
+];
+const replayUnit = "random seed: insert";
+
+function execute(engine, selection = {}) {
+  const report = join(directory, engine + "-" + (selection.ORACLE_PROPERTY ?? "broad") + ".json");
+  const child = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "reach.test.mjs",
+    "--reporter=default", "--reporter=json", "--outputFile.json=" + report], {
+    cwd: import.meta.dirname, encoding: "utf8", timeout: 30000,
+    env: { ...env, ENGINE: engine, ORACLE_SEED: "42", NO_COLOR: "1", ...selection },
+  });
+  const output = child.stdout + child.stderr;
+  assert.equal(child.status, 1, child.error?.message ?? output);
+  assert.match(output, /did not enter nonempty/);
+  const tests = JSON.parse(readFileSync(report)).testResults[0].assertionResults;
+  const passed = tests.filter(t => t.status === "passed");
+  if (selection.ORACLE_PROPERTY) assert.equal(passed.length, 0);
+  else assert.ok(passed.some(t => t.fullName.startsWith("reach.populated")));
+  return tests.filter(t => t.status === "failed");
+}
+
+function command(engine, failures, { id, unit, seed, path }) {
+  const name = engine === "tenkei" ? id : id + " " + unit;
+  const message = failures.find(t => t.fullName === name)?.failureMessages[0];
+  assert.ok(message, "Missing failure for " + name);
+  if (engine === "tenkei") assert.match(message, /^OracleModelError:/);
+  const line = message.split("\n").find(line => line.startsWith("Replay: "));
+  assert.ok(line, message);
+  const parameters = Object.fromEntries(Array.from(
+    line.matchAll(/(ORACLE_\w+)=(?:'([^']*)'|"([^"]*)"|(\S+))/g),
+    ([, key, single, double, bare]) => [key, single ?? double ?? bare],
+  ));
+  assert.deepEqual(parameters, { ORACLE_PROPERTY: id, ORACLE_SEED: seed, ORACLE_PATH: path, ORACLE_UNIT: replayUnit });
+  return parameters;
+}
+
 try {
   for (const engine of ["tanstack", "tenkei"]) {
-    for (const replay of [false, true]) {
-      const report = join(directory, engine + "-" + replay + ".json");
-      const child = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "reach.test.mjs",
-        "--reporter=default", "--reporter=json", "--outputFile.json=" + report], {
-        cwd: import.meta.dirname, encoding: "utf8", timeout: 30000,
-        env: {
-          ...env, ENGINE: engine, ORACLE_SEED: "42", NO_COLOR: "1",
-          ...(replay && { ORACLE_PROPERTY: "reach.empty", ORACLE_PATH: "0", ORACLE_UNIT: "random seed: insert" }),
-        },
-      });
-      const output = child.stdout + child.stderr;
-      assert.equal(child.status, 1, child.error?.message ?? output);
-      const tests = JSON.parse(readFileSync(report)).testResults[0].assertionResults;
-      const failed = tests.filter(t => t.status === "failed");
-      assert.equal(failed.length, 1, output);
-      assert.equal(failed[0].fullName, engine === "tenkei" ? "reach.empty" : "reach.empty random seed: insert");
-      const message = failed[0].failureMessages[0];
-      assert.match(output, /did not enter nonempty/);
-      if (engine === "tenkei") assert.match(message, /^OracleModelError:/);
-      assert.match(message, /ORACLE_PROPERTY=['"]?reach\.empty/);
-      assert.match(message, /ORACLE_SEED=42\b/);
-      assert.match(message, /ORACLE_PATH=0\s/);
-      assert.match(message, /ORACLE_UNIT=['"]random seed: insert['"]/);
-      const passed = tests.filter(t => t.status === "passed");
-      if (replay) assert.equal(passed.length, 0);
-      else assert.ok(passed.some(t => t.fullName.startsWith("reach.populated")));
+    const failures = execute(engine);
+    assert.equal(failures.length, engine === "tanstack" ? 4 : 3);
+    for (const example of expected) {
+      const selection = command(engine, failures, example);
+      const replay = execute(engine, selection);
+      assert.equal(replay.length, 1);
+      command(engine, replay, { ...example, unit: replayUnit });
     }
+    if (engine === "tanstack") command(engine, failures, { ...expected[1], unit: replayUnit });
   }
 } finally {
   rmSync(directory, { recursive: true, force: true });

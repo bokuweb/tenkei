@@ -171,3 +171,28 @@ test("idle confirmation restarts when work resumes during the extra turn", async
   await assert.rejects(waitForIdle(() => { throw new Error("probe failed"); }, 2), /probe failed/);
   await assert.rejects(waitForIdle(() => 1 as unknown as boolean, 2), TypeError);
 });
+
+test("a producer can refill an empty queue after the first idle confirmation", async () => {
+  let busy = false;
+  const submit = async () => {
+    await nextImmediate();
+    await nextImmediate();
+    busy = true;
+    setImmediate(() => { busy = false; });
+  };
+  const producers = [Promise.resolve(), submit()];
+  const queueOnly = waitForIdle(() => !busy, 4);
+  const tracked = waitForIdle(() => !busy, 4, { producers });
+  assert.equal(await queueOnly, 1);
+  assert.equal(await tracked, 4);
+});
+
+test("producer failure and unfinished producers cannot pass as idle", async () => {
+  const error = new Error("submission failed");
+  await assert.rejects(waitForIdle(() => true, 2, { producers: [Promise.reject(error)] }),
+    cause => cause === error);
+  await assert.rejects(waitForIdle(() => true, 2, { producers: [new Promise(() => {})] }),
+    /host turn budget 2/);
+  await assert.rejects(waitForIdle(() => true, 1, { producers: [nextImmediate()] }),
+    /host turn budget 1/);
+});

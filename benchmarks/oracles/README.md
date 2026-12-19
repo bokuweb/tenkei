@@ -13,6 +13,7 @@ node benchmarks/oracles/constructed.mjs
 node benchmarks/oracles/admission-run.mjs
 node benchmarks/oracles/burst-run.mjs
 node benchmarks/oracles/burst-run.mjs --delayed
+node benchmarks/oracles/burst-run.mjs --producers
 node benchmarks/oracles/reach-run.mjs
 ```
 
@@ -27,15 +28,18 @@ node benchmarks/oracles/reach-run.mjs
 このファイルの全 17 件で、@tanstack/oracles 0.0.7 は 17 件、[変更前の Tenkei](baseline.json) は 5 件、変更後は 17 件成功した。
 エラー文言の一致、設定を読み取った後の変更制限、記録先に書けない場合の挙動を含む。
 
-同じリビジョンから[非同期処理の公開テスト](async-compat.mjs)を追加した。以下はファイルごとの Vitest テスト数。生成履歴や関数呼び出しを分母に含めていない。
+同じリビジョンから[設定・経路・非同期処理の公開テスト](public-compat.mjs)を追加した。以下はファイルごとの Vitest テスト数。生成履歴や関数呼び出しを分母に含めていない。
 
 | 公開テスト | TanStack | Tenkei | 比較する範囲 |
 | --- | ---: | ---: | --- |
 | config.test.ts | 17/17 | 17/17 | 設定と再生記録 |
+| [config-oracle](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/config-oracle.property.test.ts) | 33/33 | 33/33 | 設定変更の順序、初回読み取り、再生記録 |
+| [route-oracle](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/route-oracle.property.test.ts) | 28/28 | 28/28 | 固定シードの宣言、複製、再生経路の分類 |
 | [within-turns](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/within-turns-oracle.property.test.ts) | 13/13 | 13/13 | 期限までの Promise の決着 |
 | [scheduler](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/oracle-property-scheduler-oracle.property.test.ts) | 16/16 | 16/16 | 解放順、キュー内の順序、無効な選択 |
 
-非同期の 2 ファイルは上流の oracleProperty、生成器、判定を共用し、対象関数だけを入れ替える。
+選定した 5 ファイルで両者とも 107/107 件成功した。config.test.ts 以外は上流の oracleProperty、生成器、判定を共用する。
+config-oracle と route-oracle は動的に読み込む設定と再生記録の実装を切り替え、シード 42 で各 278 回、363 回のドライバー入力を照合した。非同期の 2 ファイルは対象関数だけを入れ替える。
 seed 42 で withinTurns は各 233 回、scheduleFrom は各 430 回呼ばれた。入力列のハッシュとテスト名を照合する。
 上流ランナー全体や ESLint プラグインの互換率は未測定。
 
@@ -228,6 +232,45 @@ const turns = await waitForIdle(
 [試行別の結果](delayed-results.json)は前節と同じ環境と実行順で各条件 6 回の中央値（最小〜最大）を示す。
 各試行は早期判定と終了確認後の判定の両方を含む。どちらも実際には終了を待って次の履歴への混入を防ぐため、この表から待機を省いた場合の速度は推定できない。
 両ランナーでワーカーが Tenkei の時計モジュールを読み込む時間はプロセス全体に含む。CI は `target/oracles/delayed/results.json` を保存する。
+
+## キューが空になった後の追加
+
+[追加処理の比較](producers-results.json)では、最初のジョブを完了した 2〜5 ターン後に前節と同じ配列を投入する。各ジョブは 2〜6 ターン後に完了する。
+キューの空きだけを調べると、全履歴で最初の 1 ターンで確認が終わり、後から失敗するジョブを両ランナーが見逃した。
+追加を担当する処理の Promise を `producers` に指定すると、その全件が成功してからキューの空きを 2 回確認する。
+
+```ts
+import { waitForIdle } from "tenkei/oracles/core";
+
+const producer = scheduleMoreJobs();
+const turns = await waitForIdle(
+  () => limit.activeCount === 0 && limit.pendingCount === 0,
+  30,
+  { producers: [producer] },
+);
+```
+
+追加処理が失敗すると元の理由で拒否する。追加処理を待つ時間と空きの確認は同じ上限を使う。上限に達しても元の仕事はキャンセルしない。未登録の追加処理は追跡できない。
+この例の上限は最大 5 ターンの空白、直列 4 件 × 6 ターン、最後の確認 1 ターンの合計。実測は 5〜24 ターンだった。
+
+| 観測条件 | TanStack | Tenkei core |
+| --- | ---: | ---: |
+| キューのみ | 0/3 シード | 0/3 シード |
+| 追加処理とキュー | 3/3 シード | 3/3 シード |
+| 縮小した反例の再生 | 3/3 シード | 3/3 シード |
+
+各ランナーで同じワーカーが両方の時点の未処理の拒否を記録する。キューのみの判定でも記録は最後まで続け、7.0.0 で 277/384 履歴、7.3.3 で 0/384 履歴に拒否が残った。
+追加処理も待つ判定は全シードで最初の履歴で違反を検出した。前節と同じ p-limit の障害である。
+両ランナーのドライバーに同じ Tenkei の補助関数を使用した。この結果は観測方法の比較に使える。ランナー独自の検出能力の差は示さない。
+
+| 条件 | 区間 | TanStack ms | Tenkei core ms |
+| --- | --- | ---: | ---: |
+| 7.3.3 | プロセス全体 | 284（278〜302） | 302.5（289〜317） |
+| 7.3.3 | 検査本体 | 51.9（49.8〜56.1） | 49.4（48.5〜55.1） |
+| 両版 | プロセス全体 | 306（303〜364） | 316.5（315〜320） |
+| 両版 | 検査本体 | 76（75.5〜76.8） | 75.5（74.8〜76.1） |
+
+測定区間と実行環境は前節と同じ。シード 1、42、20261108 を先行ランナーを交替して各 2 回実行し、6 回の中央値（最小〜最大）を示す。CI は `target/oracles/producers/results.json` を保存する。
 
 ## 実行時間
 

@@ -79,4 +79,12 @@ ENGINE=tenkei ORACLE_SEED=42 ORACLE_PROPERTY=concurrency.old \
 
 [比較例](reach.test.mjs)では `insert` が `nonempty` に到達すると宣言している。空配列を返すと、長さを保存する法則が成功しても状態の宣言を満たさない。
 Tenkei は登録した法則の ID、到達しなかった状態と再生コマンドを `OracleModelError` で報告する。
-`node benchmarks/oracles/reach-run.mjs` は通常実行とシード 42、単位 `random seed: insert`、パス `0` の再生で両者の失敗を照合する。通常実行で 1 件を追加する対照が成功することも確かめる。
+`node benchmarks/oracles/reach-run.mjs` は両者の失敗ログから再生引数を取得し、単位 `random seed: insert` でそれぞれ再生する。通常実行では 1 件を追加する対照が成功することも確かめる。
+
+| 到達しなかった履歴 | 再生シード | パス |
+| --- | ---: | --- |
+| 通常の構築 | 42 | `0` |
+| 固定シード 7 の後に通常シードから追加抽出 | 42 | `1` |
+| 固定シードからの構築 | 7 | `0` |
+
+両者とも 3 件すべてを再生した。TanStack は追加抽出の失敗を固定シードと通常シードの両単位で報告した。再生引数が一致するため同じ失敗として数えた。Tenkei は法則ごとに最初の失敗で停止する。

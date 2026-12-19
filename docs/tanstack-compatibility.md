@@ -6,15 +6,15 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 ## 公開テストと実プロジェクトでの比較
 
-[再実行手順と結果](../benchmarks/oracles/README.md)では、上流の設定テスト 17 件すべてを実行した。Tenkei の通過数は 5 件から 17 件になった。非同期の公開テストは上流の生成器と判定を共用し、両者とも withinTurns 13/13 件、scheduleFrom 16/16 件が成功した。呼び出し後の追加が waitOne の解放対象を変える問題も修正した。Day.js、qs、p-queue の既知の修正 7 件を両者が検出した。週数に丸めると月換算の差を両者が見逃した。
+[再実行手順と結果](../benchmarks/oracles/README.md)では、選定した上流の 5 ファイルで両者とも 107/107 件成功した。設定変更の操作列 33 件と再生経路の分類 28 件は上流の生成器と判定を共用した。設定テスト config.test.ts は 17 件すべてを実行した。Tenkei の通過数は 5 件から 17 件になった。非同期の公開テストは上流の生成器と判定を共用し、両者とも withinTurns 13/13 件、scheduleFrom 16/16 件が成功した。呼び出し後の追加が waitOne の解放対象を変える問題も修正した。Day.js、qs、p-queue の既知の修正 7 件を両者が検出した。週数に丸めると月換算の差を両者が見逃した。
 
 [p-limit の比較](../benchmarks/oracles/README.md#p-limit-の操作列)では両者とも未変更版の 768 履歴に違反がなく、操作を省いた 18 条件すべてで違反を検出した。
 [同一ターン内の例外](../benchmarks/oracles/README.md#p-limit-の未処理の拒否)では 7.0.0 の未処理の拒否を両者が 3/3 シードで検出した。外側の Promise だけを判定すると両者が見逃した。
-[履歴の登録テスト](../benchmarks/oracles/registration.test.ts)では構築履歴 4 条件と固定履歴の値域・検査順 3 条件が両者で一致した。これらは独自の比較項目で、上流の公開テスト 46 件には含めない。
+[履歴の登録テスト](../benchmarks/oracles/registration.test.ts)では構築履歴 4 条件と固定履歴の値域・検査順 3 条件が両者で一致した。これらは独自の比較項目で、選定した公開テスト 107 件には含めない。
 
-[状態到達の比較](../benchmarks/oracles/reach-run.mjs)では、構築履歴が宣言した状態に到達しなければ通常実行でも再生でも両者が失敗する。Tenkei は再生コマンドを含む `OracleModelError` で報告する。アプリの法則違反には加算しない。
+[状態到達の比較](../benchmarks/oracles/reach-run.mjs)では、構築履歴が宣言した状態に到達しなければ通常実行でも再生でも両者が失敗する。Tenkei は再生コマンドを含む `OracleModelError` で報告する。アプリの法則違反には加算しない。[固定シードと追加抽出を含む 3 条件](../benchmarks/oracles/replay.md#構築履歴が宣言した状態に到達しない場合)で両者の再生引数が一致した。
 
-- [遅延ジョブの比較](../benchmarks/oracles/README.md#遅れて届く拒否)では両者のドライバーで Tenkei の `waitForIdle` を使った。同期述語で 2 回続けて空きを確認し、上限内に確認できない場合は例外を投げる。TanStack の互換 API の集計には含めない。
+- [遅延ジョブの比較](../benchmarks/oracles/README.md#遅れて届く拒否)では両者のドライバーで Tenkei の `waitForIdle` を使った。同期述語で 2 回続けて空きを確認し、上限内に確認できない場合は例外を投げる。[あとのターンで追加する処理](../benchmarks/oracles/README.md#キューが空になった後の追加)は `producers` に Promise を渡して追跡できる。TanStack の互換 API の集計には含めない。
 - [Vitest の例](../examples/oracles/compat.test.ts)では `oracleProperty(options, (name, body, timeout) => test(name, body, timeout))` と書くと、ほかの法則の登録先を変更せずに実行できる。
 - 法則と非同期制御だけを使う場合は `tenkei/oracles/core` から読み込める。同じ法則を両方の入口で実行し、既知の違反の検出結果が一致することを CI で確認する。
 - [fastCheckCampaign](../benchmarks/oracles/replay.md) で fast-check の生成器を渡すと、探索、縮小、再生を実行できる。p-queue の同時実行数違反で 3 シードの履歴と縮小パスが両ランナーで一致した。構築履歴は第 2 引数に元の生成器を渡すと使える。[比較実験](../benchmarks/oracles/README.md#構築履歴の効果)では最初の違反が一致した。TanStack は違反後も残りのテスト単位を実行する。Tenkei はその法則の最初の違反で停止する。
