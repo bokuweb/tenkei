@@ -30,7 +30,7 @@ class Postgres:
                     (units, self.event),
                 )
                 self.db.execute(
-                    "INSERT INTO receipts VALUES (%s,%s,%s)",
+                    "INSERT INTO receipts(id, units, sent) VALUES (%s,%s,%s)",
                     (self.event, units, False if durable else None),
                 )
         except UniqueViolation:
@@ -44,8 +44,27 @@ class Postgres:
             (self.event,),
         )
 
-    def ack(self):
-        self.db.execute("UPDATE receipts SET sent=true WHERE id=%s", (self.event,))
+    def claim(self, now):
+        row = self.db.execute(
+            """UPDATE receipts SET token=token+1, deadline=%s
+            WHERE id=%s AND NOT sent AND deadline<=%s RETURNING token""",
+            (now + 1, self.event, now),
+        ).fetchone()
+        return row["token"] if row else None
+
+    def finish(self, token, now, fenced):
+        result = self.db.execute(
+            """UPDATE receipts SET sent=true WHERE id=%s AND NOT sent
+            AND (NOT %s OR (token=%s AND deadline>%s))""",
+            (self.event, fenced, token, now),
+        )
+        return result.rowcount == 1
+
+    def lease(self):
+        row = self.db.execute(
+            "SELECT token, deadline FROM receipts WHERE id=%s", (self.event,)
+        ).fetchone()
+        return [row["token"], row["deadline"]]
 
     def observe(self):
         return self.db.execute(
@@ -66,7 +85,7 @@ class Dynamo:
         run = self.run
         receipt = {**run.key("/receipt"), "units": number(units)}
         if durable:
-            receipt["sent"] = number(0)
+            receipt.update(sent=number(0), token=number(0), deadline=number(0))
         update = {
             "TableName": run.table,
             "Key": run.key(),
@@ -110,17 +129,60 @@ class Dynamo:
             if not dedup:
                 raise
 
-    def ack(self):
+    def claim(self, now):
         from dynamo_z3 import number
 
-        self.run.client.update_item(
-            TableName=self.run.table,
-            Key=self.run.key("/receipt"),
-            UpdateExpression="SET #s = :one",
-            ConditionExpression="attribute_exists(pk)",
-            ExpressionAttributeNames={"#s": "sent"},
-            ExpressionAttributeValues={":one": number(1)},
-        )
+        run = self.run
+        try:
+            result = run.client.update_item(
+                TableName=run.table,
+                Key=run.key("/receipt"),
+                UpdateExpression="SET #t = #t + :one, #d = :until",
+                ConditionExpression="#s = :zero AND #d <= :now",
+                ExpressionAttributeNames={
+                    "#s": "sent",
+                    "#t": "token",
+                    "#d": "deadline",
+                },
+                ExpressionAttributeValues={
+                    ":zero": number(0),
+                    ":one": number(1),
+                    ":now": number(now),
+                    ":until": number(now + 1),
+                },
+                ReturnValues="UPDATED_NEW",
+            )
+        except run.client.exceptions.ConditionalCheckFailedException:
+            return None
+        return int(result["Attributes"]["token"]["N"])
+
+    def finish(self, token, now, fenced):
+        from dynamo_z3 import number
+
+        run = self.run
+        names = {"#s": "sent"}
+        values = {":zero": number(0), ":one": number(1)}
+        condition = "#s = :zero"
+        if fenced:
+            names.update({"#t": "token", "#d": "deadline"})
+            values.update({":token": number(token), ":now": number(now)})
+            condition += " AND #t = :token AND #d > :now"
+        try:
+            run.client.update_item(
+                TableName=run.table,
+                Key=run.key("/receipt"),
+                UpdateExpression="SET #s = :one",
+                ConditionExpression=condition,
+                ExpressionAttributeNames=names,
+                ExpressionAttributeValues=values,
+            )
+        except run.client.exceptions.ConditionalCheckFailedException:
+            return False
+        return True
+
+    def lease(self):
+        row = self.run.read("/receipt")
+        return [row["token"], row["deadline"]]
 
     def observe(self):
         receipt = self.run.read("/receipt") or {}
@@ -146,7 +208,10 @@ def database(port):
                     "CREATE TABLE stock (id text PRIMARY KEY, remaining int NOT NULL CHECK (remaining >= 0))"
                 )
                 db.execute(
-                    "CREATE TABLE receipts (id text PRIMARY KEY, units int NOT NULL, sent boolean)"
+                    """CREATE TABLE receipts (
+                        id text PRIMARY KEY, units int NOT NULL, sent boolean,
+                        token bigint NOT NULL DEFAULT 0, deadline bigint NOT NULL DEFAULT 0
+                    )"""
                 )
                 db.execute("CREATE TABLE effects (id text PRIMARY KEY, n int NOT NULL)")
                 yield {"uri": uri}
@@ -193,7 +258,7 @@ def worker(db, mode, action):
             elif step == "A.receive":
                 db.receive(mode == "dedup")
             elif step == "A.ack" and durable:
-                db.ack()
+                db.finish(token=None, now=None, fenced=False)
     elif action in ("retry", "mismatch"):
         units = 3 if action == "retry" else 4
         created = db.commit(units, durable)
@@ -203,7 +268,7 @@ def worker(db, mode, action):
         return saved if saved == units else "mismatch"
     elif db.observe()["sent"] is False:
         db.receive(mode == "dedup")
-        db.ack()
+        db.finish(token=None, now=None, fenced=False)
         return "delivered"
 
 
@@ -272,8 +337,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--orders", type=Path, required=True)
     parser.add_argument("--port", type=int)
+    parser.add_argument("--leases", action="store_true")
     args = parser.parse_args()
     orders = json.loads(args.orders.read_text())
+    if args.leases:
+        import leases
+
+        with database(args.port) as config:
+            leases.run(config, orders, connect)
+        return
     steps = ["A.commit", "A.receive", "A.ack"]
     valid = [steps[:i] + ["B.crash"] + steps[i:] for i in range(4)]
     if sorted(orders) != sorted(valid):

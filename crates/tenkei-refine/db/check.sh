@@ -13,10 +13,14 @@ if [[ ${1:-} == --outbox ]]; then
     fi
     cargo run --quiet --locked --example quota_schedules -- --outbox > "$work/outbox.json"
     uv run --no-project outbox.py --orders "$work/outbox.json" > "$work/pg-outbox.jsonl"
+    cargo run --quiet --locked --example quota_schedules -- --leases > "$work/leases.json"
+    uv run --no-project outbox.py --leases --orders "$work/leases.json" > "$work/pg-leases.jsonl"
     python3 check_outbox.py "$work"
     if [[ -n ${DYNAMODB_LOCAL_PORT:-} ]]; then
         uv run --no-project outbox.py --orders "$work/outbox.json" --port "$DYNAMODB_LOCAL_PORT" > "$work/dynamo-outbox.jsonl"
         cmp "$work/pg-outbox.jsonl" "$work/dynamo-outbox.jsonl"
+        uv run --no-project outbox.py --leases --orders "$work/leases.json" --port "$DYNAMODB_LOCAL_PORT" > "$work/dynamo-leases.jsonl"
+        cmp "$work/pg-leases.jsonl" "$work/dynamo-leases.jsonl"
     fi
     exit 0
 fi

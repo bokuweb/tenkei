@@ -255,11 +255,43 @@ the absence of a prior effect for the ID. This models a receiver that can
 store its own effect atomically. It does not test an external provider,
 concurrent workers or a database crash.
 
-The CI job saves `outbox.json`, `pg-outbox.jsonl` and `dynamo-outbox.jsonl`
+The CI job saves `outbox.json`, `pg-outbox.jsonl`, `dynamo-outbox.jsonl` and the lease traces below
 in the `outbox` artifact. Each line records the order, mode, request ID,
 step, reply and state. Check a downloaded artifact with these commands.
 
 ```sh
 python3 crates/tenkei-refine/db/check_outbox.py DIRECTORY
 cmp DIRECTORY/pg-outbox.jsonl DIRECTORY/dynamo-outbox.jsonl
+cmp DIRECTORY/pg-leases.jsonl DIRECTORY/dynamo-leases.jsonl
 ```
+
+## Replay a lease takeover
+
+The same `check.sh --outbox` command also tests two delivery workers.
+Worker A claims a pending receipt at logical time 10. Its lease expires
+at 11. Tenkei interleaves A's delivery and acknowledgement with four
+steps by B. B advances the clock to 11, tries to claim the receipt,
+delivers if successful and acknowledges delivery.
+
+Each claim increments the token and sets a deadline one tick ahead.
+A guarded acknowledgement requires a pending receipt, a matching token
+and a deadline strictly later than the current tick. Checking only the
+deadline lets A use B's new deadline. Checking only the token lets A
+acknowledge an expired lease before B takes over.
+
+A delivery already in flight can reach the receiver after expiry.
+The table counts schedules with each outcome among the 15 FIFO orders.
+
+| Mode | Guard acknowledgement | Deduplicate at receiver | Stale acknowledgement accepted | Duplicate effect |
+| --- | --- | --- | ---: | ---: |
+| `no_fence` | No | Yes | 9 | 0 |
+| `fence_only` | Yes | No | 0 | 14 |
+| `guarded` | Yes | Yes | 0 | 0 |
+
+The artifact includes `leases.json`, `pg-leases.jsonl` and
+`dynamo-leases.jsonl`. Each replay checks the initial claim, all six steps
+and a final attempt to reclaim the sent receipt. Two additional rows record
+concurrent claims on separate connections at ticks 10 and 11. The check
+requires one winner at each tick and ignores which worker wins. These
+tests use a shared logical clock and a known receipt ID. They exclude
+clock skew, queue discovery and lease renewal.
