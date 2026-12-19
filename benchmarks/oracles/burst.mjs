@@ -1,0 +1,14 @@
+import fc from "fast-check";
+
+export const histories = fc.record({
+  capacity: fc.integer({ min: 1, max: 3 }),
+  clear: fc.boolean(),
+  jobs: fc.array(fc.constantFrom("ok", "throw", "reject", "read"), { minLength: 1, maxLength: 8 }),
+});
+
+export function model({ capacity, clear, jobs }) {
+  const read = jobs.indexOf("read");
+  const admitted = read < 0 ? jobs : jobs.slice(0, clear ? Math.min(capacity, read) : read);
+  const result = read >= 0 ? "read" : admitted.some(job => job !== "ok") ? "job" : "ok";
+  return { result, started: admitted.map((_, i) => i), active: 0, pending: 0, unhandled: [] };
+}
