@@ -1,4 +1,59 @@
-# Replay a stale quota update
+# Verify committed state after each operation
+
+## Run a local check
+
+Use a disposable database. From the Tenkei root, choose a check.
+
+| Command | Requirements | Evidence |
+| --- | --- | --- |
+| `bash crates/tenkei-refine/db/check.sh --sqlite` | Cargo and Python 3.10+ with SQLite | Six Tenkei schedules, each with and without a conditional write |
+| `bash crates/tenkei-refine/db/check.sh --z3-only` | Same tools and uv | SQLite plus Z3 witnesses replayed on temporary PostgreSQL |
+| `KANI_FORK="$(cd ../kani && pwd)" bash crates/tenkei-refine/db/check.sh --z3` | Same tools and [the Kani development build](../TRANSITION.md) with CBMC | Previous checks plus the Rust quota model and PostgreSQL examples |
+
+Open `sqlite.jsonl` in the printed directory. Two doctors each check that another
+doctor will remain on call before leaving. In four of six schedules, both check
+before either leaves. Both leave if the application trusts those reads. A
+conditional delete keeps one doctor on call in every schedule.
+
+## Check your application
+
+Add `crates/tenkei-refine/db` to `PYTHONPATH`. Import the standard-library-only
+[replay API](db_replay.py) into a Python test. Each named operation can call
+your application over HTTP, run a subprocess, or execute a transaction.
+
+```python
+from db_replay import verify_schedule
+
+def check_shift(alice, bob, observer):
+    return verify_schedule(
+        ["A.read", "B.read", "A.commit", "B.commit"],
+        {
+            "A.read": alice.check_shift,
+            "B.read": bob.check_shift,
+            "A.commit": alice.leave_shift,
+            "B.commit": bob.leave_shift,
+        },
+        read=observer.on_call,
+        invariant=lambda event: len(event.state) >= 1,
+    )
+```
+
+Use separate clients for the actors. Keep each client's earlier decision
+until its commit. Wait for each step to finish. Read committed state from an
+independent observer. Return plain values that Python can copy. The invariant
+receives the step name, its outcome, and the state. The initial observation
+has `step=None` and `outcome=None`.
+
+A successful run returns the observations. A false predicate raises
+`InvariantViolation` with the full `order` and the `trace` through the first
+violation. Client and observer exceptions propagate. Convert an expected
+conflict into an explicit return value in your adapter.
+
+Start each order with fresh data. See [the SQLite example](sqlite_shift.py)
+for replay of the orders in `orders.json`. The runner controls only the
+boundaries you expose. It cannot pause a handler inside a single request.
+
+## Replay a stale quota update
 
 From the Tenkei root, run the database check with uv and Python 3.12.
 
