@@ -175,3 +175,48 @@ test("reader aliases follow the original positions even after the source changes
   assert.equal(first.n, 1);
   assert.equal(second.n, 1);
 });
+
+test("repeated parents keep their children together within each reader", async () => {
+  const parent = { item: { n: 1 }, backup: { n: 1 } };
+  const other = structuredClone(parent);
+  const source = [parent, other, parent, other];
+  function verify(rows: typeof source) {
+    assert.equal(rows[0], rows[2]);
+    assert.equal(rows[1], rows[3]);
+    assert.notEqual(rows[0], rows[1]);
+    assert.notEqual(rows[0].item, parent.item);
+    assert.notEqual(rows[1].backup, other.backup);
+    rows[2].item.n++;
+    rows[1].backup.n--;
+    assert.deepEqual(rows.map(row => [row.item.n, row.backup.n]), [[2, 1], [1, 0], [2, 1], [1, 0]]);
+  }
+  await execute<typeof source, void>({
+    id: "snapshot.repeated-parents", law, histories: [source],
+    driver: verify, model: verify,
+    check(rows) { verify(rows); return pass; },
+    reached(rows) { verify(rows); return []; },
+  });
+  assert.equal(parent.item.n, 1);
+  assert.equal(other.backup.n, 1);
+});
+
+test("a child shared across distinct parents retains its identity", async () => {
+  const item = { n: 1 };
+  const first = { item };
+  const source = [first, first, { item }];
+  function verify(rows: typeof source) {
+    assert.equal(rows[0], rows[1]);
+    assert.notEqual(rows[0], rows[2]);
+    assert.equal(rows[1].item, rows[2].item);
+    assert.notEqual(rows[2].item, item);
+    rows[1].item.n++;
+    assert.equal(rows[2].item.n, 2);
+  }
+  await execute<typeof source, void>({
+    id: "snapshot.repeated-child", law, histories: [source],
+    driver: verify, model: verify,
+    check(rows) { verify(rows); return pass; },
+    reached(rows) { verify(rows); return []; },
+  });
+  assert.equal(item.n, 1);
+});

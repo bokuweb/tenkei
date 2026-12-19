@@ -1,21 +1,30 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { run } from "./runner.mjs";
 
-const args = process.argv.slice(2);
-const batch = args.includes("--batch");
-const aliases = batch || args.includes("--aliases");
-const sustained = args.includes("--sustained");
-const external = args.includes("--external");
+const { values, positionals } = parseArgs({
+  options: {
+    batch: { type: "boolean" }, aliases: { type: "boolean" }, "nested-aliases": { type: "boolean" },
+    external: { type: "boolean" }, sustained: { type: "boolean" }, "checks-only": { type: "boolean" },
+    baseline: { type: "boolean" }, thread: { type: "boolean" },
+  },
+  allowPositionals: true,
+});
+if (positionals.length > 1) throw new Error("Expected one output path");
+const { batch, external, sustained } = values;
+const nestedAliases = values["nested-aliases"];
+const aliases = batch || nestedAliases || values.aliases;
 if (external && (aliases || sustained)) throw new Error("--external needs the flat and nested request fixtures");
-const name = external ? "external" : sustained ? "sustained" : batch ? "reader" : aliases ? "alias" : "nested";
-const output = resolve(args.find(arg => !arg.startsWith("--")) ?? resolve(import.meta.dirname, name + "-results.json"));
+const fixture = batch ? "reader" : aliases ? "alias" : "nested";
+const name = external ? "external" : nestedAliases ? "nested-" + fixture : sustained ? "sustained" : fixture;
+const output = resolve(positionals[0] ?? resolve(import.meta.dirname, name + "-results.json"));
 process.chdir(import.meta.dirname);
 mkdirSync(".generated", { recursive: true });
 const log = resolve(".generated/requests.json");
 const engines = ["tanstack", "tenkei"];
-if (args.includes("--baseline")) engines.push("baseline");
+if (values.baseline) engines.push("baseline");
 const { dayold, dayfixed, "@tanstack/oracles": tanstack, "fast-check": fastCheck, vitest } =
   JSON.parse(readFileSync("package.json")).dependencies;
 const report = {
@@ -25,7 +34,7 @@ const report = {
 
 function measure(engine, id, fixed, shape, mode, size) {
   rmSync(log, { force: true });
-  const thread = args.includes("--thread") && size > 3;
+  const thread = values.thread && size > 3;
   const runs = (batch || sustained) && size > 3 ? 32 : 1;
   const { tests, ms } = run(engine, "nested.test.mjs", fixed, {
     REQUEST_THREAD_TIME: thread ? "1" : "0",
@@ -43,7 +52,7 @@ function measure(engine, id, fixed, shape, mode, size) {
     JSON.parse(readFileSync(log));
   const months = id === "months";
   assert.equal(size % 3, 0);
-  const unique = shape === "shared" ? size / 3 * 2 : size;
+  const unique = shape.endsWith("shared") ? size / 3 * 2 : size;
   const processed = mode === "split" ? size : mode === "merge" ? 1 : unique;
   const judgments = runs + Number(runs > 1 && engine !== "tanstack");
   const executions = judgments + 2 * extra;
@@ -61,7 +70,7 @@ function measure(engine, id, fixed, shape, mode, size) {
   assert.equal(test.status, failed ? "failed" : "passed", test.failureMessages.join("\n"));
   if (failed) assert.match(test.failureMessages[0], /ORACLE_PATH=0\b/);
   if (size === 3) {
-    const wrap = duration => shape === "nested" ? { duration } : duration;
+    const wrap = duration => shape.startsWith("nested") ? { duration } : duration;
     const amounts = aliases ? [1, 1, 1] : [0, 1, 2];
     assert.deepEqual(input, amounts.map(amount => wrap({ amount, unit: months ? "months" : "minutes" })));
     const rewritten = amounts.map(i => wrap({ amount: observed === "NaN" ? "NaN" : i * observed / processed, unit: "ms" }));
@@ -74,12 +83,13 @@ function measure(engine, id, fixed, shape, mode, size) {
   }
 }
 
+const identityShapes = nestedAliases ? ["nested-shared", "nested-distinct"] : ["shared", "distinct"];
 for (const id of ["months", "partial"]) {
   for (const fixed of [false, true]) {
-    for (const shape of aliases ? ["shared"] : ["records", "nested"]) {
+    for (const shape of aliases ? [identityShapes[0]] : ["records", "nested"]) {
       const modes = external ? ["readonly", "external"] : ["readonly", "slice", "deep"];
       if (aliases && fixed) modes.push("split");
-      if (batch && fixed) modes.push("merge");
+      if ((batch || nestedAliases) && fixed) modes.push("merge");
       for (const mode of modes) {
         for (const engine of engines) measure(engine, id, fixed, shape, mode, 3);
       }
@@ -88,8 +98,9 @@ for (const id of ["months", "partial"]) {
   console.log(id, "verified");
 }
 
-const shapes = aliases ? ["shared", "distinct"] : sustained ? ["records", "nested"] : ["numbers", "records", "nested"];
-for (let i = 0; !external && i < 6; i++) {
+const shapes = aliases ? identityShapes : sustained ? ["records", "nested"] : ["numbers", "records", "nested"];
+const rounds = external || values["checks-only"] ? 0 : 6;
+for (let i = 0; i < rounds; i++) {
   const offset = Math.floor(i / 2) % engines.length;
   const order = [...engines.slice(offset), ...engines.slice(0, offset)];
   if (i % 2) order.reverse();

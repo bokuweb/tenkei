@@ -25,7 +25,7 @@ mkdirSync(".generated", { recursive: true });
 const summary = [];
 const engines = args.includes("--baseline") ? ["tanstack", "baseline", "tenkei"] : ["tanstack", "tenkei"];
 for (const engine of engines) {
-  for (const shape of ["records", "nested", "shared"]) {
+  for (const shape of ["records", "nested", "shared", "nested-shared"]) {
     const file = resolve(dir, engine + "-" + shape + ".cpuprofile");
     const log = file + ".json";
     for (const path of [file, log]) rmSync(path, { force: true });
@@ -40,9 +40,10 @@ for (const engine of engines) {
     const { calls, checks, historyClones, modeled, converted, received, checked, actual, expected } = JSON.parse(readFileSync(log));
     const upstream = engine === "tanstack";
     assert.deepEqual([calls, checks], single ? [1, 1] : upstream ? [38, 32] : [33, 33]);
-    const unique = shape === "shared" ? 10922 : 16383;
+    const shared = shape.endsWith("shared");
+    const unique = shared ? 10922 : 16383;
     assert.deepEqual([converted, modeled], [calls * unique, checks * unique]);
-    if (shape === "shared") assert.deepEqual([received, checked], [converted, modeled]);
+    if (shared) assert.deepEqual([received, checked], [converted, modeled]);
     assert.deepEqual([actual, expected], Array(2).fill(unique * 2628000000));
     const { nodes, samples } = JSON.parse(readFileSync(file));
     const hits = new Map();
@@ -54,6 +55,7 @@ for (const engine of engines) {
     }
     const top = Object.fromEntries([...hits].sort((a, b) => b[1] - a[1]).slice(0, 10));
     assert.ok(samples.length > 0 && Number.isInteger(historyClones));
+    if (engine === "tenkei") assert.equal(historyClones, 0, shape);
     console.log(engine, shape, historyClones, cloneSamples, samples.length);
     const initialSamples = upstream ? null : initialCopySamples(nodes, samples);
     summary.push({ engine, shape, calls, checks, historyClones, cloneSamples, initialSamples, samples: samples.length, top });
