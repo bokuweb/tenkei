@@ -32,9 +32,17 @@ if (process.env.REQUEST_PROFILE) {
   afterAll(() => stop());
 }
 let begin;
-beforeAll(() => { begin = performance.now(); });
+let cpu;
+beforeAll(() => {
+  if (process.env.REQUEST_THREAD_TIME === "1") cpu = process.threadCpuUsage();
+  begin = performance.now();
+});
 afterAll(() => {
   record.suiteMs = performance.now() - begin;
+  if (cpu) {
+    const { user, system } = process.threadCpuUsage(cpu);
+    record.threadMs = (user + system) / 1000;
+  }
   writeFileSync(process.env.REQUEST_LOG, JSON.stringify(record, (_, v) => Number.isNaN(v) ? "NaN" : v));
 });
 

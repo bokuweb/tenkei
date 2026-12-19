@@ -24,8 +24,9 @@ for (const file of files) {
     for (const engine of ["tanstack", "baseline", "tenkei"]) {
       const samples = times(engine);
       console.log(shape, engine, "suite ms", range(samples.map(t => t.suiteMs)), "total ms", range(samples.map(t => t.ms)));
+      if ("threadMs" in samples[0]) console.log(shape, engine, "thread ms", range(samples.map(t => t.threadMs)));
     }
-    for (const key of ["suiteMs", "ms"]) {
+    for (const key of "threadMs" in rows[0] ? ["suiteMs", "ms", "threadMs"] : ["suiteMs", "ms"]) {
       const before = times("baseline");
       const changes = times("tenkei").map((sample, i) => {
         assert.deepEqual([sample.size, sample.runs, sample.calls, sample.checks, sample.actual],

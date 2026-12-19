@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { oracleProperty, pass, type OraclePropertyOptions } from "../../npm/laws.ts";
+
+const law = { statement: "Readers agree on the initial request", authority: "snapshot", limits: "one batch" };
+
+function execute<H, E>(options: OraclePropertyOptions<H, E>) {
+  let run!: () => Promise<void>;
+  oracleProperty(options, (_, body) => { run = body; });
+  return run();
+}
+
+test("a driver can change the source while each reader sees its original snapshot", async () => {
+  const source = [{ item: { quantity: 1 } }];
+  const quantities: number[] = [];
+  await execute<typeof source, number>({
+    id: "snapshot.mutation", law, histories: [source, source],
+    async driver(rows) {
+      const quantity = rows[0].item.quantity;
+      quantities.push(quantity);
+      rows[0].item.quantity = -1;
+      await Promise.resolve();
+      assert.equal(source[0].item.quantity, quantity);
+      source[0].item.quantity = 99;
+    },
+    model(rows) {
+      const quantity = rows[0].item.quantity;
+      rows[0].item.quantity = -2;
+      return quantity;
+    },
+    check(rows, _, expected) {
+      assert.equal(expected, quantities.at(-1));
+      assert.equal(rows[0].item.quantity, expected);
+      rows[0].item.quantity = -3;
+      return pass;
+    },
+    reached(rows) {
+      assert.equal(rows[0].item.quantity, quantities.at(-1));
+      source[0].item.quantity = quantities.length === 1 ? 1 : 2;
+      return [];
+    },
+  });
+  assert.deepEqual(quantities, [1, 1, 2]);
+});
+
+test("snapshot reads accessors once per execution and ignores symbol keys and hidden array methods", async () => {
+  let reads = 0;
+  const hidden = () => { throw new Error("hidden property read"); };
+  const row = { get amount() { reads++; return 2; } };
+  const inputs = [[row], [{ amount: 2, [Symbol("metadata")]: hidden }], [{ amount: 2 }]];
+  for (const name of ["map", "slice", "constructor"]) Object.defineProperty(inputs[2], name, { get: hidden });
+  let checks = 0;
+  await execute<{ amount: number }[], number>({
+    id: "snapshot.accessors", law, histories: inputs,
+    driver(rows) { rows[0].amount = 0; },
+    model: rows => rows[0].amount,
+    check(rows, _, expected) {
+      checks++;
+      assert.deepEqual(rows, [{ amount: 2 }]);
+      assert.equal(expected, 2);
+      return pass;
+    },
+  });
+  assert.equal(checks, 4);
+  assert.equal(reads, 2);
+});
+
+test("non-cloneable inputs fail before the driver without invoking proxy traps", async () => {
+  const proxy = new Proxy({}, { ownKeys() { throw new Error("unexpected trap"); } });
+  for (const [i, value] of [proxy, [proxy], [Symbol()], [{ nested: { bad: () => 0 } }]].entries()) {
+    let calls = 0;
+    const result = execute<unknown, null>({
+      id: "snapshot.invalid." + i, law, histories: [value],
+      driver() { calls++; }, model: () => null, check: () => pass,
+    });
+    await assert.rejects(result, { name: "DataCloneError" });
+    assert.equal(calls, 0);
+  }
+});
+
+test("fallback preserves built-in brands and reads a nested getter once per execution", async () => {
+  const date = Object.setPrototypeOf(new Date(123), Object.prototype);
+  const map = Object.setPrototypeOf(new Map([["key", "value"]]), Object.prototype);
+  const source = [{ date }, { map }];
+  let reads = 0;
+  const child = { get amount() { reads++; return 1; } };
+  await execute<unknown[], null>({
+    id: "snapshot.brands", law, histories: [[{ child }], source],
+    driver() {},
+    model: () => null,
+    check(rows) {
+      if (rows.length === 1) assert.deepEqual(rows, [{ child: { amount: 1 } }]);
+      else assert.deepEqual(rows, [{ date: new Date(123) }, { map: new Map([["key", "value"]]) }]);
+      return pass;
+    },
+  });
+  assert.equal(reads, 2);
+});
+
+test("an extra key cannot fill a missing array index", async () => {
+  const source = Object.assign([1, , 3], { every: 7 });
+  await execute<unknown[], null>({
+    id: "snapshot.sparse", law, histories: [source],
+    driver(rows) { rows[1] = 2; },
+    model: () => null,
+    check(rows) {
+      assert.deepEqual(rows, source);
+      assert.equal(Object.hasOwn(rows, 1), false);
+      return pass;
+    },
+  });
+});
