@@ -116,7 +116,7 @@ jobs:
       - name: Check pinned Oracles behavior and real regressions
         run: |
           npm ci --prefix benchmarks/oracles --ignore-scripts
-          node --test benchmarks/oracles/replay.test.ts examples/oracles/alias.test.ts examples/oracles/laws.test.ts
+          node --test benchmarks/oracles/replay.test.ts examples/oracles/alias.test.ts examples/oracles/laws.test.ts examples/oracles/snapshot.test.ts
           node benchmarks/oracles/compare.mjs target/oracles/comparison/results.json
           node benchmarks/oracles/transfer-run.mjs target/oracles/transfer/results.json
           node benchmarks/oracles/drift-run.mjs target/oracles/drift/results.json
