@@ -16,6 +16,8 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [再生対象の選択](../benchmarks/oracles/README.md#再生対象の選択)では両者とも上流から移植した未実行の診断 2/2 件に成功した。指定パスを含む別ファイルも同じ ID を持つ場合、TanStack + Vitest は両方を実行し、Tenkei は指定ファイルだけを実行した。
 
+[接頭辞の選択](../benchmarks/oracles/README.md#接頭辞を選んで実プロジェクトの失敗を再生する)は上流の 1/1 件に両者が成功した。Tenkei は再生条件が 1 組あれば自動選択し、複数あれば `--env-prefix` を求める。プロジェクト設定と一致しないときはドライバーの実行前に拒否する。2 組から明示選択して既知の障害 7 件をすべて両者で再現した。
+
 [再生時の ID と履歴名](../benchmarks/oracles/replay.md#posix-シェルでの履歴名)も比較した。上流から移植した ID の一意性 2 条件と独自の POSIX シェルの引用 3 条件が両者で成功した。Tenkei の再生行は環境変数の代入を出力する。TanStack が続けて出力するパッケージマネージャーと CLI の引数は移植していない。
 
 - [投入失敗後の観測](../benchmarks/oracles/README.md#投入と実行の両方が失敗する場合)には Tenkei の `settleQueue` を使える。投入ごとの失敗理由を残し、受け付けたジョブの終了も確認する。[待機上限](../benchmarks/oracles/README.md#待機上限と検出漏れ)に達した場合は `OracleQueueTimeoutError.producers` で未完了と完了済みの投入を区別できる。
