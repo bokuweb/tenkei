@@ -34,6 +34,8 @@ CI ではマージ先のコミットを取得し、`--base` にその SHA を渡
 
 失敗時は `.tenkei/cases/` に保存された JSON を `tenkei replay-case <file>` で再生する。元の違反が再現すると終了コード 1、修正後の成功は 0、別の違反や入力エラーは 2 となる。機密情報を確認してから `tenkei promote <file>` を実行し、生成された `regressions/` のファイルをコミットする。以降は生成器を変更しても縮小済みの入力を検査する。保存対象は JSON で値を失わずに表現できる履歴に限る。外部 I/O は別に記録する。
 
+元の入力または縮小後の入力に共有参照や循環がある場合、JSON で参照関係を保持できないため保存を見送る。同じ生成器で表示されたシードとパスを使って再生する。再生成した入力に共有参照がある場合、`--expect-case` は実行前に拒否する。
+
 シードと縮小パスが今も保存時の入力を選ぶか確認するには、失敗時の環境変数を設定し、`tenkei oracle-replay --expect-case <case.json> <test-file>` を実行する。ファイル、法則 ID、縮小後の入力が異なればドライバーを実行せず失敗する。[使い方と制限](../benchmarks/oracles/replay.md#保存した入力と照合する)を参照。
 
 縮小前の入力だけを再生するには `tenkei oracle-replay --root <test-file>` を使う。[対象のパスと制限](../benchmarks/oracles/replay.md#縮小前の入力を再生する)を確認する。

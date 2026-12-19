@@ -7,7 +7,7 @@ import { encodeOracleComparison, encodeOracleData, OracleDataError } from "../ts
 import { createProbes, type ProbeControl } from "../ts/probe.ts";
 import type { Step } from "./node.ts";
 import { loadTenkei } from "./node-loader.ts";
-import { checkRepeat, lawEvidence, logEvidence, projectPath, saveCase, visit, type Regression } from "./law-evidence.ts";
+import { checkRepeat, hasSharedReference, lawEvidence, logEvidence, projectPath, saveCase, visit, type Regression } from "./law-evidence.ts";
 import { withLawWork } from "./gap-work.ts";
 import { oracleRoute } from "./route.ts";
 import { assertRegisteredOracleProperty, oraclePropertyOptions, oracleReplaySkips, prefix, recordOracleFiniteReplay, runConfig } from "./law-config.ts";
@@ -39,22 +39,33 @@ export type Observation = { checkpoint: string; value: unknown };
 
 function historyCopier<P>(plan: P): (() => P) | undefined {
   if (!Array.isArray(plan) || Object.keys(plan).length !== plan.length) return;
-  let seen: Set<object> | undefined;
+  let firstIndex: Map<object, number> | undefined;
   for (let i = 0; i < plan.length; i++) {
     if (!Object.hasOwn(plan, i)) return;
     const row = plan[i];
     if (row === null || typeof row !== "object") {
-      if (seen) return;
+      if (firstIndex) return;
       continue;
     }
-    if (i === 0) seen = new Set();
-    if (!seen || Object.getPrototypeOf(row) !== Object.prototype || seen.has(row)) return;
-    seen.add(row);
+    if (i === 0) firstIndex = new Map();
+    if (!firstIndex || Object.getPrototypeOf(row) !== Object.prototype) return;
+    if (firstIndex.has(row)) continue;
+    firstIndex.set(row, i);
     for (const key of Object.keys(row)) {
       if (row[key] !== null && typeof row[key] === "object") return;
     }
   }
-  return seen ? () => plan.map(row => ({ ...row })) as P : () => plan.slice() as P;
+  if (!firstIndex) return () => plan.slice() as P;
+  if (firstIndex.size === plan.length) return () => plan.map(row => ({ ...row })) as P;
+  const indices = plan.map(row => firstIndex.get(row)!);
+  return () => {
+    const copy = plan.slice();
+    for (let i = 0; i < indices.length; i++) {
+      const first = indices[i];
+      copy[i] = first === i ? { ...plan[i] } : copy[first];
+    }
+    return copy as P;
+  };
 }
 
 function copyTrace(trace: Observation[]): Observation[] {
@@ -336,7 +347,8 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     const witness = { law, checkpoint, difference };
     const directory = process.env.TENKEI_SAVE_FAILURES;
     let artifact: string | undefined;
-    if (directory && !saved && !process.env.TENKEI_PATCH) {
+    const saving = directory && !saved && !process.env.TENKEI_PATCH;
+    if (saving) {
       artifact = saveCase(directory, { version: 1, property: id, file: projectPath(file),
         original: example.history, reduced: current.history, witness });
     }
@@ -352,6 +364,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       ...Array.from(different, item => "Different failure: " + item),
       ...(values ? [inspect(values, { depth: null })] : []),
       ...(artifact ? ["Saved " + artifact] : []),
+      ...(saving && !artifact ? ["Case not saved because JSON cannot preserve shared references."] : []),
       ...(saved ? [] : [replayCommand(current)]),
     ].join("\n"), { cause });
     if (values) Object.assign(error, values, { showDiff: true });
@@ -410,7 +423,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   const onNext = process.env.TENKEI_ORACLE_EVENTS ? (path: string) => { nextPath = path; } : undefined;
   for (const example of examples(source, config.selection, seed, siblings, onNext)) {
     if (replay) replayRuns++;
-    if (expectedCase && !isDeepStrictEqual(example.history, expectedCase.reduced)) {
+    if (expectedCase && (hasSharedReference(example.history) || !isDeepStrictEqual(example.history, expectedCase.reduced))) {
       throw new OracleModelError(`Replay input mismatch for ${id}, seed ${seed}, path ${example.path}. Check the generator or use tenkei replay-case.`);
     }
     oracleRoute(example.route);

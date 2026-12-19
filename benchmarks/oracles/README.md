@@ -18,6 +18,7 @@ node benchmarks/oracles/count-clones.mjs
 node benchmarks/oracles/scalar-run.mjs
 node benchmarks/oracles/history-run.mjs
 node benchmarks/oracles/nested-run.mjs
+node benchmarks/oracles/nested-run.mjs --aliases
 node benchmarks/oracles/constructed.mjs
 (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run registration.test.ts)
 node benchmarks/oracles/admission-run.mjs
@@ -421,13 +422,47 @@ node benchmarks/oracles/count-clones.mjs
 
 レコード配列の検査区間は、変更前と比べて初回は約 43%、再測定は約 42% 短縮した。再測定の中央値は TanStack 7.47 ms、Tenkei 変更前 34.41 ms、変更後 20.04 ms。12 組すべてで変更後の Tenkei が変更前より短かった。数値配列と深い入れ子では組ごとに差の向きが変わった。全体時間も起動などの影響で測定範囲が重なり、安定した改善とは判定しない。
 
-Tenkei は最初に履歴を深く複製する。要素がすべて独立したプレーンオブジェクトで、各フィールドがプリミティブ値のときは、読み手ごとにレコードを 1 階層だけコピーする。同じオブジェクトを複数箇所から参照する配列、入れ子、欠損、追加プロパティ、混在型、resolve を使う場合には引き続き深く複製する。[回帰テスト](../../examples/oracles/laws.test.ts)で、各読み手の変更が他に漏れず、同一のオブジェクトへの参照が保たれることを検査した。
+Tenkei は最初に履歴を深く複製する。要素がすべて独立したプレーンオブジェクトで、各フィールドがプリミティブ値のときは、読み手ごとにレコードを 1 階層だけコピーする。共有参照の扱いは次節で更新した。入れ子、欠損、追加プロパティ、混在型、resolve を使う場合には引き続き深く複製する。[回帰テスト](../../examples/oracles/laws.test.ts)で、各読み手の変更が他に漏れず、同一のオブジェクトへの参照が保たれることを検査した。
 
 通常の CI は現行版と TanStack を比較する。[変更前の Tenkei](https://github.com/bokuweb/tenkei/commit/45876d7dad14cd0e572acf51d4acc9aee44ac02a) も含めるには、そのビルド成果物を現行ビルド後の `npm/dist/baseline/` に置く。
 
 ```sh
 node benchmarks/oracles/nested-run.mjs benchmarks/oracles/nested-results.json --baseline
 node benchmarks/oracles/nested-run.mjs benchmarks/oracles/nested-repeat.json --baseline
+```
+
+## 同じリクエストへの複数の参照
+
+[初回](alias-results.json)と[再測定](alias-repeat.json)で、各 42 判定が一致した。TanStack Oracles 0.0.7、Tenkei 変更前、変更後に同じ履歴 `[A, B, A]` を渡した。A と B は値が等しい別のリクエストで、同じオブジェクトは一度だけ処理する。シード 42、パス `0` で各条件を 1 回再生し、ドライバー、モデル、判定がそれぞれ 2 件を認識したことも検査した。
+
+Day.js 1.11.9 の月換算と部分指定の時間加算の 2 障害を再利用した。書き戻すのはテスト用のドライバー。各列は同じ 2 障害に対する結果で、公開テスト 107 件の集計からは除いた。
+
+| 条件 | TanStack | Tenkei 変更前 | Tenkei 変更後 |
+| --- | ---: | ---: | ---: |
+| 読み取り専用で検出 | 2/2 | 2/2 | 2/2 |
+| 配列だけコピーして書き戻して検出 | 0/2 | 2/2 | 2/2 |
+| 配列全体を structuredClone して書き戻して検出 | 2/2 | 2/2 | 2/2 |
+| 修正版 1.11.10 での誤検出（上の 3 条件） | 0/6 | 0/6 | 0/6 |
+| 修正版に二重処理を注入して検出 | 2/2 | 2/2 | 2/2 |
+
+配列だけのコピーでは、TanStack のモデルが書き戻された月換算の実測値 5,184,000,000 ms を読み、期待値も同じになった。Tenkei のモデルは元の 2 か月から 5,256,000,000 ms を算出した。ドライバーで配列全体を深く複製すれば差は消える。逆に、各要素を個別に複製すると最後の A まで別の依頼になり、3 件分を計上する。この故障を注入した行は実際の障害数に含めない。
+
+修正版の月換算を読み取り専用で実行し、16,383 要素を 1 履歴として渡した。共有ありは 3 要素ごとに新しい A、B を使い、10,922 件を処理する。全件独立では 16,383 件を処理するため、同じ行内で比較する。各回で 3 実装の実行順を全 6 通り試した。単位は ms、検査は Vitest の beforeAll から afterAll 冒頭までの中央値（最小〜最大）、全体はプロセス起動を含む中央値。全体の列は TanStack、変更前、変更後の順。
+
+| 入力 | TanStack 検査 | 変更前の検査 | 変更後の検査 | 全体 |
+| --- | ---: | ---: | ---: | ---: |
+| 共有あり 初回 | 7.50 (7.33〜7.59) | 21.85 (21.55〜26.07) | 16.85 (13.72〜17.34) | 225.5 / 254.5 / 250.5 |
+| 共有あり 再測定 | 7.53 (7.42〜8.15) | 23.78 (22.12〜26.05) | 18.06 (13.75〜20.76) | 227 / 259 / 255 |
+| 全件独立 初回 | 8.98 (8.83〜9.54) | 16.65 (16.39〜26.07) | 19.35 (16.78〜25.71) | 227 / 249 / 252.5 |
+| 全件独立 再測定 | 8.99 (8.89〜9.62) | 19.60 (16.22〜30.75) | 22.28 (17.17〜26.17) | 227 / 255 / 256 |
+
+Tenkei は平坦なレコードの初出位置を記録し、読み手ごとに最初のコピーを再利用する。共有ありの検査は変更前より 12/12 組で短縮した。全件独立では 9/12 組で長くなった。どちらも TanStack の検査中央値が最短だった。保存用 JSON では共有関係が消えるため、[反例の保存と再生のテスト](../../examples/oracles/alias.test.ts)では保存を見送り、違反と再生手順を残すことも確認する。
+
+[変更前のビルド](https://github.com/bokuweb/tenkei/commit/1bdfccc356cf568e31522ea2c626a8233b1a2b4b)を現行ビルド後の `npm/dist/baseline/` に配置して再測定できる。
+
+```sh
+node benchmarks/oracles/nested-run.mjs --aliases benchmarks/oracles/alias-results.json --baseline
+node benchmarks/oracles/nested-run.mjs --aliases benchmarks/oracles/alias-repeat.json --baseline
 ```
 
 ## 必須状態の登録
