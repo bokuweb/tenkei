@@ -264,6 +264,7 @@ python3 crates/tenkei-refine/db/check_outbox.py DIRECTORY
 cmp DIRECTORY/pg-outbox.jsonl DIRECTORY/dynamo-outbox.jsonl
 cmp DIRECTORY/pg-leases.jsonl DIRECTORY/dynamo-leases.jsonl
 cmp DIRECTORY/pg-renewals.jsonl DIRECTORY/dynamo-renewals.jsonl
+cmp DIRECTORY/pg-clocks.jsonl DIRECTORY/dynamo-clocks.jsonl
 ```
 
 ## Replay a lease takeover
@@ -326,3 +327,29 @@ at tick 11. Both workers use the same logical time for each race.
 The CI artifact includes `renewals.json`, `pg-renewals.jsonl` and
 `dynamo-renewals.jsonl`. Each database records nine observations for
 each of 60 runs and one for each race.
+
+## Replay clock skew and delayed writes
+
+Run `check.sh --outbox` to compare a worker's sampled time with a logical
+tick stored on the receipt. A lease starts at tick 10 and expires at 11.
+A second connection advances the tick to 11 before sampling, between
+sampling and writing, or after the write. Each worker clock can be one
+tick behind, aligned or one tick ahead.
+
+For each order and offset, replay takeover, renewal and acknowledgement
+on separate receipts. The sampled variant sends the earlier reading to
+the database. The stored variant compares the tick and deadline in the
+same conditional write. A takeover uses the same time source for its
+new deadline. An observer reads back the receipt, stock and receiver
+effect. Every run ends with a rejected attempt to turn the tick back to 10.
+
+With aligned clocks, sampling at 10 and writing at 11 already produces
+three different outcomes. The sampled variant rejects a valid takeover
+and accepts an expired renewal and acknowledgement. Across all 27 pairs,
+12 differ in outcome. One more pair accepts takeover in both variants
+but sets different deadlines because the worker clock is fast.
+
+The `outbox` artifact includes `clocks.json`, `pg-clocks.jsonl` and
+`dynamo-clocks.jsonl`. Each trace contains five observations per run.
+The stored tick is a test input. No wall clock drives it, and a stalled
+tick could leave an expired worker in control.

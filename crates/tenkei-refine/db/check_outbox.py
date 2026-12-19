@@ -3,6 +3,7 @@ import sys
 from itertools import product
 from pathlib import Path
 
+import clocks
 import leases
 import renewals
 
@@ -60,3 +61,4 @@ if __name__ == "__main__":
     verify(directory)
     leases.verify(directory)
     renewals.verify(directory)
+    clocks.verify(directory)

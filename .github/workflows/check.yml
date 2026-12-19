@@ -57,6 +57,9 @@ jobs:
             ${{ steps.replay.outputs.outbox }}/renewals.json
             ${{ steps.replay.outputs.outbox }}/pg-renewals.jsonl
             ${{ steps.replay.outputs.outbox }}/dynamo-renewals.jsonl
+            ${{ steps.replay.outputs.outbox }}/clocks.json
+            ${{ steps.replay.outputs.outbox }}/pg-clocks.jsonl
+            ${{ steps.replay.outputs.outbox }}/dynamo-clocks.jsonl
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 45

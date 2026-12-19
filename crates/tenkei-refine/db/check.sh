@@ -11,7 +11,7 @@ if [[ ${1:-} == --outbox ]]; then
     if [[ -n ${GITHUB_OUTPUT:-} ]]; then
         echo "outbox=$work" >> "$GITHUB_OUTPUT"
     fi
-    for scenario in outbox leases renewals; do
+    for scenario in outbox leases renewals clocks; do
         cargo run --quiet --locked --example quota_schedules -- "--$scenario" > "$work/$scenario.json"
         args=(--orders "$work/$scenario.json")
         if [[ $scenario != outbox ]]; then
