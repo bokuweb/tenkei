@@ -11,17 +11,19 @@ if [[ ${1:-} == --outbox ]]; then
     if [[ -n ${GITHUB_OUTPUT:-} ]]; then
         echo "outbox=$work" >> "$GITHUB_OUTPUT"
     fi
-    cargo run --quiet --locked --example quota_schedules -- --outbox > "$work/outbox.json"
-    uv run --no-project outbox.py --orders "$work/outbox.json" > "$work/pg-outbox.jsonl"
-    cargo run --quiet --locked --example quota_schedules -- --leases > "$work/leases.json"
-    uv run --no-project outbox.py --leases --orders "$work/leases.json" > "$work/pg-leases.jsonl"
+    for scenario in outbox leases renewals; do
+        cargo run --quiet --locked --example quota_schedules -- "--$scenario" > "$work/$scenario.json"
+        args=(--orders "$work/$scenario.json")
+        if [[ $scenario != outbox ]]; then
+            args+=("--$scenario")
+        fi
+        uv run --no-project outbox.py "${args[@]}" > "$work/pg-$scenario.jsonl"
+        if [[ -n ${DYNAMODB_LOCAL_PORT:-} ]]; then
+            uv run --no-project outbox.py "${args[@]}" --port "$DYNAMODB_LOCAL_PORT" > "$work/dynamo-$scenario.jsonl"
+            cmp "$work/pg-$scenario.jsonl" "$work/dynamo-$scenario.jsonl"
+        fi
+    done
     python3 check_outbox.py "$work"
-    if [[ -n ${DYNAMODB_LOCAL_PORT:-} ]]; then
-        uv run --no-project outbox.py --orders "$work/outbox.json" --port "$DYNAMODB_LOCAL_PORT" > "$work/dynamo-outbox.jsonl"
-        cmp "$work/pg-outbox.jsonl" "$work/dynamo-outbox.jsonl"
-        uv run --no-project outbox.py --leases --orders "$work/leases.json" --port "$DYNAMODB_LOCAL_PORT" > "$work/dynamo-leases.jsonl"
-        cmp "$work/pg-leases.jsonl" "$work/dynamo-leases.jsonl"
-    fi
     exit 0
 fi
 if (( $# )); then

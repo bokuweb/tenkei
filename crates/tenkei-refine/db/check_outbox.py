@@ -4,6 +4,7 @@ from itertools import product
 from pathlib import Path
 
 import leases
+import renewals
 
 
 def verify(directory):
@@ -58,3 +59,4 @@ if __name__ == "__main__":
     directory = Path(sys.argv[1])
     verify(directory)
     leases.verify(directory)
+    renewals.verify(directory)
