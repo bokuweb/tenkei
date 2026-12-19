@@ -49,6 +49,18 @@ class Postgres:
             (self.event,),
         )
 
+    def epoch(self):
+        return self.db.execute(
+            "SELECT clock_epoch FROM receipts WHERE id=%s", (self.event,)
+        ).fetchone()["clock_epoch"]
+
+    def transition(self, expected):
+        result = self.db.execute(
+            "UPDATE receipts SET clock_epoch=clock_epoch+1 WHERE id=%s AND clock_epoch=%s",
+            (self.event, expected),
+        )
+        return result.rowcount == 1
+
     def tick(self):
         return self.db.execute(
             "SELECT tick FROM receipts WHERE id=%s", (self.event,)
@@ -61,23 +73,28 @@ class Postgres:
         )
         return result.rowcount == 1
 
-    def claim(self, now, *, duration=1):
+    def claim(self, now, *, duration=1, epoch=1):
+        if epoch % 2 == 0:
+            return None
         row = self.db.execute(
             """UPDATE receipts SET token=token+1, deadline=coalesce(%s,tick)+%s
-            WHERE id=%s AND NOT sent AND deadline<=coalesce(%s,tick) RETURNING token""",
-            (now, duration, self.event, now),
+            WHERE id=%s AND clock_epoch=%s AND NOT sent AND deadline<=coalesce(%s,tick) RETURNING token""",
+            (now, duration, self.event, epoch, now),
         ).fetchone()
         return row["token"] if row else None
 
-    def renew(self, token, now, until, mode):
+    def renew(self, token, now, until, mode, *, epoch=1):
+        if epoch % 2 == 0:
+            return False
         checks = RENEWAL_CHECKS[mode]
         result = self.db.execute(
             """UPDATE receipts SET deadline=%s
-            WHERE id=%s AND NOT sent AND deadline<%s
+            WHERE id=%s AND clock_epoch=%s AND NOT sent AND deadline<%s
             AND (NOT %s OR token=%s) AND (NOT %s OR deadline>coalesce(%s,tick))""",
             (
                 until,
                 self.event,
+                epoch,
                 until,
                 "token" in checks,
                 token,
@@ -87,11 +104,13 @@ class Postgres:
         )
         return result.rowcount == 1
 
-    def finish(self, token, now, fenced):
+    def finish(self, token, now, fenced, *, epoch=1):
+        if epoch % 2 == 0:
+            return False
         result = self.db.execute(
-            """UPDATE receipts SET sent=true WHERE id=%s AND NOT sent
+            """UPDATE receipts SET sent=true WHERE id=%s AND clock_epoch=%s AND NOT sent
             AND (NOT %s OR (token=%s AND deadline>coalesce(%s,tick)))""",
-            (self.event, fenced, token, now),
+            (self.event, epoch, fenced, token, now),
         )
         return result.rowcount == 1
 
@@ -121,7 +140,11 @@ class Dynamo:
         receipt = {**run.key("/receipt"), "units": number(units)}
         if durable:
             receipt.update(
-                sent=number(0), token=number(0), deadline=number(0), tick=number(10)
+                sent=number(0),
+                token=number(0),
+                deadline=number(0),
+                tick=number(10),
+                clock_epoch=number(1),
             )
         update = {
             "TableName": run.table,
@@ -166,6 +189,28 @@ class Dynamo:
             if not dedup:
                 raise
 
+    def epoch(self):
+        return self.run.read("/receipt")["clock_epoch"]
+
+    def transition(self, expected):
+        from dynamo_z3 import number
+
+        run = self.run
+        try:
+            run.client.update_item(
+                TableName=run.table,
+                Key=run.key("/receipt"),
+                UpdateExpression="SET clock_epoch = :next",
+                ConditionExpression="clock_epoch = :expected",
+                ExpressionAttributeValues={
+                    ":expected": number(expected),
+                    ":next": number(expected + 1),
+                },
+            )
+        except run.client.exceptions.ConditionalCheckFailedException:
+            return False
+        return True
+
     def tick(self):
         return self.run.read("/receipt")["tick"]
 
@@ -196,19 +241,26 @@ class Dynamo:
         values[":now"] = number(now)
         return ":now"
 
-    def claim(self, now, *, duration=1):
+    def claim(self, now, *, duration=1, epoch=1):
+        if epoch % 2 == 0:
+            return None
         from dynamo_z3 import number
 
         run = self.run
         names = {"#s": "sent", "#t": "token", "#d": "deadline"}
-        values = {":zero": number(0), ":one": number(1), ":duration": number(duration)}
+        values = {
+            ":epoch": number(epoch),
+            ":zero": number(0),
+            ":one": number(1),
+            ":duration": number(duration),
+        }
         clock = self.clock(now, names, values)
         try:
             result = run.client.update_item(
                 TableName=run.table,
                 Key=run.key("/receipt"),
                 UpdateExpression=f"SET #t = #t + :one, #d = {clock} + :duration",
-                ConditionExpression=f"#s = :zero AND #d <= {clock}",
+                ConditionExpression=f"clock_epoch = :epoch AND #s = :zero AND #d <= {clock}",
                 ExpressionAttributeNames=names,
                 ExpressionAttributeValues=values,
                 ReturnValues="UPDATED_NEW",
@@ -217,14 +269,16 @@ class Dynamo:
             return None
         return int(result["Attributes"]["token"]["N"])
 
-    def renew(self, token, now, until, mode):
+    def renew(self, token, now, until, mode, *, epoch=1):
+        if epoch % 2 == 0:
+            return False
         from dynamo_z3 import number
 
         checks = RENEWAL_CHECKS[mode]
         run = self.run
         names = {"#s": "sent", "#d": "deadline"}
-        values = {":zero": number(0), ":until": number(until)}
-        condition = "#s = :zero AND #d < :until"
+        values = {":epoch": number(epoch), ":zero": number(0), ":until": number(until)}
+        condition = "clock_epoch = :epoch AND #s = :zero AND #d < :until"
         if "token" in checks:
             names["#t"] = "token"
             values[":token"] = number(token)
@@ -244,13 +298,15 @@ class Dynamo:
             return False
         return True
 
-    def finish(self, token, now, fenced):
+    def finish(self, token, now, fenced, *, epoch=1):
+        if epoch % 2 == 0:
+            return False
         from dynamo_z3 import number
 
         run = self.run
         names = {"#s": "sent"}
-        values = {":zero": number(0), ":one": number(1)}
-        condition = "#s = :zero"
+        values = {":epoch": number(epoch), ":zero": number(0), ":one": number(1)}
+        condition = "clock_epoch = :epoch AND #s = :zero"
         if fenced:
             names.update({"#t": "token", "#d": "deadline"})
             values[":token"] = number(token)
@@ -299,7 +355,7 @@ def database(port):
                     """CREATE TABLE receipts (
                         id text PRIMARY KEY, units int NOT NULL, sent boolean,
                         token bigint NOT NULL DEFAULT 0, deadline bigint NOT NULL DEFAULT 0,
-                        tick bigint NOT NULL DEFAULT 10
+                        tick bigint NOT NULL DEFAULT 10, clock_epoch bigint NOT NULL DEFAULT 1
                     )"""
                 )
                 db.execute("CREATE TABLE effects (id text PRIMARY KEY, n int NOT NULL)")
@@ -427,12 +483,14 @@ def main():
     parser.add_argument("--orders", type=Path, required=True)
     parser.add_argument("--port", type=int)
     scenarios = parser.add_mutually_exclusive_group()
+    import recovery
+
     import bounds
     import clocks
     import leases
     import renewals
 
-    for module in (leases, renewals, clocks, bounds):
+    for module in (leases, renewals, clocks, bounds, recovery):
         scenarios.add_argument(
             f"--{module.__name__}", dest="scenario", action="store_const", const=module
         )

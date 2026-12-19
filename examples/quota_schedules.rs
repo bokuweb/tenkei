@@ -21,7 +21,10 @@ fn main() {
                 20,
             ),
             [flag] if flag == "--clocks" => ([&["sample", "apply"], &["tick"]], 3),
-            _ => panic!("usage: quota_schedules [--outbox|--leases|--renewals|--clocks]"),
+            [flag] if flag == "--recovery" => ([&["sample", "apply"], &["pause", "resume"]], 6),
+            _ => {
+                panic!("usage: quota_schedules [--outbox|--leases|--renewals|--clocks|--recovery]")
+            }
         };
     let mut orders = Vec::new();
     let runs = explore_queues::<()>(count, |queue| {

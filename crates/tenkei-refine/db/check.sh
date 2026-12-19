@@ -12,7 +12,7 @@ if [[ ${1:-} == --outbox ]]; then
         echo "outbox=$work" >> "$GITHUB_OUTPUT"
     fi
     uv run --no-project time_bounds.py > "$work/time-bounds.json"
-    for scenario in outbox leases renewals clocks bounds; do
+    for scenario in outbox leases renewals clocks bounds recovery; do
         if [[ $scenario == bounds ]]; then
             args=(--orders "$work/clocks.json")
         else
