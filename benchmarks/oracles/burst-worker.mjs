@@ -36,6 +36,7 @@ async function observe({ version, history: { capacity, clear, jobs, delay, gap =
       return index;
     });
     if (failedRead && clear) limit.clearQueue();
+    if (workerData.dual) return output;
     return output.then(() => "ok", error => error.message);
   }
   const idle = () => limit.activeCount === 0 && limit.pendingCount === 0;
@@ -45,13 +46,26 @@ async function observe({ version, history: { capacity, clear, jobs, delay, gap =
     if (gap) {
       await limit(() => undefined);
       const producer = submit();
-      const early = clock.waitForIdle(idle, 30).then(turns => {
-        observation.early = [...unhandled];
-        observation.queueOnlyTurns = turns;
-      });
-      observation.turns = await clock.waitForIdle(idle, 30, { producers: [producer] });
-      await early;
-      result = await producer;
+      if (workerData.dual) {
+        const producers = [producer];
+        const early = clock.waitForIdle(idle, 30, { producers }).catch(error => {
+          observation.early = [...unhandled];
+          observation.firstError = error.message;
+        });
+        const report = await clock.settleQueue(idle, 30, producers);
+        await early;
+        observation.turns = report.turns;
+        const [submission] = report.producers;
+        result = submission.status === "rejected" ? submission.reason.message : "ok";
+      } else {
+        const early = clock.waitForIdle(idle, 30).then(turns => {
+          observation.early = [...unhandled];
+          observation.queueOnlyTurns = turns;
+        });
+        observation.turns = await clock.waitForIdle(idle, 30, { producers: [producer] });
+        await early;
+        result = await producer;
+      }
     } else {
       result = await submit();
       await turn();

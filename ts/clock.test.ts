@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { createCampaign } from "./campaign.ts";
 import type { CampaignBindings } from "./campaign.ts";
 import { setImmediate as nextImmediate } from "node:timers/promises";
-import { OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns, waitForIdle } from "./clock.ts";
+import { OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns, waitForIdle, settleQueue } from "./clock.ts";
 
 const realTimers = [Date, setTimeout, clearTimeout, setInterval, clearInterval] as const;
 
@@ -195,4 +195,35 @@ test("producer failure and unfinished producers cannot pass as idle", async () =
     /host turn budget 2/);
   await assert.rejects(waitForIdle(() => true, 1, { producers: [nextImmediate()] }),
     /host turn budget 1/);
+});
+
+test("a rejected producer does not hide work admitted before its failure", async () => {
+  const error = new Error("input failed");
+  const events: string[] = [];
+  const work = async () => {
+    await nextImmediate();
+    await nextImmediate();
+    events.push("job failed");
+  };
+  const job = work();
+  const first = nextImmediate("accepted");
+  const second = Promise.reject(error);
+  const idle = () => events.length > 0;
+  const report = settleQueue(idle, 3, [first, second]);
+  await assert.rejects(waitForIdle(idle, 3, { producers: [first, second] }), e => e === error);
+  assert.deepEqual(events, []);
+  const result = await report;
+  await job;
+  assert.deepEqual(result, { turns: 3, producers: [
+    { status: "fulfilled", value: "accepted" },
+    { status: "rejected", reason: error },
+  ] });
+});
+
+test("settleQueue shares a single turn budget across submission and drain", async () => {
+  assert.deepEqual(await settleQueue(() => true, 1, []), { turns: 1, producers: [] });
+  await assert.rejects(settleQueue(() => true, 1, [nextImmediate()]), /host turn budget 1/);
+  await assert.rejects(settleQueue(() => true, 2, [Promise.reject("failed"), new Promise(() => {})]),
+    /host turn budget 2/);
+  await assert.rejects(settleQueue(() => false, 2, [Promise.reject("failed")]), /host turn budget 2/);
 });

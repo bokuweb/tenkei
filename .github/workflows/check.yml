@@ -124,7 +124,10 @@ jobs:
           node benchmarks/oracles/burst-run.mjs target/oracles/burst/results.json
           node benchmarks/oracles/burst-run.mjs --delayed target/oracles/delayed/results.json
           node benchmarks/oracles/burst-run.mjs --producers target/oracles/producers/results.json
+          node benchmarks/oracles/burst-run.mjs --dual target/oracles/dual/results.json
           node benchmarks/oracles/reach-run.mjs
+          node benchmarks/oracles/quoting-run.mjs
+          node benchmarks/oracles/identity-run.mjs
       - run: npm run npm:smoke -- --browser
       - run: npm run crate:smoke
       - run: cargo test --locked --test quint_verify -- --ignored

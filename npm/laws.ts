@@ -95,6 +95,10 @@ function matches(ref: CalibrationHistory | undefined, example: Example<unknown>,
     : isDeepStrictEqual(ref, example.ref);
 }
 
+function shellValue(value: string) {
+  return /^[\w.:-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
 function sourceFile() {
   const caller = getCallSites().find(site => site.scriptName && site.scriptName !== import.meta.url &&
     site.scriptName !== fileURLToPath(import.meta.url) && !site.scriptName.startsWith("node:"));
@@ -111,7 +115,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
   assertRegisteredOracleProperty(id);
   const file = sourceFile();
   const ids = registrations.get(file) ?? new Set<string>();
-  if (ids.has(id)) throw new Error("Duplicate oracle property " + id + " in " + file);
+  if (ids.has(id)) throw new Error("oracleProperty " + id + ": another oracleProperty in this file has this id (" + file + ")");
   ids.add(id);
   registrations.set(file, ids);
   if (![law.statement, law.authority, law.limits].every(value => value?.trim())) {
@@ -226,10 +230,10 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   type Result = NonNullable<Awaited<ReturnType<typeof evaluate>>>;
   function replayCommand({ seed, path, unit }: Example<H>, calibration?: string) {
     const env = prefix();
-    const args = [env + "_PROPERTY=" + id, env + "_SEED=" + seed, env + "_PATH=" + path];
-    if (unit) args.push(env + "_UNIT=" + JSON.stringify(unit));
+    const args = [env + "_PROPERTY=" + shellValue(id), env + "_SEED=" + seed, env + "_PATH=" + path];
+    if (unit) args.push(env + "_UNIT=" + shellValue(unit));
     if (config.multiplier !== 1) args.push(env + "_RUNS_MULTIPLIER=" + config.multiplier);
-    if (calibration) args.push(env + "_CALIBRATION=" + JSON.stringify(calibration));
+    if (calibration) args.push(env + "_CALIBRATION=" + shellValue(calibration));
     return "Replay: " + args.join(" ");
   }
 
