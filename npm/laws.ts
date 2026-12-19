@@ -36,6 +36,17 @@ export type OracleLaw = {
   modelCheck?: { step: string; maxSteps: number };
 };
 export type Observation = { checkpoint: string; value: unknown };
+
+function copyTrace(trace: Observation[]): Observation[] {
+  if (trace.length === 1) {
+    const { checkpoint, value } = trace[0];
+    if (typeof checkpoint === "string" && (value === null || typeof value !== "object")) {
+      return [{ checkpoint, value }];
+    }
+  }
+  return structuredClone(trace);
+}
+
 type Difference = {
   kind: "violation"; checkpoint: string; difference: string; law?: string;
   values?: { actual: unknown; expected: unknown }; cause?: unknown;
@@ -202,7 +213,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     const previous = globalThis.__oracleProbe;
     const observe = (checkpoint: string, value: unknown) => {
       encodeOracleData(value);
-      trace.push({ checkpoint, value: structuredClone(value) });
+      trace.push({ checkpoint, value: value !== null && typeof value === "object" ? structuredClone(value) : value });
       globalThis.__oracleObserve?.(checkpoint, value);
     };
     try {
@@ -225,8 +236,9 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       let expected: E;
       let verdict: Verdict;
       try {
-        expected = options.model(structuredClone(plan), structuredClone(trace));
-        verdict = driverFailure ?? options.check(structuredClone(plan), structuredClone(observations), expected);
+        expected = options.model(structuredClone(plan), copyTrace(trace));
+        verdict = driverFailure ?? options.check(structuredClone(plan),
+          observations === trace ? copyTrace(trace) : structuredClone(observations), expected);
       } catch (cause) {
         const error = new OracleModelError(id + " model or check failed: " + String(cause), { cause });
         if (driverFailure) error.driverError = driverFailure.cause;
