@@ -67,7 +67,7 @@ test("snapshot reads accessors once per execution and ignores symbol keys and hi
 
 test("non-cloneable inputs fail before the driver without invoking proxy traps", async () => {
   const proxy = new Proxy({}, { ownKeys() { throw new Error("unexpected trap"); } });
-  for (const [i, value] of [proxy, [proxy], [Symbol()], [{ nested: { bad: () => 0 } }]].entries()) {
+  for (const [i, value] of [proxy, [proxy], [Symbol()], [{ bad: Symbol() }], [{ nested: { bad: () => 0 } }]].entries()) {
     let calls = 0;
     const result = execute<unknown, null>({
       id: "snapshot.invalid." + i, law, histories: [value],
@@ -76,6 +76,23 @@ test("non-cloneable inputs fail before the driver without invoking proxy traps",
     await assert.rejects(result, { name: "DataCloneError" });
     assert.equal(calls, 0);
   }
+});
+
+test("setter-only fields become writable data without calling the setter", async () => {
+  const setter = { enumerable: true, set() { assert.fail("unexpected write"); } };
+  const child = Object.defineProperty({ n: 1 }, "value", setter);
+  const source = [Object.defineProperty({ child }, "__lookupGetter__", setter)];
+  function verify(rows: Record<string, unknown>[]) {
+    assert.deepEqual(rows, [{ child: { n: 1, value: undefined }, __lookupGetter__: undefined }]);
+    Object.assign(rows[0], { __lookupGetter__: 2 });
+    Object.assign(rows[0].child as object, { value: 3 });
+  }
+  await execute<Record<string, unknown>[], void>({
+    id: "snapshot.setter", law, histories: [source],
+    driver: verify, model: verify,
+    check(rows) { verify(rows); return pass; },
+  });
+  assert.equal(Object.getOwnPropertyDescriptor(child, "value")?.set, setter.set);
 });
 
 test("fallback preserves built-in brands and reads a nested getter once per execution", async () => {

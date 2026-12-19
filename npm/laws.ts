@@ -37,7 +37,7 @@ export type OracleLaw = {
 };
 export type Observation = { checkpoint: string; value: unknown };
 
-function plainRecord(value: object) {
+function plainRecord(value: object): value is Record<string, unknown> {
   return !types.isProxy(value) && Object.getPrototypeOf(value) === Object.prototype &&
     !Array.isArray(value) && !types.isMap(value) && !types.isSet(value) && !types.isDate(value) &&
     !types.isRegExp(value) && !types.isNativeError(value) && !types.isAnyArrayBuffer(value) &&
@@ -66,6 +66,16 @@ function primitiveSnapshot<P extends unknown[]>(source: P): Snapshot<P> {
 }
 
 const lookupGetter: unknown = Object.getOwnPropertyDescriptor(Object.prototype, "__lookupGetter__")?.value;
+
+const unsupported = Symbol();
+
+function recordField(record: Record<string, unknown>, key: string) {
+  if (typeof lookupGetter === "function") {
+    if (!Object.hasOwn(record, key) || lookupGetter.call(record, key)) return unsupported;
+  } else if (!dataField(record, key)) return unsupported;
+  const value = record[key];
+  return typeof value === "symbol" || typeof value === "function" ? unsupported : value;
+}
 
 function historyCopier<P>(source: P): Snapshot<P> | undefined {
   if (types.isProxy(source) || !Array.isArray(source) || Object.getPrototypeOf(source) !== Array.prototype) return;
@@ -101,8 +111,8 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
     firstIndex.set(row, i);
     let keys: string | string[] | undefined;
     for (const key in row) {
-      if (!dataField(row, key)) return;
-      const child = row[key];
+      const child = recordField(row, key);
+      if (child === unsupported) return;
       if (child === null || typeof child !== "object") continue;
       const origin = firstIndex.get(child);
       if (origin !== undefined) {
@@ -119,7 +129,8 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
       }
       if (!plainRecord(child)) return;
       for (const field in child) {
-        if (!dataField(child, field) || (child[field] !== null && typeof child[field] === "object")) return;
+        const value = recordField(child, field);
+        if (value === unsupported || (value !== null && typeof value === "object")) return;
       }
       firstIndex.set(child, keys === undefined ? -i - 1 : { owner: i, key });
       if (keys === undefined) keys = key;

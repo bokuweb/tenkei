@@ -1,0 +1,791 @@
+{
+  "revision": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "seed": 42,
+  "inputs": [
+    {
+      "hours": 23,
+      "minutes": 18,
+      "months": 2,
+      "days": 28,
+      "marker": true,
+      "key": false,
+      "dots": true
+    },
+    {
+      "hours": 10,
+      "minutes": 55,
+      "months": 9,
+      "days": 1,
+      "marker": true,
+      "key": false,
+      "dots": false
+    },
+    {
+      "hours": 16,
+      "minutes": 3,
+      "months": 8,
+      "days": 29,
+      "marker": true,
+      "key": "a",
+      "dots": true
+    },
+    {
+      "hours": 0,
+      "minutes": 5,
+      "months": 0,
+      "days": 28,
+      "marker": true,
+      "key": "a",
+      "dots": true
+    },
+    {
+      "hours": 21,
+      "minutes": 23,
+      "months": 1,
+      "days": 4,
+      "marker": true,
+      "key": "false",
+      "dots": false
+    },
+    {
+      "hours": 8,
+      "minutes": 5,
+      "months": 2,
+      "days": 8,
+      "marker": true,
+      "key": false,
+      "dots": false
+    },
+    {
+      "hours": 6,
+      "minutes": 57,
+      "months": 1,
+      "days": 9,
+      "marker": true,
+      "key": "a",
+      "dots": true
+    },
+    {
+      "hours": 20,
+      "minutes": 47,
+      "months": 6,
+      "days": 21,
+      "marker": false,
+      "key": "false",
+      "dots": true
+    },
+    {
+      "hours": 4,
+      "minutes": 41,
+      "months": 7,
+      "days": 3,
+      "marker": true,
+      "key": "false",
+      "dots": false
+    },
+    {
+      "hours": 10,
+      "minutes": 2,
+      "months": 11,
+      "days": 30,
+      "marker": true,
+      "key": false,
+      "dots": false
+    },
+    {
+      "hours": 2,
+      "minutes": 59,
+      "months": 11,
+      "days": 23,
+      "marker": true,
+      "key": "false",
+      "dots": false
+    },
+    {
+      "hours": 19,
+      "minutes": 41,
+      "months": 3,
+      "days": 27,
+      "marker": true,
+      "key": "a",
+      "dots": true
+    },
+    {
+      "hours": 20,
+      "minutes": 44,
+      "months": 1,
+      "days": 4,
+      "marker": true,
+      "key": false,
+      "dots": true
+    },
+    {
+      "hours": 19,
+      "minutes": 55,
+      "months": 1,
+      "days": 8,
+      "marker": true,
+      "key": "false",
+      "dots": true
+    },
+    {
+      "hours": 19,
+      "minutes": 29,
+      "months": 0,
+      "days": 25,
+      "marker": true,
+      "key": "a",
+      "dots": false
+    },
+    {
+      "hours": 6,
+      "minutes": 56,
+      "months": 4,
+      "days": 4,
+      "marker": true,
+      "key": "a",
+      "dots": true
+    }
+  ],
+  "config": {
+    "tanstack": {
+      "total": 17,
+      "passed": 17,
+      "failed": []
+    },
+    "tenkei": {
+      "total": 17,
+      "passed": 17,
+      "failed": []
+    }
+  },
+  "observations": {
+    "partial": {
+      "old": "NaN",
+      "fixed": 25800000
+    },
+    "months": {
+      "old": 85,
+      "fixed": 85.83333333333333
+    },
+    "marker": {
+      "old": false,
+      "fixed": true
+    },
+    "filter": {
+      "old": {
+        "error": "prefix.replace is not a function"
+      },
+      "fixed": "a=b"
+    },
+    "reentrant": {
+      "old": 2,
+      "fixed": 1
+    },
+    "drained": {
+      "old": false,
+      "fixed": true
+    },
+    "aborted": {
+      "old": "completed",
+      "fixed": "cancelled"
+    },
+    "rounded": {
+      "old": 12,
+      "fixed": 12
+    }
+  },
+  "trials": {
+    "tanstack": [
+      {
+        "ms": 378,
+        "importMs": 7.853042000000009,
+        "suiteMs": 17.617125,
+        "drivers": 432,
+        "checks": 144
+      },
+      {
+        "ms": 347,
+        "importMs": 7.202416999999997,
+        "suiteMs": 17.049625000000006,
+        "drivers": 432,
+        "checks": 144
+      },
+      {
+        "ms": 354,
+        "importMs": 6.907041999999997,
+        "suiteMs": 17.428958999999992,
+        "drivers": 432,
+        "checks": 144
+      },
+      {
+        "ms": 356,
+        "importMs": 7.3444999999999965,
+        "suiteMs": 17.33975000000001,
+        "drivers": 432,
+        "checks": 144
+      },
+      {
+        "ms": 354,
+        "importMs": 7.284374999999997,
+        "suiteMs": 19.025750000000002,
+        "drivers": 432,
+        "checks": 144
+      },
+      {
+        "ms": 353,
+        "importMs": 7.0739169999999945,
+        "suiteMs": 19.158624999999986,
+        "drivers": 432,
+        "checks": 144
+      }
+    ],
+    "tenkei": [
+      {
+        "ms": 302,
+        "importMs": 26.138042000000006,
+        "suiteMs": 21.199666000000008,
+        "drivers": 234,
+        "checks": 234
+      },
+      {
+        "ms": 288,
+        "importMs": 22.963667000000008,
+        "suiteMs": 19.184792000000016,
+        "drivers": 234,
+        "checks": 234
+      },
+      {
+        "ms": 285,
+        "importMs": 22.087500000000006,
+        "suiteMs": 20.00679199999999,
+        "drivers": 234,
+        "checks": 234
+      },
+      {
+        "ms": 283,
+        "importMs": 22.028208,
+        "suiteMs": 18.729665999999995,
+        "drivers": 234,
+        "checks": 234
+      },
+      {
+        "ms": 281,
+        "importMs": 22.4155,
+        "suiteMs": 18.527249999999995,
+        "drivers": 234,
+        "checks": 234
+      },
+      {
+        "ms": 275,
+        "importMs": 21.146667,
+        "suiteMs": 19.190583000000004,
+        "drivers": 234,
+        "checks": 234
+      }
+    ],
+    "core": [
+      {
+        "ms": 293,
+        "importMs": 15.597999999999999,
+        "suiteMs": 20.690957999999995,
+        "drivers": 234,
+        "checks": 234
+      },
+      {
+        "ms": 275,
+        "importMs": 14.905084000000002,
+        "suiteMs": 19.357208,
+        "drivers": 234,
+        "checks": 234
+      },
+      {
+        "ms": 272,
+        "importMs": 15.847832999999994,
+        "suiteMs": 19.338875,
+        "drivers": 234,
+        "checks": 234
+      },
+      {
+        "ms": 274,
+        "importMs": 15.098125000000003,
+        "suiteMs": 19.475874999999988,
+        "drivers": 234,
+        "checks": 234
+      },
+      {
+        "ms": 272,
+        "importMs": 15.346167000000001,
+        "suiteMs": 19.133208999999994,
+        "drivers": 234,
+        "checks": 234
+      },
+      {
+        "ms": 271,
+        "importMs": 15.220125000000003,
+        "suiteMs": 19.567707999999996,
+        "drivers": 234,
+        "checks": 234
+      }
+    ]
+  },
+  "startup": {
+    "tenkei/oracles": {
+      "modules": 56,
+      "runs": [
+        {
+          "importMs": 26.890708,
+          "wasmMs": 2.0833749999999966
+        },
+        {
+          "importMs": 24.553083,
+          "wasmMs": 2.7267500000000027
+        },
+        {
+          "importMs": 24.992958,
+          "wasmMs": 2.4323339999999973
+        },
+        {
+          "importMs": 24.114083,
+          "wasmMs": 2.062708999999998
+        },
+        {
+          "importMs": 24.172375000000002,
+          "wasmMs": 2.0483329999999995
+        },
+        {
+          "importMs": 24.167875000000002,
+          "wasmMs": 2.0437080000000023
+        }
+      ]
+    },
+    "tenkei/oracles/core": {
+      "modules": 20,
+      "runs": [
+        {
+          "importMs": 19.672916,
+          "wasmMs": 2.3460829999999966
+        },
+        {
+          "importMs": 17.431708,
+          "wasmMs": 2.5791670000000018
+        },
+        {
+          "importMs": 19.675291,
+          "wasmMs": 2.4504579999999976
+        },
+        {
+          "importMs": 17.116917,
+          "wasmMs": 2.140417000000003
+        },
+        {
+          "importMs": 19.941542000000002,
+          "wasmMs": 2.572415999999997
+        },
+        {
+          "importMs": 16.642667000000003,
+          "wasmMs": 2.0184580000000025
+        }
+      ]
+    }
+  },
+  "campaigns": [
+    {
+      "seed": 1,
+      "runs": 32,
+      "firstFailure": 1,
+      "path": "0:1:0:4:4",
+      "original": {
+        "history": [
+          2,
+          4,
+          1,
+          4,
+          4,
+          2,
+          3
+        ],
+        "peak": 3
+      },
+      "reduced": {
+        "history": [
+          4,
+          0
+        ],
+        "peak": 2
+      },
+      "shrinkAttempts": 17,
+      "historiesSHA256": "ca73032da68ab291af2e78df5cd80061bf4d0f55f6461ff2e2d6c13ccbd9c86e"
+    },
+    {
+      "seed": 42,
+      "runs": 32,
+      "firstFailure": 11,
+      "path": "10:0",
+      "original": {
+        "history": [
+          0,
+          4,
+          4
+        ],
+        "peak": 3
+      },
+      "reduced": {
+        "history": [
+          4
+        ],
+        "peak": 2
+      },
+      "shrinkAttempts": 4,
+      "historiesSHA256": "93bb1225ffa5059ea387146c24e44de57153596628c34a2e9217a4f125cc1ee5"
+    },
+    {
+      "seed": 20261108,
+      "runs": 32,
+      "firstFailure": 1,
+      "path": "0:4",
+      "original": {
+        "history": [
+          4,
+          2
+        ],
+        "peak": 2
+      },
+      "reduced": {
+        "history": [
+          4,
+          0
+        ],
+        "peak": 2
+      },
+      "shrinkAttempts": 9,
+      "historiesSHA256": "31f24d657ad845f304360a85c62af6c15663050c117e6d4db7f5f0a43d3959ed"
+    }
+  ],
+  "controls": {
+    "config-oracle.property.test.ts": {
+      "control": "configuration",
+      "sha256": "3d3030b9c89b2794f0bc3dbc6a28dd8e68725de6dcca6e5f1ba0b37fd3cf8190",
+      "tanstack": {
+        "total": 33,
+        "passed": 33,
+        "failed": [],
+        "calls": 278,
+        "inputsSHA256": "49cc14ac0eab7f7b5eb520230a487ec728f06a9784ea161dc284a2ccefa084dd"
+      },
+      "tenkei": {
+        "total": 33,
+        "passed": 33,
+        "failed": [],
+        "calls": 278,
+        "inputsSHA256": "49cc14ac0eab7f7b5eb520230a487ec728f06a9784ea161dc284a2ccefa084dd"
+      }
+    },
+    "route-oracle.property.test.ts": {
+      "control": "routes",
+      "sha256": "bedc25d84fe2bfcdf6bf3ae2fb1f55e135636578af0eb63fe9614e92adee7757",
+      "tanstack": {
+        "total": 28,
+        "passed": 28,
+        "failed": [],
+        "calls": 363,
+        "inputsSHA256": "de396cc2aec9bdaa20779cfede0afddefd37fd6b1eb84e8fbfb512a8f5619a34"
+      },
+      "tenkei": {
+        "total": 28,
+        "passed": 28,
+        "failed": [],
+        "calls": 363,
+        "inputsSHA256": "de396cc2aec9bdaa20779cfede0afddefd37fd6b1eb84e8fbfb512a8f5619a34"
+      }
+    },
+    "within-turns-oracle.property.test.ts": {
+      "control": "withinTurns",
+      "sha256": "00e080704fe1ce1a8ba9c1642ff69e306a9cac9ba33d41e764be9ea8425a1218",
+      "tanstack": {
+        "total": 13,
+        "passed": 13,
+        "failed": [],
+        "calls": 233,
+        "inputsSHA256": "5e29ee094bae48721fba263d8c5552b74fd199dfe933e37b48fee19e129c75f9"
+      },
+      "tenkei": {
+        "total": 13,
+        "passed": 13,
+        "failed": [],
+        "calls": 233,
+        "inputsSHA256": "5e29ee094bae48721fba263d8c5552b74fd199dfe933e37b48fee19e129c75f9"
+      }
+    },
+    "oracle-property-scheduler-oracle.property.test.ts": {
+      "control": "scheduleFrom",
+      "sha256": "63aefd0f4bb57657050156b8aa84d49b7ee019cd78523cc93d35eee76007bd6b",
+      "tanstack": {
+        "total": 16,
+        "passed": 16,
+        "failed": [],
+        "calls": 430,
+        "inputsSHA256": "1c4ed94b571d1bae729befe555243e3ecbd8755f3e57010db3906f27fd070469"
+      },
+      "tenkei": {
+        "total": 16,
+        "passed": 16,
+        "failed": [],
+        "calls": 430,
+        "inputsSHA256": "1c4ed94b571d1bae729befe555243e3ecbd8755f3e57010db3906f27fd070469"
+      }
+    }
+  },
+  "edges": {
+    "tanstack": [
+      {
+        "name": "an empty waitOne leaves later arrivals pending",
+        "status": "passed"
+      },
+      {
+        "name": "a choice counts queues present at the call",
+        "status": "passed"
+      },
+      {
+        "name": "waitIdle still collects queued microtasks and continuations",
+        "status": "passed"
+      }
+    ],
+    "tenkei": [
+      {
+        "name": "an empty waitOne leaves later arrivals pending",
+        "status": "passed"
+      },
+      {
+        "name": "a choice counts queues present at the call",
+        "status": "passed"
+      },
+      {
+        "name": "waitIdle still collects queued microtasks and continuations",
+        "status": "passed"
+      }
+    ]
+  },
+  "fixedOnly": {
+    "tanstack": [
+      {
+        "ms": 248,
+        "importMs": 6.967542000000002,
+        "suiteMs": 12.601292,
+        "drivers": 432,
+        "checks": 144
+      },
+      {
+        "ms": 243,
+        "importMs": 7.056207999999991,
+        "suiteMs": 11.859082999999998,
+        "drivers": 432,
+        "checks": 144
+      },
+      {
+        "ms": 243,
+        "importMs": 7.077041999999999,
+        "suiteMs": 11.241124999999997,
+        "drivers": 432,
+        "checks": 144
+      },
+      {
+        "ms": 246,
+        "importMs": 7.111207999999998,
+        "suiteMs": 12.176292000000004,
+        "drivers": 432,
+        "checks": 144
+      },
+      {
+        "ms": 238,
+        "importMs": 6.981332999999999,
+        "suiteMs": 12.029957999999993,
+        "drivers": 432,
+        "checks": 144
+      },
+      {
+        "ms": 239,
+        "importMs": 6.8472500000000025,
+        "suiteMs": 12.058541000000005,
+        "drivers": 432,
+        "checks": 144
+      }
+    ],
+    "tenkei": [
+      {
+        "ms": 281,
+        "importMs": 22.987250000000003,
+        "suiteMs": 12.613500000000002,
+        "drivers": 288,
+        "checks": 288
+      },
+      {
+        "ms": 263,
+        "importMs": 24.25925,
+        "suiteMs": 11.930458999999999,
+        "drivers": 288,
+        "checks": 288
+      },
+      {
+        "ms": 262,
+        "importMs": 21.797624999999996,
+        "suiteMs": 11.436834000000005,
+        "drivers": 288,
+        "checks": 288
+      },
+      {
+        "ms": 271,
+        "importMs": 22.676540999999993,
+        "suiteMs": 12.447333999999998,
+        "drivers": 288,
+        "checks": 288
+      },
+      {
+        "ms": 261,
+        "importMs": 21.84575000000001,
+        "suiteMs": 11.725707999999997,
+        "drivers": 288,
+        "checks": 288
+      },
+      {
+        "ms": 259,
+        "importMs": 21.88725,
+        "suiteMs": 11.596917000000005,
+        "drivers": 288,
+        "checks": 288
+      }
+    ],
+    "core": [
+      {
+        "ms": 262,
+        "importMs": 15.497416999999992,
+        "suiteMs": 11.712166999999994,
+        "drivers": 288,
+        "checks": 288
+      },
+      {
+        "ms": 257,
+        "importMs": 15.537959,
+        "suiteMs": 11.958166999999989,
+        "drivers": 288,
+        "checks": 288
+      },
+      {
+        "ms": 254,
+        "importMs": 15.358249999999991,
+        "suiteMs": 12.039833999999999,
+        "drivers": 288,
+        "checks": 288
+      },
+      {
+        "ms": 254,
+        "importMs": 15.182666000000005,
+        "suiteMs": 12.942499999999995,
+        "drivers": 288,
+        "checks": 288
+      },
+      {
+        "ms": 251,
+        "importMs": 15.352125000000001,
+        "suiteMs": 11.705249999999992,
+        "drivers": 288,
+        "checks": 288
+      },
+      {
+        "ms": 251,
+        "importMs": 14.953416000000004,
+        "suiteMs": 11.843834000000001,
+        "drivers": 288,
+        "checks": 288
+      }
+    ]
+  },
+  "outcomes": {
+    "known": {
+      "both": [
+        "partial",
+        "months",
+        "marker",
+        "filter",
+        "reentrant",
+        "drained",
+        "aborted"
+      ],
+      "tenkei": [],
+      "tanstack": [],
+      "neither": [
+        "rounded"
+      ]
+    },
+    "generated": {
+      "both": [
+        "partial_0",
+        "months_0",
+        "marker_0",
+        "filter_0",
+        "partial_1",
+        "months_1",
+        "marker_1",
+        "partial_2",
+        "months_2",
+        "marker_2",
+        "partial_3",
+        "marker_3",
+        "partial_4",
+        "months_4",
+        "marker_4",
+        "partial_5",
+        "months_5",
+        "marker_5",
+        "partial_6",
+        "months_6",
+        "marker_6",
+        "partial_7",
+        "months_7",
+        "partial_8",
+        "months_8",
+        "marker_8",
+        "partial_9",
+        "months_9",
+        "marker_9",
+        "partial_10",
+        "months_10",
+        "marker_10",
+        "partial_11",
+        "months_11",
+        "marker_11",
+        "partial_12",
+        "months_12",
+        "marker_12",
+        "filter_12",
+        "partial_13",
+        "months_13",
+        "marker_13",
+        "partial_14",
+        "marker_14",
+        "partial_15",
+        "months_15",
+        "marker_15"
+      ],
+      "tenkei": [],
+      "tanstack": [],
+      "neither": []
+    }
+  }
+}
