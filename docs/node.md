@@ -68,6 +68,8 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
 
 To check that a seed and path still select the saved input, use the original replay variables with `tenkei oracle-replay --expect-case "$case_file" stock.oracle.test.js`. The file, property ID and generated input must match the saved file, property and reduced input before the driver runs. The test module and generator still run. With Vitest, set `TENKEI_EXPECT_CASE` to the case path alongside the replay variables.
 
+A replay normally runs one input. For a shrunk `fastCheckCampaign` path in the `random seed: generated` unit, use `tenkei oracle-replay --siblings 1 <test-file>` to try one more candidate under the same parent if the selected input passes. Vitest accepts `TENKEI_REPLAY_SIBLINGS=1`. Isolate writes because every candidate runs the driver. The first failure stops exploration and prints its own replay path. Omit the option when replaying that failure or checking a saved case.
+
 To reproduce an I/O-dependent failure, run `npm run test:record` in the generated project. A Quint observation mismatch or driver exception writes a private JSON recording to `.tenkei/failures/`. Run `./node_modules/.bin/tenkei offline <recording.json> driver.js` before and after the fix. See [capture options](#record-a-failing-quint-history).
 
 ### Check the model and replay a counterexample

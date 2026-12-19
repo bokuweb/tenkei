@@ -31,6 +31,20 @@ node --test benchmarks/oracles/replay.test.ts examples/oracles/history.test.ts
 TanStack Oracles 0.0.7 でも同じ生成器と仮説で、シード 1 から 2 回縮小してパス `1:1:3` と反例 `[35, 50]` を得た。
 テストは fast-check で再生成したパスを Tenkei に渡し、ドライバーがその反例だけを受け取り、法則違反を報告したことを確認する。
 
+## 後続候補の探索
+
+既定では指定した 1 入力だけを実行する。修正後に近い入力も検査するには、再生行に `--siblings N` を追加する。N は追加でドライバーを呼ぶ回数の上限を表す正の整数。たとえば次の設定ではパス `3:1:3` が成功し、次の候補があれば `3:1:4` まで試す。
+
+```sh
+ORACLE_SEED=1 ORACLE_PATH=3:1:3 ORACLE_PROPERTY=old.filter \
+  ORACLE_UNIT='random seed: generated' \
+  tenkei oracle-replay --siblings 1 filter.test.js
+```
+
+Vitest では同じ再生条件に `TENKEI_REPLAY_SIBLINGS=1` を追加する。対象は `fastCheckCampaign` の通常生成で、少なくとも 1 段縮小したパスに限る。同じ親の候補を順に試し、最初の違反で止まる。失敗ログに出たパスを単独で再生するときは追加探索の指定を外す。再生記録の `path` は開始位置、`numRuns` は最初の入力を含む実行回数を示す。
+
+追加候補ごとにドライバーの副作用も繰り返す。書き込み先はテスト用に隔離する。保存入力との照合、保存した回帰ケースの直接実行、キャリブレーションとの併用はできない。[比較結果](README.md#後続の縮小候補を探索する)では追記回数も計測した。
+
 ## 保存した入力と照合する
 
 生成器の変更後も同じ入力を選んでいるか確認するには、失敗時の再生行に `--expect-case` を追加する。`case_file` は `verify-laws` が出力した JSON のパス。シード、パス、法則 ID、履歴名は元の失敗ログから引き継ぐ。
