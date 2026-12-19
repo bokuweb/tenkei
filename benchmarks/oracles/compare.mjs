@@ -1,10 +1,12 @@
+import { asyncCompatibility } from "./async-compat.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { cases, generated, inputs, seed, observe, subjects } from "./subjects.mjs";
 
+const reportPath = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "results.json");
 process.chdir(import.meta.dirname);
 process.env.TZ = "UTC";
 const revision = "8b8a3d1ee4dcfffcc331069c9d2026e39d054902";
@@ -15,13 +17,17 @@ mkdirSync(".generated", { recursive: true });
 const engines = ["tanstack", "tenkei"];
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(ORACLE_|ACME_ORACLE_|OTHER_ORACLE_)/.test(key)));
 
-function run(engine, file) {
+function run(engine, file, fixedOnly = false) {
   const report = ".generated/report.json";
   rmSync(report, { force: true });
   const start = performance.now();
   const child = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", file,
     "--reporter=json", "--outputFile=" + report], {
-    env: { ...env, ENGINE: engine }, encoding: "utf8", timeout: 30_000,
+    env: {
+      ...env, ENGINE: engine, FIXED_ONLY: fixedOnly ? "1" : "0",
+      MEASURE_PACKAGE: file === "regressions.test.mjs" ? "1" : "0",
+      ...(file.includes("config.test") ? {} : { ORACLE_SEED: String(seed) }),
+    }, encoding: "utf8", timeout: 30_000,
   });
   const ms = Math.round(performance.now() - start);
   assert.ok([0, 1].includes(child.status), child.error?.message ?? child.stderr);
@@ -48,51 +54,74 @@ for (const engine of engines) {
   results.trials[engine] = [];
 }
 
-for (const [name, example] of Object.entries(cases)) {
-  const old = observe(example, subjects.old);
-  const fixed = observe(example, subjects.fixed);
-  assert.deepEqual(fixed, example.expected);
-  if (name !== "rounded") assert.notDeepEqual(old, fixed);
-  results.observations[name] = { old: Number.isNaN(old) ? "NaN" : old, fixed };
+results.controls = asyncCompatibility(run, revision);
+results.edges = {};
+for (const engine of engines) {
+  const { tests } = run(engine, "scheduler-edge.test.mjs");
+  assert.equal(tests.length, 3);
+  results.edges[engine] = tests.map(t => ({ name: t.title, status: t.status }));
 }
 
-for (let n = 0; n < 6; n++) {
-  for (const engine of n % 2 ? [...engines].reverse() : engines) {
-    const { tests, ms } = run(engine, "regressions.test.mjs");
-    const detected = new Set();
-    for (const version of Object.keys(subjects)) {
-      for (const name of Object.keys({ ...cases, ...generated })) {
-        const id = version + "." + name;
-        const group = tests.filter(t => t.fullName === id || t.fullName.startsWith(id + " "));
-        assert.ok(group.some(t => !t.fullName.endsWith(" determinism")), id);
-        for (const t of group.filter(t => t.status === "failed")) {
-          assert.ok(t.failureMessages[0].includes("OracleViolation") &&
-            t.failureMessages[0].includes("REGRESSION_" + id), t.failureMessages[0]);
-          assert.equal(version, "old", "false positive " + id);
-          assert.ok(!detected.has(name));
-          detected.add(name);
-        }
-      }
-    }
-    assert.equal(detected.size, tests.filter(t => t.status === "failed").length);
-    const hits = [...detected].sort();
-    const previous = results.trials[engine][0];
-    if (previous) assert.deepEqual(hits, previous.detected);
-    results.trials[engine].push({ ms, detected: hits });
-  }
+const observations = {};
+const relevant = new Set();
+for (const [name, example] of Object.entries({ ...cases, ...generated })) {
+  const old = await observe(example, subjects.old);
+  const fixed = await observe(example, subjects.fixed);
+  assert.deepEqual(fixed, example.expected);
+  if (name in cases && name !== "rounded") assert.notDeepEqual(old, fixed);
+  if (name === "rounded") assert.equal(old, fixed);
+  if (old !== fixed) relevant.add(name);
+  observations["old." + name] = Number.isNaN(old) ? "NaN" : old;
+  observations["fixed." + name] = fixed;
+  if (name in cases) results.observations[name] = { old: observations["old." + name], fixed };
 }
-for (const engine of engines) {
-  const times = results.trials[engine].map(t => t.ms).sort((a, b) => a - b);
-  console.log(engine, results.config[engine], "median ms", (times[2] + times[3]) / 2);
+
+function trial(engine, fixedOnly) {
+  const work = ".generated/work.json";
+  rmSync(work, { force: true });
+  const { tests, ms } = run(engine, "regressions.test.mjs", fixedOnly);
+  const { observations: seen, checks, ...metrics } = JSON.parse(readFileSync(work));
+  const ids = Object.keys(observations).sort();
+  assert.deepEqual(Object.keys(seen).sort(), ids);
+  assert.deepEqual(Object.keys(checks).sort(), ids);
+  for (const id of ids) {
+    assert.deepEqual(seen[id], observations[fixedOnly ? id.replace(/^old\./, "fixed.") : id]);
+  }
+  metrics.checks = Object.values(checks).reduce((total, count) => total + count, 0);
+  assert.ok(metrics.drivers >= metrics.checks);
+  assert.equal(tests.length, ids.length * (engine === "tanstack" ? 2 : 1));
+  const detected = [];
+  for (const id of ids) {
+    const group = tests.filter(t => t.fullName === id || t.fullName.startsWith(id + " "));
+    const main = group.filter(t => !t.fullName.endsWith(" determinism"));
+    assert.equal(main.length, 1, id);
+    if (main[0].status === "passed") continue;
+    const message = main[0].failureMessages[0];
+    assert.ok(message.includes("OracleViolation") && message.includes("REGRESSION_" + id), message);
+    assert.ok(!fixedOnly && id.startsWith("old."), "false positive " + id);
+    detected.push(id.slice(4));
+  }
+  assert.equal(detected.length, tests.filter(t => t.status === "failed").length);
+  return { ms, ...metrics, detected };
+}
+
+results.fixedOnly = { tanstack: [], tenkei: [] };
+for (let n = 0; n < 6; n++) {
+  for (const fixedOnly of n % 2 ? [true, false] : [false, true]) {
+    const runs = fixedOnly ? results.fixedOnly : results.trials;
+    for (const engine of n % 2 ? [...engines].reverse() : engines) {
+      const sample = trial(engine, fixedOnly);
+      if (runs[engine].length) assert.deepEqual(sample.detected, runs[engine][0].detected);
+      runs[engine].push(sample);
+    }
+  }
 }
 results.outcomes = {};
 for (const [suite, examples] of Object.entries({ known: cases, generated })) {
   const buckets = { both: [], tenkei: [], tanstack: [], neither: [] };
-  for (const [name, example] of Object.entries(examples)) {
-    assert.deepEqual(observe(example, subjects.fixed), example.expected);
-    const old = observe(example, subjects.old);
+  for (const name of Object.keys(examples)) {
     const hits = engines.filter(engine => results.trials[engine][0].detected.includes(name));
-    if (suite === "generated" && old === example.expected) {
+    if (suite === "generated" && !relevant.has(name)) {
       assert.deepEqual(hits, [], "false positive " + name);
       continue;
     }
@@ -100,7 +129,23 @@ for (const [suite, examples] of Object.entries({ known: cases, generated })) {
   }
   results.outcomes[suite] = buckets;
 }
-for (const engine of engines) results.trials[engine] = results.trials[engine].map(t => t.ms);
-writeFileSync("results.json", JSON.stringify(results, null, 2) + "\n");
+for (const [name, runs] of Object.entries({ trials: results.trials, fixedOnly: results.fixedOnly })) {
+  for (const engine of engines) {
+    runs[engine] = runs[engine].map(({ detected, ...metrics }) => metrics);
+    for (const field of ["ms", "importMs", "suiteMs"]) {
+      const times = runs[engine].map(t => t[field]).sort((a, b) => a - b);
+      console.log(name, engine, field, [times[0], (times[2] + times[3]) / 2, times[5]].map(t => t.toFixed(1)));
+    }
+  }
+}
+mkdirSync(dirname(reportPath), { recursive: true });
+writeFileSync(reportPath, JSON.stringify(results, null, 2) + "\n");
+assert.deepEqual(results.outcomes.known.both, Object.keys(cases).filter(name => name !== "rounded"));
+assert.deepEqual(results.outcomes.known.neither, ["rounded"]);
+assert.equal(results.outcomes.generated.both.length, 47);
 assert.equal(results.config.tanstack.passed, 17);
 assert.equal(results.config.tenkei.passed, 17);
+for (const engine of engines) {
+  for (const suite of Object.values(results.controls)) assert.equal(suite[engine].passed, suite[engine].total);
+  assert.ok(results.edges[engine].every(t => t.status === "passed"));
+}

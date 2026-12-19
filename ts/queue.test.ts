@@ -102,3 +102,17 @@ test("consumers may await a released rejection after draining the gates", async 
   assert.deepEqual(await schedule.waitIdle(1), { released: 1, stop: "idle" });
   await assert.rejects(held.promise, (actual) => actual === error);
 });
+
+test("waitOne selects a pending task before later arrivals can affect the choice", async () => {
+  const queue = createQueueSchedule(wasm, [1]);
+  const empty = queue.waitOne();
+  const first = queue.schedule(1, "first");
+  assert.equal(await empty, false);
+  const next = queue.waitOne();
+  const later = queue.schedule(2, "later");
+  assert.equal(await next, true);
+  assert.deepEqual(queue.released(), ["first"]);
+  assert.equal(await first.promise, 1);
+  await queue.waitIdle();
+  assert.equal(await later.promise, 2);
+});

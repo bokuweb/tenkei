@@ -19,7 +19,24 @@ node benchmarks/oracles/compare.mjs
 [上流の config.test.ts](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/config.test.ts)
 を取得し、SHA-256 で固定して import 先だけを書き換える。Vitest 4.1.12 がモジュールをリセットできるように上流パッケージも変換対象に含める。
 このファイルの全 17 件で、@tanstack/oracles 0.0.7 は 17 件、[変更前の Tenkei](baseline.json) は 5 件、変更後は 17 件成功した。
-エラー文言の一致、設定を読み取った後の変更制限、記録先に書けない場合の挙動を含む。ほかのテストファイルや ESLint プラグインの互換率は未測定。
+エラー文言の一致、設定を読み取った後の変更制限、記録先に書けない場合の挙動を含む。
+
+同じリビジョンから[非同期処理の公開テスト](async-compat.mjs)を追加した。以下はファイルごとの Vitest テスト数。生成履歴や関数呼び出しを分母に含めていない。
+
+| 公開テスト | TanStack | Tenkei | 比較する範囲 |
+| --- | ---: | ---: | --- |
+| config.test.ts | 17/17 | 17/17 | 設定と再生記録 |
+| [within-turns](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/within-turns-oracle.property.test.ts) | 13/13 | 13/13 | 期限までの Promise の決着 |
+| [scheduler](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/oracle-property-scheduler-oracle.property.test.ts) | 16/16 | 16/16 | 解放順、キュー内の順序、無効な選択 |
+
+非同期の 2 ファイルは上流の oracleProperty、生成器、判定を共用し、対象関数だけを入れ替える。
+seed 42 で withinTurns は各 233 回、scheduleFrom は各 430 回呼ばれた。入力列のハッシュとテスト名を照合する。
+上流ランナー全体や ESLint プラグインの互換率は未測定。
+
+[追加の境界テスト](scheduler-edge.test.mjs)は公開テストの分母から外した。
+修正前の Tenkei（7a51c53）は 1/3 件、修正後と TanStack は 3/3 件成功した。
+空のキューで waitOne を呼んだ直後の追加と、選択中に別キューが増える場合に差が出た。
+waitOne は呼び出し時点で解放対象を決める。waitIdle はマイクロタスクからの追加も待つ。
 
 ## 実際の修正を再生する
 
@@ -35,9 +52,12 @@ node benchmarks/oracles/compare.mjs
 | Day.js [2か月と25日を日数に換算](https://github.com/iamkun/dayjs/commit/f0a0b546b074b3b511c2319a1ce83d412894b91f) | 85 | 85.833… | 検出 |
 | Day.js [別コピーを模した識別フラグ](https://github.com/iamkun/dayjs/commit/5f3f8786c796cd432fe6bcb6966a810daea89203) | false | true | 検出 |
 | qs [文字列以外のフィルタキー](https://github.com/ljharb/qs/compare/v6.13.0...v6.13.1) | TypeError | a=b | 検出 |
+| p-queue [active 内での追加による最大同時実行数](https://github.com/sindresorhus/p-queue/commit/22edad49b42214b9b5add8312391401c063d8b27) | 2 | 1 | 検出 |
+| p-queue [処理完了前のキュー縮小通知](https://github.com/sindresorhus/p-queue/commit/d9cf2be011f3b7f127cac476de2d9927ed723491) | 通知なし | 通知あり | 検出 |
+| p-queue [開始時のキャンセル](https://github.com/sindresorhus/p-queue/commit/507e7eeab74970b991f1335b3f08cb5e08207ca3) | 完了 | 中止 | 検出 |
 | 同じ月換算を週単位で切り捨てて観測 | 12 | 12 | 両者が見逃す |
 
-Day.js は 1.11.9 と 1.11.10、qs は 6.13.0 と 6.13.1。既知の修正 4 件中、両者が 4 件を検出した。
+Day.js は 1.11.9 と 1.11.10、qs は 6.13.0 と 6.13.1、p-queue は 9.3.0 と 9.3.5。既知の修正 7 件中、両者が 7 件を検出した。
 最後の行は観測の粗さを調べる対照で、同じ修正を重複して数えない。どちらか一方だけが検出した実例は 0 件だった。
 
 fast-check 4.10.2 の seed 42 で生成した 16 組を 4 操作に渡した。
@@ -45,7 +65,28 @@ fast-check 4.10.2 の seed 42 で生成した 16 組を 4 操作に渡した。
 検出の差は [results.json](results.json) の outcomes に両者、Tenkei のみ、TanStack のみ、両者とも未検出の 4 群で保存する。
 修正内容から選んだ入力領域での評価であり、未知の障害を自動発見する確率は測っていない。
 
-Node.js 24.24.0、macOS arm64、UTC で各 6 回、先に走らせるツールを交互に入れ替えた。
-1 試行は既知の 5 条件と生成した 64 条件をそれぞれ修正前後で実行する。各テスト 5 秒、各プロセス 30 秒を上限とした。
-Vitest 起動から JSON 出力と終了までの中央値は TanStack 329.5 ms、Tenkei 382.5 ms。
-ビルド、依存取得、設定テストは時間に含めない。起動と変換を含むため、アプリの処理時間だけを比較する指標には使えない。
+## 実行時間
+
+Node.js 24.24.0、macOS arm64、UTC で各条件を 6 回ずつ実行した。表はミリ秒で、中央値（最小〜最大）を示す。
+ツールと条件の順序を交互に入れ替え、毎回新しい Vitest プロセスを起動した。各テスト 5 秒、各プロセス 30 秒を上限とした。
+
+| 条件 | 測定区間 | TanStack | Tenkei |
+| --- | --- | ---: | ---: |
+| 修正前後 | プロセス全体 | 333（330〜347） | 260.5（260〜262） |
+| 修正前後 | 対象 API の import | 6.7（6.6〜6.7） | 20.3（20.1〜20.5） |
+| 修正前後 | beforeAll から afterAll | 17.7（16.5〜17.9） | 18.5（17.8〜18.8） |
+| 修正済みのみ | プロセス全体 | 227（224〜230） | 245（243〜246） |
+| 修正済みのみ | 対象 API の import | 6.6（6.6〜6.8） | 20.4（20.3〜20.6） |
+| 修正済みのみ | beforeAll から afterAll | 11.4（10.3〜11.5） | 12.4（12.1〜12.6） |
+
+1 試行は 8 条件と生成入力 64 件の各 2 回分、合計 144 件。対照では同じ入力を修正済み版で 2 回実行する。
+全入力の観測値と判定実行を確認する。修正前後の比較では TanStack はドライバー 432 回、判定 144 回、Tenkei はそれぞれ 234 回だった。
+決定性検査での再呼び出しは観測値を再利用するため、対象アプリの実行予算は等しい。アプリ自体の非決定性は評価できない。
+
+全体時間には起動、モジュール読み込み、登録、失敗の整形、JSON 出力が入る。ビルドと互換性テストは除外する。
+時間計測時は両方の配布用 JS を Vitest の変換対象から外した。変換を含めた旧計測との直接比較はできない。
+失敗を含む別実行の Node CPU プロファイルでは TanStack 側のソースマップ変換と読み込みにサンプルが集中した。
+全件成功時には順位が逆転した。修正前後の検査本体の範囲は重なり、エンジン一般の速度差は判断できない。
+
+CI は `target/oracles/comparison/results.json` を `oracle-reports` に保存する。
+互換性と検出対象の変化は失敗として報告し、実行時間には合否の閾値を設けない。
