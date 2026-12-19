@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { randomInt } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { readOracleConfig, type OracleConfigOptions, type OracleRunConfig } from "../ts/config.ts";
-import { loadTenkei } from "./node.ts";
+import { loadTenkei } from "./node-loader.ts";
 import { oracleFixedSeed } from "./route.ts";
 
 const wasm = await loadTenkei();
