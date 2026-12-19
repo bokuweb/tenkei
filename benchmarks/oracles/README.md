@@ -1409,6 +1409,85 @@ node benchmarks/oracles/nested-run.mjs --nested-aliases --checks-only "$b/parent
 node benchmarks/oracles/nested-run.mjs --external "$b/external.json"
 ```
 
+## 差し替え件数と一時的な Set
+
+[変更前](https://github.com/bokuweb/tenkei/commit/a2c40f0)は同じ配列の参照が 3 件変わるだけで、行と子をすべて含む Set を作っていた。16,383 行にそれぞれ子があれば 32,766 件になる。変更後は 16 件まで保存済みの参照列を直接検索し、17 件目から Set を作る。比較回数が際限なく増えないよう上限を残した。16 は少数の差し替えに絞った値で、全サイズに最適な境界は求めていない。
+
+[回帰テスト](../../examples/oracles/snapshot.test.ts)は 4、16、17、18 件目の子に、先行する子、自分、後続の子を順に割り当てる。全 63 通りで、判定中の書き込みが共有先にだけ伝わり、ドライバーと元入力からは隔離されることを確認した。[計数テスト](brand-count.mjs)では 4 回目だけ 16、17 件の子を変更すると isMap は 65,548、65,549 回で、交換した子の型を再検査している。
+
+### 互換性と検出率
+
+[公開テストと実プロジェクト](sparse-public.json)は @tanstack/oracles 0.0.7、上流 8b8a3d1 の選定 5 ファイルで両者 107/107。Day.js、qs、p-queue の既知障害は両者 7/7、差が出る生成入力は両者 47/47。週単位に丸めて差を隠す例は両者が見逃し、これを含む固定ケースは 7/8。片方だけが検出した固定ケースはない。
+
+障害を含む検査 6 回の中央値は TanStack 21.9 ms（19.3〜24.7）、Tenkei 24.2 ms（22.1〜27.8）。起動込みは 444.0 ms と 354.5 ms、修正版だけの起動込みは 347.5 ms と 326.0 ms。実行と判定が 432/144 回と 234/234 回で異なり、範囲も重なるため、1 操作あたりの優劣は判断できない。
+
+Day.js 旧版の 2 障害を平坦と入れ子の両方で再生した。浅いコピーを上書きすると Tenkei 新旧は 4/4、TanStack は 0/4 を検出。読み取り専用と深いコピーでは全実装が 4/4、修正版の誤検出は各 0/12。この比較は既知障害と重複する。
+
+### Day.js の検査時間
+
+Node 24.24.0、macOS arm64、Vitest 4.1.12、Day.js 1.11.10 の月換算を seed 42 で 32 回生成し、判定ごとに末尾の行または子を同じ値の別オブジェクトに差し替えた。16,383 行、全 6 順序の検査時間中央値（ms）と Tenkei 変更後の方が短い組数を示す。再現確認込みで TanStack は 38 回実行・32 回判定、Tenkei 新旧は各 33 回。差し替え回数は判定数と指定件数の積に一致した。
+
+| 入力 | TanStack | Tenkei 変更前 | Tenkei 変更後 | 短縮 |
+| --- | ---: | ---: | ---: | ---: |
+| [平坦・4 件](sparse-day4.json) | 106.82 | 207.49 | 190.20 | 6/6 |
+| 入れ子・4 件 | 107.00 | 307.08 | 248.75 | 6/6 |
+| [平坦・16 件](sparse-day16.json) | 108.91 | 221.09 | 204.53 | 6/6 |
+| 入れ子・16 件 | 113.39 | 352.04 | 302.37 | 5/6 |
+| [平坦・17 件](sparse-day17.json) | 295.39 | 740.53 | 606.12 | 3/6 |
+| 入れ子・17 件 | 302.74 | 1137.30 | 1056.08 | 4/6 |
+| [平坦・0 件](sparse-day0.json) | 106.91 | 190.07 | 186.24 | 3/6 |
+| 入れ子・0 件 | 105.58 | 241.61 | 239.99 | 3/6 |
+| [平坦・4 件再測定](sparse-day4-repeat.json) | 107.10 | 209.43 | 189.42 | 6/6 |
+| 入れ子・4 件再測定 | 106.27 | 304.68 | 246.42 | 6/6 |
+| [平坦・17 件再測定](sparse-day17-repeat.json) | 107.88 | 213.17 | 202.92 | 5/6 |
+| 入れ子・17 件再測定 | 105.77 | 299.16 | 293.45 | 5/6 |
+
+4 件では平坦・入れ子とも 12/12 組で短縮した。入れ子の組ごとの短縮率中央値は初回 16.44%（3.99〜22.33%）、再測定 14.78%（10.62〜20.53%）。スレッド CPU は 16.48% と 14.72% 短縮した。TanStack の中央値は全条件で最短だった。
+
+16 件の入れ子は 5/6 組が短縮したが、1 組は 28.08% 遅くなった。17 件の初回はマシン負荷の変動が大きく、変更前の入れ子は 281.82〜1,204.35 ms。再測定では 287.29〜315.12 → 280.07〜317.24 ms で組ごとの短縮率中央値は 1.71%。変更なしでも短縮は 3/6 組で、どちらも明確な改善は確認できない。
+
+### 初期コピーの負荷
+
+[単独評価](sparse-cost.json)は Day.js を外し、16,383 行の入力を用意してから 12 回評価した。表は評価全体のスレッド CPU 中央値（ms、全 6 順序）と、別実行で V8 HeapProfiler が推定した初期コピー以下の割り当て量（10 進 MB、16 KiB 間隔、回収済みを含む）。
+
+| 末尾の子 | 変更前 CPU | 変更後 CPU | 変更前 MB | 変更後 MB |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 87.46 | 89.68 | 41.3 | 40.0 |
+| 1 | 98.63 | 109.80 | 38.6 | 38.3 |
+| 2 | 103.80 | 102.33 | 38.7 | 40.0 |
+| 3 | 122.48 | 115.26 | 53.0 | 40.1 |
+| 4 | 138.64 | 126.12 | 52.5 | 39.2 |
+| 16 | 121.97 | 104.18 | 65.6 | 39.0 |
+| 17 | 150.71 | 138.89 | 65.7 | 52.2 |
+| 64 | 162.55 | 152.24 | 65.6 | 66.1 |
+
+3、4、16 件で推定割り当て量が減った。4 件のスレッド CPU は 112.79〜176.97 → 114.30〜156.78 ms と範囲が重なった。17 件では両方とも Set を作る。64 件では 65.6 → 66.1 MB で削減は確認できない。
+
+別実行の V8 プロファイルで 16,383 行の入れ子を調べた。[4 件](sparse-profile4.json)で初期コピー以下の hitCount は 919/2,256 → 405/1,200、そのうち replaceAt 以下は 199 → 1。[17 件](sparse-profile17.json)は 434/1,116 → 414/1,073、replaceAt 以下は 107 → 88。生の samples は時間差ゼロの記録を多数含んだ。hitCount の比率は処理の内訳を見るために使い、時間の比較にはプロファイラを外した結果を使った。
+
+### 再実行
+
+[準備手順](#再実行)に従い、現行ビルド後に a2c40f0 の npm/dist の内容を npm/dist/baseline に、型判定を再利用しない df26f93 の npm/dist の内容を npm/dist/uncached に置く。Vitest のレポートを共有するため順に実行する。
+
+```sh
+b=target/oracles/sparse-edits
+mkdir -p "$b"
+node --test examples/oracles/snapshot.test.ts
+for n in 16 17; do node benchmarks/oracles/brand-count.mjs --replace-count "$n"; done
+node benchmarks/oracles/compare.mjs "$b/public.json"
+node benchmarks/oracles/index-cost.mjs "$b/cost.json" --sparse
+for n in 4 17; do
+  node benchmarks/oracles/profile-run.mjs "$b/profile$n" --sizes --replace-count "$n" --baseline
+done
+for n in 4 16 17; do
+  node benchmarks/oracles/nested-run.mjs --sustained --replace-count "$n" "$b/day$n.json" --baseline --thread
+done
+node benchmarks/oracles/nested-run.mjs --sustained "$b/day0.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained --replace-count 4 "$b/day4-repeat.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained --replace-count 17 "$b/day17-repeat.json" --baseline --thread
+node benchmarks/oracles/cpu-report.mjs "$b"/day*.json
+```
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。
