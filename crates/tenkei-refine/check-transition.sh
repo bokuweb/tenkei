@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+if (( $# > 1 )) || [[ ${1:-} != "" && $1 != --quick && $1 != --full ]]; then
+    echo "usage: $0 [--quick|--full]" >&2
+    exit 2
+fi
 fork=$(cd "${KANI_FORK:-../../../kani}" && pwd)
+TENKEI_COMMIT=$(git rev-parse HEAD)
+KANI_COMMIT=$(git -C "$fork" rev-parse HEAD)
+export TENKEI_COMMIT KANI_COMMIT
 work=$(mktemp -d)
 echo "Results in $work"
+if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+    echo "results=$work" >> "$GITHUB_OUTPUT"
+fi
 mkdir "$work"/{core,checks}
 cp -R core/{Cargo.toml,Cargo.lock,src,tests} "$work/core/"
 cp -R checks/{Cargo.toml,Cargo.lock,src} "$work/checks/"
@@ -11,19 +21,12 @@ cp -R fixtures "$work/"
 reserve="$fork/scripts/collection-scale/reserve.rs"
 export TENKEI_RESERVE_RS="$work/reserve.rs"
 cp "$reserve" "$TENKEI_RESERVE_RS"
-cargo test --locked --manifest-path "$work/core/Cargo.toml"
-cargo test --lib --locked --manifest-path "$work/checks/Cargo.toml"
+python3 evidence.py "$work" "$fork" native "" ""
+if [[ ${1:-} == --quick ]]; then
+    exit 0
+fi
 
-verify() {
-    "$fork/scripts/cargo-kani" kani --manifest-path "$work/checks/Cargo.toml" --lib --output-format terse "$@"
-}
-
-verify --harness initial_state --harness one_step --harness relation_equivalence \
-    --harness two_ids_and_retry 2>&1 | tee "$work/pass.log"
-grep -qF '6 successfully verified harnesses, 0 failures' "$work/pass.log"
-test "$(grep -cF '6 of 6 cover properties satisfied' "$work/pass.log")" -eq 2
-grep -qF '2 of 2 cover properties satisfied' "$work/pass.log"
-grep -qF '5 of 5 cover properties satisfied' "$work/pass.log"
+python3 evidence.py "$work" "$fork" pass "" ""
 
 for case_name in initial duplicate stock wrong_id weak_relation double_debit paid_id capacity; do
     cp "$reserve" "$TENKEI_RESERVE_RS"
@@ -58,11 +61,10 @@ for case_name in initial duplicate stock wrong_id weak_relation double_debit pai
             sed '/within: within_capacity,/d' fixtures/charge_refinement.rs > "$work/fixtures/charge_refinement.rs"
             expected='collection model capacity exceeded' ;;
     esac
-    log="$work/$case_name.log"
-    if verify --exact --harness "$harness" > "$log" 2>&1; then
-        echo "Missed $case_name mutation" >&2
-        exit 1
-    fi
-    echo "$case_name"
-    grep -F "Failed Checks: " "$log" | grep -F "$expected"
+    python3 evidence.py "$work" "$fork" "$case_name" "$harness" "$expected"
 done
+
+if [[ ${1:-} == --full ]]; then
+    sed 's/const REQUESTS: usize = 2;/const REQUESTS: usize = 8;/' "$reserve" > "$work/history.rs"
+    python3 evidence.py "$work" "$fork" history "" ""
+fi
