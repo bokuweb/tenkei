@@ -122,6 +122,7 @@ jobs:
           node benchmarks/oracles/drift-run.mjs target/oracles/drift/results.json
           node benchmarks/oracles/siblings-run.mjs target/oracles/siblings/results.json
           node benchmarks/oracles/siblings-run.mjs --sweep target/oracles/sweep/results.json
+          node benchmarks/oracles/siblings-run.mjs --roots target/oracles/roots/results.json
           node benchmarks/oracles/constructed.mjs target/oracles/constructed/results.json
           (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run registration.test.ts)
           node benchmarks/oracles/admission-run.mjs target/oracles/admission/results.json
