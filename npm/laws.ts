@@ -136,6 +136,7 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
   }
   const links: { row: number; key: string; owner: number; original: string }[] = [];
   let aliases: Uint32Array | undefined;
+  let tailAlias: number | undefined;
   const plan = new Array(source.length);
   for (let i = 0; i < source.length; i++) {
     if (i !== 0 && (typeof lookupGetter === "function" ? lookupGetter.call(source, i) : !dataField(source, i))) return;
@@ -156,8 +157,11 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
     first ??= firstIndex?.get(row);
     if (first !== undefined) {
       if (typeof first !== "number" || first < 0) return;
-      aliases ??= new Uint32Array(source.length);
-      aliases[i] = first + 1;
+      if (i === source.length - 1 && !children.length && !aliases) tailAlias = first;
+      else {
+        aliases ??= new Uint32Array(source.length);
+        aliases[i] = first + 1;
+      }
       plan[i] = plan[first];
       continue;
     }
@@ -215,9 +219,19 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
     for (let i = cursor; i < records.length; i++) records[i] = {};
     brands.previous = { source, records };
   } else if (firstIndex) {
-    brands.previous = { source, records: aliases || links.length ? firstIndex : Array.from(firstIndex.keys()) };
+    brands.previous = { source, records: aliases || tailAlias !== undefined || links.length ? firstIndex : Array.from(firstIndex.keys()) };
   }
   const history = plan as P;
+  if (tailAlias !== undefined) {
+    const first = tailAlias;
+    return { history, copy: () => {
+      const copy = new Array(plan.length);
+      const last = plan.length - 1;
+      for (let i = 0; i < last; i++) copy[i] = { ...plan[i] };
+      copy[last] = copy[first];
+      return copy as P;
+    } };
+  }
   if (!aliases && !links.length) {
     if (children.length) return { history, copy: () => plan.map(copyRow) as P };
     return { history, copy: () => plan.map(row => ({ ...row })) as P };
