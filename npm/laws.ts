@@ -59,6 +59,16 @@ export function violation(checkpoint: string, difference: string, law?: string, 
 }
 
 export function differs(checkpoint: string, law: string, actual: unknown, expected: unknown, difference = "values differ") {
+  if (Object.is(actual, expected) && typeof law === "string" && /^[A-Za-z0-9_.-]+$/.test(law)) {
+    if (actual === null || actual === undefined) return;
+    switch (typeof actual) {
+      case "string":
+      case "number":
+      case "boolean":
+      case "bigint":
+        return;
+    }
+  }
   const result = wasm.compareObservations(JSON.stringify({
     law, expected: [encodeOracleComparison(expected)], actual: [encodeOracleComparison(actual)],
   }));
