@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { getCallSites, inspect, isDeepStrictEqual } from "node:util";
+import { getCallSites, inspect, isDeepStrictEqual, types } from "node:util";
 import { OracleClockLimitError } from "../ts/clock.ts";
 import { encodeOracleComparison, encodeOracleData, OracleDataError } from "../ts/data.ts";
 import { createProbes, type ProbeControl } from "../ts/probe.ts";
@@ -37,44 +37,81 @@ export type OracleLaw = {
 };
 export type Observation = { checkpoint: string; value: unknown };
 
-function historyCopier<P>(plan: P): (() => P) | undefined {
-  if (!Array.isArray(plan) || Object.keys(plan).length !== plan.length) return;
-  let firstIndex: Map<object, number> | undefined;
+function plainRecord(value: object) {
+  return !types.isProxy(value) && Object.getPrototypeOf(value) === Object.prototype &&
+    !Array.isArray(value) && !types.isMap(value) && !types.isSet(value) && !types.isDate(value) &&
+    !types.isRegExp(value) && !types.isNativeError(value) && !types.isAnyArrayBuffer(value) &&
+    !types.isArrayBufferView(value) && !types.isBoxedPrimitive(value) && !types.isPromise(value) &&
+    !types.isWeakMap(value) && !types.isWeakSet(value) && !types.isMapIterator(value) &&
+    !types.isSetIterator(value) && !types.isGeneratorObject(value) && !types.isArgumentsObject(value) &&
+    Object.getOwnPropertySymbols(value).length === 0;
+}
+
+function dataField(value: object, key: string | number) {
+  const field = Object.getOwnPropertyDescriptor(value, key);
+  return field?.enumerable && Object.hasOwn(field, "value") &&
+    typeof field.value !== "symbol" && typeof field.value !== "function";
+}
+
+type Snapshot<P> = { history: P; copy: () => P };
+
+function primitiveSnapshot<P extends unknown[]>(source: P): Snapshot<P> {
+  const history = structuredClone(source);
+  const keys = Object.keys(history);
+  const dense = keys.length === history.length && (!history.length || keys.at(-1) === String(history.length - 1));
+  if (dense && history.every(value => value === null || typeof value !== "object")) {
+    return { history, copy: () => history.slice() as P };
+  }
+  return { history, copy: () => structuredClone(history) };
+}
+
+function historyCopier<P>(source: P): Snapshot<P> | undefined {
+  if (types.isProxy(source) || !Array.isArray(source) || Object.getPrototypeOf(source) !== Array.prototype) return;
+  if (source.length && !dataField(source, 0)) return;
+  if (!source.length || source[0] === null || typeof source[0] !== "object") return primitiveSnapshot(source);
+  if (Object.keys(source).length !== source.length) return;
+  const firstIndex = new Map<object, number>();
   const children: { index: number; key: string }[] = [];
-  for (let i = 0; i < plan.length; i++) {
-    if (!Object.hasOwn(plan, i)) return;
-    const row = plan[i];
-    if (row === null || typeof row !== "object") {
-      if (firstIndex) return;
+  const plan = new Array(source.length);
+  for (let i = 0; i < source.length; i++) {
+    if (!dataField(source, i)) return;
+    const row = source[i];
+    if (row === null || typeof row !== "object" || !plainRecord(row)) return;
+    const first = firstIndex.get(row);
+    if (first !== undefined) {
+      if (first < 0) return;
+      plan[i] = plan[first];
       continue;
     }
-    if (i === 0) firstIndex = new Map();
-    if (!firstIndex || Object.getPrototypeOf(row) !== Object.prototype) return;
-    if (firstIndex.has(row)) continue;
     firstIndex.set(row, i);
     for (const key of Object.keys(row)) {
+      if (!dataField(row, key)) return;
       const child = row[key];
       if (child === null || typeof child !== "object") continue;
-      if (Object.getPrototypeOf(child) !== Object.prototype || firstIndex.has(child)) return;
+      if (!plainRecord(child) || firstIndex.has(child)) return;
       for (const field of Object.keys(child)) {
-        if (child[field] !== null && typeof child[field] === "object") return;
+        if (!dataField(child, field) || (child[field] !== null && typeof child[field] === "object")) return;
       }
-      firstIndex.set(child, i);
+      firstIndex.set(child, -1);
       children.push({ index: i, key });
     }
+    plan[i] = { ...row };
   }
-  if (!firstIndex) return () => plan.slice() as P;
+  const history = plan as P;
   if (children.length) {
     if (firstIndex.size !== plan.length + children.length) return;
-    return () => {
+    for (const { index, key } of children) plan[index][key] = { ...plan[index][key] };
+    const copyRows = () => {
       const copy = plan.map(row => ({ ...row }));
       for (const { index, key } of children) copy[index][key] = { ...plan[index][key] };
       return copy as P;
     };
+    return { history, copy: copyRows };
   }
-  if (firstIndex.size === plan.length) return () => plan.map(row => ({ ...row })) as P;
-  const indices = plan.map(row => firstIndex.get(row)!);
-  return () => {
+  if (firstIndex.size === plan.length) return { history, copy: () => plan.map(row => ({ ...row })) as P };
+  const indices = new Array<number>(plan.length);
+  for (let i = 0; i < plan.length; i++) indices[i] = firstIndex.get(source[i])!;
+  const copyRows = () => {
     const copy = plan.slice();
     for (let i = 0; i < indices.length; i++) {
       const first = indices[i];
@@ -82,6 +119,7 @@ function historyCopier<P>(plan: P): (() => P) | undefined {
     }
     return copy as P;
   };
+  return { history, copy: copyRows };
 }
 
 function copyTrace(trace: Observation[]): Observation[] {
@@ -266,9 +304,10 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   if (work) globalThis.__oracleWorkBound?.(work.ratio);
 
   async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl) {
-    const history = structuredClone(example.history);
+    const prepared = options.resolve ? undefined : historyCopier(example.history);
+    const history = prepared ? prepared.history : structuredClone(example.history);
     const plan = options.resolve ? options.resolve(history) : history as unknown as P;
-    const copyPlan = (options.resolve ? undefined : historyCopier(plan)) ?? (() => structuredClone(plan));
+    const copyPlan = prepared ? () => prepared.copy() as unknown as P : () => structuredClone(plan);
     const driver = calibration && "driver" in calibration ? calibration.driver : options.driver;
     const trace: Observation[] = [];
     const recorder = createProbes(wasm, control);
