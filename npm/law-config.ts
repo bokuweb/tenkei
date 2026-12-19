@@ -151,7 +151,7 @@ export function recordOracleReplay(property: string, result: RunDetails) {
   record({ property, seed: result.seed, path: result.runConfiguration.path, numRuns: result.numRuns, failed: result.failed });
 }
 
-export function recordOracleFiniteReplay(property: string, evidence: { seed: number; path: string; failed: boolean; file?: string }) {
+export function recordOracleFiniteReplay(property: string, evidence: { seed: number; path: string; failed: boolean; file?: string; numRuns?: number }) {
   record({ property, numRuns: 1, ...evidence });
 }
 

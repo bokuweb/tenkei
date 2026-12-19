@@ -105,3 +105,40 @@ test("sibling shrink paths keep fast-check order across multiple batches", async
   assert.deepEqual([...last.candidates!()].map(t => t.history),
     fc.sample(values, { seed, path: last.path + ":0", numRuns: 100 }));
 });
+
+test("qs replay visits only the requested siblings and stops at their parent's end", async () => {
+  const { examples } = await import("../../npm/law-histories.ts");
+  const keys = fc.array(fc.constantFrom("unused", null, true, 0, false), { maxLength: 8 });
+  const source = { runs: 32, arbitrary: fastCheckCampaign(params => fc.sample(keys, params)) };
+  const selection = { kind: "replay", seed: 1, property: "old.filter", unit: "random seed: generated", path: "3:1:3" } as const;
+  const replay = (siblings?: number) => [...examples(source, selection, 1, siblings)].map(t => [t.path, t.history]);
+  assert.deepEqual(replay(), [["3:1:3", [false]]]);
+  assert.deepEqual(replay(1), [["3:1:3", [false]], ["3:1:4", [false, "unused", 0]]]);
+  const all = fc.sample(keys, { seed: 1, path: selection.path, numRuns: 32 });
+  assert.deepEqual(replay(31), all.map((history, i) => ["3:1:" + (3 + i), history]));
+  assert.throws(() => [...examples(source, { ...selection, path: "3:1:99" }, 1, 1)], /Incomplete/);
+  assert.throws(() => [...examples(source, { ...selection, path: "3" }, 1, 1)], /siblings/);
+  assert.throws(() => [...examples(source, { ...selection, unit: "random seed: pair" }, 1, 1)], /siblings/);
+  assert.throws(() => [...examples(source, { kind: "broad", seed: 1 }, 1, 1)], /siblings/);
+  assert.throws(() => [...examples({ enumerated: [1] }, selection, 1, 1)], /siblings/);
+  const replayOnly = fastCheckReplay(params => fc.sample(keys, params));
+  assert.throws(() => [...examples({ runs: 32, arbitrary: replayOnly }, selection, 1, 1)], /siblings/);
+});
+
+test("additional pages are lazy and keep the final shrink index across page boundaries", async () => {
+  const { examples } = await import("../../npm/law-histories.ts");
+  const values = fc.integer({ min: 0, max: 1_000_000 });
+  const selection = { kind: "replay", seed: 42, property: "limit", unit: "random seed: generated", path: "0:2" } as const;
+  const pages: number[] = [];
+  const arbitrary = fastCheckCampaign(params => {
+    pages.push(params.numRuns);
+    return fc.sample(values, params);
+  });
+  const replay = examples({ runs: 1, arbitrary }, selection, 42, 12);
+  const first = replay.next().value!;
+  assert.equal(first.path, "0:2");
+  assert.deepEqual(pages, [1]);
+  const expected = fc.sample(values, { seed: 42, path: "0:3", numRuns: 12 });
+  assert.deepEqual([...replay].map(t => [t.path, t.history]), expected.map((value, i) => ["0:" + (3 + i), value]));
+  assert.deepEqual(pages, [1, 8, 4]);
+});

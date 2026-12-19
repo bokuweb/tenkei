@@ -23,7 +23,7 @@ const usage = `Usage: tenkei init <new-directory>
        tenkei promote <case.json>
        tenkei lint <file>...
        tenkei oracle-gaps [options]
-       tenkei oracle-replay [--env-prefix <name>] [--expect-case <case.json>] <test-file>
+       tenkei oracle-replay [--env-prefix <name>] [--expect-case <case.json> | --siblings <count>] <test-file>
        tenkei verify <spec.qnt> --invariant <name> --max-steps <n> [native verify options] (requires TENKEI_NATIVE)
        tenkei replay-counterexample [--unit-path <pointer>] <law> <verification.json> <driver.js>
        tenkei replay <law> <trace.itf.json> <driver.js>
@@ -83,7 +83,7 @@ function replayPrefix() {
   return candidates[0] ?? "ORACLE";
 }
 
-async function replayProperty(file, prefix = replayPrefix(), expectedCase) {
+async function replayProperty(file, prefix = replayPrefix(), expectedCase, siblings) {
   const wasm = await loadTenkei();
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith(prefix + "_")));
   const { selection } = readOracleConfig(wasm, environment, { prefix });
@@ -97,6 +97,7 @@ async function replayProperty(file, prefix = replayPrefix(), expectedCase) {
     await writeFile(events, "");
     const env = { ...process.env, TENKEI_ORACLE_EVENTS: events, TENKEI_REPLAY_PREFIX: prefix };
     if (expectedCase) env.TENKEI_EXPECT_CASE = resolve(expectedCase);
+    if (siblings) env.TENKEI_REPLAY_SIBLINGS = siblings;
     const result = spawnSync(process.execPath, ["--test", resolve(file)], { stdio: "inherit", env });
     if (result.error) throw result.error;
     if (result.status !== 0) {
@@ -104,12 +105,14 @@ async function replayProperty(file, prefix = replayPrefix(), expectedCase) {
       return;
     }
     const records = (await readFile(events, "utf8")).split("\n").filter(Boolean).map(line => JSON.parse(line));
-    if (!records.some(event => event.kind === "replay" && event.id === selection.property && realpathSync(event.file) === realpathSync(file)
+    const replay = records.find(event => event.kind === "replay" && event.id === selection.property && realpathSync(event.file) === realpathSync(file)
         && event.seed === selection.seed && event.path === selection.path
-        && (!selection.unit || event.unit === selection.unit) && (!env.TENKEI_EXPECT_CASE || event.caseChecked))) {
+        && (!selection.unit || event.unit === selection.unit) && (!env.TENKEI_EXPECT_CASE || event.caseChecked));
+    if (!replay || (env.TENKEI_REPLAY_SIBLINGS && !replay.replayRuns)) {
       throw new Error(`Replay never ran: ${selection.property} in ${file}, seed ${selection.seed}, path ${selection.path}`);
     }
-    console.log(`Replayed ${selection.property} with seed ${selection.seed} and path ${selection.path}`);
+    const detail = env.TENKEI_REPLAY_SIBLINGS ? ` (checked ${replay.replayRuns} histories)` : "";
+    console.log(`Replayed ${selection.property} with seed ${selection.seed} and path ${selection.path}${detail}`);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -164,17 +167,18 @@ async function main([command, ...args]) {
     return command === "lint" ? runLint(args) : runGaps(args);
   }
   if (command === "oracle-replay") {
-    let prefix, expectedCase;
+    let prefix, expectedCase, siblings;
     while (args[0]?.startsWith("--")) {
       const flag = args.shift();
       const value = args.shift();
       if (!value || value.startsWith("--")) throw new Error(usage);
       if (flag === "--env-prefix" && !prefix) prefix = value;
-      else if (flag === "--expect-case" && !expectedCase) expectedCase = value;
+      else if (flag === "--expect-case" && !expectedCase && !siblings) expectedCase = value;
+      else if (flag === "--siblings" && !siblings && !expectedCase && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))) siblings = value;
       else throw new Error(usage);
     }
     if (args.length !== 1 || !args[0]) throw new Error(usage);
-    return replayProperty(args[0], prefix, expectedCase);
+    return replayProperty(args[0], prefix, expectedCase, siblings);
   }
   if (command === "init" && args[0] === "--oracles") args.shift();
   const options = { settleTimeoutMs: defaultSettleTimeoutMs };
