@@ -25,6 +25,12 @@ if (shape === "shared") {
 }
 const source = fc.constant(input);
 const record = { calls: 0, checks: 0, converted: 0, modeled: 0 };
+if (process.env.REQUEST_PROFILE) {
+  const { profile } = await import("./cpu.mjs");
+  let stop;
+  beforeAll(async () => { stop = await profile(process.env.REQUEST_PROFILE, size, record); });
+  afterAll(() => stop());
+}
 let begin;
 beforeAll(() => { begin = performance.now(); });
 afterAll(() => {

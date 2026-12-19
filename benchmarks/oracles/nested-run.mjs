@@ -5,13 +5,14 @@ import { run } from "./runner.mjs";
 
 const aliases = ["--aliases", "--batch"].includes(process.argv[2]);
 const batch = process.argv[2] === "--batch";
-const name = batch ? "reader" : aliases ? "alias" : "nested";
-const output = resolve(process.argv[aliases ? 3 : 2] ?? resolve(import.meta.dirname, name + "-results.json"));
+const sustained = process.argv[2] === "--sustained";
+const name = sustained ? "sustained" : batch ? "reader" : aliases ? "alias" : "nested";
+const output = resolve(process.argv[aliases || sustained ? 3 : 2] ?? resolve(import.meta.dirname, name + "-results.json"));
 process.chdir(import.meta.dirname);
 mkdirSync(".generated", { recursive: true });
 const log = resolve(".generated/requests.json");
 const engines = ["tanstack", "tenkei"];
-if (process.argv[aliases ? 4 : 3] === "--baseline") engines.push("baseline");
+if (process.argv[aliases || sustained ? 4 : 3] === "--baseline") engines.push("baseline");
 const { dayold, dayfixed, "@tanstack/oracles": tanstack, "fast-check": fastCheck, vitest } =
   JSON.parse(readFileSync("package.json")).dependencies;
 const report = {
@@ -21,7 +22,7 @@ const report = {
 
 function measure(engine, id, fixed, shape, mode, size) {
   rmSync(log, { force: true });
-  const runs = batch && size > 3 ? 32 : 1;
+  const runs = (batch || sustained) && size > 3 ? 32 : 1;
   const { tests, ms } = run(engine, "nested.test.mjs", fixed, {
     REQUEST_ID: id, ORACLE_SEED: "42", REQUEST_RUNS: String(runs),
     ...(runs === 1 && { ORACLE_PROPERTY: id, ORACLE_PATH: "0", ORACLE_UNIT: "random seed: generated" }),
@@ -60,7 +61,7 @@ function measure(engine, id, fixed, shape, mode, size) {
     assert.deepEqual(modelInput, shared ? rewritten : input);
     report.trials.push({ engine, id, fixed, shape, mode, ...(aliases && { received, converted, modeled, checked }), actual, expected, status: test.status });
   } else {
-    report.timings.push({ engine, shape, size, ...(batch && { runs, calls, converted, modeled, checks }), ms, suiteMs, actual, expected });
+    report.timings.push({ engine, shape, size, ...(runs > 1 && { runs, calls, converted, modeled, checks }), ms, suiteMs, actual, expected });
   }
 }
 
@@ -78,11 +79,12 @@ for (const id of ["months", "partial"]) {
   console.log(id, "verified");
 }
 
+const shapes = aliases ? ["shared", "distinct"] : sustained ? ["records", "nested"] : ["numbers", "records", "nested"];
 for (let i = 0; i < 6; i++) {
   const offset = Math.floor(i / 2) % engines.length;
   const order = [...engines.slice(offset), ...engines.slice(0, offset)];
   if (i % 2) order.reverse();
-  for (const shape of aliases ? ["shared", "distinct"] : ["numbers", "records", "nested"]) {
+  for (const shape of shapes) {
     for (const engine of order) measure(engine, "months", true, shape, "readonly", 16383);
   }
   console.log("timing round", i + 1);
