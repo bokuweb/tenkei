@@ -274,6 +274,48 @@ test("a getter after a newly shared child runs once and preserves the shared ref
   assert.equal(source[0].child.n, 1);
 });
 
+for (const remaining of [1, 16, 17]) {
+  test(`sharing and separating a row with ${remaining} positions remaining preserves later writes`, async () => {
+    const source = Array.from({ length: 20 }, () => ({ n: 1 }));
+    const at = source.length - remaining;
+    const original = source[at];
+    const seen: number[][] = [];
+    await execute<typeof source, void>({
+      id: `snapshot.release.${remaining}`, law, histories: Array(5).fill(source),
+      driver(rows) { rows[at].n = -1; },
+      model() {},
+      check(rows) {
+        rows[at].n++;
+        seen.push([rows[0].n, rows[1].n, rows[at].n]);
+        if (seen.length === 2) source[at] = source[0];
+        if (seen.length === 3) source[at] = original;
+        if (seen.length === 4) source[at] = source[1];
+        if (seen.length === 5) source[at] = { n: 3 };
+        return pass;
+      },
+    });
+    assert.deepEqual(seen, [[1, 1, 2], [1, 1, 2], [2, 1, 2], [1, 1, 2], [1, 2, 2], [1, 1, 4]]);
+    assert.equal(original.n, 1);
+    assert.equal(source[at].n, 3);
+  });
+}
+
+test("a new child after sharing still receives the native Date check", async () => {
+  const source: { item: object }[] = [{ item: {} }, { item: {} }];
+  const seen: object[] = [];
+  await execute<typeof source, void>({
+    id: "snapshot.release.date", law, histories: [source, source, source],
+    driver() {}, model() {},
+    check(rows) {
+      seen.push(rows[1].item);
+      if (seen.length === 2) source[1].item = source[0].item;
+      if (seen.length === 3) source[1].item = Object.setPrototypeOf(new Date(123), Object.prototype);
+      return pass;
+    },
+  });
+  assert.deepEqual(seen, [{}, {}, {}, new Date(123)]);
+});
+
 test("a child rotation followed by sharing keeps writes local to the current snapshot", async () => {
   const [a, b, c] = [1, 2, 3].map(n => ({ n }));
   const source = [{ child: a }, { child: b }, { child: c }];
