@@ -1,0 +1,101 @@
+{
+  "tenkei": "c9a9a4b",
+  "mixed": [
+    {
+      "seed": 1,
+      "digest": "ea68cb37abb1e5b7ff3e603e83f0c7643cddd50515cb611b683fc4e5aeb370fb",
+      "tanstack": {
+        "ms": 292,
+        "suiteMs": 68.83583300000001
+      },
+      "tenkei": {
+        "ms": 311,
+        "suiteMs": 81.970542,
+        "sampling": {
+          "calls": 96,
+          "ms": 4.234624999999923
+        }
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "6cf2f9b92d84e310977556bbde42bb76e9ff761a7d1ebeaa2f1eb5dc097e2374",
+      "tanstack": {
+        "ms": 291,
+        "suiteMs": 73.761416
+      },
+      "tenkei": {
+        "ms": 300,
+        "suiteMs": 75.887542,
+        "sampling": {
+          "calls": 100,
+          "ms": 3.910417000000038
+        }
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "aa03f00330e5609e790c2a6dcb5b300bf200198967a0ff8ec347f3cfa483ecf5",
+      "tanstack": {
+        "ms": 309,
+        "suiteMs": 91.09991600000001
+      },
+      "tenkei": {
+        "ms": 361,
+        "suiteMs": 120.335167,
+        "sampling": {
+          "calls": 256,
+          "ms": 14.368585999999993
+        }
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "ea68cb37abb1e5b7ff3e603e83f0c7643cddd50515cb611b683fc4e5aeb370fb",
+      "tanstack": {
+        "ms": 290,
+        "suiteMs": 68.40558300000001
+      },
+      "tenkei": {
+        "ms": 294,
+        "suiteMs": 72.66216599999998,
+        "sampling": {
+          "calls": 96,
+          "ms": 3.4349969999997967
+        }
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "6cf2f9b92d84e310977556bbde42bb76e9ff761a7d1ebeaa2f1eb5dc097e2374",
+      "tanstack": {
+        "ms": 289,
+        "suiteMs": 73.16354199999999
+      },
+      "tenkei": {
+        "ms": 302,
+        "suiteMs": 77.01095900000001,
+        "sampling": {
+          "calls": 100,
+          "ms": 4.275044999999935
+        }
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "aa03f00330e5609e790c2a6dcb5b300bf200198967a0ff8ec347f3cfa483ecf5",
+      "tanstack": {
+        "ms": 310,
+        "suiteMs": 90.3545
+      },
+      "tenkei": {
+        "ms": 328,
+        "suiteMs": 105.123125,
+        "sampling": {
+          "calls": 256,
+          "ms": 13.377835999999647
+        }
+      }
+    }
+  ]
+}
