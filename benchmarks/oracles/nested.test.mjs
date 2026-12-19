@@ -7,10 +7,11 @@ const local = process.env.ENGINE !== "tanstack";
 const api = process.env.ENGINE === "baseline" ? await import("../../npm/dist/baseline/npm/oracle-core.js")
   : local ? await import("../../npm/dist/npm/oracle-core.js") : await import("@tanstack/oracles");
 const { date } = process.env.FIXED_ONLY === "1" ? subjects.fixed : subjects.old;
-const id = process.env.ORACLE_PROPERTY;
+const id = process.env.REQUEST_ID;
 const unit = id === "partial" ? "minutes" : "months";
 const shape = process.env.REQUEST_SHAPE;
 const mode = process.env.REQUEST_COPY;
+const runs = Number(process.env.REQUEST_RUNS ?? 1);
 const size = Number(process.env.REQUEST_COUNT);
 const byIdentity = shape === "shared" || shape === "distinct";
 const input = Array.from({ length: size }, (_, i) => {
@@ -41,20 +42,21 @@ api.oracleProperty({
   law: { statement: byIdentity ? "Count each request object once" : "Elapsed time equals the sum of all requests", authority: "Day.js", limits: String(size) },
   histories: {
     arbitrary: local ? api.fastCheckCampaign(p => fc.sample(source, p)) : source,
-    runs: 1, fixedSeeds: [],
+    runs, fixedSeeds: [],
   },
   driver: (rows, publish) => {
     record.calls++;
     if (size === 3) record.input = structuredClone(rows);
-    if (byIdentity) record.received = new Set(rows).size;
+    if (byIdentity) record.received = (record.received ?? 0) + new Set(rows).size;
     const pending = mode === "split" ? rows.map(row => ({ ...row }))
+      : mode === "merge" ? new Map(rows.map(row => [JSON.stringify(row), row])).values()
       : mode === "deep" ? structuredClone(rows) : mode === "slice" ? rows.slice() : rows;
     let total = 0;
     for (const row of byIdentity ? new Set(pending) : pending) {
       const duration = read(row);
       const ms = duration.unit === "months" ? date.duration({ months: duration.amount }).asMilliseconds()
         : date(0).add(date.duration({ hours: 0, minutes: duration.amount })).valueOf();
-      if (mode !== "readonly") {
+      if (mode !== "readonly" && mode !== "merge") {
         duration.amount = ms;
         duration.unit = "ms";
       }
@@ -74,7 +76,7 @@ api.oracleProperty({
     return expected;
   },
   check: (rows, trace, expected) => {
-    if (byIdentity) record.checked = new Set(rows).size;
+    if (byIdentity) record.checked = (record.checked ?? 0) + new Set(rows).size;
     record.checks++;
     record.actual = trace[0].value;
     record.expected = expected;

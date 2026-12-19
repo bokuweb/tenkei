@@ -19,6 +19,7 @@ node benchmarks/oracles/scalar-run.mjs
 node benchmarks/oracles/history-run.mjs
 node benchmarks/oracles/nested-run.mjs
 node benchmarks/oracles/nested-run.mjs --aliases
+node benchmarks/oracles/nested-run.mjs --batch target/oracles/reader/results.json
 node benchmarks/oracles/constructed.mjs
 (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run registration.test.ts)
 node benchmarks/oracles/admission-run.mjs
@@ -463,6 +464,34 @@ Tenkei は平坦なレコードの初出位置を記録し、読み手ごとに�
 ```sh
 node benchmarks/oracles/nested-run.mjs --aliases benchmarks/oracles/alias-results.json --baseline
 node benchmarks/oracles/nested-run.mjs --aliases benchmarks/oracles/alias-repeat.json --baseline
+```
+
+## 生成回数と実際の呼び出し数
+
+[公開テストと実プロジェクトの再測定](reader-public.json)では、選定した公開テストが両者 107/107 件成功し、Day.js、qs、p-queue の既知の障害 7/7 件と生成した入力で差が出る 47/47 件を両者が検出した。月換算を週単位に丸める対照は両者が見逃した。旧版と修正版をまとめた 6 回の検査中央値は TanStack 19.2 ms（16.7〜20.0）、Tenkei 19.4 ms（18.7〜21.3）で範囲が重なる。プロセス全体は 357.5 ms（348〜373）と 284.5 ms（273〜320）。TanStack は 432 回実行して 144 回判定し、Tenkei は 234 回実行して 234 回判定した。テスト登録数や再現性確認が異なるので、処理 1 回の速度をこの差からは推定できない。
+
+[初回](reader-results.json)と[再測定](reader-repeat.json)の各 32 判定は一致した。前節と同じ Day.js の 2 障害に対する 28 判定を維持し、修正版で 4 判定を追加した。新しい故障は、同値の別依頼まで JSON 文字列でまとめるドライバー。両者とも月換算で 2,628,000,000 ms、時間加算で 60,000 ms を観測し、それぞれ期待値の半分だと判定した。二重処理と過剰な重複排除を合わせて両者 4/4 件を検出した。これは同じ 2 操作への故障注入で、既知の障害 7 件には加算しない。
+
+時間計測ではシード 42 で同じ 16,383 要素の履歴を 32 回生成し、修正版で月換算を実行した。通常実行では再現性の確認方法が異なる。TanStack は 3 履歴を各 2 回ドライバーに渡し、合計 38 回実行して 32 回判定した。Tenkei は最初の履歴をもう一度検査し、実行も判定も 33 回だった。実行回数、変換件数、モデルの集計件数、判定回数、合計時間の値を照合した。これは各ライブラリの既定動作を含む同じ生成予算の比較で、1 回当たりの費用には換算できない。
+
+Node.js 24.24.0、macOS arm64、Vitest 4.1.12。先行順を各 3 回ずつ入れ替えた 6 プロセスの中央値（最小〜最大）。単位は ms。検査とプロセス全体の区間は前節と同じ。1 回再生の 2 行は両者とも実行と判定が各 1 回。他の 4 行が 32 回生成の結果。全条件で TanStack の中央値が短かった。
+
+| 入力 | TanStack 検査 | Tenkei 検査 | TanStack 全体 | Tenkei 全体 |
+| --- | ---: | ---: | ---: | ---: |
+| [共有あり 1 回再生](reader-single.json) | 7.63 (7.46〜7.79) | 14.29 (13.92〜18.93) | 236 (228〜242) | 255 (251〜268) |
+| 全件独立 1 回再生 | 9.02 (8.88〜9.29) | 18.18 (16.96〜27.12) | 233.5 (231〜236) | 259.5 (254〜271) |
+| 共有あり 初回 | 123.51 (119.21〜131.41) | 281.75 (275.07〜311.49) | 363.5 (351〜377) | 536.5 (527〜578) |
+| 共有あり 再測定 | 128.97 (122.32〜138.76) | 305.67 (281.61〜345.22) | 385.5 (361〜396) | 587 (538〜668) |
+| 全件独立 初回 | 165.12 (163.43〜193.12) | 375.51 (351.43〜380.54) | 397 (395〜449) | 634.5 (604〜696) |
+| 全件独立 再測定 | 185.50 (165.86〜236.74) | 419.40 (361.09〜474.03) | 463 (397〜569) | 705.5 (611〜829) |
+
+Tenkei のコピー処理を区間別に測ると、最初の structuredClone が参照位置の記録や読み手別のコピーより長かった。位置の記録を逆順にして Map.has を省いた試作は、全件独立の検査中央値が初回 379.92 → 382.85 ms、再測定 344.11 → 344.37 ms。12 組中 5 組しか短縮せず、採用しなかった。
+
+```sh
+node benchmarks/oracles/compare.mjs benchmarks/oracles/reader-public.json
+node benchmarks/oracles/nested-run.mjs --aliases benchmarks/oracles/reader-single.json
+node benchmarks/oracles/nested-run.mjs --batch benchmarks/oracles/reader-results.json
+node benchmarks/oracles/nested-run.mjs --batch benchmarks/oracles/reader-repeat.json
 ```
 
 ## 必須状態の登録
