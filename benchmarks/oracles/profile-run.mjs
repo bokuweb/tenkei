@@ -25,7 +25,7 @@ mkdirSync(".generated", { recursive: true });
 const summary = [];
 const engines = args.includes("--baseline") ? ["tanstack", "baseline", "tenkei"] : ["tanstack", "tenkei"];
 for (const engine of engines) {
-  for (const shape of ["records", "nested", "shared", "nested-shared"]) {
+  for (const shape of ["records", "nested", "shared", "nested-shared", "nested-child-shared"]) {
     const file = resolve(dir, engine + "-" + shape + ".cpuprofile");
     const log = file + ".json";
     for (const path of [file, log]) rmSync(path, { force: true });

@@ -220,3 +220,65 @@ test("a child shared across distinct parents retains its identity", async () => 
   });
   assert.equal(item.n, 1);
 });
+
+test("aliases across child keys stay local to each reader", async () => {
+  const shared = { n: 1 };
+  const separate = { n: 1 };
+  const first = { item: shared, backup: shared };
+  const source = [first, { item: separate, backup: shared }, first];
+  function verify(rows: typeof source) {
+    assert.equal(rows[0], rows[2]);
+    assert.notEqual(rows[0], rows[1]);
+    assert.equal(rows[0].item, rows[0].backup);
+    assert.equal(rows[1].backup, rows[0].item);
+    assert.notEqual(rows[1].item, rows[1].backup);
+    rows[1].backup.n++;
+    assert.deepEqual(rows.map(row => [row.item.n, row.backup.n]), [[2, 2], [1, 2], [2, 2]]);
+  }
+  await execute<typeof source, void>({
+    id: "snapshot.child-keys", law, histories: [source],
+    driver: verify, model: verify,
+    check(rows) { verify(rows); return pass; },
+    reached(rows) { verify(rows); return []; },
+  });
+  assert.equal(shared.n, 1);
+  assert.equal(separate.n, 1);
+});
+
+test("all sharing patterns for six child fields preserve write visibility", async () => {
+  const patterns: number[][] = [];
+  function enumerate(prefix: number[]) {
+    if (prefix.length === 6) {
+      patterns.push(prefix);
+      return;
+    }
+    for (let id = 0; id <= Math.max(...prefix) + 1; id++) enumerate([...prefix, id]);
+  }
+  enumerate([0]);
+  assert.equal(patterns.length, 203);
+  const histories = patterns.map((ids, pattern) => {
+    const children = ids.map(() => ({ value: 0 }));
+    return [0, 2, 4].map(i => ({ pattern, a: children[ids[i]], b: children[ids[i + 1]] }));
+  });
+  const checked = new Set<number>();
+  function verify(rows: typeof histories[number]) {
+    const pattern = rows[0].pattern;
+    const ids = patterns[pattern];
+    const fields = rows.flatMap(row => [row.a, row.b]);
+    for (const field of fields) assert.equal(field.value, 0);
+    for (let i = 0; i < fields.length; i++) {
+      fields[i].value = 1;
+      for (let j = 0; j < fields.length; j++) assert.equal(fields[j].value, Number(ids[i] === ids[j]));
+      fields[i].value = 0;
+    }
+    fields[0].value = 2;
+  }
+  await execute<typeof histories[number], void>({
+    id: "snapshot.child-partitions", law, histories,
+    driver: verify, model: verify,
+    check(rows) { verify(rows); checked.add(rows[0].pattern); return pass; },
+    reached(rows) { verify(rows); return []; },
+  });
+  assert.equal(checked.size, patterns.length);
+  for (const rows of histories) assert.ok(rows.every(row => !row.a.value && !row.b.value));
+});

@@ -7,18 +7,20 @@ import { run } from "./runner.mjs";
 const { values, positionals } = parseArgs({
   options: {
     batch: { type: "boolean" }, aliases: { type: "boolean" }, "nested-aliases": { type: "boolean" },
-    external: { type: "boolean" }, sustained: { type: "boolean" }, "checks-only": { type: "boolean" },
+    "child-aliases": { type: "boolean" }, external: { type: "boolean" }, sustained: { type: "boolean" }, "checks-only": { type: "boolean" },
     baseline: { type: "boolean" }, thread: { type: "boolean" },
   },
   allowPositionals: true,
 });
 if (positionals.length > 1) throw new Error("Expected one output path");
 const { batch, external, sustained } = values;
-const nestedAliases = values["nested-aliases"];
+const childAliases = values["child-aliases"];
+const nestedAliases = childAliases || values["nested-aliases"];
 const aliases = batch || nestedAliases || values.aliases;
 if (external && (aliases || sustained)) throw new Error("--external needs the flat and nested request fixtures");
 const fixture = batch ? "reader" : aliases ? "alias" : "nested";
-const name = external ? "external" : nestedAliases ? "nested-" + fixture : sustained ? "sustained" : fixture;
+const prefix = childAliases ? "nested-child-" : nestedAliases ? "nested-" : "";
+const name = external ? "external" : sustained ? "sustained" : prefix + fixture;
 const output = resolve(positionals[0] ?? resolve(import.meta.dirname, name + "-results.json"));
 process.chdir(import.meta.dirname);
 mkdirSync(".generated", { recursive: true });
@@ -83,7 +85,7 @@ function measure(engine, id, fixed, shape, mode, size) {
   }
 }
 
-const identityShapes = nestedAliases ? ["nested-shared", "nested-distinct"] : ["shared", "distinct"];
+const identityShapes = [prefix + "shared", prefix + "distinct"];
 for (const id of ["months", "partial"]) {
   for (const fixed of [false, true]) {
     for (const shape of aliases ? [identityShapes[0]] : ["records", "nested"]) {
