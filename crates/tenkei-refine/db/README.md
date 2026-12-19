@@ -263,6 +263,7 @@ step, reply and state. Check a downloaded artifact with these commands.
 python3 crates/tenkei-refine/db/check_outbox.py DIRECTORY
 cmp DIRECTORY/pg-outbox.jsonl DIRECTORY/dynamo-outbox.jsonl
 cmp DIRECTORY/pg-leases.jsonl DIRECTORY/dynamo-leases.jsonl
+cmp DIRECTORY/pg-renewals.jsonl DIRECTORY/dynamo-renewals.jsonl
 ```
 
 ## Replay a lease takeover
@@ -295,3 +296,33 @@ concurrent claims on separate connections at ticks 10 and 11. The check
 requires one winner at each tick and ignores which worker wins. These
 tests use a shared logical clock and a known receipt ID. They exclude
 clock skew, queue discovery and lease renewal.
+
+## Replay a lease renewal
+
+The `--outbox` check also tests a worker that needs more time. A claims
+the receipt at tick 10 with a deadline of 11. A asks for 14, repeats
+that request, then an older request for 13 arrives. B advances the clock
+to 11, tries to claim the receipt and completes delivery if it succeeds.
+Tenkei enumerates the 20 ways to interleave these two sequences.
+
+A renewal can only move the deadline forward on a pending receipt.
+The guarded update also checks the token and requires the current
+deadline to be strictly later than the supplied time. All conditions
+apply in the same database write. The table counts orders where A
+changed the deadline at each stage.
+
+| Mode | Before expiry | Expired, before takeover | After takeover |
+| --- | ---: | ---: | ---: |
+| `token_only` | 10 | 6 | 0 |
+| `deadline_only` | 10 | 0 | 6 |
+| `guarded` | 10 | 0 | 0 |
+
+The owner completes delivery, then tries to extend the sent receipt.
+The check expects one notification and no further extension. Two
+additional tests start a guarded renewal and a claim on separate
+connections. Only renewal succeeds at tick 10. Only takeover succeeds
+at tick 11. Both workers use the same logical time for each race.
+
+The CI artifact includes `renewals.json`, `pg-renewals.jsonl` and
+`dynamo-renewals.jsonl`. Each database records nine observations for
+each of 60 runs and one for each race.

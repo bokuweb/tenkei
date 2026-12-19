@@ -54,6 +54,9 @@ jobs:
             ${{ steps.replay.outputs.outbox }}/leases.json
             ${{ steps.replay.outputs.outbox }}/pg-leases.jsonl
             ${{ steps.replay.outputs.outbox }}/dynamo-leases.jsonl
+            ${{ steps.replay.outputs.outbox }}/renewals.json
+            ${{ steps.replay.outputs.outbox }}/pg-renewals.jsonl
+            ${{ steps.replay.outputs.outbox }}/dynamo-renewals.jsonl
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 45

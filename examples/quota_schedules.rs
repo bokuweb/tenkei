@@ -13,7 +13,14 @@ fn main() {
                 [&["receive", "ack"], &["expire", "claim", "receive", "ack"]],
                 15,
             ),
-            _ => panic!("usage: quota_schedules [--outbox|--leases]"),
+            [flag] if flag == "--renewals" => (
+                [
+                    &["renew", "repeat", "older"],
+                    &["expire", "claim", "complete"],
+                ],
+                20,
+            ),
+            _ => panic!("usage: quota_schedules [--outbox|--leases|--renewals]"),
         };
     let mut orders = Vec::new();
     let runs = explore_queues::<()>(count, |queue| {
