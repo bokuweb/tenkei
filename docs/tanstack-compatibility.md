@@ -10,9 +10,11 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [p-limit の比較](../benchmarks/oracles/README.md#p-limit-の操作列)では両者とも未変更版の 768 履歴に違反がなく、操作を省いた 18 条件すべてで違反を検出した。
 [同一ターン内の例外](../benchmarks/oracles/README.md#p-limit-の未処理の拒否)では 7.0.0 の未処理の拒否を両者が 3/3 シードで検出した。外側の Promise だけを判定すると両者が見逃した。
-[履歴の登録テスト](../benchmarks/oracles/registration.test.ts)では構築履歴 4 条件と固定履歴の値域・検査順 3 条件が両者で一致した。これらは独自の比較項目で、選定した公開テスト 107 件には含めない。
+[履歴の登録テスト](../benchmarks/oracles/registration.test.ts)では構築履歴 4 条件、固定履歴の値域・検査順 3 条件、必須状態の宣言 3 条件が両者で一致した。Tenkei は `fastCheckCampaign` で必須状態に入る構築履歴がなければ登録時に拒否する。これらは独自の比較項目で、選定した公開テスト 107 件には含めない。
 
 [状態到達の比較](../benchmarks/oracles/reach-run.mjs)では、構築履歴が宣言した状態に到達しなければ通常実行でも再生でも両者が失敗する。Tenkei は再生コマンドを含む `OracleModelError` で報告する。アプリの法則違反には加算しない。[固定シードと追加抽出を含む 3 条件](../benchmarks/oracles/replay.md#構築履歴が宣言した状態に到達しない場合)で両者の再生引数が一致した。
+
+[生成した反例の相互再生](../benchmarks/oracles/README.md#生成した反例の相互再生)では、Day.js と qs の既知の障害を各 3 シードで探索し、両方向とも 6/6 件で縮小後の入力と観測値が一致した。
 
 [再生対象の選択](../benchmarks/oracles/README.md#再生対象の選択)では両者とも上流から移植した未実行の診断 2/2 件に成功した。指定パスを含む別ファイルも同じ ID を持つ場合、TanStack + Vitest は両方を実行し、Tenkei は指定ファイルだけを実行した。
 

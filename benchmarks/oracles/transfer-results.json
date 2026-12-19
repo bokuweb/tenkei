@@ -1,0 +1,346 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "runs": 32,
+  "cases": {
+    "1": {
+      "months": {
+        "first": 1,
+        "original": {
+          "history": [
+            8
+          ],
+          "value": 20736000000
+        },
+        "path": "0:2:1:1",
+        "reduced": {
+          "history": [
+            1
+          ],
+          "value": 2592000000
+        },
+        "shrinkAttempts": 9,
+        "replay": {
+          "tanstack": {
+            "ms": 221,
+            "suiteMs": 4.483666999999997,
+            "drivers": 1
+          },
+          "tenkei": {
+            "ms": 234,
+            "suiteMs": 5.47229200000001,
+            "samples": 1,
+            "drivers": 1
+          }
+        }
+      },
+      "filter": {
+        "first": 4,
+        "original": {
+          "history": [
+            "unused",
+            false,
+            null,
+            false,
+            false,
+            0,
+            "unused",
+            0
+          ],
+          "value": {
+            "error": "prefix.replace is not a function"
+          }
+        },
+        "path": "3:1:3",
+        "reduced": {
+          "history": [
+            false
+          ],
+          "value": {
+            "error": "prefix.replace is not a function"
+          }
+        },
+        "shrinkAttempts": 8,
+        "replay": {
+          "tanstack": {
+            "ms": 220,
+            "suiteMs": 4.384665999999996,
+            "drivers": 1
+          },
+          "tenkei": {
+            "ms": 234,
+            "suiteMs": 5.5789999999999935,
+            "samples": 1,
+            "drivers": 1
+          }
+        }
+      }
+    },
+    "42": {
+      "months": {
+        "first": 2,
+        "original": {
+          "history": [
+            3,
+            4,
+            1,
+            7
+          ],
+          "value": 38880000000
+        },
+        "path": "1:1:0:2:1:1",
+        "reduced": {
+          "history": [
+            1
+          ],
+          "value": 2592000000
+        },
+        "shrinkAttempts": 12,
+        "replay": {
+          "tanstack": {
+            "ms": 223,
+            "suiteMs": 4.703457999999998,
+            "drivers": 1
+          },
+          "tenkei": {
+            "ms": 238,
+            "suiteMs": 5.1981250000000045,
+            "samples": 1,
+            "drivers": 1
+          }
+        }
+      },
+      "filter": {
+        "first": 2,
+        "original": {
+          "history": [
+            "unused",
+            true,
+            "unused",
+            false
+          ],
+          "value": {
+            "error": "prefix.replace is not a function"
+          }
+        },
+        "path": "1:1:0",
+        "reduced": {
+          "history": [
+            false
+          ],
+          "value": {
+            "error": "prefix.replace is not a function"
+          }
+        },
+        "shrinkAttempts": 5,
+        "replay": {
+          "tanstack": {
+            "ms": 226,
+            "suiteMs": 4.441999999999993,
+            "drivers": 1
+          },
+          "tenkei": {
+            "ms": 236,
+            "suiteMs": 5.245415999999992,
+            "samples": 1,
+            "drivers": 1
+          }
+        }
+      }
+    },
+    "20261108": {
+      "months": {
+        "first": 1,
+        "original": {
+          "history": [
+            6,
+            0,
+            2
+          ],
+          "value": 20736000000
+        },
+        "path": "0:1:0:2",
+        "reduced": {
+          "history": [
+            1
+          ],
+          "value": 2592000000
+        },
+        "shrinkAttempts": 8,
+        "replay": {
+          "tanstack": {
+            "ms": 222,
+            "suiteMs": 4.398792,
+            "drivers": 1
+          },
+          "tenkei": {
+            "ms": 238,
+            "suiteMs": 5.335542000000004,
+            "samples": 1,
+            "drivers": 1
+          }
+        }
+      },
+      "filter": {
+        "first": 1,
+        "original": {
+          "history": [
+            false,
+            false,
+            true
+          ],
+          "value": {
+            "error": "prefix.replace is not a function"
+          }
+        },
+        "path": "0:1:2",
+        "reduced": {
+          "history": [
+            false
+          ],
+          "value": {
+            "error": "prefix.replace is not a function"
+          }
+        },
+        "shrinkAttempts": 7,
+        "replay": {
+          "tanstack": {
+            "ms": 221,
+            "suiteMs": 4.461917,
+            "drivers": 1
+          },
+          "tenkei": {
+            "ms": 235,
+            "suiteMs": 5.389499999999998,
+            "samples": 1,
+            "drivers": 1
+          }
+        }
+      }
+    }
+  },
+  "timings": [
+    {
+      "seed": 1,
+      "order": [
+        "tanstack",
+        "tenkei"
+      ],
+      "tanstack": {
+        "ms": 313,
+        "suiteMs": 8.675291999999999,
+        "drivers": 110
+      },
+      "tenkei": {
+        "ms": 244,
+        "suiteMs": 9.861166999999995,
+        "samples": 11,
+        "drivers": 89
+      }
+    },
+    {
+      "seed": 1,
+      "order": [
+        "tenkei",
+        "tanstack"
+      ],
+      "tenkei": {
+        "ms": 240,
+        "suiteMs": 11.223832999999999,
+        "samples": 11,
+        "drivers": 89
+      },
+      "tanstack": {
+        "ms": 230,
+        "suiteMs": 8.722958000000006,
+        "drivers": 110
+      }
+    },
+    {
+      "seed": 42,
+      "order": [
+        "tanstack",
+        "tenkei"
+      ],
+      "tanstack": {
+        "ms": 232,
+        "suiteMs": 8.769874999999999,
+        "drivers": 109
+      },
+      "tenkei": {
+        "ms": 244,
+        "suiteMs": 11.490708999999995,
+        "samples": 13,
+        "drivers": 89
+      }
+    },
+    {
+      "seed": 42,
+      "order": [
+        "tenkei",
+        "tanstack"
+      ],
+      "tenkei": {
+        "ms": 242,
+        "suiteMs": 11.460750000000004,
+        "samples": 13,
+        "drivers": 89
+      },
+      "tanstack": {
+        "ms": 235,
+        "suiteMs": 9.049374999999998,
+        "drivers": 109
+      }
+    },
+    {
+      "seed": 20261108,
+      "order": [
+        "tanstack",
+        "tenkei"
+      ],
+      "tanstack": {
+        "ms": 234,
+        "suiteMs": 9.013125000000002,
+        "drivers": 105
+      },
+      "tenkei": {
+        "ms": 240,
+        "suiteMs": 9.896875000000009,
+        "samples": 11,
+        "drivers": 83
+      }
+    },
+    {
+      "seed": 20261108,
+      "order": [
+        "tenkei",
+        "tanstack"
+      ],
+      "tenkei": {
+        "ms": 241,
+        "suiteMs": 9.690167000000002,
+        "samples": 11,
+        "drivers": 83
+      },
+      "tanstack": {
+        "ms": 231,
+        "suiteMs": 8.536290999999991,
+        "drivers": 105
+      }
+    }
+  ]
+}
