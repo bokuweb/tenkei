@@ -70,7 +70,7 @@ api.oracleProperty({
       const duration = read(row);
       const ms = duration.unit === "months" ? date.duration({ months: duration.amount }).asMilliseconds()
         : date(0).add(date.duration({ hours: 0, minutes: duration.amount })).valueOf();
-      if (mode !== "readonly" && mode !== "merge") {
+      if (mode !== "readonly" && mode !== "merge" && mode !== "external") {
         duration.amount = ms;
         duration.unit = "ms";
       }
@@ -78,6 +78,10 @@ api.oracleProperty({
       record.converted++;
     }
     publish("elapsed", total);
+    if (mode === "external") return Promise.resolve().then(() => {
+      read(input[0]).amount = 1;
+      record.sourceAmount = read(input[0]).amount;
+    });
   },
   model: rows => {
     if (size === 3) record.modelInput = structuredClone(rows);

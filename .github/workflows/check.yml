@@ -128,6 +128,8 @@ jobs:
           node benchmarks/oracles/history-run.mjs target/oracles/history/results.json
           node benchmarks/oracles/nested-run.mjs target/oracles/nested/results.json --thread
           node benchmarks/oracles/profile-run.mjs target/oracles/cpu
+          node benchmarks/oracles/profile-run.mjs target/oracles/cpu-single --single
+          node benchmarks/oracles/nested-run.mjs --external target/oracles/external/results.json
           node benchmarks/oracles/nested-run.mjs --aliases target/oracles/aliases/results.json
           node benchmarks/oracles/nested-run.mjs --batch target/oracles/reader/results.json
           node benchmarks/oracles/repeat-run.mjs target/oracles/repeat/results.json
@@ -154,6 +156,7 @@ jobs:
           path: |
             target/oracles/verification.json
             target/oracles/cpu/summary.json
+            target/oracles/cpu-single/summary.json
             target/oracles/**/summary.md
             target/oracles/**/results.json
           if-no-files-found: ignore

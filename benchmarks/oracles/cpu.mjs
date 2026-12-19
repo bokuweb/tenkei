@@ -5,7 +5,7 @@ export async function profile(file, size, record) {
   const session = new Session();
   session.connect();
   await session.post("Profiler.enable");
-  await session.post("Profiler.setSamplingInterval", { interval: 250 });
+  await session.post("Profiler.setSamplingInterval", { interval: process.env.REQUEST_RUNS === "1" ? 50 : 250 });
   await session.post("Profiler.start");
   const clone = globalThis.structuredClone;
   record.historyClones = 0;
