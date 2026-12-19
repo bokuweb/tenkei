@@ -11,6 +11,7 @@ async function sample(engine, mode, profile) {
   assert.ok(engines.includes(engine));
   const folder = engine === "tenkei" ? "" : engine + "/";
   const { oracleProperty, pass } = await import("../../npm/dist/" + folder + "npm/laws.js");
+  const edits = mode.startsWith("tail-") ? Number(mode.slice(5)) : 0;
   const make = () => Array.from({ length: size }, (_, n) => ({ item: { n } }));
   const input = make();
   if (mode === "shared") input.at(-1).item = input[0].item;
@@ -34,6 +35,7 @@ async function sample(engine, mode, profile) {
         const i = Math.floor(size / 2);
         input[i].item = { n: i };
       }
+      for (let i = size - edits; i < size; i++) input[i].item = { n: i };
       if (mode === "four") for (const row of input.slice(-4)) row.item = { ...row.item };
       if (mode === "pair") input.at(-2).item = { n: size - 2 };
       if (mode === "replace" || mode === "pair") input.at(-1).item = { n: size - 1 };
@@ -66,12 +68,13 @@ async function sample(engine, mode, profile) {
 }
 
 const args = process.argv.slice(2);
-const [arg, mode, profile] = args.filter(value => value !== "--positions");
+const [arg, mode, profile] = args.filter(value => value !== "--positions" && value !== "--sparse");
 if (mode) {
   console.log(await sample(arg, mode, profile));
 } else {
   const results = [];
-  const kinds = args.includes("--positions") ? ["first", "middle", "replace", "pair", "four"] : ["stable", "fresh", "shared", "replace"];
+  const kinds = args.includes("--sparse") ? [0, 1, 2, 3, 4, 16, 17, 64].map(n => "tail-" + n)
+    : args.includes("--positions") ? ["first", "middle", "replace", "pair", "four"] : ["stable", "fresh", "shared", "replace"];
   for (const kind of kinds) {
     const run = (engine, ...flags) => Number(execFileSync(process.execPath,
       [import.meta.filename, engine, kind, ...flags], { encoding: "utf8" }));
