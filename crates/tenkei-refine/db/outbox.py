@@ -61,11 +61,11 @@ class Postgres:
         )
         return result.rowcount == 1
 
-    def claim(self, now):
+    def claim(self, now, *, duration=1):
         row = self.db.execute(
-            """UPDATE receipts SET token=token+1, deadline=coalesce(%s,tick)+1
+            """UPDATE receipts SET token=token+1, deadline=coalesce(%s,tick)+%s
             WHERE id=%s AND NOT sent AND deadline<=coalesce(%s,tick) RETURNING token""",
-            (now, self.event, now),
+            (now, duration, self.event, now),
         ).fetchone()
         return row["token"] if row else None
 
@@ -196,18 +196,18 @@ class Dynamo:
         values[":now"] = number(now)
         return ":now"
 
-    def claim(self, now):
+    def claim(self, now, *, duration=1):
         from dynamo_z3 import number
 
         run = self.run
         names = {"#s": "sent", "#t": "token", "#d": "deadline"}
-        values = {":zero": number(0), ":one": number(1)}
+        values = {":zero": number(0), ":one": number(1), ":duration": number(duration)}
         clock = self.clock(now, names, values)
         try:
             result = run.client.update_item(
                 TableName=run.table,
                 Key=run.key("/receipt"),
-                UpdateExpression=f"SET #t = #t + :one, #d = {clock} + :one",
+                UpdateExpression=f"SET #t = #t + :one, #d = {clock} + :duration",
                 ConditionExpression=f"#s = :zero AND #d <= {clock}",
                 ExpressionAttributeNames=names,
                 ExpressionAttributeValues=values,
@@ -427,21 +427,20 @@ def main():
     parser.add_argument("--orders", type=Path, required=True)
     parser.add_argument("--port", type=int)
     scenarios = parser.add_mutually_exclusive_group()
-    scenarios.add_argument("--leases", action="store_true")
-    scenarios.add_argument("--renewals", action="store_true")
-    scenarios.add_argument("--clocks", action="store_true")
+    import bounds
+    import clocks
+    import leases
+    import renewals
+
+    for module in (leases, renewals, clocks, bounds):
+        scenarios.add_argument(
+            f"--{module.__name__}", dest="scenario", action="store_const", const=module
+        )
     args = parser.parse_args()
     orders = json.loads(args.orders.read_text())
-    if args.leases or args.renewals or args.clocks:
-        if args.leases:
-            import leases as scenario
-        elif args.renewals:
-            import renewals as scenario
-        else:
-            import clocks as scenario
-
+    if args.scenario:
         with database(args.port) as config:
-            scenario.run(config, orders, connect)
+            args.scenario.run(config, orders, connect)
         return
     steps = ["A.commit", "A.receive", "A.ack"]
     valid = [steps[:i] + ["B.crash"] + steps[i:] for i in range(4)]

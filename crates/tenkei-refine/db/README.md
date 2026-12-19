@@ -265,6 +265,7 @@ cmp DIRECTORY/pg-outbox.jsonl DIRECTORY/dynamo-outbox.jsonl
 cmp DIRECTORY/pg-leases.jsonl DIRECTORY/dynamo-leases.jsonl
 cmp DIRECTORY/pg-renewals.jsonl DIRECTORY/dynamo-renewals.jsonl
 cmp DIRECTORY/pg-clocks.jsonl DIRECTORY/dynamo-clocks.jsonl
+cmp DIRECTORY/pg-bounds.jsonl DIRECTORY/dynamo-bounds.jsonl
 ```
 
 ## Replay a lease takeover
@@ -353,3 +354,39 @@ The `outbox` artifact includes `clocks.json`, `pg-clocks.jsonl` and
 `dynamo-clocks.jsonl`. Each trace contains five observations per run.
 The stored tick is a test input. No wall clock drives it, and a stalled
 tick could leave an expired worker in control.
+
+## Recover with bounded time error
+
+The `--outbox` check runs [seven Z3 checks](time_bounds.py) and reuses
+the three clock orders for [recovery](bounds.py). The receipt clock
+stalls at 10. The original lease expires at reference time 11.
+
+If a separate clock reads `s`, its absolute error is at most `E`, and
+the write takes at most `D` ticks after sampling, the write occurs in
+`[s - E, s + E + D]`. Use the upper endpoint for renewal and completion.
+It must be strictly before expiry. Use the lower endpoint for takeover.
+It must reach expiry. If the interval straddles expiry, neither side
+can safely proceed on that sample.
+
+At reference time `deadline + 2E`, even a slow clock gives a lower
+endpoint at least as large as the deadline. A fresh lease starting
+at that endpoint needs at least `2E + D + 1` integer ticks to remain
+valid at the write. This covers acquisition only. It assumes a pending
+receipt, no intervening renewal and a worker that retries.
+
+The replay sets both bounds to one tick. The nine control runs use only
+the stalled receipt clock. Four renewals or acknowledgements succeed
+after expiry. Six receipts remain pending at tick 13 and need the clock
+to resume at 14. The 27 other runs keep that clock stalled throughout.
+A slow successor retries at 12 and 13. It holds the lease by 13 in every
+run. Its seven-tick lease runs from 11 to 18, so a fast sample at 14
+with an upper endpoint of 17 still permits completion. Receiver
+deduplication keeps one effect even when the first delivery arrived.
+
+The artifact includes `time-bounds.json`, `pg-bounds.jsonl` and
+`dynamo-bounds.jsonl`. In the replay traces a null offset selects the
+stalled clock. The numeric offsets apply to the first sample. Later
+attempts use the slow and fast extremes described above. The model
+assumes the bounds hold. Z3 finds counterexamples if either bound is
+exceeded by one tick. The tests do not measure production clock error
+or guarantee that a database accepts a write within a fixed time.
