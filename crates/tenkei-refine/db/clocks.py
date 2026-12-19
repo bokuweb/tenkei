@@ -12,11 +12,15 @@ class Case:
     clock: str
 
 
-def cases(orders):
+def validate(orders):
     steps = ["A.sample", "A.apply"]
     valid = [steps[:i] + ["B.tick"] + steps[i:] for i in range(3)]
     if sorted(orders) != sorted(valid):
         raise ValueError("expected all three distinct clock orders")
+
+
+def cases(orders):
+    validate(orders)
     for order, op, offset, clock in product(
         orders, ("claim", "renew", "finish"), (-1, 0, 1), ("sampled", "stored")
     ):
