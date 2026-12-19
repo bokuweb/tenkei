@@ -1,0 +1,308 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "baseline": "one turn",
+  "delay": [
+    2,
+    6
+  ],
+  "runs": 128,
+  "outcomes": {
+    "1": {
+      "turns": {
+        "3": 26,
+        "4": 20,
+        "5": 23,
+        "6": 21,
+        "7": 22,
+        "9": 2,
+        "11": 5,
+        "13": 3,
+        "16": 2,
+        "17": 1,
+        "19": 1,
+        "21": 2
+      },
+      "historiesWithUnhandled": 95,
+      "afterClear": 48,
+      "firstFailure": 1,
+      "path": "0:0:0:0:1",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "delay": 2,
+          "jobs": [
+            "reject",
+            "read"
+          ]
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ],
+          "early": [],
+          "turns": 3
+        }
+      }
+    },
+    "42": {
+      "turns": {
+        "3": 22,
+        "4": 24,
+        "5": 33,
+        "6": 12,
+        "7": 21,
+        "9": 4,
+        "11": 4,
+        "13": 5,
+        "16": 1,
+        "19": 2
+      },
+      "historiesWithUnhandled": 92,
+      "afterClear": 44,
+      "firstFailure": 1,
+      "path": "0:1:0:0:0:1",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "delay": 2,
+          "jobs": [
+            "reject",
+            "read"
+          ]
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ],
+          "early": [],
+          "turns": 3
+        }
+      }
+    },
+    "20261108": {
+      "turns": {
+        "3": 19,
+        "4": 21,
+        "5": 24,
+        "6": 25,
+        "7": 18,
+        "9": 9,
+        "11": 6,
+        "13": 3,
+        "16": 2,
+        "21": 1
+      },
+      "historiesWithUnhandled": 90,
+      "afterClear": 41,
+      "firstFailure": 1,
+      "path": "0:1:0:0:1",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "delay": 2,
+          "jobs": [
+            "reject",
+            "ok",
+            "read"
+          ]
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0,
+            1
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ],
+          "early": [],
+          "turns": 5
+        }
+      }
+    }
+  },
+  "fixed": [
+    {
+      "seed": 1,
+      "digest": "bae5cf57f9b3e7f374baffb7edae5ae6cd81f813218ffbd7ccdf2c9804993b0c",
+      "tanstack": {
+        "ms": 277,
+        "suiteMs": 41.13674999999999
+      },
+      "tenkei": {
+        "ms": 296,
+        "suiteMs": 40.340542
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "cd8b7c645785c0c57d52d9c55d405110bb8944115370c0a1b15823ee5236ed5b",
+      "tanstack": {
+        "ms": 278,
+        "suiteMs": 39.655542
+      },
+      "tenkei": {
+        "ms": 290,
+        "suiteMs": 38.23462500000001
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "d92b50dbbdfb6b6cfca55bc987f42afcc93e13c69ee1c8c2793d503cc7c3ef26",
+      "tanstack": {
+        "ms": 275,
+        "suiteMs": 40.15670800000001
+      },
+      "tenkei": {
+        "ms": 292,
+        "suiteMs": 39.936916999999994
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "bae5cf57f9b3e7f374baffb7edae5ae6cd81f813218ffbd7ccdf2c9804993b0c",
+      "tanstack": {
+        "ms": 285,
+        "suiteMs": 42.10229199999999
+      },
+      "tenkei": {
+        "ms": 374,
+        "suiteMs": 41.85325
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "cd8b7c645785c0c57d52d9c55d405110bb8944115370c0a1b15823ee5236ed5b",
+      "tanstack": {
+        "ms": 276,
+        "suiteMs": 40.559708000000015
+      },
+      "tenkei": {
+        "ms": 294,
+        "suiteMs": 39.09095900000001
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "d92b50dbbdfb6b6cfca55bc987f42afcc93e13c69ee1c8c2793d503cc7c3ef26",
+      "tanstack": {
+        "ms": 278,
+        "suiteMs": 40.714124999999996
+      },
+      "tenkei": {
+        "ms": 290,
+        "suiteMs": 40.388958999999986
+      }
+    }
+  ],
+  "mixed": [
+    {
+      "seed": 1,
+      "digest": "0ab6f50c374cfb7ba3a39f814b10488c90779f96f3a5d48a07367ea1c06067a1",
+      "tanstack": {
+        "ms": 303,
+        "suiteMs": 60.886250000000004
+      },
+      "tenkei": {
+        "ms": 315,
+        "suiteMs": 60.627458000000004
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "b6d75292a535c2ec8764d4a0c7009655347cca6609f97f7ea61ba3ad5f5b6c11",
+      "tanstack": {
+        "ms": 304,
+        "suiteMs": 59.258708999999996
+      },
+      "tenkei": {
+        "ms": 312,
+        "suiteMs": 58.099541
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "f5aa844b71b684e719a4a36928234f5c3e498f651b355ac82b2ffbecf7c0c8e0",
+      "tanstack": {
+        "ms": 329,
+        "suiteMs": 68.754666
+      },
+      "tenkei": {
+        "ms": 315,
+        "suiteMs": 62.223749999999995
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "0ab6f50c374cfb7ba3a39f814b10488c90779f96f3a5d48a07367ea1c06067a1",
+      "tanstack": {
+        "ms": 305,
+        "suiteMs": 60.84245800000001
+      },
+      "tenkei": {
+        "ms": 317,
+        "suiteMs": 60.344834000000006
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "b6d75292a535c2ec8764d4a0c7009655347cca6609f97f7ea61ba3ad5f5b6c11",
+      "tanstack": {
+        "ms": 299,
+        "suiteMs": 58.0295
+      },
+      "tenkei": {
+        "ms": 316,
+        "suiteMs": 60.338459
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "f5aa844b71b684e719a4a36928234f5c3e498f651b355ac82b2ffbecf7c0c8e0",
+      "tanstack": {
+        "ms": 309,
+        "suiteMs": 61.62983299999999
+      },
+      "tenkei": {
+        "ms": 337,
+        "suiteMs": 83.51683399999999
+      }
+    }
+  ],
+  "strictExit": {
+    "limitA": 1,
+    "limitB": 0
+  }
+}

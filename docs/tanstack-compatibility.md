@@ -12,6 +12,9 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 [同一ターン内の例外](../benchmarks/oracles/README.md#p-limit-の未処理の拒否)では 7.0.0 の未処理の拒否を両者が 3/3 シードで検出した。外側の Promise だけを判定すると両者が見逃した。
 [履歴の登録テスト](../benchmarks/oracles/registration.test.ts)では構築履歴 4 条件と固定履歴の値域・検査順 3 条件が両者で一致した。これらは独自の比較項目で、上流の公開テスト 46 件には含めない。
 
+[状態到達の比較](../benchmarks/oracles/reach-run.mjs)では、構築履歴が宣言した状態に到達しなければ通常実行でも再生でも両者が失敗する。Tenkei は再生コマンドを含む `OracleModelError` で報告する。アプリの法則違反には加算しない。
+
+- [遅延ジョブの比較](../benchmarks/oracles/README.md#遅れて届く拒否)では両者のドライバーで Tenkei の `waitForIdle` を使った。同期述語で 2 回続けて空きを確認し、上限内に確認できない場合は例外を投げる。TanStack の互換 API の集計には含めない。
 - [Vitest の例](../examples/oracles/compat.test.ts)では `oracleProperty(options, (name, body, timeout) => test(name, body, timeout))` と書くと、ほかの法則の登録先を変更せずに実行できる。
 - 法則と非同期制御だけを使う場合は `tenkei/oracles/core` から読み込める。同じ法則を両方の入口で実行し、既知の違反の検出結果が一致することを CI で確認する。
 - [fastCheckCampaign](../benchmarks/oracles/replay.md) で fast-check の生成器を渡すと、探索、縮小、再生を実行できる。p-queue の同時実行数違反で 3 シードの履歴と縮小パスが両ランナーで一致した。構築履歴は第 2 引数に元の生成器を渡すと使える。[比較実験](../benchmarks/oracles/README.md#構築履歴の効果)では最初の違反が一致した。TanStack は違反後も残りのテスト単位を実行する。Tenkei はその法則の最初の違反で停止する。
