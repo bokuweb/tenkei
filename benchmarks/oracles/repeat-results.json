@@ -1,0 +1,582 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "qsfixed": "npm:qs@6.13.1",
+  "tanstack": "0.0.7",
+  "fastCheck": "4.10.2",
+  "vitest": "4.1.12",
+  "seed": 0,
+  "inputs": [
+    561381,
+    821949,
+    386482,
+    579803,
+    545090,
+    999997
+  ],
+  "trials": [
+    {
+      "engine": "tanstack",
+      "id": "clean.0",
+      "calls": 12,
+      "checks": 6,
+      "visits": 0,
+      "detected": false
+    },
+    {
+      "engine": "tanstack",
+      "id": "driver.561381",
+      "calls": 12,
+      "checks": 6,
+      "visits": 3,
+      "detected": true
+    },
+    {
+      "engine": "tanstack",
+      "id": "driver.821949",
+      "calls": 12,
+      "checks": 6,
+      "visits": 3,
+      "detected": true
+    },
+    {
+      "engine": "tanstack",
+      "id": "driver.386482",
+      "calls": 12,
+      "checks": 6,
+      "visits": 3,
+      "detected": true
+    },
+    {
+      "engine": "tanstack",
+      "id": "driver.579803",
+      "calls": 12,
+      "checks": 6,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tanstack",
+      "id": "driver.545090",
+      "calls": 12,
+      "checks": 6,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tanstack",
+      "id": "driver.999997",
+      "calls": 12,
+      "checks": 6,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tanstack",
+      "id": "model.561381",
+      "calls": 12,
+      "checks": 6,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tanstack",
+      "id": "model.821949",
+      "calls": 12,
+      "checks": 6,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tanstack",
+      "id": "model.386482",
+      "calls": 12,
+      "checks": 6,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tanstack",
+      "id": "model.579803",
+      "calls": 12,
+      "checks": 6,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tanstack",
+      "id": "model.545090",
+      "calls": 12,
+      "checks": 6,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tanstack",
+      "id": "model.999997",
+      "calls": 12,
+      "checks": 6,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "clean.0",
+      "calls": 7,
+      "checks": 7,
+      "visits": 0,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "driver.561381",
+      "calls": 2,
+      "checks": 2,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "tenkei",
+      "id": "driver.821949",
+      "calls": 7,
+      "checks": 7,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "driver.386482",
+      "calls": 7,
+      "checks": 7,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "driver.579803",
+      "calls": 7,
+      "checks": 7,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "driver.545090",
+      "calls": 7,
+      "checks": 7,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "driver.999997",
+      "calls": 7,
+      "checks": 7,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "model.561381",
+      "calls": 2,
+      "checks": 2,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "tenkei",
+      "id": "model.821949",
+      "calls": 7,
+      "checks": 7,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "model.386482",
+      "calls": 7,
+      "checks": 7,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "model.579803",
+      "calls": 7,
+      "checks": 7,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "model.545090",
+      "calls": 7,
+      "checks": 7,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "tenkei",
+      "id": "model.999997",
+      "calls": 7,
+      "checks": 7,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "6",
+      "id": "clean.0",
+      "calls": 12,
+      "checks": 12,
+      "visits": 0,
+      "detected": false
+    },
+    {
+      "engine": "6",
+      "id": "driver.561381",
+      "calls": 2,
+      "checks": 2,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "driver.821949",
+      "calls": 4,
+      "checks": 4,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "driver.386482",
+      "calls": 6,
+      "checks": 6,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "driver.579803",
+      "calls": 8,
+      "checks": 8,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "driver.545090",
+      "calls": 10,
+      "checks": 10,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "driver.999997",
+      "calls": 12,
+      "checks": 12,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "model.561381",
+      "calls": 2,
+      "checks": 2,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "model.821949",
+      "calls": 4,
+      "checks": 4,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "model.386482",
+      "calls": 6,
+      "checks": 6,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "model.579803",
+      "calls": 8,
+      "checks": 8,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "model.545090",
+      "calls": 10,
+      "checks": 10,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "6",
+      "id": "model.999997",
+      "calls": 12,
+      "checks": 12,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "3",
+      "id": "clean.0",
+      "calls": 9,
+      "checks": 9,
+      "visits": 0,
+      "detected": false
+    },
+    {
+      "engine": "3",
+      "id": "driver.561381",
+      "calls": 2,
+      "checks": 2,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "3",
+      "id": "driver.821949",
+      "calls": 4,
+      "checks": 4,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "3",
+      "id": "driver.386482",
+      "calls": 6,
+      "checks": 6,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "3",
+      "id": "driver.579803",
+      "calls": 9,
+      "checks": 9,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "3",
+      "id": "driver.545090",
+      "calls": 9,
+      "checks": 9,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "3",
+      "id": "driver.999997",
+      "calls": 9,
+      "checks": 9,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "3",
+      "id": "model.561381",
+      "calls": 2,
+      "checks": 2,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "3",
+      "id": "model.821949",
+      "calls": 4,
+      "checks": 4,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "3",
+      "id": "model.386482",
+      "calls": 6,
+      "checks": 6,
+      "visits": 2,
+      "detected": true
+    },
+    {
+      "engine": "3",
+      "id": "model.579803",
+      "calls": 9,
+      "checks": 9,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "3",
+      "id": "model.545090",
+      "calls": 9,
+      "checks": 9,
+      "visits": 1,
+      "detected": false
+    },
+    {
+      "engine": "3",
+      "id": "model.999997",
+      "calls": 9,
+      "checks": 9,
+      "visits": 1,
+      "detected": false
+    }
+  ],
+  "timings": [
+    {
+      "engine": "tanstack",
+      "runs": 256,
+      "calls": 262,
+      "checks": 256,
+      "ms": 227,
+      "suiteMs": 7.8494170000000025
+    },
+    {
+      "engine": "tenkei",
+      "runs": 256,
+      "calls": 257,
+      "checks": 257,
+      "ms": 250,
+      "suiteMs": 11.728166000000002
+    },
+    {
+      "engine": "6",
+      "runs": 256,
+      "calls": 262,
+      "checks": 262,
+      "ms": 267,
+      "suiteMs": 11.065708
+    },
+    {
+      "engine": "6",
+      "runs": 256,
+      "calls": 262,
+      "checks": 262,
+      "ms": 253,
+      "suiteMs": 10.954332999999991
+    },
+    {
+      "engine": "tenkei",
+      "runs": 256,
+      "calls": 257,
+      "checks": 257,
+      "ms": 246,
+      "suiteMs": 10.928291999999999
+    },
+    {
+      "engine": "tanstack",
+      "runs": 256,
+      "calls": 262,
+      "checks": 256,
+      "ms": 244,
+      "suiteMs": 8.348334000000008
+    },
+    {
+      "engine": "tenkei",
+      "runs": 256,
+      "calls": 257,
+      "checks": 257,
+      "ms": 258,
+      "suiteMs": 11.094166000000001
+    },
+    {
+      "engine": "6",
+      "runs": 256,
+      "calls": 262,
+      "checks": 262,
+      "ms": 299,
+      "suiteMs": 12.182000000000002
+    },
+    {
+      "engine": "tanstack",
+      "runs": 256,
+      "calls": 262,
+      "checks": 256,
+      "ms": 272,
+      "suiteMs": 9.086541999999994
+    },
+    {
+      "engine": "tanstack",
+      "runs": 256,
+      "calls": 262,
+      "checks": 256,
+      "ms": 268,
+      "suiteMs": 8.542083999999988
+    },
+    {
+      "engine": "6",
+      "runs": 256,
+      "calls": 262,
+      "checks": 262,
+      "ms": 278,
+      "suiteMs": 20.249124999999992
+    },
+    {
+      "engine": "tenkei",
+      "runs": 256,
+      "calls": 257,
+      "checks": 257,
+      "ms": 263,
+      "suiteMs": 12.640292000000002
+    },
+    {
+      "engine": "6",
+      "runs": 256,
+      "calls": 262,
+      "checks": 262,
+      "ms": 243,
+      "suiteMs": 10.829333000000005
+    },
+    {
+      "engine": "tanstack",
+      "runs": 256,
+      "calls": 262,
+      "checks": 256,
+      "ms": 225,
+      "suiteMs": 7.662166999999997
+    },
+    {
+      "engine": "tenkei",
+      "runs": 256,
+      "calls": 257,
+      "checks": 257,
+      "ms": 245,
+      "suiteMs": 10.88604199999999
+    },
+    {
+      "engine": "tenkei",
+      "runs": 256,
+      "calls": 257,
+      "checks": 257,
+      "ms": 243,
+      "suiteMs": 10.513834000000003
+    },
+    {
+      "engine": "tanstack",
+      "runs": 256,
+      "calls": 262,
+      "checks": 256,
+      "ms": 223,
+      "suiteMs": 7.609708999999995
+    },
+    {
+      "engine": "6",
+      "runs": 256,
+      "calls": 262,
+      "checks": 262,
+      "ms": 285,
+      "suiteMs": 13.98375
+    }
+  ]
+}
