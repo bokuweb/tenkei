@@ -31,8 +31,14 @@ if (shared) {
     else input[i] = input[i - 2];
   }
 }
-const source = fc.constant(input);
 const record = { calls: 0, checks: 0, converted: 0, modeled: 0 };
+const constant = fc.constant(input);
+const source = process.env.REQUEST_FRESH === "1"
+  ? constant.map(rows => {
+      record.generated = (record.generated ?? 0) + 1;
+      return rows.map(row => nested ? { duration: { ...row.duration } } : { ...row });
+    })
+  : constant;
 if (process.env.REQUEST_PROFILE) {
   const { profile } = await import("./cpu.mjs");
   let stop;

@@ -65,6 +65,38 @@ test("snapshot reads accessors once per execution and ignores symbol keys and hi
   assert.equal(reads, 2);
 });
 
+test("replaying the same array rechecks changed fields and replacement children", async () => {
+  const tag = Symbol("metadata");
+  const child = { n: 1 };
+  const source = [{ child }];
+  const seen: unknown[] = [];
+  let reads = 0;
+  await execute<typeof source, void>({
+    id: "snapshot.revalidate", law, histories: [source, source, source, source],
+    driver() {}, model() {},
+    check(rows) {
+      seen.push(rows[0].child);
+      switch (seen.length) {
+        case 2:
+          Object.defineProperty(child, tag, {
+            enumerable: true, configurable: true, get() { assert.fail("read symbol"); },
+          });
+          child.n = 2;
+          break;
+        case 3:
+          Reflect.deleteProperty(child, tag);
+          source[0].child = Object.setPrototypeOf(new Date(123), Object.prototype);
+          break;
+        case 4:
+          source[0].child = { get n() { reads++; return 4; } };
+      }
+      return pass;
+    },
+  });
+  assert.deepEqual(seen, [{ n: 1 }, { n: 1 }, { n: 2 }, new Date(123), { n: 4 }]);
+  assert.equal(reads, 1);
+});
+
 test("non-cloneable inputs fail before the driver without invoking proxy traps", async () => {
   const proxy = new Proxy({}, { ownKeys() { throw new Error("unexpected trap"); } });
   for (const [i, value] of [proxy, [proxy], [Symbol()], [{ bad: Symbol() }], [{ nested: { bad: () => 0 } }]].entries()) {
