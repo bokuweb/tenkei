@@ -15,16 +15,21 @@ const runs = Number(process.env.REQUEST_RUNS ?? 1);
 const size = Number(process.env.REQUEST_COUNT);
 const nested = shape.startsWith("nested");
 const byChild = shape.startsWith("nested-child-");
+const multi = shape.startsWith("nested-child-multi-");
 const shared = shape.endsWith("shared");
 const byIdentity = shared || shape.endsWith("distinct");
 const input = Array.from({ length: size }, (_, i) => {
   const amount = byIdentity ? 1 : i % 3;
   if (shape === "numbers") return amount;
   const duration = { amount, unit };
+  if (multi) return { original: { ...duration }, duration };
   return nested ? { duration } : duration;
 });
 if (shared) {
-  for (let i = 2; i < size; i += 3) input[i] = byChild ? { duration: input[i - 2].duration } : input[i - 2];
+  for (let i = 2; i < size; i += 3) {
+    if (byChild) input[i].duration = input[i - 2].duration;
+    else input[i] = input[i - 2];
+  }
 }
 const source = fc.constant(input);
 const record = { calls: 0, checks: 0, converted: 0, modeled: 0 };
@@ -57,6 +62,7 @@ function read(row) {
 function requests(rows) {
   if (!byIdentity) return rows;
   if (byChild && new Set(rows).size !== rows.length) throw new Error("Distinct parents collapsed");
+  if (multi && new Set(rows.map(row => row.original)).size !== rows.length) throw new Error("Originals collapsed");
   return new Set(byChild ? rows.map(read) : rows);
 }
 
