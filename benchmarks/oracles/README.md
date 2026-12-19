@@ -908,6 +908,57 @@ node benchmarks/oracles/nested-run.mjs --checks-only "$b/independent.json"
 node benchmarks/oracles/nested-run.mjs --external "$b/external.json"
 ```
 
+## 共有のない配列の添字検査
+
+[変更前](https://github.com/bokuweb/tenkei/commit/9a131cc)は、各行を読む前に添字ごとのプロパティ記述子を取得した。変更後は Object.keys の件数が配列の長さと等しく、最後のキーが末尾の添字と一致することを確認する。添字は昇順で他の文字列キーより先に列挙されるため、これで全添字が列挙可能な自身のプロパティだと分かる。配列が Proxy の場合はこの処理に入らない。
+
+先頭要素は従来どおり検査し、以降は Object.prototype から取得した `__lookupGetter__` で getter を実行せずに調べる。getter 付きの添字や、読み取り結果がオブジェクトでない行では標準の複製処理に戻す。行の各フィールドの検査は維持した。[回帰テスト](../../examples/oracles/snapshot.test.ts)は、配列自身に同名の getter がある場合、途中の添字の getter、列挙対象外の添字と余分なキーの組み合わせを含む。
+
+[添字の計測](indices.mjs)は通常の時間計測から分離した。16,383 行の入力に対する Object.getOwnPropertyDescriptor の数値添字での呼び出しは、再現確認を含む 2 回の実行で 32,766 → 2 回。組み込みの関数を使えない別プロセスでは 32,766 回に戻り、同じ判定を得た。各行を読み取る前の getter 検査は残る。
+
+### 共有のない Day.js 入力
+
+Node 24.24.0、macOS arm64、Vitest 4.1.12。Day.js 1.11.10 の月換算を 16,383 行、seed 42 で比較した。実行順は 3 実装の全 6 通り。単発は path 0 で実行と判定が各 1 回。32 回生成は再現性確認を含め TanStack が 38 回実行・32 回判定、Tenkei 新旧が各 33 回。各実行の変換件数、モデルの集計件数と合計値を照合した。表は検査時間の中央値（ms）と、変更後の方が速かった組数。
+
+| 入力 | TanStack | Tenkei 変更前 | Tenkei 変更後 | 短縮 |
+| --- | ---: | ---: | ---: | ---: |
+| [平坦・32 回](dense-batch.json) | 105.80 | 247.93 | 231.84 | 4/6 |
+| [平坦・32 回再測定](dense-again.json) | 106.75 | 245.07 | 228.85 | 5/6 |
+| 入れ子・32 回 | 105.24 | 355.71 | 338.07 | 6/6 |
+| 入れ子・32 回再測定 | 105.99 | 349.52 | 330.78 | 6/6 |
+| [平坦・単発](dense-single.json) | 7.55 | 16.77 | 14.48 | 3/6 |
+| 入れ子・単発 | 7.43 | 20.08 | 26.98 | 3/6 |
+
+32 回生成の組ごとの検査短縮率中央値は平坦で 5.07% と 6.95%、入れ子で 4.96% と 4.95%。入れ子は初回 354.90〜364.51 → 335.26〜345.85 ms、再測定 347.29〜352.84 → 329.20〜338.72 ms。入れ子のスレッド CPU は各 4.89%、5.09%、起動込みは各 2.60%、2.97% 短縮した。単発は平坦、入れ子とも測定範囲が重なり、改善を確認できない。特に入れ子では検査中央値が増えた。
+
+時間計測とは別に V8 のプロファイルを各条件 1 回取得した。[32 回生成](dense-many.json)で初期コピーは平坦 305/772 → 258/698 サンプル、入れ子 500/1,018 → 430/954 サンプル。dataField 自身は平坦 79 → 40、入れ子 106 → 66 サンプル。[単発](dense-once.json)も同じ 6 形式で記録した。サンプル数の減少はそのまま短縮率に換算できない。前節の 761/1,787 サンプルは第 2 子を共有する場合の値で、今回の共有なしの基準値とは異なる。
+
+[公開テストと実プロジェクト](dense-public.json)は @tanstack/oracles 0.0.7 と上流 8b8a3d1 の選定 5 ファイルで両者 107/107。Day.js、qs、p-queue の既知の障害 7/7 件、生成入力で差が出た 47/47 件を両者が検出し、週数に丸めた月換算の差を両者が見逃した。6 回の検査中央値は TanStack 18.0 ms、Tenkei 19.0 ms。起動込みはそれぞれ 342.5 ms、273.0 ms。実行と判定は 432/144 回と 234/234 回で、処理 1 回の比較には使えない。
+
+新旧を含む Day.js の 72 判定は前回と一致した。配列の浅いコピーに結果を書き戻すと、旧版の 2 障害 × 2 形式で Tenkei 新旧が 4/4 件、TanStack が 0/4 件を検出した。修正版の 3 条件 × 2 形式 × 2 操作で誤検出は各 0/12 件。この観測条件の差は既知の障害数に加算していない。親共有、子共有、複数の子、非同期の元入力変更も各 32 判定を以前のレポートと照合した。
+
+### 再実行
+
+[準備手順](#再実行)で 9a131cc の npm/dist を現行ビルド後の npm/dist/baseline に置き、次を順に実行する。最後のコマンドで組み込み関数を外すのは、その Node.js プロセス内だけ。
+
+```sh
+b=target/oracles/dense
+node benchmarks/oracles/profile-run.mjs "$b/once" --single --baseline
+node benchmarks/oracles/profile-run.mjs "$b/many" --baseline
+node benchmarks/oracles/nested-run.mjs --sustained "$b/batch.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs "$b/single.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained "$b/again.json" --baseline --thread
+node benchmarks/oracles/cpu-report.mjs "$b/batch.json" "$b/single.json" "$b/again.json"
+node benchmarks/oracles/compare.mjs "$b/public.json"
+node benchmarks/oracles/nested-run.mjs --multi-child --checks-only "$b/ci.json"
+node benchmarks/oracles/nested-run.mjs --child-aliases --checks-only "$b/child.json"
+node benchmarks/oracles/nested-run.mjs --nested-aliases --checks-only "$b/parent.json"
+node benchmarks/oracles/nested-run.mjs --external "$b/external.json"
+node benchmarks/oracles/indices.mjs --baseline
+node benchmarks/oracles/indices.mjs
+node --import 'data:text/javascript,delete Object.prototype.__lookupGetter__' benchmarks/oracles/indices.mjs
+```
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。
