@@ -127,6 +127,7 @@ jobs:
           node benchmarks/oracles/scalar-run.mjs
           node benchmarks/oracles/history-run.mjs target/oracles/history/results.json
           node benchmarks/oracles/nested-run.mjs target/oracles/nested/results.json
+          node benchmarks/oracles/profile-run.mjs target/oracles/cpu
           node benchmarks/oracles/nested-run.mjs --aliases target/oracles/aliases/results.json
           node benchmarks/oracles/nested-run.mjs --batch target/oracles/reader/results.json
           node benchmarks/oracles/repeat-run.mjs target/oracles/repeat/results.json
@@ -152,6 +153,7 @@ jobs:
           name: oracle-reports
           path: |
             target/oracles/verification.json
+            target/oracles/cpu/summary.json
             target/oracles/**/summary.md
             target/oracles/**/results.json
           if-no-files-found: ignore
