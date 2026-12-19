@@ -91,7 +91,11 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
   brands.previous = undefined;
   function replaceAt(order: object[], index: number, value: object) {
     if (++replacements <= 16) {
-      if (order.includes(value)) return false;
+      const position = order.indexOf(value);
+      if (position !== -1) {
+        if (position < index) return false;
+        order[position] = order[index];
+      }
     } else {
       identities ??= new Set(order);
       if (identities.has(value)) return false;
