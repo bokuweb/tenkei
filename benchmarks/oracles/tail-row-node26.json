@@ -1,0 +1,2479 @@
+{
+  "node": "v26.15.0",
+  "size": 16383,
+  "cycles": 6,
+  "results": [
+    {
+      "round": 0,
+      "engine": "baseline",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 3390,
+          "readerUs": 1006
+        },
+        {
+          "phase": "released",
+          "initialUs": 2239,
+          "readerUs": 1555
+        },
+        {
+          "phase": "separate",
+          "initialUs": 2554,
+          "readerUs": 2089
+        },
+        {
+          "phase": "shared",
+          "initialUs": 3706,
+          "readerUs": 371
+        },
+        {
+          "phase": "released",
+          "initialUs": 2043,
+          "readerUs": 501
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1771,
+          "readerUs": 480
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2172,
+          "readerUs": 416
+        },
+        {
+          "phase": "released",
+          "initialUs": 1743,
+          "readerUs": 548
+        },
+        {
+          "phase": "separate",
+          "initialUs": 2668,
+          "readerUs": 486
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2193,
+          "readerUs": 446
+        },
+        {
+          "phase": "released",
+          "initialUs": 1722,
+          "readerUs": 547
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1757,
+          "readerUs": 578
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2683,
+          "readerUs": 302
+        },
+        {
+          "phase": "released",
+          "initialUs": 1557,
+          "readerUs": 461
+        },
+        {
+          "phase": "separate",
+          "initialUs": 2013,
+          "readerUs": 417
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1896,
+          "readerUs": 329
+        },
+        {
+          "phase": "released",
+          "initialUs": 1556,
+          "readerUs": 801
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1510,
+          "readerUs": 435
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 2734552,
+          "readerBytes": 2438448,
+          "prefixBytes": 920992
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1879320,
+          "readerBytes": 2750080,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1772528,
+          "readerBytes": 2602304,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2799736,
+          "readerBytes": 2563520,
+          "prefixBytes": 928696
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1756096,
+          "readerBytes": 2470880,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1665800,
+          "readerBytes": 2273792,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2685824,
+          "readerBytes": 2429840,
+          "prefixBytes": 937856
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1942352,
+          "readerBytes": 2314840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1764360,
+          "readerBytes": 2462680,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2881728,
+          "readerBytes": 2372320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1665848,
+          "readerBytes": 2446240,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1903952,
+          "readerBytes": 2331280,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2702656,
+          "readerBytes": 2191680,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1821800,
+          "readerBytes": 2314840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1698680,
+          "readerBytes": 2167040,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2690536,
+          "readerBytes": 2396960,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1739736,
+          "readerBytes": 2314840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1723400,
+          "readerBytes": 2364120,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 0,
+      "engine": "tenkei",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2190,
+          "readerUs": 1125
+        },
+        {
+          "phase": "released",
+          "initialUs": 2568,
+          "readerUs": 1833
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1675,
+          "readerUs": 2056
+        },
+        {
+          "phase": "shared",
+          "initialUs": 3600,
+          "readerUs": 937
+        },
+        {
+          "phase": "released",
+          "initialUs": 2060,
+          "readerUs": 536
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1818,
+          "readerUs": 465
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1791,
+          "readerUs": 372
+        },
+        {
+          "phase": "released",
+          "initialUs": 1811,
+          "readerUs": 475
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1799,
+          "readerUs": 1567
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1790,
+          "readerUs": 455
+        },
+        {
+          "phase": "released",
+          "initialUs": 1781,
+          "readerUs": 617
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1848,
+          "readerUs": 588
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1756,
+          "readerUs": 1135
+        },
+        {
+          "phase": "released",
+          "initialUs": 1567,
+          "readerUs": 438
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1961,
+          "readerUs": 423
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1558,
+          "readerUs": 324
+        },
+        {
+          "phase": "released",
+          "initialUs": 1645,
+          "readerUs": 1274
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1558,
+          "readerUs": 430
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 1961424,
+          "readerBytes": 2364120,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1926920,
+          "readerBytes": 2503720,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1813552,
+          "readerBytes": 2421600,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1821816,
+          "readerBytes": 2117760,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1911480,
+          "readerBytes": 2626920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1953176,
+          "readerBytes": 2290200,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1788968,
+          "readerBytes": 2175240,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1969504,
+          "readerBytes": 2388760,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1994176,
+          "readerBytes": 2364120,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1831816,
+          "readerBytes": 2249160,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1829960,
+          "readerBytes": 2388760,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 2026984,
+          "readerBytes": 2446424,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1756168,
+          "readerBytes": 2487320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1805512,
+          "readerBytes": 2355920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1690528,
+          "readerBytes": 2856840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1788968,
+          "readerBytes": 2561200,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1698632,
+          "readerBytes": 2282000,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1862856,
+          "readerBytes": 2339480,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "tenkei",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2242,
+          "readerUs": 1050
+        },
+        {
+          "phase": "released",
+          "initialUs": 2539,
+          "readerUs": 1779
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1684,
+          "readerUs": 1594
+        },
+        {
+          "phase": "shared",
+          "initialUs": 3372,
+          "readerUs": 936
+        },
+        {
+          "phase": "released",
+          "initialUs": 2058,
+          "readerUs": 525
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1801,
+          "readerUs": 488
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1718,
+          "readerUs": 361
+        },
+        {
+          "phase": "released",
+          "initialUs": 1736,
+          "readerUs": 450
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1790,
+          "readerUs": 709
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1735,
+          "readerUs": 507
+        },
+        {
+          "phase": "released",
+          "initialUs": 1772,
+          "readerUs": 580
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1782,
+          "readerUs": 565
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1598,
+          "readerUs": 985
+        },
+        {
+          "phase": "released",
+          "initialUs": 1557,
+          "readerUs": 434
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1900,
+          "readerUs": 451
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1502,
+          "readerUs": 307
+        },
+        {
+          "phase": "released",
+          "initialUs": 1534,
+          "readerUs": 924
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1513,
+          "readerUs": 440
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 1665888,
+          "readerBytes": 2306640,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1909392,
+          "readerBytes": 2306640,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1624872,
+          "readerBytes": 2569440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1830064,
+          "readerBytes": 2470880,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1805520,
+          "readerBytes": 2626920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1821808,
+          "readerBytes": 2406816,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1895744,
+          "readerBytes": 2314840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1756176,
+          "readerBytes": 2241072,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1797096,
+          "readerBytes": 2610480,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1911584,
+          "readerBytes": 2290200,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1895776,
+          "readerBytes": 2413400,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1657624,
+          "readerBytes": 2454440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1813616,
+          "readerBytes": 2380560,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1846504,
+          "readerBytes": 2150600,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1986056,
+          "readerBytes": 2355920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1747936,
+          "readerBytes": 2495520,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1657712,
+          "readerBytes": 2487320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1698816,
+          "readerBytes": 2323096,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "baseline",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2732,
+          "readerUs": 984
+        },
+        {
+          "phase": "released",
+          "initialUs": 2391,
+          "readerUs": 1536
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1643,
+          "readerUs": 1426
+        },
+        {
+          "phase": "shared",
+          "initialUs": 3969,
+          "readerUs": 937
+        },
+        {
+          "phase": "released",
+          "initialUs": 2003,
+          "readerUs": 544
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1793,
+          "readerUs": 501
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2174,
+          "readerUs": 373
+        },
+        {
+          "phase": "released",
+          "initialUs": 1686,
+          "readerUs": 494
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1765,
+          "readerUs": 1429
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2217,
+          "readerUs": 466
+        },
+        {
+          "phase": "released",
+          "initialUs": 1774,
+          "readerUs": 551
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1777,
+          "readerUs": 534
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2002,
+          "readerUs": 884
+        },
+        {
+          "phase": "released",
+          "initialUs": 1532,
+          "readerUs": 437
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1530,
+          "readerUs": 442
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2237,
+          "readerUs": 293
+        },
+        {
+          "phase": "released",
+          "initialUs": 1555,
+          "readerUs": 978
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1500,
+          "readerUs": 487
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 2684904,
+          "readerBytes": 2569408,
+          "prefixBytes": 928696
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1780472,
+          "readerBytes": 2339480,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1649392,
+          "readerBytes": 2314848,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2808024,
+          "readerBytes": 2159960,
+          "prefixBytes": 928696
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1690488,
+          "readerBytes": 2298440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1879304,
+          "readerBytes": 2290200,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2608352,
+          "readerBytes": 2273800,
+          "prefixBytes": 917824
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1876064,
+          "readerBytes": 2355920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1830096,
+          "readerBytes": 2454440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2743384,
+          "readerBytes": 2290200,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1903928,
+          "readerBytes": 2438040,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1912120,
+          "readerBytes": 2314840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2805488,
+          "readerBytes": 2372320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1846472,
+          "readerBytes": 2405200,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 2002320,
+          "readerBytes": 2249160,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2565824,
+          "readerBytes": 2183440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1723624,
+          "readerBytes": 2372320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1756168,
+          "readerBytes": 2314840,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "baseline",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2824,
+          "readerUs": 996
+        },
+        {
+          "phase": "released",
+          "initialUs": 2356,
+          "readerUs": 1745
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1674,
+          "readerUs": 1871
+        },
+        {
+          "phase": "shared",
+          "initialUs": 3859,
+          "readerUs": 954
+        },
+        {
+          "phase": "released",
+          "initialUs": 2045,
+          "readerUs": 496
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1790,
+          "readerUs": 513
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2152,
+          "readerUs": 365
+        },
+        {
+          "phase": "released",
+          "initialUs": 1698,
+          "readerUs": 551
+        },
+        {
+          "phase": "separate",
+          "initialUs": 2619,
+          "readerUs": 493
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2155,
+          "readerUs": 465
+        },
+        {
+          "phase": "released",
+          "initialUs": 1745,
+          "readerUs": 558
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1798,
+          "readerUs": 608
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2576,
+          "readerUs": 327
+        },
+        {
+          "phase": "released",
+          "initialUs": 1537,
+          "readerUs": 432
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1513,
+          "readerUs": 414
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2284,
+          "readerUs": 335
+        },
+        {
+          "phase": "released",
+          "initialUs": 1622,
+          "readerUs": 1075
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1541,
+          "readerUs": 490
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 2777288,
+          "readerBytes": 2438544,
+          "prefixBytes": 922704
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1807024,
+          "readerBytes": 2323096,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1747936,
+          "readerBytes": 2553000,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2642304,
+          "readerBytes": 2250072,
+          "prefixBytes": 935408
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1870992,
+          "readerBytes": 2339600,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1936728,
+          "readerBytes": 2421608,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2896872,
+          "readerBytes": 2199880,
+          "prefixBytes": 917824
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1967008,
+          "readerBytes": 2479080,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1838232,
+          "readerBytes": 2273912,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2792176,
+          "readerBytes": 2364120,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1739824,
+          "readerBytes": 2224640,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1969568,
+          "readerBytes": 2331280,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2748816,
+          "readerBytes": 2569440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1764312,
+          "readerBytes": 2224520,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1944992,
+          "readerBytes": 2208080,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2790992,
+          "readerBytes": 2429840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1920392,
+          "readerBytes": 2577640,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1813640,
+          "readerBytes": 2429840,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "tenkei",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2154,
+          "readerUs": 1035
+        },
+        {
+          "phase": "released",
+          "initialUs": 2545,
+          "readerUs": 1486
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1647,
+          "readerUs": 554
+        },
+        {
+          "phase": "shared",
+          "initialUs": 4290,
+          "readerUs": 941
+        },
+        {
+          "phase": "released",
+          "initialUs": 2066,
+          "readerUs": 530
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1845,
+          "readerUs": 483
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1708,
+          "readerUs": 369
+        },
+        {
+          "phase": "released",
+          "initialUs": 1725,
+          "readerUs": 475
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1773,
+          "readerUs": 1391
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1692,
+          "readerUs": 426
+        },
+        {
+          "phase": "released",
+          "initialUs": 1736,
+          "readerUs": 563
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1781,
+          "readerUs": 563
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1599,
+          "readerUs": 1146
+        },
+        {
+          "phase": "released",
+          "initialUs": 1526,
+          "readerUs": 417
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1560,
+          "readerUs": 420
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1941,
+          "readerUs": 313
+        },
+        {
+          "phase": "released",
+          "initialUs": 1559,
+          "readerUs": 1167
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1550,
+          "readerUs": 483
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 1895648,
+          "readerBytes": 2134200,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1905424,
+          "readerBytes": 2421600,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1969648,
+          "readerBytes": 2331280,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1846464,
+          "readerBytes": 2298440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1864536,
+          "readerBytes": 2339480,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 2012320,
+          "readerBytes": 2355920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1723400,
+          "readerBytes": 2470880,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1789000,
+          "readerBytes": 2314840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1747968,
+          "readerBytes": 2725440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1746840,
+          "readerBytes": 2347680,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1829976,
+          "readerBytes": 2298440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1895712,
+          "readerBytes": 2355920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1747896,
+          "readerBytes": 2150600,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1961416,
+          "readerBytes": 2241072,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1944896,
+          "readerBytes": 2372320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1657600,
+          "readerBytes": 2347680,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1830008,
+          "readerBytes": 2273800,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1871032,
+          "readerBytes": 2323080,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "tenkei",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2271,
+          "readerUs": 1103
+        },
+        {
+          "phase": "released",
+          "initialUs": 2569,
+          "readerUs": 1838
+        },
+        {
+          "phase": "separate",
+          "initialUs": 2138,
+          "readerUs": 1629
+        },
+        {
+          "phase": "shared",
+          "initialUs": 3771,
+          "readerUs": 1017
+        },
+        {
+          "phase": "released",
+          "initialUs": 1720,
+          "readerUs": 542
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1591,
+          "readerUs": 512
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1605,
+          "readerUs": 360
+        },
+        {
+          "phase": "released",
+          "initialUs": 2076,
+          "readerUs": 490
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1943,
+          "readerUs": 731
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1826,
+          "readerUs": 475
+        },
+        {
+          "phase": "released",
+          "initialUs": 1767,
+          "readerUs": 569
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1777,
+          "readerUs": 605
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1765,
+          "readerUs": 1037
+        },
+        {
+          "phase": "released",
+          "initialUs": 1674,
+          "readerUs": 420
+        },
+        {
+          "phase": "separate",
+          "initialUs": 2108,
+          "readerUs": 414
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1524,
+          "readerUs": 335
+        },
+        {
+          "phase": "released",
+          "initialUs": 1548,
+          "readerUs": 973
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1532,
+          "readerUs": 413
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 1813792,
+          "readerBytes": 2348184,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1928536,
+          "readerBytes": 2585840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1854712,
+          "readerBytes": 2388760,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1862952,
+          "readerBytes": 2355920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1854736,
+          "readerBytes": 2364120,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1838248,
+          "readerBytes": 2347680,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2107320,
+          "readerBytes": 2446240,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1731480,
+          "readerBytes": 2314840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1739784,
+          "readerBytes": 2396984,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1879248,
+          "readerBytes": 2520160,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1895008,
+          "readerBytes": 2700800,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1756144,
+          "readerBytes": 2282008,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1797176,
+          "readerBytes": 2355920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1756144,
+          "readerBytes": 2569440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1739808,
+          "readerBytes": 2405200,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1698616,
+          "readerBytes": 2380560,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1846472,
+          "readerBytes": 2347680,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1912160,
+          "readerBytes": 2388760,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "baseline",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2685,
+          "readerUs": 959
+        },
+        {
+          "phase": "released",
+          "initialUs": 2425,
+          "readerUs": 1526
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1626,
+          "readerUs": 1489
+        },
+        {
+          "phase": "shared",
+          "initialUs": 4014,
+          "readerUs": 999
+        },
+        {
+          "phase": "released",
+          "initialUs": 2077,
+          "readerUs": 558
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1876,
+          "readerUs": 502
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2195,
+          "readerUs": 412
+        },
+        {
+          "phase": "released",
+          "initialUs": 1714,
+          "readerUs": 518
+        },
+        {
+          "phase": "separate",
+          "initialUs": 2703,
+          "readerUs": 496
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2175,
+          "readerUs": 452
+        },
+        {
+          "phase": "released",
+          "initialUs": 1739,
+          "readerUs": 544
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1750,
+          "readerUs": 523
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2690,
+          "readerUs": 298
+        },
+        {
+          "phase": "released",
+          "initialUs": 1523,
+          "readerUs": 449
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1840,
+          "readerUs": 409
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1948,
+          "readerUs": 331
+        },
+        {
+          "phase": "released",
+          "initialUs": 1621,
+          "readerUs": 1298
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1546,
+          "readerUs": 417
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 2711512,
+          "readerBytes": 2487824,
+          "prefixBytes": 914280
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1690424,
+          "readerBytes": 2273800,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1764360,
+          "readerBytes": 2372320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2756072,
+          "readerBytes": 2601336,
+          "prefixBytes": 917824
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1903960,
+          "readerBytes": 2536560,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1772536,
+          "readerBytes": 2651560,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2759696,
+          "readerBytes": 2314840,
+          "prefixBytes": 937856
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1888624,
+          "readerBytes": 2372320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1739680,
+          "readerBytes": 2125960,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2855648,
+          "readerBytes": 2569408,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1739792,
+          "readerBytes": 2076720,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1887488,
+          "readerBytes": 2446240,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2807288,
+          "readerBytes": 2273800,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1953152,
+          "readerBytes": 2487320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1961408,
+          "readerBytes": 2298440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2840416,
+          "readerBytes": 2298440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1756136,
+          "readerBytes": 2355920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1682232,
+          "readerBytes": 2454440,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "engine": "baseline",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2834,
+          "readerUs": 1007
+        },
+        {
+          "phase": "released",
+          "initialUs": 2373,
+          "readerUs": 1606
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1607,
+          "readerUs": 1490
+        },
+        {
+          "phase": "shared",
+          "initialUs": 3666,
+          "readerUs": 942
+        },
+        {
+          "phase": "released",
+          "initialUs": 2033,
+          "readerUs": 492
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1822,
+          "readerUs": 490
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2181,
+          "readerUs": 372
+        },
+        {
+          "phase": "released",
+          "initialUs": 1692,
+          "readerUs": 534
+        },
+        {
+          "phase": "separate",
+          "initialUs": 2715,
+          "readerUs": 462
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2231,
+          "readerUs": 466
+        },
+        {
+          "phase": "released",
+          "initialUs": 1751,
+          "readerUs": 575
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1763,
+          "readerUs": 573
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2551,
+          "readerUs": 300
+        },
+        {
+          "phase": "released",
+          "initialUs": 1546,
+          "readerUs": 441
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1901,
+          "readerUs": 433
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1967,
+          "readerUs": 347
+        },
+        {
+          "phase": "released",
+          "initialUs": 1542,
+          "readerUs": 940
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1543,
+          "readerUs": 406
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 2758136,
+          "readerBytes": 1995496,
+          "prefixBytes": 903448
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1731512,
+          "readerBytes": 2479080,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1739712,
+          "readerBytes": 2528360,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2807368,
+          "readerBytes": 2298440,
+          "prefixBytes": 903448
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1706984,
+          "readerBytes": 2396960,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1871096,
+          "readerBytes": 2323080,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2727560,
+          "readerBytes": 2618680,
+          "prefixBytes": 897480
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1823128,
+          "readerBytes": 2585840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1862864,
+          "readerBytes": 2331280,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2605952,
+          "readerBytes": 2585840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1830072,
+          "readerBytes": 2553000,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1969544,
+          "readerBytes": 2224520,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2695016,
+          "readerBytes": 2249160,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1903832,
+          "readerBytes": 2282000,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1887488,
+          "readerBytes": 2249200,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2772736,
+          "readerBytes": 2536560,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1887520,
+          "readerBytes": 2216320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1756152,
+          "readerBytes": 2429840,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "engine": "tenkei",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2326,
+          "readerUs": 1062
+        },
+        {
+          "phase": "released",
+          "initialUs": 2517,
+          "readerUs": 1657
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1665,
+          "readerUs": 540
+        },
+        {
+          "phase": "shared",
+          "initialUs": 4275,
+          "readerUs": 949
+        },
+        {
+          "phase": "released",
+          "initialUs": 2023,
+          "readerUs": 496
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1828,
+          "readerUs": 556
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1739,
+          "readerUs": 419
+        },
+        {
+          "phase": "released",
+          "initialUs": 1720,
+          "readerUs": 550
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1787,
+          "readerUs": 1442
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1696,
+          "readerUs": 423
+        },
+        {
+          "phase": "released",
+          "initialUs": 1718,
+          "readerUs": 526
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1737,
+          "readerUs": 515
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1596,
+          "readerUs": 1002
+        },
+        {
+          "phase": "released",
+          "initialUs": 1542,
+          "readerUs": 415
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1509,
+          "readerUs": 413
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1874,
+          "readerUs": 311
+        },
+        {
+          "phase": "released",
+          "initialUs": 1542,
+          "readerUs": 1051
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1526,
+          "readerUs": 440
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 1986000,
+          "readerBytes": 2413400,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1853256,
+          "readerBytes": 2388760,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1854648,
+          "readerBytes": 2282000,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1682336,
+          "readerBytes": 2175240,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1772848,
+          "readerBytes": 2676280,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 2002384,
+          "readerBytes": 2528360,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1805272,
+          "readerBytes": 2479080,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1674072,
+          "readerBytes": 2457960,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1739640,
+          "readerBytes": 2470880,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1855832,
+          "readerBytes": 2265560,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1887536,
+          "readerBytes": 2421600,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1780712,
+          "readerBytes": 2347680,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1772656,
+          "readerBytes": 2355920,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1977720,
+          "readerBytes": 2454440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 2043464,
+          "readerBytes": 2232720,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1830088,
+          "readerBytes": 2339480,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1862904,
+          "readerBytes": 2421600,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1780776,
+          "readerBytes": 2298440,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "engine": "tenkei",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2173,
+          "readerUs": 1009
+        },
+        {
+          "phase": "released",
+          "initialUs": 2587,
+          "readerUs": 1717
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1656,
+          "readerUs": 1735
+        },
+        {
+          "phase": "shared",
+          "initialUs": 3498,
+          "readerUs": 997
+        },
+        {
+          "phase": "released",
+          "initialUs": 2038,
+          "readerUs": 515
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1783,
+          "readerUs": 462
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1713,
+          "readerUs": 361
+        },
+        {
+          "phase": "released",
+          "initialUs": 1754,
+          "readerUs": 500
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1777,
+          "readerUs": 1311
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1754,
+          "readerUs": 430
+        },
+        {
+          "phase": "released",
+          "initialUs": 1765,
+          "readerUs": 554
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1755,
+          "readerUs": 582
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1604,
+          "readerUs": 1027
+        },
+        {
+          "phase": "released",
+          "initialUs": 1570,
+          "readerUs": 431
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1543,
+          "readerUs": 446
+        },
+        {
+          "phase": "shared",
+          "initialUs": 1887,
+          "readerUs": 308
+        },
+        {
+          "phase": "released",
+          "initialUs": 1544,
+          "readerUs": 1036
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1535,
+          "readerUs": 497
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 2035160,
+          "readerBytes": 2331280,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1854800,
+          "readerBytes": 2401184,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1723376,
+          "readerBytes": 2232720,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1887504,
+          "readerBytes": 2306640,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1731104,
+          "readerBytes": 2454440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1821816,
+          "readerBytes": 2274264,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1838304,
+          "readerBytes": 2396960,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1772584,
+          "readerBytes": 2265560,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1813624,
+          "readerBytes": 2199880,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1585528,
+          "readerBytes": 2109560,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1846464,
+          "readerBytes": 2125960,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1797160,
+          "readerBytes": 2462680,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1871120,
+          "readerBytes": 2208080,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1813648,
+          "readerBytes": 2257360,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1772600,
+          "readerBytes": 2224520,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 1961432,
+          "readerBytes": 2692600,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1739696,
+          "readerBytes": 2446240,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1838192,
+          "readerBytes": 2528360,
+          "prefixBytes": 0
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "engine": "baseline",
+      "cpu": [
+        {
+          "phase": "shared",
+          "initialUs": 2751,
+          "readerUs": 1075
+        },
+        {
+          "phase": "released",
+          "initialUs": 2387,
+          "readerUs": 1586
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1644,
+          "readerUs": 1555
+        },
+        {
+          "phase": "shared",
+          "initialUs": 3947,
+          "readerUs": 930
+        },
+        {
+          "phase": "released",
+          "initialUs": 1990,
+          "readerUs": 545
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1773,
+          "readerUs": 480
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2165,
+          "readerUs": 374
+        },
+        {
+          "phase": "released",
+          "initialUs": 1698,
+          "readerUs": 534
+        },
+        {
+          "phase": "separate",
+          "initialUs": 2596,
+          "readerUs": 463
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2201,
+          "readerUs": 446
+        },
+        {
+          "phase": "released",
+          "initialUs": 1723,
+          "readerUs": 550
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1754,
+          "readerUs": 540
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2775,
+          "readerUs": 321
+        },
+        {
+          "phase": "released",
+          "initialUs": 1570,
+          "readerUs": 432
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1517,
+          "readerUs": 404
+        },
+        {
+          "phase": "shared",
+          "initialUs": 2298,
+          "readerUs": 402
+        },
+        {
+          "phase": "released",
+          "initialUs": 1545,
+          "readerUs": 1014
+        },
+        {
+          "phase": "separate",
+          "initialUs": 1536,
+          "readerUs": 459
+        }
+      ],
+      "heap": [
+        {
+          "phase": "shared",
+          "initialBytes": 2635048,
+          "readerBytes": 2356208,
+          "prefixBytes": 903408
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1933424,
+          "readerBytes": 2208088,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1698712,
+          "readerBytes": 2306640,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2701320,
+          "readerBytes": 2277928,
+          "prefixBytes": 928696
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1936688,
+          "readerBytes": 2380560,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1936776,
+          "readerBytes": 2306640,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2851944,
+          "readerBytes": 2396960,
+          "prefixBytes": 922704
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1999224,
+          "readerBytes": 2429840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1706824,
+          "readerBytes": 2372440,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2785328,
+          "readerBytes": 2314840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1789008,
+          "readerBytes": 2372472,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 2027008,
+          "readerBytes": 2314840,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2846368,
+          "readerBytes": 2421600,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1739840,
+          "readerBytes": 2479080,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1756120,
+          "readerBytes": 2282000,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "shared",
+          "initialBytes": 2629432,
+          "readerBytes": 2257360,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "released",
+          "initialBytes": 1920352,
+          "readerBytes": 2372320,
+          "prefixBytes": 0
+        },
+        {
+          "phase": "separate",
+          "initialBytes": 1830024,
+          "readerBytes": 2339480,
+          "prefixBytes": 0
+        }
+      ]
+    }
+  ]
+}
