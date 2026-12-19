@@ -8,6 +8,7 @@ import { dirname } from "node:path";
 const size = 16383;
 const phases = ["shared", "released", "separate"];
 const cycles = 6;
+const multiple = process.argv.includes("--multiple");
 
 async function sample(engine, heap) {
   const folder = engine === "baseline" ? "baseline/" : "";
@@ -23,6 +24,7 @@ async function sample(engine, heap) {
   hooks.deregister();
   const input = Array.from({ length: size }, () => ({ amount: 1, unit: "months" }));
   const last = input.at(-1);
+  const penultimate = input.at(-2);
   const brands = {};
   const session = new Session();
   if (heap) session.connect();
@@ -30,6 +32,7 @@ async function sample(engine, heap) {
   for (let step = -2; step < cycles * phases.length; step++) {
     const phase = phases[step % phases.length];
     input[size - 1] = phase === "shared" ? input[size - 4] : last;
+    if (multiple) input[size - 2] = phase === "shared" ? input[size - 3] : penultimate;
     if (heap && phase) {
       await session.post("HeapProfiler.startSampling", {
         samplingInterval: 8192, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
@@ -64,7 +67,15 @@ async function sample(engine, heap) {
       assert.equal(copy.at(-4).amount, 1);
       copy.at(-4).amount++;
       assert.equal(copy.at(-1).amount, phase === "shared" ? 2 : 1);
+      if (multiple) {
+        assert.equal(copy.at(-3).amount, 1);
+        copy.at(-3).amount += 2;
+        assert.equal(copy.at(-2).amount, phase === "shared" ? 3 : 1);
+        assert.equal(copy.at(-1).amount, phase === "shared" ? 2 : 1);
+      }
     }
+    assert.equal(input.at(-3).amount, 1);
+    assert.equal(snapshot.history.at(-3).amount, 1);
     assert.equal(input.at(-4).amount, 1);
     assert.equal(snapshot.history.at(-4).amount, 1);
   }
@@ -81,11 +92,11 @@ if (output === "--sample") {
   const engines = ["baseline", "tenkei"];
   for (let round = 0; round < 6; round++) {
     for (const engine of engines) {
-      const run = mode => JSON.parse(execFileSync(process.execPath, [import.meta.filename, "--sample", engine, mode]));
+      const run = mode => JSON.parse(execFileSync(process.execPath, [import.meta.filename, "--sample", engine, mode, ...(multiple ? ["--multiple"] : [])]));
       results.push({ round, engine, cpu: run("cpu"), heap: run("heap") });
     }
     engines.reverse();
   }
   mkdirSync(dirname(output), { recursive: true });
-  writeFileSync(output, JSON.stringify({ node: process.version, size, cycles, results }, null, 2) + "\n");
+  writeFileSync(output, JSON.stringify({ node: process.version, size, cycles, multiple, results }, null, 2) + "\n");
 }
