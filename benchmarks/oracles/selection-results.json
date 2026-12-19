@@ -1,0 +1,162 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "cases": {
+    "tanstack": {
+      "correct": {
+        "status": 0,
+        "executions": [
+          "target.test.mjs"
+        ]
+      },
+      "typo": {
+        "status": 1,
+        "executions": []
+      },
+      "siblingOnly": {
+        "status": 1,
+        "executions": [
+          "renamed.test.mjs.d/renamed.test.mjs"
+        ]
+      },
+      "directory": {
+        "status": 2,
+        "executions": []
+      },
+      "missing": {
+        "status": 2,
+        "executions": []
+      },
+      "bothPass": {
+        "status": 0,
+        "executions": [
+          "renamed.test.mjs",
+          "renamed.test.mjs.d/renamed.test.mjs"
+        ]
+      },
+      "brokenSibling": {
+        "status": 1,
+        "executions": [
+          "renamed.test.mjs",
+          "renamed.test.mjs.d/renamed.test.mjs"
+        ]
+      },
+      "brokenTarget": {
+        "status": 1,
+        "executions": [
+          "renamed.test.mjs.d/renamed.test.mjs"
+        ]
+      }
+    },
+    "tenkei": {
+      "correct": {
+        "status": 0,
+        "executions": [
+          "target.test.mjs"
+        ]
+      },
+      "typo": {
+        "status": 2,
+        "executions": []
+      },
+      "siblingOnly": {
+        "status": 2,
+        "executions": []
+      },
+      "directory": {
+        "status": 2,
+        "executions": []
+      },
+      "missing": {
+        "status": 2,
+        "executions": []
+      },
+      "bothPass": {
+        "status": 0,
+        "executions": [
+          "renamed.test.mjs"
+        ]
+      },
+      "brokenSibling": {
+        "status": 0,
+        "executions": [
+          "renamed.test.mjs"
+        ]
+      },
+      "brokenTarget": {
+        "status": 1,
+        "executions": [
+          "renamed.test.mjs.d/renamed.test.mjs"
+        ]
+      }
+    }
+  },
+  "timingsMs": {
+    "tanstack": [
+      {
+        "passing": 219,
+        "broken": 224
+      },
+      {
+        "broken": 227,
+        "passing": 221
+      },
+      {
+        "passing": 224,
+        "broken": 227
+      },
+      {
+        "broken": 226,
+        "passing": 221
+      },
+      {
+        "passing": 221,
+        "broken": 226
+      },
+      {
+        "broken": 225,
+        "passing": 223
+      }
+    ],
+    "tenkei": [
+      {
+        "passing": 129,
+        "broken": 134
+      },
+      {
+        "broken": 132,
+        "passing": 130
+      },
+      {
+        "passing": 130,
+        "broken": 131
+      },
+      {
+        "broken": 129,
+        "passing": 130
+      },
+      {
+        "passing": 131,
+        "broken": 131
+      },
+      {
+        "broken": 135,
+        "passing": 128
+      }
+    ]
+  }
+}

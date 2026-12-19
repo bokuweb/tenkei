@@ -71,11 +71,34 @@ function nextHostTurn(): Promise<void> {
   });
 }
 
+export class OracleQueueTimeoutError extends Error {
+  override name = "OracleQueueTimeoutError";
+
+  readonly maxTurns: number;
+  readonly producers: readonly (PromiseSettledResult<unknown> | { status: "pending" })[];
+
+  constructor(maxTurns: number, producers: OracleQueueTimeoutError["producers"]) {
+    super("Could not confirm idle state within host turn budget " + maxTurns);
+    this.maxTurns = maxTurns;
+    this.producers = producers.slice();
+  }
+}
+
 export async function waitForIdle(
   isIdle: () => boolean,
   maxTurns: number,
   { producers = [] }: { producers?: readonly PromiseLike<unknown>[] } = {},
 ): Promise<number> {
+  const turns = await pollIdle(isIdle, maxTurns, producers);
+  if (turns === undefined) throw new Error("Could not confirm idle state within host turn budget " + maxTurns);
+  return turns;
+}
+
+async function pollIdle(
+  isIdle: () => boolean,
+  maxTurns: number,
+  producers: readonly PromiseLike<unknown>[],
+): Promise<number | undefined> {
   if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) {
     throw new RangeError("maxTurns must be a positive safe integer");
   }
@@ -101,7 +124,7 @@ export async function waitForIdle(
     if (previous && current) return turns;
     previous = current;
   }
-  throw new Error("Could not confirm idle state within host turn budget " + maxTurns);
+  return undefined;
 }
 
 export async function settleQueue<T>(
@@ -109,8 +132,14 @@ export async function settleQueue<T>(
   maxTurns: number,
   producers: readonly PromiseLike<T>[],
 ): Promise<{ turns: number; producers: PromiseSettledResult<Awaited<T>>[] }> {
-  const settled = Promise.allSettled(producers);
-  const turns = await waitForIdle(isIdle, maxTurns, { producers: producers.length ? [settled] : [] });
+  type Result = PromiseSettledResult<Awaited<T>>;
+  const outcomes: (Result | { status: "pending" })[] = Array.from(producers, () => ({ status: "pending" }));
+  const settled = Promise.all(Array.from(producers, (producer, i) => Promise.resolve(producer).then(
+    (value): Result => outcomes[i] = { status: "fulfilled", value },
+    (reason): Result => outcomes[i] = { status: "rejected", reason },
+  )));
+  const turns = await pollIdle(isIdle, maxTurns, producers.length ? [settled] : []);
+  if (turns === undefined) throw new OracleQueueTimeoutError(maxTurns, outcomes);
   return { turns, producers: await settled };
 }
 

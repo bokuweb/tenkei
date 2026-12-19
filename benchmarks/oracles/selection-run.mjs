@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const report = resolve(process.argv[2] ?? join(import.meta.dirname, "selection-results.json"));
+process.chdir(import.meta.dirname);
+const engines = ["tanstack", "tenkei"];
+const results = {
+  node: process.version, platform: process.platform, arch: process.arch,
+  dependencies: JSON.parse(readFileSync("package.json")).dependencies,
+  cases: {}, timingsMs: { tanstack: [], tenkei: [] },
+};
+mkdirSync(".generated", { recursive: true });
+const cwd = mkdtempSync(resolve(".generated/selection-"));
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORACLE_")));
+const log = join(cwd, "executions");
+const id = "fixture.doubles";
+const target = "target.test.mjs";
+const renamed = "renamed.test.mjs";
+const shadow = renamed + ".d/" + renamed;
+const tenkei = resolve("../../npm/cli.js");
+const core = pathToFileURL(resolve("../../npm/dist/npm/oracle-core.js")).href;
+const replay = resolve("node_modules/@tanstack/oracles/oracle-replay/index.mjs");
+
+function fixture(engine, file, property, broken = false) {
+  const local = engine === "tenkei";
+  writeFileSync(join(cwd, file), `
+import { appendFileSync } from "node:fs";
+import fc from "fast-check";
+import * as api from "${local ? core : "@tanstack/oracles"}";
+const values = fc.integer({ min: 0, max: 100 });
+const arbitrary = ${local ? "api.fastCheckCampaign(params => fc.sample(values, params))" : "values"};
+api.oracleProperty({
+  id: "${property}",
+  law: { statement: "Double the value", authority: "arithmetic", limits: "One integer" },
+  histories: { arbitrary, runs: 30, fixedSeeds: [] },
+  model: n => n * 2,
+  driver: (n, observe) => {
+    appendFileSync(process.env.SELECTION_LOG, ${JSON.stringify(file + "\n")});
+    observe("doubled", n * 2 + ${broken ? 1 : 0});
+  },
+  check: (_, trace, expected) => api.differs("doubled", "doubled", trace[0].value, expected) ?? api.pass,
+});
+`);
+}
+
+function run(engine, file, property, scenario) {
+  writeFileSync(log, "");
+  const args = engine === "tenkei" ? [tenkei, "oracle-replay", file]
+    : [replay, "--config", "vitest.config.mjs", file, "-t", "^fixture\\.doubles(?: | > )random seed: generated$"];
+  const start = performance.now();
+  const child = spawnSync(process.execPath, args, {
+    cwd, encoding: "utf8", timeout: 30000,
+    env: {
+      ...env, SELECTION_LOG: log, NO_COLOR: "1", ORACLE_PROPERTY: property, ORACLE_SEED: "42",
+      ORACLE_PATH: "0", ORACLE_UNIT: "random seed: generated",
+    },
+  });
+  const ms = Math.round(performance.now() - start);
+  assert.equal(child.error, undefined);
+  assert.equal(child.signal, null);
+  const output = child.stdout + child.stderr;
+  const executions = readFileSync(log, "utf8").split("\n").filter(Boolean);
+  executions.sort();
+  if (scenario) results.cases[engine][scenario] = { status: child.status, executions };
+  return { output, status: child.status, executions, ms };
+}
+
+try {
+  mkdirSync(join(cwd, renamed + ".d"));
+  writeFileSync(join(cwd, "vitest.config.mjs"), "export default { test: { include: ['**/*.test.mjs'] } }");
+  for (const engine of engines) {
+    results.cases[engine] = {};
+    fixture(engine, target, id);
+    fixture(engine, renamed, "fixture.other");
+    fixture(engine, shadow, id);
+    const local = engine === "tenkei";
+    const correct = run(engine, target, id, "correct");
+    assert.equal(correct.status, 0, correct.output);
+    assert.deepEqual(correct.executions, [target]);
+    for (const [file, property] of [[target, "fixture.dubles"], [renamed, id]]) {
+      const miss = run(engine, file, property, file === target ? "typo" : "siblingOnly");
+      assert.equal(miss.status, local ? 2 : 1, miss.output);
+      assert.ok(miss.output.includes(`never ran: ${property} in ${file}, seed 42, path 0`), miss.output);
+      assert.deepEqual(miss.executions, !local && file === renamed ? [shadow] : []);
+    }
+    for (const file of [renamed + ".d", "missing.test.mjs"]) {
+      const invalid = run(engine, file, id, file.endsWith(".d") ? "directory" : "missing");
+      assert.equal(invalid.status, 2, invalid.output);
+      assert.match(invalid.output, /existing test file/);
+      assert.deepEqual(invalid.executions, []);
+    }
+    fixture(engine, renamed, id);
+    const both = run(engine, renamed, id, "bothPass");
+    assert.equal(both.status, 0, both.output);
+    const matched = local ? [renamed] : [renamed, shadow].sort();
+    assert.deepEqual(both.executions, matched);
+    fixture(engine, shadow, id, true);
+    const unrelated = run(engine, renamed, id, "brokenSibling");
+    assert.equal(unrelated.status, local ? 0 : 1, unrelated.output);
+    assert.deepEqual(unrelated.executions, matched);
+    if (!local) assert.match(unrelated.output, /ran fixture\.doubles .* but Vitest exited 1/);
+    const broken = run(engine, shadow, id, "brokenTarget");
+    assert.equal(broken.status, 1, broken.output);
+    assert.deepEqual(broken.executions, [shadow]);
+    assert.match(broken.output, local ? /OracleViolation/ : /property failed: fixture\.doubles/);
+    console.log(engine, "passing target with broken sibling", unrelated.status, unrelated.executions);
+  }
+  for (let i = 0; i < 6; i++) {
+    for (const engine of i % 2 ? engines.toReversed() : engines) {
+      const pair = {};
+      for (const broken of i % 2 ? [true, false] : [false, true]) {
+        fixture(engine, target, id, broken);
+        const trial = run(engine, target, id);
+        assert.equal(trial.status, Number(broken), trial.output);
+        assert.deepEqual(trial.executions, [target]);
+        if (broken) assert.match(trial.output, engine === "tenkei" ? /OracleViolation/ : /property failed: fixture\.doubles/);
+        pair[broken ? "broken" : "passing"] = trial.ms;
+      }
+      results.timingsMs[engine].push(pair);
+    }
+  }
+  mkdirSync(dirname(report), { recursive: true });
+  writeFileSync(report, JSON.stringify(results, null, 2) + "\n");
+} finally {
+  rmSync(cwd, { recursive: true, force: true });
+}

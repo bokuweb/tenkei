@@ -31,6 +31,10 @@ node --test benchmarks/oracles/replay.test.ts examples/oracles/history.test.ts
 TanStack Oracles 0.0.7 でも同じ生成器と仮説で、シード 1 から 2 回縮小してパス `1:1:3` と反例 `[35, 50]` を得た。
 テストは fast-check で再生成したパスを Tenkei に渡し、ドライバーがその反例だけを受け取り、法則違反を報告したことを確認する。
 
+## 再生ファイルの確認
+
+Tenkei の `oracle-replay` には既存のテストファイルを指定する。ディレクトリと存在しないパスは実行前に拒否する。対象の法則が動かなければ `Replay never ran` と ID、ファイル、シード、パスを表示する。[同名ファイルでの比較](README.md#再生対象の選択)に実行先と終了コードを記録した。
+
 ## 同じ生成器で探索から再生まで実行する
 
 通常の探索には次のように `fastCheckCampaign` を使う。Vitest から法則と非同期制御だけを使う場合は `tenkei/oracles/core` を読み込める。Quint、I/O 記録、Rust の検証も使う場合は従来の `tenkei/oracles` を選ぶ。
