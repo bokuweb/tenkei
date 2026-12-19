@@ -113,6 +113,11 @@ jobs:
           node npm/cli.js verify-laws --strict --require conformance --report target/oracles/verification.json "${args[@]}"
       - run: npm run oracle:browser:test
       - run: npm run oracle:check
+      - name: Check pinned Oracles behavior and real regressions
+        run: |
+          npm ci --prefix benchmarks/oracles --ignore-scripts
+          node --test benchmarks/oracles/replay.test.ts
+          node benchmarks/oracles/compare.mjs target/oracles/comparison/results.json
       - run: npm run npm:smoke -- --browser
       - run: npm run crate:smoke
       - run: cargo test --locked --test quint_verify -- --ignored

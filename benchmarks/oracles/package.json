@@ -9,6 +9,8 @@
     "fast-check": "4.10.2",
     "qsfixed": "npm:qs@6.13.1",
     "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
     "vitest": "4.1.12"
   }
 }
