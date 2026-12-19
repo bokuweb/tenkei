@@ -13,6 +13,7 @@ const shape = process.env.REQUEST_SHAPE;
 const mode = process.env.REQUEST_COPY;
 const runs = Number(process.env.REQUEST_RUNS ?? 1);
 const size = Number(process.env.REQUEST_COUNT);
+const swap = process.env.REQUEST_SWAP;
 const replace = Number(process.env.REQUEST_REPLACE ?? 0);
 const nested = shape.startsWith("nested");
 const byChild = shape.startsWith("nested-child-");
@@ -33,6 +34,7 @@ if (shared) {
   }
 }
 const record = { calls: 0, checks: 0, converted: 0, modeled: 0 };
+const last = swap !== "0" && read(input.at(-1));
 const constant = fc.constant(input);
 const source = process.env.REQUEST_FRESH === "1"
   ? constant.map(rows => {
@@ -117,6 +119,14 @@ api.oracleProperty({
   },
   check: (rows, trace, expected) => {
     if (byIdentity) record.checked = (record.checked ?? 0) + requests(rows).size;
+    if (swap === "1" || swap === "drift") {
+      const a = size - (swap === "drift" ? 2 : 4);
+      const b = size - 1;
+      if (read(input[record.checks % 2 ? a : b]) !== last) throw new Error("Stale request order");
+      if (nested) [input[a].duration, input[b].duration] = [input[b].duration, input[a].duration];
+      else [input[a], input[b]] = [input[b], input[a]];
+      record.swaps = (record.swaps ?? 0) + 1;
+    }
     for (let i = size - replace; i < size; i++) {
       if (nested) input[i].duration = { ...input[i].duration };
       else input[i] = { ...input[i] };

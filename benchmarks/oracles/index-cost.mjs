@@ -13,8 +13,11 @@ async function sample(engine, mode, profile) {
   const { oracleProperty, pass } = await import("../../npm/dist/" + folder + "npm/laws.js");
   const edits = mode.startsWith("tail-") ? Number(mode.slice(5)) : 0;
   const make = () => Array.from({ length: size }, (_, n) => ({ item: { n } }));
+  const swap = mode === "swap" || mode === "rows";
   const input = make();
   if (mode === "shared") input.at(-1).item = input[0].item;
+  if (swap || mode === "alias") input.at(-2).item.n = size - 1;
+  const last = input.at(-1).item;
   const histories = Array.from({ length: runs - 1 }, () => mode === "fresh" ? make() : input);
   let execute;
   let checks = 0;
@@ -30,6 +33,15 @@ async function sample(engine, mode, profile) {
     check(rows, _, expected) {
       assert.equal(expected, 0);
       assert.equal(rows.at(-1).item.n, mode === "shared" ? 0 : size - 1);
+      const a = size - 2;
+      const b = size - 1;
+      if (swap) assert.equal(input[checks % 2 ? a : b].item, last);
+      if (mode === "swap") [input[a].item, input[b].item] = [input[b].item, input[a].item];
+      if (mode === "rows") [input[a], input[b]] = [input[b], input[a]];
+      if (mode === "alias") {
+        assert.equal(rows[a].item === rows[b].item, checks % 3 === 2);
+        input[a].item = checks % 3 === 1 ? input[b].item : { n: b };
+      }
       if (mode === "first") input[0].item = { n: 0 };
       if (mode === "middle") {
         const i = Math.floor(size / 2);
@@ -68,12 +80,13 @@ async function sample(engine, mode, profile) {
 }
 
 const args = process.argv.slice(2);
-const [arg, mode, profile] = args.filter(value => value !== "--positions" && value !== "--sparse");
+const [arg, mode, profile] = args.filter(value => value !== "--order" && value !== "--positions" && value !== "--sparse");
 if (mode) {
   console.log(await sample(arg, mode, profile));
 } else {
   const results = [];
-  const kinds = args.includes("--sparse") ? [0, 1, 2, 3, 4, 16, 17, 64].map(n => "tail-" + n)
+  const kinds = args.includes("--order") ? ["swap", "rows", "alias", "stable", "four"]
+    : args.includes("--sparse") ? [0, 1, 2, 3, 4, 16, 17, 64].map(n => "tail-" + n)
     : args.includes("--positions") ? ["first", "middle", "replace", "pair", "four"] : ["stable", "fresh", "shared", "replace"];
   for (const kind of kinds) {
     const run = (engine, ...flags) => Number(execFileSync(process.execPath,
