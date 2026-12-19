@@ -37,9 +37,12 @@ export type OracleLaw = {
 };
 export type Observation = { checkpoint: string; value: unknown };
 
-function plainRecord(value: object): value is Record<string, unknown> {
-  return !types.isProxy(value) && Object.getPrototypeOf(value) === Object.prototype &&
-    !Array.isArray(value) && !types.isMap(value) && !types.isSet(value) && !types.isDate(value) &&
+type RecordBrands = { previous?: { source: unknown; records: ReadonlyMap<object, unknown> } };
+
+function plainRecord(value: object, known: ReadonlyMap<object, unknown> | undefined): value is Record<string, unknown> {
+  if (types.isProxy(value) || Object.getPrototypeOf(value) !== Object.prototype) return false;
+  if (known?.has(value)) return Object.getOwnPropertySymbols(value).length === 0;
+  return !Array.isArray(value) && !types.isMap(value) && !types.isSet(value) && !types.isDate(value) &&
     !types.isRegExp(value) && !types.isNativeError(value) && !types.isAnyArrayBuffer(value) &&
     !types.isArrayBufferView(value) && !types.isBoxedPrimitive(value) && !types.isPromise(value) &&
     !types.isWeakMap(value) && !types.isWeakSet(value) && !types.isMapIterator(value) &&
@@ -77,7 +80,9 @@ function recordField(record: Record<string, unknown>, key: string) {
   return typeof value === "symbol" || typeof value === "function" ? unsupported : value;
 }
 
-function historyCopier<P>(source: P): Snapshot<P> | undefined {
+function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefined {
+  const known = brands.previous?.source === source ? brands.previous?.records : undefined;
+  brands.previous = undefined;
   if (types.isProxy(source) || !Array.isArray(source) || Object.getPrototypeOf(source) !== Array.prototype) return;
   if (source.length && !dataField(source, 0)) return;
   if (!source.length || source[0] === null || typeof source[0] !== "object") return primitiveSnapshot(source);
@@ -107,7 +112,7 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
       plan[i] = plan[first];
       continue;
     }
-    if (!plainRecord(row)) return;
+    if (!plainRecord(row, known)) return;
     firstIndex.set(row, i);
     let keys: string | string[] | undefined;
     for (const key in row) {
@@ -127,7 +132,7 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
         }
         continue;
       }
-      if (!plainRecord(child)) return;
+      if (!plainRecord(child, known)) return;
       for (const field in child) {
         const value = recordField(child, field);
         if (value === unsupported || (value !== null && typeof value === "object")) return;
@@ -143,6 +148,7 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
       plan[i] = copyRow(row, i);
     }
   }
+  brands.previous = { source, records: firstIndex };
   const history = plan as P;
   if (!aliases && !links.length) {
     if (children.length) return { history, copy: () => plan.map(copyRow) as P };
@@ -352,8 +358,9 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   }
   if (work) globalThis.__oracleWorkBound?.(work.ratio);
 
+  const brands: RecordBrands = {};
   async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl) {
-    const prepared = options.resolve ? undefined : historyCopier(example.history);
+    const prepared = options.resolve ? undefined : historyCopier(example.history, brands);
     const history = prepared ? prepared.history : structuredClone(example.history);
     const plan = options.resolve ? options.resolve(history) : history as unknown as P;
     const copyPlan = prepared ? () => prepared.copy() as unknown as P : () => structuredClone(plan);

@@ -1010,6 +1010,66 @@ node benchmarks/oracles/indices.mjs
 node --import 'data:text/javascript,delete Object.prototype.__lookupGetter__' benchmarks/oracles/indices.mjs
 ```
 
+## 同じ配列の再生と組み込み型の判定
+
+[変更前](https://github.com/bokuweb/tenkei/commit/df26f93)は同じ配列を続けて評価するときも、すべての行と子を Map、Date、型付き配列などと照合した。変更後は同一キャンペーンで直前と同じ配列を受け取った場合に限り、直前の参照表にあるオブジェクトの組み込み型判定を省く。次の評価またはキャンペーン終了まで、直前の配列と参照表がメモリに残る。
+
+Proxy、プロトタイプ、Symbol キー、各フィールドは毎回確認する。値と共有関係も毎回取り直す。[回帰テスト](../../examples/oracles/snapshot.test.ts)は同じ入力で値の変更、Symbol キーの追加、プロトタイプを変更した Date への差し替え、getter への差し替えを確認する。Symbol キーの検査自体を省く案は、プロトタイプを変更した Blob の扱いが標準の複製と変わったため取り下げた。
+
+[別プロセスでの計数](brand-count.mjs)では、16,383 行と子を 3 回評価し、最後の評価前に子を 1 件差し替えた。対象の行と子への isMap 呼び出しは 98,298 → 32,767 回、Symbol キーの検査は 98,298 → 98,298 回。差し替えた子の値がモデルと判定の両方に届いた。
+
+### Day.js の比較条件
+
+Node 24.24.0、macOS arm64、Vitest 4.1.12、Day.js 1.11.10、seed 42。読み取り専用の月換算で、3 実装の実行順を全 6 通りに入れ替えた。従来の 32 回生成は fc.constant が同じ配列を返す。追加した `--fresh` では生成のたびに配列、行、子を作り直し、作り直す時間も含めた。再現確認を含む実行と判定は TanStack が 38/32 回、Tenkei が各 33 回。単発は path 0 で各 1 回。各実装の変換件数、集計件数と結果を照合した。
+
+16,383 行の検査時間中央値（ms）と、Tenkei の変更後が変更前より短かった組数を示す。
+
+| 入力 | TanStack | Tenkei 変更前 | Tenkei 変更後 | 短縮 |
+| --- | ---: | ---: | ---: | ---: |
+| [平坦・同一配列](brands-batch.json) | 110.70 | 225.57 | 217.85 | 4/6 |
+| 入れ子・同一配列 | 107.00 | 320.04 | 307.34 | 5/6 |
+| [平坦・同一配列再測定](brands-again.json) | 109.10 | 224.88 | 219.75 | 5/6 |
+| 入れ子・同一配列再測定 | 108.24 | 328.45 | 324.93 | 4/6 |
+| [平坦・単発](brands-single.json) | 7.54 | 15.64 | 14.14 | 4/6 |
+| 入れ子・単発 | 7.53 | 18.42 | 18.24 | 3/6 |
+| [平坦・毎回生成](brands-fresh.json) | 122.26 | 229.02 | 231.12 | 3/6 |
+| 入れ子・毎回生成 | 125.28 | 318.88 | 326.91 | 1/6 |
+| [平坦・毎回生成再測定](brands-fresh2.json) | 120.08 | 224.76 | 222.34 | 3/6 |
+| 入れ子・毎回生成再測定 | 126.10 | 307.64 | 308.70 | 1/6 |
+
+毎回生成では、各測定で TanStack が 41 個、Tenkei 新旧が各 32 個の配列を生成した。入れ子で Tenkei の変更後が 12 組中 10 組で遅く、組ごとの検査時間の増加率中央値は 1.78% と 1.40%。スレッド CPU も 11/12 組で増加した。新しい配列を生成する用途では、前の参照表を保持する負担を切り分けるまで高速化を見込まない。
+
+同じ配列の入れ子では、組ごとの短縮率中央値が 3.05%（−0.44〜10.12%）、再測定 3.29%（−1.15〜51.27%）。スレッド CPU の短縮率中央値は 3.22% と 2.94%。再測定は変更前 313.02〜796.57 ms、変更後 300.74〜388.20 ms で、大きな外れ値を含む。同一配列では平坦、入れ子とも 9/12 組で短縮したが、一律の改善は確認できない。単発には直前の参照表がない。
+
+[V8 の 32 回生成](brands-many.json)は時間計測と分離した。16,383 行の入れ子で初期コピーは 425/904 → 406/866 サンプル、読み手への複製は 62 → 66。平坦の初期コピーは 259/671 → 221/625。[単発](brands-once.json)の入れ子は 97/279 → 94/272。入れ子の 32 回生成で plainRecord 自身は 92 → 153 サンプルに増えた。参照表の検索と Symbol キーの検査が残り、型判定の回数削減から関数自体の短縮は結論できない。
+
+[公開テストと実プロジェクト](brands-public.json)では @tanstack/oracles 0.0.7 と上流 8b8a3d1 の選定 5 ファイルで両者 107/107。Day.js、qs、p-queue の既知障害 7/7、差が出る生成入力 47/47 を両者が検出し、週単位に丸めた月換算の差は両者が見逃した。6 回の検査中央値は TanStack 18.1 ms、Tenkei 18.8 ms。起動込みは 342.5 ms と 272.5 ms、修正版のみでは 236.0 ms と 252.5 ms。障害を含む比較では実行と判定が 432/144 回と 234/234 回で異なる。
+
+浅いコピーを上書きする Day.js の旧版 2 障害 × 2 形式では Tenkei 新旧が 4/4、TanStack が 0/4。修正版では各 0/12 件の誤検出。観測条件の違いなので障害数には加算しない。親共有、子共有、複数の子、非同期の元入力変更も各 32 判定を前回と照合した。
+
+### 再実行
+
+[準備手順](#再実行)に従い、df26f93 の npm/dist の内容を現行ビルド後に npm/dist/baseline に置く。Vitest のレポートを共有するので順に実行する。
+
+```sh
+b=target/oracles/repeat-brands
+node benchmarks/oracles/brand-count.mjs --baseline
+node benchmarks/oracles/brand-count.mjs
+node benchmarks/oracles/profile-run.mjs "$b/once" --single --sizes --baseline
+node benchmarks/oracles/profile-run.mjs "$b/many" --sizes --baseline
+node benchmarks/oracles/nested-run.mjs --sustained "$b/batch.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sizes "$b/single.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained "$b/again.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained --fresh "$b/fresh.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained --fresh "$b/fresh2.json" --baseline --thread
+node benchmarks/oracles/cpu-report.mjs "$b/batch.json" "$b/single.json" "$b/again.json" "$b/fresh.json" "$b/fresh2.json"
+node benchmarks/oracles/compare.mjs "$b/public.json"
+node benchmarks/oracles/nested-run.mjs --multi-child --checks-only "$b/ci.json"
+node benchmarks/oracles/nested-run.mjs --child-aliases --checks-only "$b/child.json"
+node benchmarks/oracles/nested-run.mjs --nested-aliases --checks-only "$b/parent.json"
+node benchmarks/oracles/nested-run.mjs --external "$b/external.json"
+```
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。
