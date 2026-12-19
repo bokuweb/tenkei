@@ -31,6 +31,17 @@ node --test benchmarks/oracles/replay.test.ts examples/oracles/history.test.ts
 TanStack Oracles 0.0.7 でも同じ生成器と仮説で、シード 1 から 2 回縮小してパス `1:1:3` と反例 `[35, 50]` を得た。
 テストは fast-check で再生成したパスを Tenkei に渡し、ドライバーがその反例だけを受け取り、法則違反を報告したことを確認する。
 
+## 環境変数の接頭辞
+
+`tenkei oracle-replay` は `_PROPERTY`、`_SEED`、`_PATH` がそろう接頭辞を自動で選ぶ。複数あれば `--env-prefix` でプロジェクトの `configureOracles({ envPrefix: "SHOP" })` に合わせる。
+
+```sh
+SHOP_PROPERTY=stock.unknown SHOP_SEED=42 SHOP_PATH=0 SHOP_UNIT='random seed: generated' \
+  tenkei oracle-replay --env-prefix SHOP shop.test.js
+```
+
+設定が一致しなければドライバーを呼ぶ前に失敗する。[比較結果](README.md#接頭辞を選んで実プロジェクトの失敗を再生する)に同じ ID とシード、パスで接頭辞だけが違う例を示す。
+
 ## 再生ファイルの確認
 
 Tenkei の `oracle-replay` には既存のテストファイルを指定する。ディレクトリと存在しないパスは実行前に拒否する。対象の法則が動かなければ `Replay never ran` と ID、ファイル、シード、パスを表示する。[同名ファイルでの比較](README.md#再生対象の選択)に実行先と終了コードを記録した。

@@ -17,6 +17,7 @@ node benchmarks/oracles/burst-run.mjs --producers
 node benchmarks/oracles/burst-run.mjs --dual
 node benchmarks/oracles/burst-run.mjs --budget
 node benchmarks/oracles/selection-run.mjs
+node benchmarks/oracles/prefix-run.mjs
 node benchmarks/oracles/reach-run.mjs
 node benchmarks/oracles/quoting-run.mjs
 node benchmarks/oracles/identity-run.mjs
@@ -361,6 +362,37 @@ const { turns, producers } = await settleQueue(
 | --- | ---: | ---: |
 | 正常 | 221（219〜224） | 130（128〜131） |
 | 倍算の誤り | 226（224〜227） | 131.5（129〜135） |
+
+## 接頭辞を選んで実プロジェクトの失敗を再生する
+
+[比較コード](prefix-run.mjs)で [TanStack の公開テスト 1 件](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/oracle-replay-command.test.ts#L552-L564) を移植した。
+完全な再生条件が 2 組あれば選択を求め、明示すれば指定した条件で実行する。両者 1/1 件成功。前節の 2 件と合わせて再生 CLI の移植分は 3/3 件。上流の全 CLI テストに対する割合は未測定で、既存の 5 ファイル 107 件とは別集計。
+
+| 条件 | TanStack 0.0.7 | Tenkei 修正前 | Tenkei 修正後 |
+| --- | --- | --- | --- |
+| 完全な 2 組で指定なし（上流） | 選択を要求 | ORACLE の設定を要求 | 選択を要求 |
+| そのうち 1 組を明示（同じ上流テスト） | 成功 | 成功 | 成功 |
+| 独自の接頭辞 1 組 | 成功 | 拒否 | 成功 |
+| 別の接頭辞は PROPERTY のみ | 成功 | 拒否 | 成功 |
+| 完全な 2 組の一方が ORACLE、指定なし | 選択を要求 | ORACLE で実行 | 選択を要求 |
+| 同じ ID・シード・パスでプロジェクトと異なる接頭辞を明示 | 1 回実行後に失敗 | 1 回実行後に成功 | 実行前に失敗 |
+
+実行回数はドライバーの呼び出し数。最後の条件では両方の設定が同じ入力を選ぶため、観測値だけでは取り違えが分からない。
+修正前は `fba2fdb` の CLI とライブラリで確認した。Tenkei は CLI が選んだ接頭辞と `configureOracles` の設定を照合する。テストファイルの読み込み時の副作用までは防がない。
+
+### 既知の障害を指定した再生時間
+
+完全な 2 組のうち `--env-prefix FIXTURE_ORACLE` を選び、[共通ドライバー](prefix.test.mjs)で [既知の入力](subjects.mjs)を 1 回だけ実行した。
+Day.js 1.11.9 → 1.11.10 の 3 件、qs 6.13.0 → 6.13.1 の 1 件、p-queue 9.3.0 → 9.3.5 の 3 件を使う。
+両者とも旧版 7/7 件で法則違反、修正版 0/7 件。月換算を週に丸める対照条件では両版とも 12 を返し、両者が差を見逃した。既知の反例を固定した再生なので、探索で未知のバグを発見する確率には換算できない。
+
+| 対象 | TanStack + Vitest ms | Tenkei + node:test ms |
+| --- | ---: | ---: |
+| 旧版 | 287（280〜311） | 147（143〜161） |
+| 修正版 | 280.5（275〜308） | 146.5（142〜163） |
+
+[実測値](prefix-results.json)は macOS arm64、Node.js 24.24.0、Vitest 4.1.12、fast-check 4.10.2。シード 42、パス 0、各入力に固定値の生成器を使った。
+各版で 7 件を先行順を入れ替えて各 6 回、計 42 回測った CLI 起動から終了までの中央値（最小〜最大）。丸めの対照は表から除外した。各回でドライバーの入力・出力・回数と終了コードを照合し、失敗時は法則違反の診断も確認した。ランナーと依存の読み込みを含むため、検査本体だけの速度は比較できない。
 
 ## 実行時間
 
