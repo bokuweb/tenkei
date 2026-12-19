@@ -121,6 +121,7 @@ jobs:
           node benchmarks/oracles/constructed.mjs target/oracles/constructed/results.json
           (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run registration.test.ts)
           node benchmarks/oracles/admission-run.mjs target/oracles/admission/results.json
+          node benchmarks/oracles/burst-run.mjs target/oracles/burst/results.json
       - run: npm run npm:smoke -- --browser
       - run: npm run crate:smoke
       - run: cargo test --locked --test quint_verify -- --ignored

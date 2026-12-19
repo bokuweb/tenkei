@@ -6,15 +6,23 @@ import * as tenkei from "../../npm/laws.ts";
 
 const values = fc.integer({ min: 0, max: 9999 });
 const campaign = tenkei.fastCheckCampaign(params => fc.sample(values, params), values);
+const valid = { name: "low", history: 0 };
+const invalid = { name: "high", history: 10000 };
+const identity = (h: number) => h;
 const cases = [
-  { name: "default", seeds: [], build: (h: number) => h },
-  { name: "fixed", seeds: [42, 7], build: (h: number) => h },
+  { name: "validFixed", seeds: [], build: identity, fixed: [valid, { name: "high", history: 9999 }] },
+  { name: "invalidFixed", seeds: [], build: identity, fixed: [invalid], fixedOnly: true,
+    error: /fixed history 0.*high.*canShrinkWithoutContext/ },
+  { name: "fixedFirst", seeds: [], build: identity, fixed: [valid, invalid],
+    error: /fixed history 1.*high.*canShrinkWithoutContext/ },
+  { name: "default", seeds: [], build: identity },
+  { name: "fixed", seeds: [42, 7], build: identity },
   { name: "invalid", seeds: [42], build: () => 10000, error: /second.*canShrinkWithoutContext/ },
   { name: "throws", seeds: [], build: () => { throw new Error("bad base"); }, error: /second.*bad base/ },
 ];
 
 for (const runner of ["tanstack", "tenkei"]) {
-  for (const { name, seeds, build, error } of cases) {
+  for (const { name, seeds, build, error, fixed, fixedOnly } of cases) {
     const seen: number[] = [];
     const constructed = ["first", "second"].map((label, index) => ({
       name: label, enters: [], build: (h: number) => {
@@ -29,7 +37,7 @@ for (const runner of ["tanstack", "tenkei"]) {
       driver: (h: number, publish: (key: string, value: number) => void) => publish("job", h),
       check: () => ({ kind: "pass" } as const),
     };
-    const histories = { fixedSeeds: seeds, runs: 1, constructed };
+    const histories = { fixedSeeds: seeds, runs: 1, fixed, constructed: fixedOnly ? [] : constructed };
     let failure: unknown;
     try {
       if (runner === "tanstack") {
@@ -45,7 +53,19 @@ for (const runner of ["tanstack", "tenkei"]) {
       if (error) assert.match(String(failure), error);
       else assert.equal(failure, undefined);
       const seed = seeds[0] ?? 0;
-      assert.deepEqual(registered, [seed, seed + 1].map(seed => fc.sample(values, { seed, numRuns: 1 })[0]));
+      assert.deepEqual(registered, fixed && error ? [] : [seed, seed + 1].map(seed => fc.sample(values, { seed, numRuns: 1 })[0]));
     });
   }
 }
+
+tenkei.oracleProperty({
+  id: "tenkei.callbackOnly",
+  histories: {
+    arbitrary: tenkei.fastCheckCampaign(params => fc.sample(values, params)),
+    runs: 1, fixed: [invalid],
+  },
+  law: { statement: "A fixed job can lie outside the sampled range", authority: "queue", limits: "One job" },
+  model: (h: number) => h,
+  driver: (h, publish) => publish("job", h),
+  check: (_, trace, expected) => tenkei.differs("job", "id", trace[0].value, expected) ?? tenkei.pass,
+}, test);
