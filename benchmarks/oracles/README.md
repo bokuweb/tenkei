@@ -14,7 +14,10 @@ node benchmarks/oracles/admission-run.mjs
 node benchmarks/oracles/burst-run.mjs
 node benchmarks/oracles/burst-run.mjs --delayed
 node benchmarks/oracles/burst-run.mjs --producers
+node benchmarks/oracles/burst-run.mjs --dual
 node benchmarks/oracles/reach-run.mjs
+node benchmarks/oracles/quoting-run.mjs
+node benchmarks/oracles/identity-run.mjs
 ```
 
 [実測値](results.json) は再実行で上書きされる。依存は比較用のディレクトリに閉じ込めた。
@@ -42,6 +45,12 @@ node benchmarks/oracles/reach-run.mjs
 config-oracle と route-oracle は動的に読み込む設定と再生記録の実装を切り替え、シード 42 で各 278 回、363 回のドライバー入力を照合した。非同期の 2 ファイルは対象関数だけを入れ替える。
 seed 42 で withinTurns は各 233 回、scheduleFrom は各 430 回呼ばれた。入力列のハッシュとテスト名を照合する。
 上流ランナー全体や ESLint プラグインの互換率は未測定。
+
+[上流の再生テスト](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/oracle-replay-command.test.ts#L692-L714)から法則 ID の一意性に関する 2 条件を[別途移植](identity-run.mjs)した。
+同じファイルで ID が重複するとロードが失敗し、別ファイルでは同じ ID の法則が両方実行される。
+Vitest のワーカーを 1 つにして分離を有効・無効の両方で試し、各ランナーが 2/2 条件を満たした。Tenkei の重複診断は上流の判定に合わせ、ファイル名も残した。
+上流の決定性テスト名による絞り込みを使わず、各ファイルで法則の実行を確認する。再生 CLI 全体の試験は含めず、上の 107 件と区別する。
+[環境変数の受け渡し](quoting-run.mjs)は独自の 3 条件で比較した。Tenkei は修正前 2/3、修正後と TanStack は 3/3 だった。
 
 [追加の境界テスト](scheduler-edge.test.mjs)は公開テストの分母から外した。
 修正前の Tenkei（7a51c53）は 1/3 件、修正後と TanStack は 3/3 件成功した。
@@ -271,6 +280,46 @@ const turns = await waitForIdle(
 | 両版 | 検査本体 | 76（75.5〜76.8） | 75.5（74.8〜76.1） |
 
 測定区間と実行環境は前節と同じ。シード 1、42、20261108 を先行ランナーを交替して各 2 回実行し、6 回の中央値（最小〜最大）を示す。CI は `target/oracles/producers/results.json` を保存する。
+
+## 投入と実行の両方が失敗する場合
+
+前節の入力を使い、p-limit の `map` が配列を読めずに返す拒否をそのまま投入側の Promise に伝えた。
+`waitForIdle` は投入の失敗を検知した時点で例外を返す。その時点で先に受け付けたジョブの未処理の拒否が見えるかを記録した。
+同じ投入処理を `settleQueue` にも渡し、キューが空になった時点の拒否と比較した。
+
+```ts
+import { settleQueue } from "tenkei/oracles/core";
+
+const { turns, producers } = await settleQueue(
+  () => limit.activeCount === 0 && limit.pendingCount === 0,
+  30,
+  [submitBatch()],
+);
+```
+
+`producers` は投入順に成功値または失敗理由を保持する。投入が失敗しても残りの投入処理とキューの終了を同じ上限内で待つ。終了を確認できなければ例外を返す。
+ジョブの未処理の拒否は[専用ワーカー](burst-worker.mjs)で収集する。この関数自体はプロセスのイベントを監視しない。
+
+| シード | 7.0.0 で投入失敗だけが残る履歴 | 7.0.0 でジョブの未処理の拒否も残る履歴 | 7.3.3 で未処理の拒否が残る履歴 |
+| --- | ---: | ---: | ---: |
+| 1 | 33 | 95 | 0 |
+| 42 | 36 | 92 | 0 |
+| 20261108 | 38 | 90 | 0 |
+| 合計 | 107/384 | 277/384 | 0/384 |
+
+配列の読み取り失敗は全履歴で意図した入力条件である。検出対象はその後の未処理の拒否だけである。
+投入失敗の時点で判定すると両者とも 0/3 シード、終了を待つと両者とも 3/3 シードで最初の履歴から検出した。反例は全シードで縮小と再生に成功した。
+全履歴の内訳は最初の時点で判定した実行で、終了後まで観測を続けて集計した。両ランナーが同じ補助関数を使うため、観測時点を変える効果を測っている。前節と同じ障害を扱う。
+
+| 条件 | 区間 | TanStack ms | Tenkei core ms |
+| --- | --- | ---: | ---: |
+| 7.3.3 | プロセス全体 | 281（272〜319） | 295.5（285〜318） |
+| 7.3.3 | 検査本体 | 51.1（50.1〜75.9） | 50.5（49.7〜54.1） |
+| 両版 | プロセス全体 | 322.5（298〜356） | 321（312〜387） |
+| 両版 | 検査本体 | 84.2（75.9〜96.5） | 77.7（75.8〜100.3） |
+
+[実測値](dual-results.json)は前節と同じ環境で先行ランナーを交替し、各シード 2 回、合計 6 回の中央値（最小〜最大）を示す。
+両版の全体時間は測定範囲が重なる。1.5 ms の中央値の差から優劣は判断できない。CI は `target/oracles/dual/results.json` を保存する。
 
 ## 実行時間
 

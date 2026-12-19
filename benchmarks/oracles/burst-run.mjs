@@ -10,7 +10,7 @@ import { run } from "./runner.mjs";
 const args = process.argv.slice(2);
 const profile = args[0]?.startsWith("--") ? args.shift().slice(2) : "burst";
 if (!Object.hasOwn(profiles, profile)) throw new Error("Unknown profile " + profile);
-const { histories, baseline } = profiles[profile];
+const { histories, baseline, gap, dual } = profiles[profile];
 const delayed = profile !== "burst";
 const output = resolve(args[0] ?? import.meta.dirname + "/" + profile + "-results.json");
 process.chdir(import.meta.dirname);
@@ -23,7 +23,7 @@ const results = {
   node: process.version, platform: process.platform, arch: process.arch,
   dependencies: JSON.parse(readFileSync("package.json")).dependencies,
   ...(delayed ? { delay: [2, 6] } : {}),
-  ...(profile === "producers" ? { baseline: "queue only", gap: [2, 5] }
+  ...(gap ? { baseline: dual ? "producer rejection" : "queue only", gap: [2, 5] }
     : delayed ? { baseline: "one turn" } : {}),
   runs: 128, outcomes: {}, fixed: [], mixed: [],
 };
@@ -64,7 +64,8 @@ function execute(engine, seed, fixed, path) {
         expected.early = [];
         const batches = Math.ceil(expected.started.length / history.capacity);
         expected.turns = (history.gap ?? 0) + batches * history.delay + 1;
-        if (history.gap) expected.queueOnlyTurns = 1;
+        if (dual) expected.firstError = "read";
+        else if (history.gap) expected.queueOnlyTurns = 1;
       }
       assert.deepEqual(actual, expected);
     }
@@ -95,6 +96,7 @@ function check(seed, fixed, { records, reported }) {
       counts[turn] = (counts[turn] ?? 0) + 1;
       return counts;
     }, {}) } : {}),
+    ...(dual ? { producerOnly: old.filter(t => !leaked(t)).length } : {}),
     historiesWithUnhandled: old.filter(leaked).length,
     afterClear: old.filter(t => leaked(t) && t.history.clear).length,
     firstFailure: first + 1, path: reported, reduced,
@@ -103,7 +105,7 @@ function check(seed, fixed, { records, reported }) {
 
 results.strictExit = {};
 for (const version of ["limitA", "limitB"]) {
-  const child = spawnSync(process.execPath, ["--unhandled-rejections=strict", "burst-strict.mjs", version, delayed ? "3" : "0", profile === "producers" ? "2" : "0"],
+  const child = spawnSync(process.execPath, ["--unhandled-rejections=strict", "burst-strict.mjs", version, delayed ? "3" : "0", gap ? "2" : "0"],
     { encoding: "utf8", timeout: 5000 });
   assert.equal(child.stdout.trim(), "caught read");
   assert.equal(child.status, version === "limitA" ? 1 : 0, child.stderr);

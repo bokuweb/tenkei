@@ -19,7 +19,8 @@ const producerHistories = fc.tuple(delayedHistories, fc.integer({ min: 2, max: 5
 export const profiles = {
   burst: { histories, baseline: "result" },
   delayed: { histories: delayedHistories, baseline: "early" },
-  producers: { histories: producerHistories, baseline: "early" },
+  producers: { histories: producerHistories, baseline: "early", gap: true },
+  dual: { histories: producerHistories, baseline: "early", gap: true, dual: true },
 };
 
 export function model({ capacity, clear, jobs }) {
