@@ -86,17 +86,19 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
   const order = Array.isArray(records) ? records : undefined;
   const known = Array.isArray(records) ? undefined : records;
   let cursor = 0;
-  let replacement: object | undefined;
+  let replacements = 0;
+  let identities: Set<object> | undefined;
   brands.previous = undefined;
-  function matchNext(order: object[], value: object) {
-    if (cursor >= order.length) return false;
-    if (order[cursor] === value) {
-      cursor++;
-      return true;
+  function replaceAt(order: object[], index: number, value: object) {
+    if (++replacements <= 2) {
+      if (order.includes(value)) return false;
+    } else {
+      identities ??= new Set(order);
+      if (identities.has(value)) return false;
+      identities.delete(order[index]);
+      identities.add(value);
     }
-    if (replacement || order.includes(value)) return false;
-    order[cursor++] = value;
-    replacement = value;
+    order[index] = value;
     return true;
   }
   if (types.isProxy(source) || !Array.isArray(source) || Object.getPrototypeOf(source) !== Array.prototype) return;
@@ -120,7 +122,13 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
     if (i !== 0 && (typeof lookupGetter === "function" ? lookupGetter.call(source, i) : !dataField(source, i))) return;
     const row = source[i];
     if (row === null || typeof row !== "object") return;
-    if (order && !matchNext(order, row)) return historyCopier(source, brands);
+    let rowMatched = false;
+    if (order) {
+      if (cursor >= order.length) return historyCopier(source, brands);
+      rowMatched = order[cursor] === row;
+      if (!rowMatched && !replaceAt(order, cursor, row)) return historyCopier(source, brands);
+      cursor++;
+    }
     const first = firstIndex?.get(row);
     if (first !== undefined) {
       if (typeof first !== "number" || first < 0) return;
@@ -129,14 +137,20 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
       plan[i] = plan[first];
       continue;
     }
-    if (!plainRecord(row, order ? row !== replacement : !!known?.has(row))) return;
+    if (!plainRecord(row, rowMatched || !!known?.has(row))) return;
     firstIndex?.set(row, i);
     let keys: string | string[] | undefined;
     for (const key in row) {
       const child = recordField(row, key);
       if (child === unsupported) return;
       if (child === null || typeof child !== "object") continue;
-      if (order && !matchNext(order, child)) return historyCopier(source, brands);
+      let childMatched = false;
+      if (order) {
+        if (cursor >= order.length) return historyCopier(source, brands);
+        childMatched = order[cursor] === child;
+        if (!childMatched && !replaceAt(order, cursor, child)) return historyCopier(source, brands);
+        cursor++;
+      }
       const origin = firstIndex?.get(child);
       if (origin !== undefined) {
         if (typeof origin === "number") {
@@ -150,7 +164,7 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
         }
         continue;
       }
-      if (!plainRecord(child, order ? child !== replacement : !!known?.has(child))) return;
+      if (!plainRecord(child, childMatched || !!known?.has(child))) return;
       for (const field in child) {
         const value = recordField(child, field);
         if (value === unsupported || (value !== null && typeof value === "object")) return;

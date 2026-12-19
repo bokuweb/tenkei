@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { replacementCount } from "./replacement-count.mjs";
 import { run } from "./runner.mjs";
 
 const { values, positionals } = parseArgs({
@@ -9,7 +10,7 @@ const { values, positionals } = parseArgs({
     batch: { type: "boolean" }, aliases: { type: "boolean" }, "nested-aliases": { type: "boolean" },
     "child-aliases": { type: "boolean" }, "multi-child": { type: "boolean" },
     external: { type: "boolean" }, sustained: { type: "boolean" }, "checks-only": { type: "boolean" },
-    replace: { type: "boolean" }, fresh: { type: "boolean" }, sizes: { type: "boolean" }, baseline: { type: "boolean" }, thread: { type: "boolean" },
+    "replace-count": { type: "string" }, replace: { type: "boolean" }, fresh: { type: "boolean" }, sizes: { type: "boolean" }, baseline: { type: "boolean" }, thread: { type: "boolean" },
   },
   allowPositionals: true,
 });
@@ -21,12 +22,14 @@ const nestedAliases = childAliases || values["nested-aliases"];
 const aliases = batch || nestedAliases || values.aliases;
 if (external && (aliases || sustained)) throw new Error("--external needs the flat and nested request fixtures");
 if (sizes && (aliases || external || values["checks-only"])) throw new Error("--sizes needs readonly timings");
-if (values.fresh && values.replace) throw new Error("choose fresh or replace");
-if ((values.fresh || values.replace) && (!sustained || aliases || values["checks-only"])) throw new Error("--fresh or --replace requires --sustained without aliases");
+const replace = replacementCount(values);
+if (values.fresh && replace) throw new Error("choose fresh or replace");
+if ((values.fresh || replace) && (!sustained || aliases || values["checks-only"])) throw new Error("--fresh or --replace requires --sustained without aliases");
 const fixture = batch ? "reader" : aliases ? "alias" : "nested";
 const prefix = multi ? "nested-child-multi-" : childAliases ? "nested-child-" : nestedAliases ? "nested-" : "";
 const name = sizes ? (sustained ? "sizes-sustained" : "sizes") : external ? "external" : sustained ? "sustained" : prefix + fixture;
-const output = resolve(positionals[0] ?? resolve(import.meta.dirname, name + (values.fresh ? "-fresh" : values.replace ? "-replace" : "") + "-results.json"));
+const variant = values.fresh ? "-fresh" : replace === 1 ? "-replace" : replace ? "-replace-" + replace : "";
+const output = resolve(positionals[0] ?? resolve(import.meta.dirname, name + variant + "-results.json"));
 process.chdir(import.meta.dirname);
 mkdirSync(".generated", { recursive: true });
 const log = resolve(".generated/requests.json");
@@ -44,7 +47,7 @@ function measure(engine, id, fixed, shape, mode, size) {
   const thread = values.thread && size > 3;
   const runs = (batch || sustained) && size > 3 ? 32 : 1;
   const { tests, ms } = run(engine, "nested.test.mjs", fixed, {
-    REQUEST_REPLACE: values.replace && size > 3 ? "1" : "0",
+    REQUEST_REPLACE: String(size > 3 ? replace : 0),
     REQUEST_FRESH: values.fresh && size > 3 ? "1" : "0",
     REQUEST_THREAD_TIME: thread ? "1" : "0",
     REQUEST_ID: id, ORACLE_SEED: "42", REQUEST_RUNS: String(runs),
@@ -89,7 +92,7 @@ function measure(engine, id, fixed, shape, mode, size) {
     report.trials.push({ engine, id, fixed, shape, mode, ...(aliases && { received, converted, modeled, checked }), ...(external && { sourceAmount, correct }), actual, expected, status: test.status });
   } else {
     if (thread) assert.ok(threadMs > 0);
-    if (values.replace) assert.equal(replacements, checks);
+    if (replace) assert.equal(replacements, checks * replace);
     if (values.fresh) assert.ok(generated >= runs);
     report.timings.push({ engine, shape, size, replacements, ...(values.fresh && { fresh: true, generated }), ...(runs > 1 && { runs, calls, converted, modeled, checks }), ms, suiteMs, threadMs, actual, expected });
   }

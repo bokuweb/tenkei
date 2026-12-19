@@ -214,6 +214,50 @@ test("replacement children can become aliases of later or newly inserted childre
   assert.deepEqual(source.map(row => row.item.n), [8, 8, 3]);
 });
 
+test("several replacements preserve aliases to earlier, later and newly inserted children", async () => {
+  for (let target = 0; target < 6; target++) {
+    const source = Array.from({ length: 6 }, () => ({ child: { n: 1 } }));
+    let checks = 0;
+    const observations: number[][] = [];
+    await execute<typeof source, void>({
+      id: "snapshot.changes." + target, law, histories: [source, source, source],
+      driver(rows) { rows[3].child.n = -1; },
+      model() {},
+      check(rows) {
+        rows[3].child.n++;
+        observations.push(rows.map(row => row.child.n));
+        if (++checks === 2) {
+          for (let i = 0; i < 4; i++) source[i].child = { n: 1 };
+          source[3].child = source[target].child;
+        }
+        return pass;
+      },
+    });
+    const original = [1, 1, 1, 2, 1, 1];
+    const changed = original.slice();
+    changed[target] = 2;
+    assert.deepEqual(observations, [original, original, changed, changed]);
+    assert.ok(source.every(row => row.child.n === 1));
+  }
+});
+
+test("a fourth replacement with a changed prototype still preserves the Date brand", async () => {
+  const source: object[] = [{}, {}, {}, {}];
+  const seen: object[] = [];
+  await execute<object[], void>({
+    id: "snapshot.fourth-brand", law, histories: [source, source],
+    driver() {}, model() {},
+    check(rows) {
+      seen.push(rows[3]);
+      if (seen.length === 2) {
+        source.splice(0, 4, {}, {}, {}, Object.setPrototypeOf(new Date(321), Object.prototype));
+      }
+      return pass;
+    },
+  });
+  assert.deepEqual(seen, [{}, {}, new Date(321)]);
+});
+
 test("non-cloneable inputs fail before the driver without invoking proxy traps", async () => {
   const proxy = new Proxy({}, { ownKeys() { throw new Error("unexpected trap"); } });
   for (const [i, value] of [proxy, [proxy], [Symbol()], [{ bad: Symbol() }], [{ nested: { bad: () => 0 } }]].entries()) {

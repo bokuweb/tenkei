@@ -34,6 +34,7 @@ async function sample(engine, mode, profile) {
         const i = Math.floor(size / 2);
         input[i].item = { n: i };
       }
+      if (mode === "four") for (const row of input.slice(-4)) row.item = { ...row.item };
       if (mode === "pair") input.at(-2).item = { n: size - 2 };
       if (mode === "replace" || mode === "pair") input.at(-1).item = { n: size - 1 };
       checks++;
@@ -70,7 +71,7 @@ if (mode) {
   console.log(await sample(arg, mode, profile));
 } else {
   const results = [];
-  const kinds = args.includes("--positions") ? ["first", "middle", "replace", "pair"] : ["stable", "fresh", "shared", "replace"];
+  const kinds = args.includes("--positions") ? ["first", "middle", "replace", "pair", "four"] : ["stable", "fresh", "shared", "replace"];
   for (const kind of kinds) {
     const run = (engine, ...flags) => Number(execFileSync(process.execPath,
       [import.meta.filename, engine, kind, ...flags], { encoding: "utf8" }));
