@@ -126,7 +126,7 @@ jobs:
           node benchmarks/oracles/batch-run.mjs target/oracles/batch/results.json
           node benchmarks/oracles/scalar-run.mjs
           node benchmarks/oracles/history-run.mjs target/oracles/history/results.json
-          node benchmarks/oracles/nested-run.mjs target/oracles/nested/results.json
+          node benchmarks/oracles/nested-run.mjs target/oracles/nested/results.json --thread
           node benchmarks/oracles/profile-run.mjs target/oracles/cpu
           node benchmarks/oracles/nested-run.mjs --aliases target/oracles/aliases/results.json
           node benchmarks/oracles/nested-run.mjs --batch target/oracles/reader/results.json
