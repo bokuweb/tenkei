@@ -7,19 +7,21 @@ import { run } from "./runner.mjs";
 const { values, positionals } = parseArgs({
   options: {
     batch: { type: "boolean" }, aliases: { type: "boolean" }, "nested-aliases": { type: "boolean" },
-    "child-aliases": { type: "boolean" }, external: { type: "boolean" }, sustained: { type: "boolean" }, "checks-only": { type: "boolean" },
+    "child-aliases": { type: "boolean" }, "multi-child": { type: "boolean" },
+    external: { type: "boolean" }, sustained: { type: "boolean" }, "checks-only": { type: "boolean" },
     baseline: { type: "boolean" }, thread: { type: "boolean" },
   },
   allowPositionals: true,
 });
 if (positionals.length > 1) throw new Error("Expected one output path");
 const { batch, external, sustained } = values;
-const childAliases = values["child-aliases"];
+const multi = values["multi-child"];
+const childAliases = multi || values["child-aliases"];
 const nestedAliases = childAliases || values["nested-aliases"];
 const aliases = batch || nestedAliases || values.aliases;
 if (external && (aliases || sustained)) throw new Error("--external needs the flat and nested request fixtures");
 const fixture = batch ? "reader" : aliases ? "alias" : "nested";
-const prefix = childAliases ? "nested-child-" : nestedAliases ? "nested-" : "";
+const prefix = multi ? "nested-child-multi-" : childAliases ? "nested-child-" : nestedAliases ? "nested-" : "";
 const name = external ? "external" : sustained ? "sustained" : prefix + fixture;
 const output = resolve(positionals[0] ?? resolve(import.meta.dirname, name + "-results.json"));
 process.chdir(import.meta.dirname);
@@ -72,7 +74,8 @@ function measure(engine, id, fixed, shape, mode, size) {
   assert.equal(test.status, failed ? "failed" : "passed", test.failureMessages.join("\n"));
   if (failed) assert.match(test.failureMessages[0], /ORACLE_PATH=0\b/);
   if (size === 3) {
-    const wrap = duration => shape.startsWith("nested") ? { duration } : duration;
+    const wrap = duration => multi ? { original: { amount: 1, unit: months ? "months" : "minutes" }, duration }
+      : shape.startsWith("nested") ? { duration } : duration;
     const amounts = aliases ? [1, 1, 1] : [0, 1, 2];
     assert.deepEqual(input, amounts.map(amount => wrap({ amount, unit: months ? "months" : "minutes" })));
     const rewritten = amounts.map(i => wrap({ amount: observed === "NaN" ? "NaN" : i * observed / processed, unit: "ms" }));
