@@ -83,7 +83,13 @@ if (scenario === "probe" || scenario === "missing-probe") {
     }] : [],
   });
 } else {
+  const shared = { pending: true };
   const plans = {
+    records: [{ pending: true, n: 1 }, { pending: true, n: 2 }],
+    aliased: [shared, shared],
+    deep: [{ item: { pending: true } }],
+    mixed: [{ pending: true }, 2],
+    dated: [new Date(0)],
     dense: [1, null, undefined, -0, NaN, true, "a", 2n],
     nested: [[1]],
     sparse: Object.assign(new Array(1), { note: "keep" }),
@@ -95,6 +101,11 @@ if (scenario === "probe" || scenario === "missing-probe") {
     function consume(plan: unknown[]) {
       assert.deepEqual(plan, expected);
       if (Array.isArray(plan[0])) plan[0].pop();
+      if (name === "deep") (plan[0] as { item: typeof shared }).item.pending = false;
+      if (name === "records" || name === "aliased" || name === "mixed") {
+        (plan[0] as typeof shared).pending = false;
+        if (name === "aliased") assert.equal(plan[1], plan[0]);
+      }
       plan.pop();
     }
     oracleProperty<unknown[], void>({
