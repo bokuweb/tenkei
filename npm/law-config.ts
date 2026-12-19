@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { randomInt } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { readOracleConfig, type OracleConfigOptions, type OracleRunConfig } from "../ts/config.ts";
@@ -7,6 +8,14 @@ import { oracleFixedSeed } from "./route.ts";
 const wasm = await loadTenkei();
 let options: OracleConfigOptions = {};
 let configured: OracleRunConfig | undefined;
+let explicit = false;
+let defaultsRead = false;
+let replayRead = false;
+
+function settings() {
+  if (!explicit) defaultsRead = true;
+  return options;
+}
 
 export type OracleConfigurationOptions = {
   envPrefix?: string;
@@ -20,15 +29,17 @@ function read(environment: Environment, settings: OracleConfigOptions) {
   const prefix = (settings.prefix ?? "ORACLE") + "_";
   const selected = Object.fromEntries(Object.entries(environment)
     .filter(([key]) => key.startsWith(prefix) || settings.retired?.includes(key)));
-  return readOracleConfig(wasm, selected, settings);
+  const input = { ...settings, oracle_messages: true };
+  return readOracleConfig(wasm, selected, input);
 }
 
 export function runConfig() {
-  return configured ??= read(process.env, options);
+  replayRead = true;
+  return configured ??= read(process.env, settings());
 }
 
 export function prefix() {
-  return options.prefix ?? "ORACLE";
+  return settings().prefix ?? "ORACLE";
 }
 
 export function validateOraclePropertyRegistry(ids: readonly string[]): ReadonlySet<string> {
@@ -43,16 +54,22 @@ export function configureOracles(input: OracleConfigurationOptions = {}) {
     retired: input.retiredVariables && Array.from(input.retiredVariables),
   };
   const config = read(process.env, next);
-  if (configured && JSON.stringify(config) !== JSON.stringify(configured)) {
-    throw new Error("Cannot change an active oracle selection");
+  if (!explicit && defaultsRead && ((next.prefix ?? "ORACLE") !== "ORACLE" || next.registry || next.retired?.length)) {
+    throw new Error("configureOracles must run before reading default settings");
   }
+  if (replayRead && configured && (!isDeepStrictEqual(config.selection, configured.selection) ||
+      config.calibration !== configured.calibration)) {
+    throw new Error("configureOracles would change the replay selection already in use");
+  }
+  explicit = true;
   options = next;
   configured = config;
 }
 
 export function assertRegisteredOracleProperty(id: string) {
-  if (!id.trim() || (options.registry && !options.registry.includes(id))) {
-    throw new Error("Unknown oracle property " + JSON.stringify(id));
+  const { registry } = settings();
+  if (!id.trim() || (registry && !registry.includes(id))) {
+    throw new Error("unknown oracle property: " + id);
   }
 }
 
@@ -65,7 +82,7 @@ export type OracleReplayConfig = {
 
 const fixed = new WeakSet<OracleReplayConfig>();
 export function readOracleRunConfig(environment?: Environment): Readonly<OracleReplayConfig & { multiplier: number }> {
-  const { selection, multiplier } = environment ? read(environment, options) : runConfig();
+  const { selection, multiplier } = environment ? read(environment, settings()) : runConfig();
   const replay = selection.kind === "replay" ? selection : undefined;
   const config = Object.freeze({
     multiplier, campaignSeed: selection.seed ?? undefined, replayPath: replay?.path,
@@ -109,10 +126,20 @@ type RunDetails = {
 };
 
 function record(witness: OracleReplayWitness) {
-  const { selection, witness: file } = runConfig();
+  let config;
+  try {
+    config = runConfig();
+  } catch {
+    return;
+  }
+  const { selection, witness: file } = config;
   if (file && selection.kind === "replay" && witness.seed === selection.seed &&
       witness.property === selection.property && witness.path === selection.path) {
-    appendFileSync(file, JSON.stringify(witness) + "\n");
+    try {
+      appendFileSync(file, JSON.stringify(witness) + "\n");
+    } catch {
+      return;
+    }
   }
 }
 
@@ -124,15 +151,18 @@ export function recordOracleFiniteReplay(property: string, evidence: { seed: num
   record({ property, numRuns: 1, ...evidence });
 }
 
-export function oracleReplayReporter(property: string, seed: number, path: string) {
-  const { selection, witness } = runConfig();
+export function oracleReplayReporter(property: string, seed: number, path: string): {
+  reporter?: (result: RunDetails) => void;
+  asyncReporter?: (result: RunDetails) => Promise<void>;
+} {
+  const { selection, witness, witness_mode } = runConfig();
   if (!witness || selection.kind !== "replay" || selection.seed !== seed ||
       selection.path !== path || selection.property !== property) return {};
   const reporter = (result: RunDetails) => {
     recordOracleReplay(property, result);
-    if (result.failed) throw result.errorInstance ?? new Error("Oracle replay failed");
+    if (result.failed) throw new Error("Property failed after " + result.numRuns + " tests (seed " + seed + ", path " + path + ")", { cause: result.errorInstance });
   };
-  return { reporter, asyncReporter: async (result: RunDetails) => reporter(result) };
+  return witness_mode === "sync" ? { reporter } : { asyncReporter: async (result: RunDetails) => reporter(result) };
 }
 
 export function withOracleFixedHistories<T extends { numRuns: number; path?: string }, H>(parameters: T, examples: readonly H[]) {
