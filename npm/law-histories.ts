@@ -1,4 +1,4 @@
-import type { Arbitrary } from "./law-arbitrary.ts";
+import type { Arbitrary, FastCheckReplay } from "./law-arbitrary.ts";
 import { loadTenkei } from "./node.ts";
 import { runConfig } from "./law-config.ts";
 import type { OracleRoute } from "./route.ts";
@@ -13,8 +13,8 @@ export type FixedHistory<H> = { name: string; history: H; enters?: readonly stri
 export type EnumeratedHistories<H> = {
   enumerated: readonly H[]; states?: readonly string[]; measured?: readonly string[];
 };
-export type GeneratedHistories<H> = {
-  arbitrary: Arbitrary<H>;
+export type GeneratedHistories<H, A extends Arbitrary<H> | FastCheckReplay<H> = Arbitrary<H>> = {
+  arbitrary: A;
   runs: number;
   fixedSeeds?: readonly number[];
   fixed?: readonly FixedHistory<H>[];
@@ -24,7 +24,8 @@ export type GeneratedHistories<H> = {
   bases?: number;
   drawnBases?: number;
 };
-export type Source<H> = EnumeratedHistories<H> | GeneratedHistories<H>;
+type GeneratedSource<H> = GeneratedHistories<H, Arbitrary<H> | FastCheckReplay<H>>;
+export type Source<H> = EnumeratedHistories<H> | GeneratedSource<H>;
 export type CalibrationHistory = { fixed: string } | { constructed: string } | { enumerated: number | string };
 export type ProbeHistories = { entered?: CalibrationHistory; notEntered: CalibrationHistory };
 
@@ -52,9 +53,16 @@ export type Example<H> = {
   candidates?: () => Iterable<Example<H>>;
 };
 
-function generated<H>(source: GeneratedHistories<H>, batch: Batch, index: number): Example<H> {
+function generated<H>(source: GeneratedSource<H>, batch: Batch, index: number): Example<H> {
+  const { arbitrary } = source;
+  if ("replay" in arbitrary) {
+    const path = [index, ...batch.shrink].join(":");
+    const histories = arbitrary.replay({ seed: batch.seed, path, numRuns: 1 });
+    if (histories.length !== 1) throw new Error("Replay path must select one fast-check history");
+    return { history: histories[0], seed: batch.seed, path, unit: batch.unit!, route: batch.route };
+  }
   const construct = batch.construction === null ? undefined : source.constructed![batch.construction];
-  function from(base: H, path: string): Example<H> {
+  const from = (base: H, path: string): Example<H> => {
     return {
       history: construct ? construct.build(structuredClone(base)) as H : base,
       seed: batch.seed, path, unit: batch.unit!, enters: construct?.enters,
@@ -62,11 +70,11 @@ function generated<H>(source: GeneratedHistories<H>, batch: Batch, index: number
       route: batch.route,
       *candidates() {
         let child = 0;
-        for (const next of source.arbitrary.shrink(base)) yield from(next, path + ":" + child++);
+        for (const next of arbitrary.shrink(base)) yield from(next, path + ":" + child++);
       },
     };
-  }
-  return replayAt(from(source.arbitrary.sample(batch.sample!, index), String(index)), batch.shrink);
+  };
+  return replayAt(from(arbitrary.sample(batch.sample!, index), String(index)), batch.shrink);
 }
 
 function replayAt<H>(example: Example<H>, path: readonly number[]) {
@@ -87,6 +95,10 @@ function replayAt<H>(example: Example<H>, path: readonly number[]) {
 
 export function* examples<H>(source: Source<H>, selection: OracleSelection, seed: number): Generator<Example<H>> {
   if ("enumerated" in source && "arbitrary" in source) throw new Error("Cannot mix enumerated and generated histories");
+  if ("arbitrary" in source && "replay" in source.arbitrary &&
+      (selection.kind !== "replay" || selection.unit !== "random seed: generated")) {
+    throw new Error("fastCheckReplay requires a replay of the random seed: generated unit");
+  }
   const plan = new wasm.HistoryPlan(JSON.stringify({
     seed, replay: selection.kind === "replay" ? selection : null,
     source: "enumerated" in source ? { kind: "enumerated", count: source.enumerated.length } : {

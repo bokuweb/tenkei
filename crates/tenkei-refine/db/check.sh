@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if (( $# > 1 )) || [[ $# == 1 && $1 != --z3 && $1 != --z3-only && $1 != --outbox ]]; then
-    echo "usage: $0 [--z3|--z3-only|--outbox]" >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --sqlite && $1 != --z3 && $1 != --z3-only && $1 != --outbox ]]; then
+    echo "usage: $0 [--sqlite|--z3|--z3-only|--outbox]" >&2
     exit 2
 fi
 work=$(mktemp -d)
@@ -36,6 +36,11 @@ if (( $# )); then
         echo "results=$work" >> "$GITHUB_OUTPUT"
     fi
     cargo run --quiet --locked --example quota_schedules > "$work/orders.json"
+    python3 -m unittest test_db_replay
+    python3 sqlite_shift.py < "$work/orders.json" > "$work/sqlite.jsonl"
+    if [[ $1 == --sqlite ]]; then
+        exit 0
+    fi
     uv run --no-project quota_z3.py --orders "$work/orders.json" > "$work/z3.jsonl"
     uv run --no-project allocations_z3.py --orders "$work/orders.json" > "$work/allocations.jsonl"
     if [[ -n ${DYNAMODB_LOCAL_PORT:-} ]]; then

@@ -1,0 +1,14 @@
+{
+  "name": "tenkei-oracle-comparison",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "vitest": "4.1.12"
+  }
+}

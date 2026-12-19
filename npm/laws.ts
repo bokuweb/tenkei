@@ -105,7 +105,7 @@ type Evidence = { seed: number; path: string; unit?: string; law?: string; check
 type Event = (kind: "registered" | "failed" | "passed" | "replay", evidence?: Evidence) => void;
 
 const registrations = new Map<string, Set<string>>();
-export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions<H, E, P>) {
+export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions<H, E, P>, registerTest: Register = register) {
   const { id, owns = [], work, law, histories } = options;
   assertRegisteredOracleProperty(id);
   const file = sourceFile();
@@ -139,7 +139,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
   if (!oracleReplaySkips(id)) {
     const timeout = channel && process.env.TENKEI_ORACLE_TEST_TIMEOUT
       ? Number(process.env.TENKEI_ORACLE_TEST_TIMEOUT) : options.timeout ?? 120_000;
-    register(id, () => campaign(options, source, event, file, saved), timeout);
+    registerTest(id, () => campaign(options, source, event, file, saved), timeout);
   }
 }
 
