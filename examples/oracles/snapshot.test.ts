@@ -220,3 +220,27 @@ test("a child shared across distinct parents retains its identity", async () => 
   });
   assert.equal(item.n, 1);
 });
+
+test("aliases across child keys stay local to each reader", async () => {
+  const shared = { n: 1 };
+  const separate = { n: 1 };
+  const first = { item: shared, backup: shared };
+  const source = [first, { item: separate, backup: shared }, first];
+  function verify(rows: typeof source) {
+    assert.equal(rows[0], rows[2]);
+    assert.notEqual(rows[0], rows[1]);
+    assert.equal(rows[0].item, rows[0].backup);
+    assert.equal(rows[1].backup, rows[0].item);
+    assert.notEqual(rows[1].item, rows[1].backup);
+    rows[1].backup.n++;
+    assert.deepEqual(rows.map(row => [row.item.n, row.backup.n]), [[2, 2], [1, 2], [2, 2]]);
+  }
+  await execute<typeof source, void>({
+    id: "snapshot.child-keys", law, histories: [source],
+    driver: verify, model: verify,
+    check(rows) { verify(rows); return pass; },
+    reached(rows) { verify(rows); return []; },
+  });
+  assert.equal(shared.n, 1);
+  assert.equal(separate.n, 1);
+});
