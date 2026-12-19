@@ -83,6 +83,41 @@ if (scenario === "probe" || scenario === "missing-probe") {
     }] : [],
   });
 } else {
+  const plans = {
+    dense: [1, null, undefined, -0, NaN, true, "a", 2n],
+    nested: [[1]],
+    sparse: Object.assign(new Array(1), { note: "keep" }),
+    extra: Object.assign([1], { note: "keep" }),
+    resolved: [1],
+  };
+  for (const [name, original] of Object.entries(plans)) {
+    const expected = structuredClone(original);
+    function consume(plan: unknown[]) {
+      assert.deepEqual(plan, expected);
+      if (Array.isArray(plan[0])) plan[0].pop();
+      plan.pop();
+    }
+    oracleProperty<unknown[], void>({
+      id: "plan." + name,
+      law: { statement: "Each reader receives the original plan", authority: "history isolation", limits: name },
+      histories: [original],
+      resolve: name === "resolved" ? history => Object.defineProperty(history, "slice", {
+        value: () => { throw new Error("Resolved plans can override slice"); },
+      }) : undefined,
+      driver: consume,
+      model: consume,
+      check: plan => {
+        consume(plan);
+        return pass;
+      },
+      reached: plan => {
+        assert.deepEqual(plan, expected);
+        assert.deepEqual(original, expected);
+        return [];
+      },
+    });
+  }
+
   oracleProperty<boolean, number>({
     id: "stock.snapshot",
     law: { statement: "Each reader sees the published stock", authority: "stock", limits: "one publication" },
