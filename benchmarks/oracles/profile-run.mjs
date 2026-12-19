@@ -8,17 +8,18 @@ import { run } from "./runner.mjs";
 
 const { values, positionals } = parseArgs({
   options: {
-    swap: { type: "boolean" }, "replace-count": { type: "string" }, replace: { type: "boolean" }, fresh: { type: "boolean" },
+    intermittent: { type: "boolean" }, swap: { type: "boolean" }, "replace-count": { type: "string" }, replace: { type: "boolean" }, fresh: { type: "boolean" },
     sizes: { type: "boolean" }, single: { type: "boolean" }, baseline: { type: "boolean" },
   },
   allowPositionals: true,
 });
 const { sizes, single, fresh } = values;
 const replace = replacementCount(values);
-const swap = values.swap;
-if (swap && (values.fresh || replace)) throw new Error("--swap cannot be combined with replacement or fresh inputs");
-if (fresh && replace) throw new Error("choose fresh or replace");
-if ((fresh || replace || swap) && (!sizes || single)) throw new Error("--fresh, --swap or --replace requires --sizes and multiple runs");
+const { swap, intermittent } = values;
+if ([swap, intermittent, values.fresh, replace].filter(Boolean).length > 1) {
+  throw new Error("Choose one of --swap, --intermittent, --fresh or --replace");
+}
+if ((fresh || replace || swap || intermittent) && (!sizes || single)) throw new Error("Input changes require --sizes and multiple runs");
 const dir = resolve(positionals[0] ?? (single ? "target/oracles/cpu-single" : "target/oracles/cpu"));
 process.chdir(import.meta.dirname);
 mkdirSync(dir, { recursive: true });
@@ -33,15 +34,17 @@ for (const engine of engines) for (const size of sizes ? [255, 2046, 16383] : [1
     const { tests } = run(engine, "nested.test.mjs", true, {
       ORACLE_SEED: "42", TENKEI_STRICT: "0", REQUEST_ID: "months", REQUEST_RUNS: single ? "1" : "32",
       ...(single && { ORACLE_PROPERTY: "months", ORACLE_PATH: "0", ORACLE_UNIT: "random seed: generated" }),
+      REQUEST_INTERMITTENT: intermittent ? "1" : "0",
       REQUEST_SWAP: swap ? "1" : "0", REQUEST_REPLACE: String(replace),
       REQUEST_FRESH: fresh ? "1" : "0", REQUEST_SHAPE: shape, REQUEST_COPY: "readonly", REQUEST_COUNT: String(size), REQUEST_LOG: log, REQUEST_PROFILE: file,
     });
     const active = tests.filter(t => t.status !== "skipped");
     assert.equal(active.length, single || engine !== "tanstack" ? 1 : 4);
     assert.ok(active.every(t => t.status === "passed"));
-    const { calls, checks, replacements, swaps, generated, historyClones, modeled, converted, received, checked, actual, expected } = JSON.parse(readFileSync(log));
+    const { calls, checks, replacements, swaps, sharedChecks, generated, historyClones, modeled, converted, received, checked, actual, expected } = JSON.parse(readFileSync(log));
     const upstream = engine === "tanstack";
     assert.deepEqual([calls, checks], single ? [1, 1] : upstream ? [38, 32] : [33, 33]);
+    if (intermittent) assert.equal(sharedChecks, Math.floor(checks / 3));
     if (swap) assert.equal(swaps, checks);
     if (replace) assert.equal(replacements, checks * replace);
     if (fresh) assert.ok(generated >= 32);
@@ -64,7 +67,7 @@ for (const engine of engines) for (const size of sizes ? [255, 2046, 16383] : [1
     if (engine === "tenkei") assert.equal(historyClones, 0, shape);
     console.log(engine, size, shape, historyClones, cloneSamples, samples.length);
     const counts = copySamples(profile, upstream);
-    summary.push({ engine, shape, size, replacements, swaps, ...(fresh && { fresh, generated }), calls, checks, historyClones, cloneSamples, ...counts, samples: samples.length, top });
+    summary.push({ engine, shape, size, replacements, swaps, sharedChecks, ...(fresh && { fresh, generated }), calls, checks, historyClones, cloneSamples, ...counts, samples: samples.length, top });
   }
 }
 writeFileSync(resolve(dir, "summary.json"), JSON.stringify(summary, null, 2) + "\n");

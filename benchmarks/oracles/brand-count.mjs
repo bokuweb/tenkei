@@ -4,16 +4,17 @@ import { parseArgs, types } from "node:util";
 
 const { values } = parseArgs({
   options: {
-    swap: { type: "boolean" }, baseline: { type: "boolean" }, "eager-baseline": { type: "boolean" },
+    share: { type: "boolean" }, swap: { type: "boolean" }, baseline: { type: "boolean" }, "eager-baseline": { type: "boolean" },
     "deferred-baseline": { type: "boolean" }, "restart-baseline": { type: "boolean" },
     "single-baseline": { type: "boolean" }, "replace-count": { type: "string" },
   },
 });
-const swap = values.swap;
-if (swap && Object.keys(values).some(key => key !== "swap" && key !== "baseline")) {
-  throw new Error("--swap accepts only --baseline");
+const { swap, share } = values;
+const reuse = swap || share;
+if (reuse && (swap && share || Object.keys(values).some(key => !["swap", "share", "baseline"].includes(key)))) {
+  throw new Error("--swap or --share accepts only --baseline");
 }
-const replacements = swap ? 0 : replacementCount(values) || 1;
+const replacements = reuse ? 0 : replacementCount(values) || 1;
 const eager = values["eager-baseline"];
 const deferred = values["deferred-baseline"];
 const restart = values["restart-baseline"];
@@ -22,7 +23,7 @@ const baseline = !!(eager || deferred || restart || single || values.baseline);
 if (baseline && !single && replacements > 1) throw new Error("Multiple replacements require --single-baseline or the current build");
 const { oracleProperty, pass } = baseline ? await import("../../npm/dist/baseline/npm/laws.js")
   : await import("../../npm/dist/npm/laws.js");
-const stableRuns = baseline && !swap && !deferred && !restart && !single ? 2 : 3;
+const stableRuns = baseline && !reuse && !deferred && !restart && !single ? 2 : 3;
 const source = Array.from({ length: 16383 }, (_, n) => ({ child: { n } }));
 const records = new WeakSet(source);
 for (const row of source) records.add(row.child);
@@ -35,10 +36,12 @@ oracleProperty({
   driver(rows) { rows.at(-1).child.n = -1; },
   model: rows => rows.at(-1).child.n,
   check(rows, _, expected) {
-    assert.equal(expected, checks < stableRuns ? source.length - 1 : swap ? source.length - 2 : 42);
+    assert.equal(expected, checks < stableRuns ? source.length - 1 : reuse ? source.length - 2 : 42);
     assert.equal(rows.at(-1).child.n, expected);
     if (++checks === stableRuns) {
-      if (swap) {
+      if (share) {
+        source.at(-1).child = source.at(-2).child;
+      } else if (swap) {
         const [a, b] = source.slice(-2);
         [a.child, b.child] = [b.child, a.child];
       } else {
@@ -79,7 +82,11 @@ try {
 }
 assert.equal(checks, stableRuns + 1);
 const count = source.length * 2;
-if (swap) {
+if (share) {
+  assert.equal(writes, count * 3 - 1);
+  assert.equal(symbolChecks, count * checks - 1 + (baseline ? count - 1 : 0));
+  assert.equal(mapChecks, baseline ? writes : count * 2);
+} else if (swap) {
   assert.equal(writes, count * (baseline ? 3 : 2));
   assert.equal(symbolChecks, count * checks + (baseline ? count - 3 : 0));
   assert.equal(mapChecks, writes + (baseline ? 0 : 1));
@@ -93,4 +100,4 @@ if (swap) {
   else if (eager || deferred || single || !baseline) assert.equal(mapChecks, count * (eager ? 1 : 2) + replacements);
   else assert.equal(mapChecks, writes);
 }
-console.log({ baseline, swap, checks, replacements, mapChecks, symbolChecks, writes });
+console.log({ baseline, ...values, checks, replacements, mapChecks, symbolChecks, writes });

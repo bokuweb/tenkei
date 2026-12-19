@@ -13,6 +13,7 @@ const shape = process.env.REQUEST_SHAPE;
 const mode = process.env.REQUEST_COPY;
 const runs = Number(process.env.REQUEST_RUNS ?? 1);
 const size = Number(process.env.REQUEST_COUNT);
+const intermittent = process.env.REQUEST_INTERMITTENT === "1";
 const swap = process.env.REQUEST_SWAP;
 const replace = Number(process.env.REQUEST_REPLACE ?? 0);
 const nested = shape.startsWith("nested");
@@ -34,7 +35,7 @@ if (shared) {
   }
 }
 const record = { calls: 0, checks: 0, converted: 0, modeled: 0 };
-const last = swap !== "0" && read(input.at(-1));
+const last = read(input.at(-1));
 const constant = fc.constant(input);
 const source = process.env.REQUEST_FRESH === "1"
   ? constant.map(rows => {
@@ -119,6 +120,16 @@ api.oracleProperty({
   },
   check: (rows, trace, expected) => {
     if (byIdentity) record.checked = (record.checked ?? 0) + requests(rows).size;
+    if (intermittent) {
+      const a = size - 4;
+      const b = size - 1;
+      const linked = read(rows[a]) === read(rows[b]);
+      if (linked !== (record.checks % 3 === 2)) throw new Error("Unexpected sharing in snapshot");
+      if (linked) record.sharedChecks = (record.sharedChecks ?? 0) + 1;
+      const next = record.checks % 3 === 1 ? read(input[a]) : last;
+      if (nested) input[b].duration = next;
+      else input[b] = next;
+    }
     if (swap === "1" || swap === "drift") {
       const a = size - (swap === "drift" ? 2 : 4);
       const b = size - 1;
