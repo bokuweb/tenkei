@@ -7,12 +7,17 @@ import { afterAll, test } from "vitest";
 
 const tenkei = process.env.ENGINE === "tenkei";
 const api = tenkei ? await import("../../npm/dist/npm/oracle-core.js") : await import("@tanstack/oracles");
-const jobs = fc.array(fc.integer({ min: 0, max: 4 }), { minLength: 1, maxLength: 8 });
-const arbitrary = tenkei ? api.fastCheckCampaign(params => fc.sample(jobs, params)) : jobs;
+const rare = process.env.JOB_PROFILE !== undefined;
+const constructed = process.env.JOB_PROFILE === "constructed";
+const runs = Number(process.env.JOB_RUNS ?? 32);
+const trigger = rare ? 7777 : 4;
+const jobs = fc.array(fc.integer({ min: 0, max: rare ? 9999 : 4 }), { minLength: 1, maxLength: 8 });
+const arbitrary = tenkei ? api.fastCheckCampaign(params => fc.sample(jobs, params), jobs) : jobs;
 const checked = {};
 afterAll(() => writeFileSync(".generated/campaign.json", JSON.stringify(checked)));
 
-for (const [version, Queue] of Object.entries({ old: OldQueue, fixed: FixedQueue })) {
+const versions = process.env.FIXED_ONLY === "1" ? { fixed: FixedQueue } : { old: OldQueue, fixed: FixedQueue };
+for (const [version, Queue] of Object.entries(versions)) {
   const id = "concurrency." + version;
   const observations = checked[version] = [];
   api.oracleProperty({
@@ -20,9 +25,20 @@ for (const [version, Queue] of Object.entries({ old: OldQueue, fixed: FixedQueue
     law: {
       statement: "A single worker never runs two jobs at once",
       authority: "p-queue concurrency",
-      limits: "Up to eight jobs. A value of four adds a job from the active listener.",
+      limits: `Up to eight jobs. A value of ${trigger} adds a job from the active listener.`,
     },
-    histories: { arbitrary, runs: 32, fixedSeeds: [] },
+    histories: {
+      arbitrary, runs, fixedSeeds: [],
+      ...(constructed && {
+        bases: 3, drawnBases: 2,
+        constructed: [
+          { name: "plain", enters: ["plain"], build: h => [0, ...h.slice(0, 7)] },
+          { name: "nested", enters: ["nested"], build: h => [...h.slice(0, 7), trigger] },
+        ],
+        states: ["plain", "nested"],
+      }),
+    },
+    ...(constructed && { reached: h => [h.includes(trigger) ? "nested" : "plain"] }),
     model: () => 1,
     driver: async (history, publish) => {
       const queue = new Queue({ concurrency: 1 });
@@ -36,7 +52,7 @@ for (const [version, Queue] of Object.entries({ old: OldQueue, fixed: FixedQueue
       const nested = [];
       let index = 0;
       queue.on("active", () => {
-        if (history[index++] === 4) nested.push(queue.add(work));
+        if (history[index++] === trigger) nested.push(queue.add(work));
       });
       await Promise.all(history.map(() => queue.add(work)));
       await Promise.all(nested);
