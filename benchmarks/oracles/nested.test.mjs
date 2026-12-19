@@ -14,6 +14,7 @@ const mode = process.env.REQUEST_COPY;
 const runs = Number(process.env.REQUEST_RUNS ?? 1);
 const size = Number(process.env.REQUEST_COUNT);
 const nested = shape.startsWith("nested");
+const byChild = shape.startsWith("nested-child-");
 const shared = shape.endsWith("shared");
 const byIdentity = shared || shape.endsWith("distinct");
 const input = Array.from({ length: size }, (_, i) => {
@@ -23,7 +24,7 @@ const input = Array.from({ length: size }, (_, i) => {
   return nested ? { duration } : duration;
 });
 if (shared) {
-  for (let i = 2; i < size; i += 3) input[i] = input[i - 2];
+  for (let i = 2; i < size; i += 3) input[i] = byChild ? { duration: input[i - 2].duration } : input[i - 2];
 }
 const source = fc.constant(input);
 const record = { calls: 0, checks: 0, converted: 0, modeled: 0 };
@@ -53,6 +54,12 @@ function read(row) {
   return nested ? row.duration : row;
 }
 
+function requests(rows) {
+  if (!byIdentity) return rows;
+  if (byChild && new Set(rows).size !== rows.length) throw new Error("Distinct parents collapsed");
+  return new Set(byChild ? rows.map(read) : rows);
+}
+
 api.oracleProperty({
   id,
   law: { statement: byIdentity ? "Count each request object once" : "Elapsed time equals the sum of all requests", authority: "Day.js", limits: String(size) },
@@ -63,13 +70,13 @@ api.oracleProperty({
   driver: (rows, publish) => {
     record.calls++;
     if (size === 3) record.input = structuredClone(rows);
-    if (byIdentity) record.received = (record.received ?? 0) + new Set(rows).size;
+    if (byIdentity) record.received = (record.received ?? 0) + requests(rows).size;
     const pending = mode === "split" ? rows.map(row => nested ? structuredClone(row) : { ...row })
-      : mode === "merge" ? new Map(rows.map(row => [JSON.stringify(row), row])).values()
+      : mode === "merge" ? Array.from(new Map(rows.map(row => [JSON.stringify(row), row])).values())
       : mode === "deep" ? structuredClone(rows) : mode === "slice" ? rows.slice() : rows;
     let total = 0;
-    for (const row of byIdentity ? new Set(pending) : pending) {
-      const duration = read(row);
+    for (const row of requests(pending)) {
+      const duration = byChild ? row : read(row);
       const ms = duration.unit === "months" ? date.duration({ months: duration.amount }).asMilliseconds()
         : date(0).add(date.duration({ hours: 0, minutes: duration.amount })).valueOf();
       if (mode !== "readonly" && mode !== "merge" && mode !== "external") {
@@ -88,15 +95,15 @@ api.oracleProperty({
   model: rows => {
     if (size === 3) record.modelInput = structuredClone(rows);
     let expected = 0;
-    for (const row of byIdentity ? new Set(rows) : rows) {
-      const { unit, amount } = read(row);
+    for (const row of requests(rows)) {
+      const { unit, amount } = byChild ? row : read(row);
       expected += amount * (unit === "ms" ? 1 : unit === "months" ? 365 * 7200000 : 60000);
       record.modeled++;
     }
     return expected;
   },
   check: (rows, trace, expected) => {
-    if (byIdentity) record.checked = (record.checked ?? 0) + new Set(rows).size;
+    if (byIdentity) record.checked = (record.checked ?? 0) + requests(rows).size;
     record.checks++;
     record.actual = trace[0].value;
     record.expected = expected;
