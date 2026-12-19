@@ -34,6 +34,10 @@ function read(environment: Environment, settings: OracleConfigOptions) {
 }
 
 export function runConfig() {
+  const expected = process.env.TENKEI_REPLAY_PREFIX;
+  if (expected !== undefined && expected !== prefix()) {
+    throw new Error(`Replay prefix mismatch. CLI selected ${expected}, project uses ${prefix()}`);
+  }
   replayRead = true;
   return configured ??= read(process.env, settings());
 }

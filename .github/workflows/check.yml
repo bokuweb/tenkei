@@ -127,6 +127,7 @@ jobs:
           node benchmarks/oracles/burst-run.mjs --dual target/oracles/dual/results.json
           node benchmarks/oracles/burst-run.mjs --budget target/oracles/budget/results.json
           node benchmarks/oracles/selection-run.mjs target/oracles/selection/results.json
+          node benchmarks/oracles/prefix-run.mjs target/oracles/prefix/results.json
           node benchmarks/oracles/reach-run.mjs
           node benchmarks/oracles/quoting-run.mjs
           node benchmarks/oracles/identity-run.mjs
