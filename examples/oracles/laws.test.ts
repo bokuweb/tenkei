@@ -96,11 +96,17 @@ if (scenario === "probe" || scenario === "missing-probe") {
 } else {
   const shared = { pending: true };
   const other = { pending: true };
+  const cycle: { item?: unknown } = {};
+  cycle.item = cycle;
   const plans = {
     records: [{ pending: true, n: 1 }, { pending: true, n: 2 }],
     aliased: [shared, shared],
     interleaved: [shared, other, shared, { pending: true }, other, shared],
-    deep: [{ item: { pending: true } }],
+    deep: [{ item: shared, backup: other }, { item: null }],
+    sharedChild: [{ item: shared }, { item: shared }],
+    childRow: [{ item: shared }, shared],
+    cycle: [cycle],
+    deeper: [{ item: { state: shared } }],
     mixed: [{ pending: true }, 2],
     dated: [new Date(0)],
     dense: [1, null, undefined, -0, NaN, true, "a", 2n],
@@ -124,7 +130,19 @@ if (scenario === "probe" || scenario === "missing-probe") {
         rows[4].pending = false;
         assert.deepEqual(rows.map(row => row.pending), [false, false, false, true, false, false]);
       }
-      if (name === "deep") (plan[0] as { item: typeof shared }).item.pending = false;
+      if (name === "deep") {
+        const [row] = plan as { item: typeof shared; backup: typeof shared }[];
+        row.item.pending = false;
+        assert.equal(row.backup.pending, true);
+        row.backup.pending = false;
+      }
+      if (name === "sharedChild" || name === "childRow") {
+        const first = plan[0] as { item: typeof shared };
+        assert.equal(first.item, name === "childRow" ? plan[1] : (plan[1] as typeof first).item);
+        first.item.pending = false;
+      }
+      if (name === "cycle") assert.equal((plan[0] as typeof cycle).item, plan[0]);
+      if (name === "deeper") (plan[0] as { item: { state: typeof shared } }).item.state.pending = false;
       if (name === "records" || name === "aliased" || name === "mixed") {
         (plan[0] as typeof shared).pending = false;
         if (name === "aliased") assert.equal(plan[1], plan[0]);

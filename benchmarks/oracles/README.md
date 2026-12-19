@@ -424,7 +424,7 @@ node benchmarks/oracles/count-clones.mjs
 
 レコード配列の検査区間は、変更前と比べて初回は約 43%、再測定は約 42% 短縮した。再測定の中央値は TanStack 7.47 ms、Tenkei 変更前 34.41 ms、変更後 20.04 ms。12 組すべてで変更後の Tenkei が変更前より短かった。数値配列と深い入れ子では組ごとに差の向きが変わった。全体時間も起動などの影響で測定範囲が重なり、安定した改善とは判定しない。
 
-Tenkei は最初に履歴を深く複製する。要素がすべて独立したプレーンオブジェクトで、各フィールドがプリミティブ値のときは、読み手ごとにレコードを 1 階層だけコピーする。共有参照の扱いは次節で更新した。入れ子、欠損、追加プロパティ、混在型、resolve を使う場合には引き続き深く複製する。[回帰テスト](../../examples/oracles/laws.test.ts)で、各読み手の変更が他に漏れず、同一のオブジェクトへの参照が保たれることを検査した。
+Tenkei は最初に履歴を深く複製する。要素がすべて独立したプレーンオブジェクトで、各フィールドがプリミティブ値のときは、読み手ごとにレコードを 1 階層だけコピーする。共有参照は次節で、独立した子レコードは[CPU プロファイルの節](#入れ子の履歴の-cpu-プロファイル)で扱う。欠損、追加プロパティ、混在型、resolve を使う場合には引き続き深く複製する。[回帰テスト](../../examples/oracles/laws.test.ts)で、各読み手の変更が他に漏れず、同一のオブジェクトへの参照が保たれることを検査した。
 
 通常の CI は現行版と TanStack を比較する。[変更前の Tenkei](https://github.com/bokuweb/tenkei/commit/45876d7dad14cd0e572acf51d4acc9aee44ac02a) も含めるには、そのビルド成果物を現行ビルド後の `npm/dist/baseline/` に置く。
 
@@ -526,6 +526,58 @@ node benchmarks/oracles/nested-run.mjs --batch benchmarks/oracles/reader-repeat.
 node benchmarks/oracles/repeat-run.mjs benchmarks/oracles/repeat-results.json
 node benchmarks/oracles/repeat-run.mjs benchmarks/oracles/repeat-again.json
 ```
+
+## 入れ子の履歴の CPU プロファイル
+
+Day.js 1.11.10 の月換算を使い、16,383 件の `{ duration: { amount, unit } }` を 1 履歴とした。対照は同じ値を持つ平坦なレコード。Node.js 24.24.0、macOS arm64、Vitest 4.1.12、fast-check 4.10.2、シード 42 で測定した。
+
+### どこで時間を使ったか
+
+[プロファイラー](profile-run.mjs)は Vitest ワーカー内で V8 の CPU サンプルを 250 µs 間隔で要求し、履歴と同じ長さの配列を structuredClone に渡した回数も記録する。[集計](cpu-summary.json)の cloneSamples は同名関数の直接のサンプル数を全ファイルで合算した。top はファイル別。各条件 1 プロセスで 32 回生成し、追加の再現性確認も含めた。CPU 比率は経過時間の短縮率とは異なる。
+
+| 入力 | 実装 | 履歴全体の structuredClone 回数 | structuredClone の CPU サンプル |
+| --- | --- | ---: | ---: |
+| 入れ子 | TanStack | 0 | 0/430 |
+| 入れ子 | Tenkei 変更前 | 132 | 3,461/4,073 (85.0%) |
+| 入れ子 | Tenkei 変更後 | 33 | 810/1,829 (44.3%) |
+| 平坦 | TanStack | 0 | 0/431 |
+| 平坦 | Tenkei 変更前 | 33 | 474/1,255 (37.8%) |
+| 平坦 | Tenkei 変更後 | 33 | 482/1,274 (37.8%) |
+
+Tenkei は 33 回の実行ごとに最初の深いコピーを残す。独立したプレーンオブジェクトの配列で、子がプリミティブ値だけを持つ場合、子の位置を一度記録する。ドライバー、モデル、判定にはそれぞれ親と子を複製して渡す。子の共有、循環、さらに深い入れ子、独自の resolve などでは従来どおり深く複製する。[回帰テスト](../../examples/oracles/laws.test.ts)で、変更の隔離と同一オブジェクトへの参照を確認した。
+
+### プロファイラーを外した実行時間
+
+[単発再生](cpu-single.json)は各実装で実行と判定が各 1 回。[32 回生成の初回](sustained-results.json)と[再測定](sustained-repeat.json)は TanStack 38 回実行・32 回判定、Tenkei 新旧とも 33 回実行・33 回判定。各条件 6 プロセスで 3 実装の実行順を全通り試した。単位は ms、中央値（最小〜最大）。検査は Vitest の beforeAll から afterAll 冒頭まで。全体は起動とレポート出力を含む。
+
+| 入れ子の履歴 | TanStack 0.0.7 | Tenkei 変更前 | Tenkei 変更後 |
+| --- | ---: | ---: | ---: |
+| 単発・検査 | 7.78 (7.49〜8.45) | 48.58 (41.05〜50.06) | 23.17 (22.54〜30.43) |
+| 単発・全体 | 231.5 (230〜243) | 286 (279〜288) | 262 (260〜267) |
+| 32 回・検査 | 250.75 (114.93〜477.43) | 3,061.73 (1,146.97〜4,248.54) | 1,252.64 (480.66〜1,937.62) |
+| 32 回・全体 | 900 (343〜1,380) | 3,577.5 (1,390〜5,096) | 1,709 (725〜2,736) |
+| 32 回再測定・検査 | 106.59 (105.53〜107.74) | 1,105.91 (1,101.62〜1,183.37) | 472.94 (468.25〜476.82) |
+| 32 回再測定・全体 | 330.5 (327〜333) | 1,346.5 (1,341〜1,423) | 713 (710〜719) |
+
+最初の 32 回生成中は他のプロセスの負荷が大きく変動した。各ラウンドで Tenkei の新旧を組にし、検査の短縮率を `1 - 変更後 / 変更前` で計算した。初回の中央値は 57.26%（52.45〜62.00%）、再測定では 57.29%（57.00〜59.71%）。単発を含めて 18 組すべてで短縮した。平坦な入力の再測定では検査中央値が 298.17 ms から 296.36 ms に変わり、短縮率の範囲は −0.68〜3.58% で差を判定できない。どちらの形でも TanStack が最短だった。
+
+3 回の測定で各 72 判定が一致した。Day.js 1.11.9 の 2 障害を平坦と入れ子の 2 形式で試し、配列だけコピーして書き戻す場合は TanStack 0/4、Tenkei 新旧とも 4/4。読み取り専用と深いコピーは各実装ともそれぞれ 4/4。修正版の誤検出は各実装 0/12。上の表の時間は修正版の読み取り専用に限る。
+
+### 再実行
+
+冒頭のビルド後に `node benchmarks/oracles/profile-run.mjs target/oracles/cpu` で現行版と TanStack を測れる。各ワーカーの `.cpuprofile` は DevTools で開ける。CI は同じディレクトリの summary.json を保存する。時間のしきい値は設けていない。
+
+新旧を比べる場合は[変更前のコミット](https://github.com/bokuweb/tenkei/commit/0a310f6cdfe4ee9c4aae5ddd0e1c91f9d2b64f45)で作った npm/dist の中身を、現行ビルド後の npm/dist/baseline に置く。以下のコマンドは順に実行する。
+
+```sh
+node benchmarks/oracles/profile-run.mjs target/oracles/cpu --baseline
+node benchmarks/oracles/nested-run.mjs --sustained target/oracles/cpu/batch.json --baseline
+node benchmarks/oracles/nested-run.mjs target/oracles/cpu/single.json --baseline
+node benchmarks/oracles/nested-run.mjs --sustained target/oracles/cpu/again.json --baseline
+node benchmarks/oracles/cpu-report.mjs target/oracles/cpu/batch.json target/oracles/cpu/single.json target/oracles/cpu/again.json
+```
+
+`node benchmarks/oracles/cpu-report.mjs` は引数を省くと保存済みの 3 レポートを照合して集計する。
 
 ## 必須状態の登録
 
