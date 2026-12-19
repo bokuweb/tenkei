@@ -1,0 +1,446 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "trials": [
+    {
+      "seed": 1,
+      "budget": 32,
+      "profile": "generated",
+      "historiesSHA256": "42c079e7355c5ecc2f0d76a731a40c8f3b86905fa672fd315682e43e52c4ac91",
+      "tanstack": {
+        "firstFailure": null,
+        "paths": []
+      },
+      "tenkei": {
+        "firstFailure": null,
+        "paths": []
+      }
+    },
+    {
+      "seed": 42,
+      "budget": 32,
+      "profile": "generated",
+      "historiesSHA256": "cadb61ec9e7fa4c1624c0e721ccf6b4c847c1b63442a260cace9afd32da05ce3",
+      "tenkei": {
+        "firstFailure": null,
+        "paths": []
+      },
+      "tanstack": {
+        "firstFailure": null,
+        "paths": []
+      }
+    },
+    {
+      "seed": 20261108,
+      "budget": 32,
+      "profile": "generated",
+      "historiesSHA256": "7f1e3f73d0596af2445b2ead0b8e140acb4da564507c9655a629e1b38994a1ee",
+      "tanstack": {
+        "firstFailure": null,
+        "paths": []
+      },
+      "tenkei": {
+        "firstFailure": null,
+        "paths": []
+      }
+    },
+    {
+      "seed": 1,
+      "budget": 32,
+      "profile": "constructed",
+      "historiesSHA256": "b3c58254aa469a75e54520c6435cae92eb9806d6a795ae69887e8c4de2a4ad1c",
+      "tenkei": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      },
+      "tanstack": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      }
+    },
+    {
+      "seed": 42,
+      "budget": 32,
+      "profile": "constructed",
+      "historiesSHA256": "587ab755eb8e4fd9a7dd0f3eff684112f6c314db3c48f8652da98e2f3add5c60",
+      "tanstack": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      },
+      "tenkei": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      }
+    },
+    {
+      "seed": 20261108,
+      "budget": 32,
+      "profile": "constructed",
+      "historiesSHA256": "1ebdaafff9678c22499e3f8d2118a20895b70a70e9b37200f2bf1fba17f1fb1e",
+      "tenkei": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      },
+      "tanstack": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      }
+    },
+    {
+      "seed": 1,
+      "budget": 1024,
+      "profile": "generated",
+      "historiesSHA256": "74d85a7b504e837e61d1b052e3c52de3f7add38ee859b03d2710ab37caf78804",
+      "tanstack": {
+        "firstFailure": 130,
+        "paths": [
+          {
+            "unit": "generated",
+            "path": "129:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      },
+      "tenkei": {
+        "firstFailure": 130,
+        "paths": [
+          {
+            "unit": "generated",
+            "path": "129:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      }
+    },
+    {
+      "seed": 42,
+      "budget": 1024,
+      "profile": "generated",
+      "historiesSHA256": "0a43f4c5877c7f8568f25bd0ae2d1ee0f6137976adf839fbed494138eff60085",
+      "tenkei": {
+        "firstFailure": null,
+        "paths": []
+      },
+      "tanstack": {
+        "firstFailure": null,
+        "paths": []
+      }
+    },
+    {
+      "seed": 20261108,
+      "budget": 1024,
+      "profile": "generated",
+      "historiesSHA256": "52c3ce1dc714e538ff2f4ade03e1e8c3e1bedcf726520d2a43c6b8d3b501242b",
+      "tanstack": {
+        "firstFailure": 540,
+        "paths": [
+          {
+            "unit": "generated",
+            "path": "539:1:0:14:14"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777,
+            0
+          ],
+          "peak": 2
+        }
+      },
+      "tenkei": {
+        "firstFailure": 540,
+        "paths": [
+          {
+            "unit": "generated",
+            "path": "539:1:0:14:14"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777,
+            0
+          ],
+          "peak": 2
+        }
+      }
+    },
+    {
+      "seed": 1,
+      "budget": 1024,
+      "profile": "constructed",
+      "historiesSHA256": "94617f8af7cad3843cfd35ff0b40cf84ddc7e5654f518e5a22ce73d48584b0a0",
+      "tenkei": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      },
+      "tanstack": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          },
+          {
+            "unit": "generated",
+            "path": "129:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      }
+    },
+    {
+      "seed": 42,
+      "budget": 1024,
+      "profile": "constructed",
+      "historiesSHA256": "3990a00aba40804fabf5a0bba4a4f6bf8f1c32f8056b511023f210c65cb186b3",
+      "tanstack": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      },
+      "tenkei": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      }
+    },
+    {
+      "seed": 20261108,
+      "budget": 1024,
+      "profile": "constructed",
+      "historiesSHA256": "5d1126920be0edefae7742490037ae0ac6c5965d80b09518cb5e4452c09ceef3",
+      "tenkei": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      },
+      "tanstack": {
+        "firstFailure": 6,
+        "paths": [
+          {
+            "unit": "nested",
+            "path": "0:0"
+          },
+          {
+            "unit": "generated",
+            "path": "539:1:0:14:14"
+          }
+        ],
+        "reduced": {
+          "history": [
+            7777
+          ],
+          "peak": 2
+        }
+      }
+    }
+  ],
+  "fixedOnlyMs": {
+    "32-generated": {
+      "tanstack": [
+        215,
+        220,
+        212,
+        214,
+        213,
+        215
+      ],
+      "tenkei": [
+        226,
+        229,
+        230,
+        229,
+        234,
+        232
+      ]
+    },
+    "32-constructed": {
+      "tanstack": [
+        218,
+        217,
+        215,
+        215,
+        214,
+        217
+      ],
+      "tenkei": [
+        235,
+        229,
+        229,
+        231,
+        230,
+        240
+      ]
+    },
+    "1024-generated": {
+      "tanstack": [
+        280,
+        285,
+        285,
+        302,
+        317,
+        285
+      ],
+      "tenkei": [
+        309,
+        306,
+        313,
+        331,
+        373,
+        334
+      ]
+    },
+    "1024-constructed": {
+      "tanstack": [
+        348,
+        285,
+        286,
+        282,
+        284,
+        283
+      ],
+      "tenkei": [
+        309,
+        311,
+        309,
+        309,
+        311,
+        309
+      ]
+    }
+  }
+}
