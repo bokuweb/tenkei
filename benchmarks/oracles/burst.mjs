@@ -20,6 +20,7 @@ export const profiles = {
   burst: { histories, baseline: "result" },
   delayed: { histories: delayedHistories, baseline: "early" },
   producers: { histories: producerHistories, baseline: "early", gap: true },
+  budget: { histories: producerHistories, baseline: "early", gap: true, dual: true, budgets: [4, 8, 12] },
   dual: { histories: producerHistories, baseline: "early", gap: true, dual: true },
 };
 
