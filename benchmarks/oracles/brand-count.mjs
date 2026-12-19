@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
-import { types } from "node:util";
+import { replacementCount } from "./replacement-count.mjs";
+import { parseArgs, types } from "node:util";
 
-const eager = process.argv.includes("--eager-baseline");
-const deferred = process.argv.includes("--deferred-baseline");
-const restart = process.argv.includes("--restart-baseline");
-const baseline = eager || deferred || restart || process.argv.includes("--baseline");
+const { values } = parseArgs({
+  options: {
+    baseline: { type: "boolean" }, "eager-baseline": { type: "boolean" },
+    "deferred-baseline": { type: "boolean" }, "restart-baseline": { type: "boolean" },
+    "single-baseline": { type: "boolean" }, "replace-count": { type: "string" },
+  },
+});
+const replacements = replacementCount(values) || 1;
+const eager = values["eager-baseline"];
+const deferred = values["deferred-baseline"];
+const restart = values["restart-baseline"];
+const single = values["single-baseline"];
+const baseline = !!(eager || deferred || restart || single || values.baseline);
+if (baseline && !single && replacements > 1) throw new Error("Multiple replacements require --single-baseline or the current build");
 const { oracleProperty, pass } = baseline ? await import("../../npm/dist/baseline/npm/laws.js")
   : await import("../../npm/dist/npm/laws.js");
-const stableRuns = baseline && !deferred && !restart ? 2 : 3;
+const stableRuns = baseline && !deferred && !restart && !single ? 2 : 3;
 const source = Array.from({ length: 16383 }, (_, n) => ({ child: { n } }));
 const records = new WeakSet(source);
 for (const row of source) records.add(row.child);
@@ -23,8 +34,10 @@ oracleProperty({
     assert.equal(expected, checks < stableRuns ? source.length - 1 : 42);
     assert.equal(rows.at(-1).child.n, expected);
     if (++checks === stableRuns) {
-      source.at(-1).child = { n: 42 };
-      records.add(source.at(-1).child);
+      for (const row of source.slice(-replacements)) {
+        row.child = { n: 42 };
+        records.add(row.child);
+      }
     }
     return pass;
   },
@@ -57,9 +70,12 @@ try {
 }
 assert.equal(checks, stableRuns + 1);
 const count = source.length * 2;
-const indexed = restart ? 3 : baseline ? checks : 2;
+const secondMismatch = single && replacements > 1;
+const indexed = restart || secondMismatch ? 3 : baseline && !single ? checks : 2;
+const repeated = restart ? count - 1 : secondMismatch ? count - 2 * replacements + 3 : 0;
 assert.equal(writes, count * indexed);
-assert.equal(symbolChecks, count * checks + (restart ? count - 1 : 0));
-if (eager || deferred || !baseline) assert.equal(mapChecks, count * (eager ? 1 : 2) + 1);
+assert.equal(symbolChecks, count * checks + repeated);
+if (secondMismatch) assert.equal(mapChecks, writes + 1);
+else if (eager || deferred || single || !baseline) assert.equal(mapChecks, count * (eager ? 1 : 2) + replacements);
 else assert.equal(mapChecks, writes);
-console.log({ baseline, checks, mapChecks, symbolChecks, writes });
+console.log({ baseline, checks, replacements, mapChecks, symbolChecks, writes });
