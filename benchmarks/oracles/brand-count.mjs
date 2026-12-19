@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { types } from "node:util";
 
-const baseline = process.argv.includes("--baseline");
+const eager = process.argv.includes("--eager-baseline");
+const baseline = eager || process.argv.includes("--baseline");
 const { oracleProperty, pass } = baseline ? await import("../../npm/dist/baseline/npm/laws.js")
   : await import("../../npm/dist/npm/laws.js");
 const source = Array.from({ length: 16383 }, (_, n) => ({ child: { n } }));
@@ -46,5 +47,6 @@ try {
 }
 assert.equal(checks, 3);
 assert.equal(symbolChecks, source.length * 2 * checks);
-assert.equal(mapChecks, baseline ? symbolChecks : source.length * 2 + 1);
+const fullScans = eager ? 1 : 2;
+assert.equal(mapChecks, baseline && !eager ? symbolChecks : source.length * 2 * fullScans + 1);
 console.log({ baseline, checks, mapChecks, symbolChecks });

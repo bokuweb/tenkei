@@ -37,7 +37,7 @@ export type OracleLaw = {
 };
 export type Observation = { checkpoint: string; value: unknown };
 
-type RecordBrands = { previous?: { source: unknown; records: ReadonlyMap<object, unknown> } };
+type RecordBrands = { previous?: { source: unknown; records?: ReadonlyMap<object, unknown> } };
 
 function plainRecord(value: object, known: ReadonlyMap<object, unknown> | undefined): value is Record<string, unknown> {
   if (types.isProxy(value) || Object.getPrototypeOf(value) !== Object.prototype) return false;
@@ -81,7 +81,8 @@ function recordField(record: Record<string, unknown>, key: string) {
 }
 
 function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefined {
-  const known = brands.previous?.source === source ? brands.previous?.records : undefined;
+  const repeated = brands.previous?.source === source;
+  const known = repeated ? brands.previous?.records : undefined;
   brands.previous = undefined;
   if (types.isProxy(source) || !Array.isArray(source) || Object.getPrototypeOf(source) !== Array.prototype) return;
   if (source.length && !dataField(source, 0)) return;
@@ -148,7 +149,7 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
       plan[i] = copyRow(row, i);
     }
   }
-  brands.previous = { source, records: firstIndex };
+  brands.previous = repeated ? { source, records: firstIndex } : { source };
   const history = plan as P;
   if (!aliases && !links.length) {
     if (children.length) return { history, copy: () => plan.map(copyRow) as P };
