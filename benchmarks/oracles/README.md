@@ -15,6 +15,7 @@ node benchmarks/oracles/siblings-run.mjs --sweep
 node benchmarks/oracles/siblings-run.mjs --roots
 node benchmarks/oracles/batch-run.mjs
 node benchmarks/oracles/count-clones.mjs
+node benchmarks/oracles/scalar-run.mjs
 node benchmarks/oracles/constructed.mjs
 (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run registration.test.ts)
 node benchmarks/oracles/admission-run.mjs
@@ -304,6 +305,45 @@ Tenkei は観測がプリミティブ値 1 件のとき、モデルと判定関�
 node benchmarks/oracles/batch-run.mjs target/oracles/batch/results.json --baseline
 node benchmarks/oracles/count-clones.mjs --baseline
 node benchmarks/oracles/count-clones.mjs
+```
+
+## 値の比較と変換上限
+
+[上流の自己検査](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/oracle-property-self-oracle.test.ts#L11548-L11576)から 4 条件を取り出し、[比較用のテスト](scalar.test.mjs)に移植した。元のテストファイル全体は実行していない。公開テスト 107 件とは別に集計する。
+
+| 観測する動作 | TanStack 0.0.7 | Tenkei 変更前 | Tenkei 変更後 |
+| --- | --- | --- | --- |
+| 記録後にオブジェクトを変更しても元の値を判定 | 成功 | 成功 | 成功 |
+| 別の JavaScript 実行環境で作った配列と Map を同値と判定 | 成功 | 成功 | 成功 |
+| 20,000 段のリストを比較すると変換上限を報告 | 成功 | RangeError | 成功 |
+| 同じ深さのリストを記録すると変換上限を報告 | 成功 | アプリの違反と誤判定 | 成功 |
+
+[実行スクリプト](scalar-run.mjs)は Vitest が保存する例外の原因をたどる。両者とも上限を超えたテストは失敗する。Tenkei は変換中の RangeError を OracleDataError として報告し、元の例外を cause に残す。対照としてドライバー自身が投げた RangeError は従来どおり OracleViolation になる。上限に達する正確な深さは実行環境に依存する。
+
+独自に 20 種のプリミティブ値の直積も検査した。両者とも 400/400 組で Object.is と判定が一致した。相違時には法則名、チェックポイント、期待値と実測値を確認した。Tenkei の `differs` は英数字、ピリオド、ハイフン、下線だけの空でない法則名で、対応するプリミティブ値が一致するときに WASM 呼び出しを省く。符号付きゼロの違い、不正な法則名、オブジェクトなどは従来の判定経路を通る。
+
+### 連続実行での効果
+
+[初回](scalar-batch-results.json)と[再測定](scalar-repeat.json)は前節と同じ Node 24.24.0、macOS arm64、Vitest 4.1.12、fast-check 4.10.2。各 8 回、順序を交替した。下表は初回の中央値（最小〜最大）、単位は ms。変更前は [46c6411](https://github.com/bokuweb/tenkei/commit/46c6411f3f90a96efc4ee918427e22cbc9657f40) を同時に測定した。前節の別計測とは負荷が異なる。
+
+| 条件 | TanStack | Tenkei 変更前 | Tenkei 変更後 |
+| --- | ---: | ---: | ---: |
+| 80 条件の全体 | 379.5 (358〜412) | 344.5 (327〜407) | 341 (310〜381) |
+| 80 条件の検査 | 56.53 (47.59〜60.52) | 31.74 (28.89〜36.58) | 29.00 (28.46〜32.92) |
+| qs 16,384 件の全体 | 375 (353〜423) | 545 (517〜611) | 519.5 (496〜574) |
+| qs 16,384 件の検査 | 84.69 (80.79〜100.58) | 235.57 (223.76〜266.76) | 205.24 (192.46〜227.16) |
+
+qs の検査区間は初回で約 13% 短縮し、再測定でも 235.70 ms から 185.40 ms に短縮した。合計 16 組すべてで改善した。プロセス全体は範囲が重なり、80 条件の検査は再測定で 8 組中 2 組が遅くなった。いずれも安定した短縮とは判定しない。前節の入力列と判定結果のハッシュは全試行で一致した。旧版の検出は各 20/40、修正版の誤検出は各 0/40。再現性確認の追加実行回数も前節と同じ。
+
+[処理別の測定](scalar-profile.json)は最初の 1 回を除いた 10 回の中央値（最小〜最大）。入力生成は 10.74 ms (10.32〜12.51)、各履歴の 4 回の複製は 25.20 ms (24.17〜26.45)、qs の処理は 17.76 ms (17.45〜19.69)。同じ文字列 `a=b` の比較は変更前 14.91 ms (14.54〜15.80)、変更後 0.24 ms (0.23〜0.51)。変換済み JSON を WASM に直接渡す比較は 9.93 ms (9.79〜10.74)。いずれも 16,384 入力の独立したループで、Vitest の検査時間の内訳として合算はできない。
+
+通常は `node benchmarks/oracles/scalar-run.mjs` を実行する。変更前との比較には、46c6411 のビルド成果物を前節と同様に `npm/dist/baseline/` に置く。
+
+```sh
+node benchmarks/oracles/scalar-run.mjs --baseline
+node benchmarks/oracles/scalar-profile.mjs
+node benchmarks/oracles/batch-run.mjs benchmarks/oracles/scalar-batch-results.json --baseline
+node benchmarks/oracles/batch-run.mjs benchmarks/oracles/scalar-repeat.json --baseline
 ```
 
 ## 必須状態の登録

@@ -151,3 +151,12 @@ test("comparison snapshots ignore insertion order and retain array order and dup
   assert.notDeepEqual(encodeOracleComparison(undefined), encodeOracleComparison(null));
   assert.throws(() => encodeOracleComparison(new Set([Symbol()])), OracleDataError);
 });
+
+test("deep observations report the encoding limit for publication and comparison", () => {
+  let value: unknown = null;
+  for (let i = 0; i < 20_000; i++) value = { next: value };
+  for (const encode of [encodeOracleData, encodeOracleComparison]) {
+    assert.throws(() => encode(value), error =>
+      error instanceof OracleDataError && /encoding limit/.test(error.message) && error.cause instanceof RangeError);
+  }
+});
