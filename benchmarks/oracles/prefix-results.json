@@ -1,0 +1,447 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "selection": {
+    "tanstack": {
+      "ambiguous": {
+        "status": 2,
+        "drivers": []
+      },
+      "explicit": {
+        "status": 0,
+        "drivers": [
+          {
+            "input": "partial",
+            "value": 25800000
+          }
+        ]
+      },
+      "single": {
+        "status": 0,
+        "drivers": [
+          {
+            "input": "partial",
+            "value": 25800000
+          }
+        ]
+      },
+      "partial": {
+        "status": 0,
+        "drivers": [
+          {
+            "input": "partial",
+            "value": 25800000
+          }
+        ]
+      },
+      "defaultConflict": {
+        "status": 2,
+        "drivers": []
+      },
+      "wrongProject": {
+        "status": 1,
+        "drivers": [
+          {
+            "input": "partial",
+            "value": 25800000
+          }
+        ]
+      }
+    },
+    "tenkei": {
+      "ambiguous": {
+        "status": 2,
+        "drivers": []
+      },
+      "explicit": {
+        "status": 0,
+        "drivers": [
+          {
+            "input": "partial",
+            "value": 25800000
+          }
+        ]
+      },
+      "single": {
+        "status": 0,
+        "drivers": [
+          {
+            "input": "partial",
+            "value": 25800000
+          }
+        ]
+      },
+      "partial": {
+        "status": 0,
+        "drivers": [
+          {
+            "input": "partial",
+            "value": 25800000
+          }
+        ]
+      },
+      "defaultConflict": {
+        "status": 2,
+        "drivers": []
+      },
+      "wrongProject": {
+        "status": 1,
+        "drivers": []
+      }
+    }
+  },
+  "replays": {
+    "partial": {
+      "old": {
+        "value": "NaN",
+        "violated": true,
+        "tanstack": [
+          280,
+          282,
+          280,
+          311,
+          298,
+          284
+        ],
+        "tenkei": [
+          144,
+          143,
+          143,
+          155,
+          148,
+          148
+        ]
+      },
+      "fixed": {
+        "value": 25800000,
+        "violated": false,
+        "tanstack": [
+          276,
+          275,
+          278,
+          276,
+          277,
+          286
+        ],
+        "tenkei": [
+          142,
+          146,
+          146,
+          144,
+          148,
+          145
+        ]
+      }
+    },
+    "months": {
+      "old": {
+        "value": 85,
+        "violated": true,
+        "tanstack": [
+          310,
+          291,
+          283,
+          288,
+          287,
+          283
+        ],
+        "tenkei": [
+          156,
+          149,
+          149,
+          144,
+          146,
+          145
+        ]
+      },
+      "fixed": {
+        "value": 85.83333333333333,
+        "violated": false,
+        "tanstack": [
+          278,
+          283,
+          286,
+          291,
+          300,
+          279
+        ],
+        "tenkei": [
+          145,
+          144,
+          148,
+          145,
+          154,
+          149
+        ]
+      }
+    },
+    "marker": {
+      "old": {
+        "value": false,
+        "violated": true,
+        "tanstack": [
+          283,
+          283,
+          283,
+          289,
+          306,
+          285
+        ],
+        "tenkei": [
+          145,
+          146,
+          147,
+          148,
+          161,
+          150
+        ]
+      },
+      "fixed": {
+        "value": true,
+        "violated": false,
+        "tanstack": [
+          276,
+          280,
+          288,
+          303,
+          282,
+          278
+        ],
+        "tenkei": [
+          146,
+          145,
+          156,
+          154,
+          148,
+          148
+        ]
+      }
+    },
+    "filter": {
+      "old": {
+        "value": {
+          "error": "prefix.replace is not a function"
+        },
+        "violated": true,
+        "tanstack": [
+          288,
+          286,
+          287,
+          286,
+          286,
+          286
+        ],
+        "tenkei": [
+          145,
+          145,
+          150,
+          147,
+          145,
+          144
+        ]
+      },
+      "fixed": {
+        "value": "a=b",
+        "violated": false,
+        "tanstack": [
+          279,
+          277,
+          280,
+          279,
+          281,
+          279
+        ],
+        "tenkei": [
+          144,
+          146,
+          144,
+          147,
+          147,
+          144
+        ]
+      }
+    },
+    "reentrant": {
+      "old": {
+        "value": 2,
+        "violated": true,
+        "tanstack": [
+          286,
+          286,
+          286,
+          284,
+          284,
+          303
+        ],
+        "tenkei": [
+          145,
+          146,
+          147,
+          146,
+          145,
+          147
+        ]
+      },
+      "fixed": {
+        "value": 1,
+        "violated": false,
+        "tanstack": [
+          295,
+          280,
+          283,
+          280,
+          281,
+          279
+        ],
+        "tenkei": [
+          148,
+          145,
+          149,
+          146,
+          145,
+          147
+        ]
+      }
+    },
+    "drained": {
+      "old": {
+        "value": false,
+        "violated": true,
+        "tanstack": [
+          296,
+          299,
+          288,
+          287,
+          287,
+          286
+        ],
+        "tenkei": [
+          154,
+          158,
+          148,
+          148,
+          146,
+          147
+        ]
+      },
+      "fixed": {
+        "value": true,
+        "violated": false,
+        "tanstack": [
+          284,
+          281,
+          279,
+          280,
+          284,
+          279
+        ],
+        "tenkei": [
+          145,
+          145,
+          145,
+          147,
+          147,
+          146
+        ]
+      }
+    },
+    "aborted": {
+      "old": {
+        "value": "completed",
+        "violated": true,
+        "tanstack": [
+          302,
+          293,
+          300,
+          290,
+          289,
+          289
+        ],
+        "tenkei": [
+          149,
+          148,
+          157,
+          147,
+          148,
+          148
+        ]
+      },
+      "fixed": {
+        "value": "cancelled",
+        "violated": false,
+        "tanstack": [
+          283,
+          308,
+          289,
+          282,
+          296,
+          292
+        ],
+        "tenkei": [
+          150,
+          163,
+          148,
+          148,
+          156,
+          154
+        ]
+      }
+    },
+    "rounded": {
+      "old": {
+        "value": 12,
+        "violated": false,
+        "tanstack": [
+          281,
+          282,
+          285,
+          281,
+          280,
+          335
+        ],
+        "tenkei": [
+          147,
+          148,
+          145,
+          146,
+          151,
+          148
+        ]
+      },
+      "fixed": {
+        "value": 12,
+        "violated": false,
+        "tanstack": [
+          326,
+          286,
+          283,
+          289,
+          282,
+          285
+        ],
+        "tenkei": [
+          151,
+          149,
+          147,
+          150,
+          147,
+          147
+        ]
+      }
+    }
+  }
+}

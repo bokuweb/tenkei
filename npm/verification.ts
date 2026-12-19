@@ -29,7 +29,7 @@ function projectEnvironment() {
     if (name.startsWith("ORACLE_") || name.startsWith("TENKEI_ORACLE_")) delete env[name];
   }
   for (const name of ["NODE_TEST_CONTEXT", "TENKEI_QUINT", "TENKEI_RUST", "TENKEI_RECORD_DIR", "TENKEI_REGRESSION",
-    "TENKEI_SAVE_FAILURES", "TENKEI_STRICT", "TENKEI_VERIFICATION", "TENKEI_PATCH", "TENKEI_COUNT_WORK"]) {
+    "TENKEI_SAVE_FAILURES", "TENKEI_EXPECT_CASE", "TENKEI_REPLAY_SIBLINGS", "TENKEI_STRICT", "TENKEI_VERIFICATION", "TENKEI_PATCH", "TENKEI_COUNT_WORK"]) {
     delete env[name];
   }
   return { ...env, ORACLE_SEED: "42" };

@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { createCampaign } from "./campaign.ts";
 import type { CampaignBindings } from "./campaign.ts";
 import { setImmediate as nextImmediate } from "node:timers/promises";
-import { OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns } from "./clock.ts";
+import { OracleQueueTimeoutError, OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns, waitForIdle, settleQueue } from "./clock.ts";
 
 const realTimers = [Date, setTimeout, clearTimeout, setInterval, clearInterval] as const;
 
@@ -157,4 +157,98 @@ test("reports rejected timer callbacks from other JavaScript realms", async () =
     /realm callback/,
   );
   assert.equal(Date, original);
+});
+
+test("idle confirmation restarts when work resumes during the extra turn", async () => {
+  const states = [true, false, true, true];
+  assert.equal(await waitForIdle(() => states.shift()!, 3), 3);
+  assert.equal(await waitForIdle(() => true, 1), 1);
+  let ready = false;
+  setImmediate(() => { ready = true; });
+  await assert.rejects(waitForIdle(() => ready, 1), /host turn budget 1/);
+  await assert.rejects(waitForIdle(() => false, 2), /host turn budget 2/);
+  await assert.rejects(waitForIdle(() => true, 0), RangeError);
+  await assert.rejects(waitForIdle(() => { throw new Error("probe failed"); }, 2), /probe failed/);
+  await assert.rejects(waitForIdle(() => 1 as unknown as boolean, 2), TypeError);
+});
+
+test("a producer can refill an empty queue after the first idle confirmation", async () => {
+  let busy = false;
+  const submit = async () => {
+    await nextImmediate();
+    await nextImmediate();
+    busy = true;
+    setImmediate(() => { busy = false; });
+  };
+  const producers = [Promise.resolve(), submit()];
+  const queueOnly = waitForIdle(() => !busy, 4);
+  const tracked = waitForIdle(() => !busy, 4, { producers });
+  assert.equal(await queueOnly, 1);
+  assert.equal(await tracked, 4);
+});
+
+test("producer failure and unfinished producers cannot pass as idle", async () => {
+  const error = new Error("submission failed");
+  await assert.rejects(waitForIdle(() => true, 2, { producers: [Promise.reject(error)] }),
+    cause => cause === error);
+  await assert.rejects(waitForIdle(() => true, 2, { producers: [new Promise(() => {})] }),
+    /host turn budget 2/);
+  await assert.rejects(waitForIdle(() => true, 1, { producers: [nextImmediate()] }),
+    /host turn budget 1/);
+});
+
+test("a rejected producer does not hide work admitted before its failure", async () => {
+  const error = new Error("input failed");
+  const events: string[] = [];
+  const work = async () => {
+    await nextImmediate();
+    await nextImmediate();
+    events.push("job failed");
+  };
+  const job = work();
+  const first = nextImmediate("accepted");
+  const second = Promise.reject(error);
+  const idle = () => events.length > 0;
+  const report = settleQueue(idle, 3, [first, second]);
+  await assert.rejects(waitForIdle(idle, 3, { producers: [first, second] }), e => e === error);
+  assert.deepEqual(events, []);
+  const result = await report;
+  await job;
+  assert.deepEqual(result, { turns: 3, producers: [
+    { status: "fulfilled", value: "accepted" },
+    { status: "rejected", reason: error },
+  ] });
+});
+
+test("settleQueue shares a single turn budget across submission and drain", async () => {
+  assert.deepEqual(await settleQueue(() => true, 1, []), { turns: 1, producers: [] });
+  await assert.rejects(settleQueue(() => true, 1, [nextImmediate()]), /host turn budget 1/);
+  await assert.rejects(settleQueue(() => true, 2, [Promise.reject("failed"), new Promise(() => {})]),
+    /host turn budget 2/);
+  await assert.rejects(settleQueue(() => false, 2, [Promise.reject("failed")]), /host turn budget 2/);
+});
+
+test("a queue timeout preserves earlier outcomes in submission order after late settlement", async () => {
+  const failure = new Error("read");
+  let release!: (value: string) => void;
+  const late = new Promise<string>(resolve => { release = resolve; });
+  const error = await settleQueue(() => true, 2, [late, Promise.reject(failure), Promise.resolve("ok")])
+    .catch(reason => reason);
+  assert.ok(error instanceof OracleQueueTimeoutError);
+  assert.equal(error.maxTurns, 2);
+  release("later");
+  await nextImmediate();
+  assert.deepEqual(error.producers, [
+    { status: "pending" }, { status: "rejected", reason: failure }, { status: "fulfilled", value: "ok" },
+  ]);
+});
+
+test("settleQueue distinguishes a busy queue from a failed idle probe", async () => {
+  await assert.rejects(settleQueue(() => false, 2, [Promise.resolve(3)]), error => {
+    assert.ok(error instanceof OracleQueueTimeoutError);
+    assert.deepEqual(error.producers, [{ status: "fulfilled", value: 3 }]);
+    return true;
+  });
+  const issue = new Error("probe");
+  await assert.rejects(settleQueue(() => { throw issue; }, 2, []), error => error === issue);
 });

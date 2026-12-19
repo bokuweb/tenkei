@@ -19,6 +19,12 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
 
 `stock.oracle.test.js` には 2 つの法則がある。`stock.no_oversell` は Quint が生成した予約履歴を Wasm で照合し、`stock.unknown` は Tenkei がシードから生成した未知のコマンドで在庫が減らないことを検査する。失敗時の再生には出力されたシード、パス、法則、実行単位を使う。`tenkei oracle-gaps` と `tenkei oracle-replay` は Tenkei に同梱される。スターターの依存は Tenkei だけで、Node.js の標準テストランナーを使う。変異検査は終了コードに加えて `gaps/summary.md` の検出漏れや暫定結果を確認する。
 
+## 先頭の履歴を再検査する
+
+通常実行で `oracleProperty({ ...options, repeatFirst: 3 })` と指定すると、訪問順の先頭 3 件を各 1 回追加で実行する。既定は 1。正の安全な整数を指定する。固定履歴や構築履歴も含めて数えるため、生成履歴だけを対象にする設定ではない。外部に書き込むドライバーは毎回状態を初期化する。
+
+`--strict` はすべての履歴を再検査する。パスを指定した再生は 1 回だけ実行する。非決定性を再確認するには同じシードと設定で通常実行する。
+
 ## ローカルと CI で同じ検査を実行する
 
 `npm run verify:oracles` は `tenkei verify-laws --strict --gaps` を実行する。法則が最後まで実行されたことを確認し、到達必須状態、観測したチェックポイント、校正、対象ファイル、試行回数、Quint 仕様ファイルのハッシュを `laws.json` と照合する。strict モードではシード 42 で各履歴を 2 回ずつ、別プロセス 2 つで計 4 回実行する。実際の書き込みも繰り返すので、履歴ごとに独立した環境を用意する。
@@ -33,6 +39,14 @@ CI ではマージ先のコミットを取得し、`--base` にその SHA を渡
 `--require quint` は法則の `invariants` と `modelCheck` に従って有界検査を実行する。`--require anneal` や `--require kani` は検証結果がなければ失敗する。レポートの `unverified` と各証明の対象を確認する。回帰入力が 0 件なら回帰検査は未実行となる。
 
 失敗時は `.tenkei/cases/` に保存された JSON を `tenkei replay-case <file>` で再生する。元の違反が再現すると終了コード 1、修正後の成功は 0、別の違反や入力エラーは 2 となる。機密情報を確認してから `tenkei promote <file>` を実行し、生成された `regressions/` のファイルをコミットする。以降は生成器を変更しても縮小済みの入力を検査する。保存対象は JSON で値を失わずに表現できる履歴に限る。外部 I/O は別に記録する。
+
+元の入力または縮小後の入力に共有参照、循環、列挙可能なアクセサーがある場合は JSON 保存を見送る。参照関係が失われたり、getter が再評価されたりするため、プリミティブ値を返す getter も対象になる。同じ生成器で表示されたシードとパスを使って再生する。再生成した入力がこの条件に当てはまる場合、`--expect-case` は実行前に拒否する。
+
+シードと縮小パスが今も保存時の入力を選ぶか確認するには、失敗時の環境変数を設定し、`tenkei oracle-replay --expect-case <case.json> <test-file>` を実行する。ファイル、法則 ID、縮小後の入力が異なればドライバーを実行せず失敗する。[使い方と制限](../benchmarks/oracles/replay.md#保存した入力と照合する)を参照。
+
+縮小前の入力だけを再生するには `tenkei oracle-replay --root <test-file>` を使う。[対象のパスと制限](../benchmarks/oracles/replay.md#縮小前の入力を再生する)を確認する。
+
+`fastCheckCampaign` の縮小パスでは、`tenkei oracle-replay --siblings 1 <test-file>` で直後の候補も試せる。既定は指定入力だけ。上限まで成功し、次の候補があれば CLI に再開用のパスを表示する。追加探索はドライバーを再実行するため、副作用のある処理は隔離する。[指定方法と制限](../benchmarks/oracles/replay.md#後続候補の探索)を参照。
 
 ## Quint と実装の状態・遷移を照合する
 

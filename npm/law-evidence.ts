@@ -17,7 +17,25 @@ export type Regression = {
   witness: { law: string; checkpoint: string; difference: string };
 };
 
+export function hasSharedReferenceOrAccessor(input: unknown): boolean {
+  const seen = new Set<object>();
+  const pending = [input];
+  while (pending.length) {
+    const value = pending.pop();
+    if (value === null || typeof value !== "object") continue;
+    if (seen.has(value)) return true;
+    seen.add(value);
+    for (const key of Object.keys(value)) {
+      const property = Object.getOwnPropertyDescriptor(value, key);
+      if (!property || !("value" in property)) return true;
+      pending.push(property.value);
+    }
+  }
+  return false;
+}
+
 export function saveCase(directory: string, item: Regression) {
+  if (hasSharedReferenceOrAccessor(item.original) || hasSharedReferenceOrAccessor(item.reduced)) return;
   const json = JSON.stringify(item, null, 2) + "\n";
   if (!isDeepStrictEqual(item, JSON.parse(json))) throw new Error("Regression inputs must round-trip through JSON");
   mkdirSync(directory, { recursive: true });

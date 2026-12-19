@@ -1,5 +1,5 @@
 import { createQueueSchedule } from "../ts/queue.ts";
-import { loadTenkei } from "./node.ts";
+import { loadTenkei } from "./node-loader.ts";
 
 export * from "./route.ts";
 export * from "../ts/clock.ts";

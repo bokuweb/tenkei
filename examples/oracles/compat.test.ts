@@ -32,9 +32,9 @@ oracleProperty({
   }],
 }, (name, body, timeout) => test(name, body, timeout));
 
-test("Wasm compares data by value including unordered containers and error causes", () => {
+test("differs compares data by value including unordered containers and error causes", () => {
   const values = [
-    null, undefined, 0, -0, NaN, Infinity, false, 1, 1n, "1", {}, { x: undefined },
+    null, undefined, 0, -0, NaN, Infinity, -Infinity, false, true, 1, 1n, "1", "\ud800", {}, { x: undefined },
     [2, 1], [1, 2], { a: 1, b: 2 }, { b: 2, a: 1 },
     new Set([1n, 2n]), new Set([2n, 1n]),
     new Map([[1, "a"], [2, "b"]]), new Map([[2, "b"], [1, "a"]]),
@@ -45,6 +45,16 @@ test("Wasm compares data by value including unordered containers and error cause
       const mismatch = differs("view", "same_data", actual, expected);
       expect(mismatch === undefined).toBe(isDeepStrictEqual(actual, expected));
     }
+  }
+});
+
+test("equal values still require a valid law and supported data", () => {
+  for (const law of ["", " \t", "\ud800", 42 as unknown as string]) {
+    expect(() => differs("view", law, 1, 1)).toThrow();
+  }
+  expect(differs("view", "在庫", 1, 1)).toBeUndefined();
+  for (const value of [Symbol("id"), () => 1, { nested: Symbol("id") }]) {
+    expect(() => differs("view", "same_data", value, value)).toThrow(/outside the oracle data domain/);
   }
 });
 

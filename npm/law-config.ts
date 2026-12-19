@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { randomInt } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { readOracleConfig, type OracleConfigOptions, type OracleRunConfig } from "../ts/config.ts";
-import { loadTenkei } from "./node.ts";
+import { loadTenkei } from "./node-loader.ts";
 import { oracleFixedSeed } from "./route.ts";
 
 const wasm = await loadTenkei();
@@ -34,6 +34,10 @@ function read(environment: Environment, settings: OracleConfigOptions) {
 }
 
 export function runConfig() {
+  const expected = process.env.TENKEI_REPLAY_PREFIX;
+  if (expected !== undefined && expected !== prefix()) {
+    throw new Error(`Replay prefix mismatch. CLI selected ${expected}, project uses ${prefix()}`);
+  }
   replayRead = true;
   return configured ??= read(process.env, settings());
 }
@@ -147,7 +151,7 @@ export function recordOracleReplay(property: string, result: RunDetails) {
   record({ property, seed: result.seed, path: result.runConfiguration.path, numRuns: result.numRuns, failed: result.failed });
 }
 
-export function recordOracleFiniteReplay(property: string, evidence: { seed: number; path: string; failed: boolean; file?: string }) {
+export function recordOracleFiniteReplay(property: string, evidence: { seed: number; path: string; failed: boolean; file?: string; numRuns?: number }) {
   record({ property, numRuns: 1, ...evidence });
 }
 

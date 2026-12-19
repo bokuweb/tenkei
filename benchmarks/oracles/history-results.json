@@ -1,0 +1,1136 @@
+{
+  "node": "v24.24.0",
+  "dayold": "npm:dayjs@1.11.9",
+  "dayfixed": "npm:dayjs@1.11.10",
+  "tanstack": "0.0.7",
+  "fastCheck": "4.10.2",
+  "vitest": "4.1.12",
+  "trials": [
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "copy",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "copy",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "copy",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "consume",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "consume",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "consume",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "resolve",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "resolve",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "resolve",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "length",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "failure": "count",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "length",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": false,
+      "mode": "length",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2592000000,
+        5184000000
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "copy",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "copy",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "copy",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "consume",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "consume",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "consume",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "resolve",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "resolve",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "resolve",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "length",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "failure": "count",
+      "status": "failed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "length",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "months",
+      "fixed": true,
+      "mode": "length",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "actual": [
+        0,
+        2628000000,
+        5256000000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "copy",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "copy",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "copy",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "consume",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "consume",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "consume",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "resolve",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "resolve",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "resolve",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "length",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "failure": "count",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "length",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": false,
+      "mode": "length",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        "NaN",
+        "NaN",
+        "NaN"
+      ],
+      "failure": "elapsed",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "copy",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "copy",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "copy",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "consume",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "consume",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "consume",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "resolve",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "resolve",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "resolve",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "length",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "failure": "count",
+      "status": "failed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "length",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "partial",
+      "fixed": true,
+      "mode": "length",
+      "engine": "baseline",
+      "calls": 1,
+      "checks": 1,
+      "input": [
+        0,
+        1,
+        2
+      ],
+      "expected": [
+        0,
+        60000,
+        120000
+      ],
+      "actual": [
+        0,
+        60000,
+        120000
+      ],
+      "status": "passed"
+    }
+  ]
+}

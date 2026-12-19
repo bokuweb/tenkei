@@ -1,0 +1,202 @@
+{
+  "node": "v24.24.0",
+  "size": 16383,
+  "runs": 12,
+  "results": [
+    {
+      "engine": "uncached",
+      "kind": "swap",
+      "threadMs": [
+        82.519,
+        82.157,
+        82.78,
+        83.959,
+        82.741,
+        85.729
+      ],
+      "initialBytes": 58086568
+    },
+    {
+      "engine": "baseline",
+      "kind": "swap",
+      "threadMs": [
+        84.4,
+        84.668,
+        84.315,
+        82.898,
+        85.625,
+        84.873
+      ],
+      "initialBytes": 39469696
+    },
+    {
+      "engine": "tenkei",
+      "kind": "swap",
+      "threadMs": [
+        84.908,
+        84.022,
+        83.702,
+        83.563,
+        83.815,
+        86.252
+      ],
+      "initialBytes": 39219352
+    },
+    {
+      "engine": "uncached",
+      "kind": "rows",
+      "threadMs": [
+        85.101,
+        84.894,
+        83.319,
+        84.882,
+        82.628,
+        90.153
+      ],
+      "initialBytes": 57109840
+    },
+    {
+      "engine": "baseline",
+      "kind": "rows",
+      "threadMs": [
+        85.905,
+        85.899,
+        85.78,
+        84.94,
+        90.137,
+        89.917
+      ],
+      "initialBytes": 40227976
+    },
+    {
+      "engine": "tenkei",
+      "kind": "rows",
+      "threadMs": [
+        85.321,
+        85.002,
+        86.324,
+        87.142,
+        84.643,
+        94.344
+      ],
+      "initialBytes": 40078016
+    },
+    {
+      "engine": "uncached",
+      "kind": "alias",
+      "threadMs": [
+        104.682,
+        104.353,
+        104.71,
+        100.79,
+        105.544,
+        105.44
+      ],
+      "initialBytes": 56673824
+    },
+    {
+      "engine": "baseline",
+      "kind": "alias",
+      "threadMs": [
+        92.285,
+        90.093,
+        90.214,
+        93.152,
+        90.163,
+        91.373
+      ],
+      "initialBytes": 64970312
+    },
+    {
+      "engine": "tenkei",
+      "kind": "alias",
+      "threadMs": [
+        95.539,
+        95.853,
+        97.548,
+        104.812,
+        96.193,
+        97.216
+      ],
+      "initialBytes": 52838904
+    },
+    {
+      "engine": "uncached",
+      "kind": "stable",
+      "threadMs": [
+        83.947,
+        82.476,
+        83.558,
+        83.55,
+        82.895,
+        82.971
+      ],
+      "initialBytes": 58130120
+    },
+    {
+      "engine": "baseline",
+      "kind": "stable",
+      "threadMs": [
+        60.52,
+        59.789,
+        62.785,
+        61.289,
+        59.911,
+        60.381
+      ],
+      "initialBytes": 38726136
+    },
+    {
+      "engine": "tenkei",
+      "kind": "stable",
+      "threadMs": [
+        61.112,
+        60.718,
+        64.018,
+        61.061,
+        59.739,
+        61.18
+      ],
+      "initialBytes": 39120736
+    },
+    {
+      "engine": "uncached",
+      "kind": "four",
+      "threadMs": [
+        82.16,
+        82.92,
+        83.829,
+        84.741,
+        87.503,
+        91.468
+      ],
+      "initialBytes": 57503864
+    },
+    {
+      "engine": "baseline",
+      "kind": "four",
+      "threadMs": [
+        84.344,
+        84.103,
+        84.568,
+        85.838,
+        90.74,
+        93.618
+      ],
+      "initialBytes": 40689592
+    },
+    {
+      "engine": "tenkei",
+      "kind": "four",
+      "threadMs": [
+        85.083,
+        84.847,
+        84.444,
+        84.55,
+        84.578,
+        88.486
+      ],
+      "initialBytes": 38925016
+    }
+  ]
+}

@@ -23,7 +23,7 @@ const usage = `Usage: tenkei init <new-directory>
        tenkei promote <case.json>
        tenkei lint <file>...
        tenkei oracle-gaps [options]
-       tenkei oracle-replay [--env-prefix <name>] <test-file>
+       tenkei oracle-replay [--env-prefix <name>] [--expect-case <case.json> | --siblings <count> | --root] <test-file>
        tenkei verify <spec.qnt> --invariant <name> --max-steps <n> [native verify options] (requires TENKEI_NATIVE)
        tenkei replay-counterexample [--unit-path <pointer>] <law> <verification.json> <driver.js>
        tenkei replay <law> <trace.itf.json> <driver.js>
@@ -72,30 +72,59 @@ async function init(directory) {
   console.log(`Created ${directory}. Install Tenkei and run npm run verify:oracles.`);
 }
 
-async function replayProperty(file, prefix = "ORACLE") {
+function replayPrefix() {
+  const candidates = Object.keys(process.env)
+    .filter(key => key.endsWith("_PROPERTY") && key !== "_PROPERTY")
+    .map(key => key.slice(0, -"_PROPERTY".length))
+    .filter(name => process.env[name + "_SEED"] !== undefined && process.env[name + "_PATH"] !== undefined);
+  if (candidates.length > 1) {
+    throw new Error(`Multiple replay prefixes (${candidates.join(", ")}). Select one with --env-prefix`);
+  }
+  return candidates[0] ?? "ORACLE";
+}
+
+async function replayProperty(file, prefix = replayPrefix(), { expectedCase, siblings, root } = {}) {
   const wasm = await loadTenkei();
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith(prefix + "_")));
   const { selection } = readOracleConfig(wasm, environment, { prefix });
   if (selection.kind !== "replay") throw new Error(`Set ${prefix}_PROPERTY, ${prefix}_SEED and ${prefix}_PATH for replay`);
+  if (root) {
+    if (process.env.TENKEI_REPLAY_SIBLINGS !== undefined || process.env.TENKEI_EXPECT_CASE !== undefined) {
+      throw new Error("--root cannot be combined with TENKEI_REPLAY_SIBLINGS or TENKEI_EXPECT_CASE");
+    }
+    const parts = selection.path.split(":");
+    if (selection.unit !== "random seed: generated" || parts.length < 2 || parts.some(n => Number(n) > 0xffffffff)) {
+      throw new Error("--root requires a random seed: generated shrink path");
+    }
+    selection.path = parts[0];
+  }
+  if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`Replay requires an existing test file: ${file}`);
+  }
   const directory = await mkdtemp(join(tmpdir(), "tenkei-replay-"));
   try {
     const events = join(directory, "events.jsonl");
     await writeFile(events, "");
-    const result = spawnSync(process.execPath, ["--test", resolve(file)], {
-      stdio: "inherit", env: { ...process.env, TENKEI_ORACLE_EVENTS: events },
-    });
+    const env = { ...process.env, TENKEI_ORACLE_EVENTS: events, TENKEI_REPLAY_PREFIX: prefix };
+    if (root) env[prefix + "_PATH"] = selection.path;
+    if (expectedCase) env.TENKEI_EXPECT_CASE = resolve(expectedCase);
+    if (siblings) env.TENKEI_REPLAY_SIBLINGS = siblings;
+    const result = spawnSync(process.execPath, ["--test", resolve(file)], { stdio: "inherit", env });
     if (result.error) throw result.error;
     if (result.status !== 0) {
       process.exitCode = result.status ?? 2;
       return;
     }
     const records = (await readFile(events, "utf8")).split("\n").filter(Boolean).map(line => JSON.parse(line));
-    if (!records.some(event => event.kind === "replay" && event.id === selection.property && realpathSync(event.file) === realpathSync(file)
+    const replay = records.find(event => event.kind === "replay" && event.id === selection.property && realpathSync(event.file) === realpathSync(file)
         && event.seed === selection.seed && event.path === selection.path
-        && (!selection.unit || event.unit === selection.unit))) {
-      throw new Error(`Replay never ran: ${selection.property}`);
+        && (!selection.unit || event.unit === selection.unit) && (!env.TENKEI_EXPECT_CASE || event.caseChecked));
+    if (!replay || (env.TENKEI_REPLAY_SIBLINGS && !replay.replayRuns)) {
+      throw new Error(`Replay never ran: ${selection.property} in ${file}, seed ${selection.seed}, path ${selection.path}`);
     }
-    console.log(`Replayed ${selection.property} with seed ${selection.seed} and path ${selection.path}`);
+    const detail = env.TENKEI_REPLAY_SIBLINGS ? ` (checked ${replay.replayRuns} histories)` : "";
+    console.log(`Replayed ${selection.property} with seed ${selection.seed} and path ${selection.path}${detail}`);
+    if (replay.nextPath) console.log(`Next candidate: ${prefix}_PATH=${replay.nextPath}`);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -149,8 +178,24 @@ async function main([command, ...args]) {
     const { runGaps, runLint } = await import("./dist/npm/gaps.js");
     return command === "lint" ? runLint(args) : runGaps(args);
   }
-  if (command === "oracle-replay" && args.length === 3 && args[0] === "--env-prefix") return replayProperty(args[2], args[1]);
-  if (command === "oracle-replay" && args.length === 1) return replayProperty(args[0]);
+  if (command === "oracle-replay") {
+    let prefix, mode;
+    while (args[0]?.startsWith("--")) {
+      const flag = args.shift();
+      if (flag === "--root" && !mode) {
+        mode = { root: true };
+        continue;
+      }
+      const value = args.shift();
+      if (!value || value.startsWith("--")) throw new Error(usage);
+      if (flag === "--env-prefix" && !prefix) prefix = value;
+      else if (flag === "--expect-case" && !mode) mode = { expectedCase: value };
+      else if (flag === "--siblings" && !mode && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))) mode = { siblings: value };
+      else throw new Error(usage);
+    }
+    if (args.length !== 1 || !args[0]) throw new Error(usage);
+    return replayProperty(args[0], prefix, mode);
+  }
   if (command === "init" && args[0] === "--oracles") args.shift();
   const options = { settleTimeoutMs: defaultSettleTimeoutMs };
   if (["capture", "capture-node", "offline"].includes(command)) {

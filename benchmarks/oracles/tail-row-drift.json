@@ -1,0 +1,62 @@
+[
+  {
+    "shape": "records",
+    "engine": "tanstack",
+    "calls": 38,
+    "checks": 32,
+    "swaps": 32,
+    "actual": 670140000000,
+    "expected": 670140000000,
+    "detected": false
+  },
+  {
+    "shape": "records",
+    "engine": "baseline",
+    "calls": 2,
+    "checks": 2,
+    "swaps": 2,
+    "actual": 670140000000,
+    "expected": 670140000000,
+    "detected": true
+  },
+  {
+    "shape": "records",
+    "engine": "tenkei",
+    "calls": 2,
+    "checks": 2,
+    "swaps": 2,
+    "actual": 670140000000,
+    "expected": 670140000000,
+    "detected": true
+  },
+  {
+    "shape": "nested",
+    "engine": "tanstack",
+    "calls": 38,
+    "checks": 32,
+    "swaps": 32,
+    "actual": 670140000000,
+    "expected": 670140000000,
+    "detected": false
+  },
+  {
+    "shape": "nested",
+    "engine": "baseline",
+    "calls": 2,
+    "checks": 2,
+    "swaps": 2,
+    "actual": 670140000000,
+    "expected": 670140000000,
+    "detected": true
+  },
+  {
+    "shape": "nested",
+    "engine": "tenkei",
+    "calls": 2,
+    "checks": 2,
+    "swaps": 2,
+    "actual": 670140000000,
+    "expected": 670140000000,
+    "detected": true
+  }
+]

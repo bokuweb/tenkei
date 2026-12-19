@@ -24,6 +24,8 @@ cat > client.mts <<'TS'
 import { loadTenkei, replay, createCampaign, type Driver } from "tenkei";
 import { loadTenkei as loadBrowser } from "tenkei/browser";
 import { generateQuintTraces } from "tenkei/quint";
+import { fastCheckCampaign } from "tenkei/oracles/core";
+const stream = fastCheckCampaign(({ numRuns }) => Array.from({ length: numRuns }, () => true));
 import { arbitrary, type Arbitrary, type OracleLaw } from "tenkei/oracles";
 const flag: Arbitrary<boolean> = arbitrary.boolean();
 const law: OracleLaw = { statement: "Accept once", authority: "stock.qnt", limits: "one item" };
@@ -52,6 +54,19 @@ import { promisify } from "node:util";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { generateQuintTraces } from "tenkei/quint";
 import { loadTenkei, traceVerdict } from "tenkei";
+const core = await import("tenkei/oracles/core");
+const full = await import("tenkei/oracles");
+assert.equal(core.oracleProperty, full.oracleProperty);
+assert.equal(await core.waitForIdle(() => true, 1), 1);
+const drained = await core.settleQueue(() => true, 2, [Promise.reject("input")]);
+assert.deepEqual(drained.producers, [{ status: "rejected", reason: "input" }]);
+await assert.rejects(core.settleQueue(() => true, 2, [Promise.reject("input"), new Promise(() => {})]), error => {
+  assert.ok(error instanceof core.OracleQueueTimeoutError);
+  assert.deepEqual(error.producers, [{ status: "rejected", reason: "input" }, { status: "pending" }]);
+  return true;
+});
+assert.equal(await core.waitForIdle(() => true, 2, { producers: [Promise.resolve()] }), 2);
+assert.equal(core.differs("v", "same", 1, 2).kind, "violation");
 assert.deepEqual(Object.keys(await import("tenkei/io/node")), ["recordNodeIO", "replayNodeIO"]);
 const bindings = await loadTenkei();
 assert.deepEqual(traceVerdict(bindings, "stock", [1], [{checkpoint:"0",value:1}]), {kind:"pass"});

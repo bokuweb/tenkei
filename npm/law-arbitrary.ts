@@ -1,4 +1,4 @@
-import { loadTenkei } from "./node.ts";
+import { loadTenkei } from "./node-loader.ts";
 
 const wasm = await loadTenkei();
 type Word = () => number;
@@ -10,6 +10,21 @@ export type FastCheckReplay<T> = {
 
 export function fastCheckReplay<T>(replay: FastCheckReplay<T>["replay"]): FastCheckReplay<T> {
   return { replay };
+}
+
+export type FastCheckCampaign<T> = {
+  constructed?: {
+    canShrinkWithoutContext(value: unknown): boolean;
+    shrink(value: T, context: unknown): Iterable<{ value: T; context: unknown }>;
+  };
+  samples: (params: { seed: number; path?: string; numRuns: number }) => readonly T[];
+};
+
+export function fastCheckCampaign<T>(
+  samples: FastCheckCampaign<T>["samples"],
+  constructed?: FastCheckCampaign<T>["constructed"],
+): FastCheckCampaign<T> {
+  return { samples, constructed };
 }
 
 export class Arbitrary<T> {

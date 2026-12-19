@@ -1,17 +1,18 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { getCallSites, inspect, isDeepStrictEqual } from "node:util";
+import { getCallSites, inspect, isDeepStrictEqual, types } from "node:util";
 import { OracleClockLimitError } from "../ts/clock.ts";
 import { encodeOracleComparison, encodeOracleData, OracleDataError } from "../ts/data.ts";
 import { createProbes, type ProbeControl } from "../ts/probe.ts";
-import { loadTenkei, type Step } from "./node.ts";
-import { checkRepeat, lawEvidence, logEvidence, projectPath, saveCase, visit, type Regression } from "./law-evidence.ts";
+import type { Step } from "./node.ts";
+import { loadTenkei } from "./node-loader.ts";
+import { checkRepeat, hasSharedReferenceOrAccessor, lawEvidence, logEvidence, projectPath, saveCase, visit, type Regression } from "./law-evidence.ts";
 import { withLawWork } from "./gap-work.ts";
 import { oracleRoute } from "./route.ts";
 import { assertRegisteredOracleProperty, oraclePropertyOptions, oracleReplaySkips, prefix, recordOracleFiniteReplay, runConfig } from "./law-config.ts";
 import { OracleCheckpointFailure, OracleModelError, OracleViolation } from "./law-errors.ts";
-import { examples, type CalibrationHistory, type Example, type ProbeHistories, type Source } from "./law-histories.ts";
+import { examples, validateCampaign, type CalibrationHistory, type Example, type ProbeHistories, type Source } from "./law-histories.ts";
 
 export { OracleDataError };
 export * from "./law-arbitrary.ts";
@@ -25,12 +26,235 @@ export type { DeclaredState, ReadonlyHistory, ConstructedHistory, FixedHistory, 
 
 const wasm = await loadTenkei();
 
+function readCase(path: string): Regression {
+  return JSON.parse(wasm.parseRegressionCase(readFileSync(path, "utf8")));
+}
+
 export type OracleLaw = {
   statement: string; authority: string; limits: string;
   invariants?: readonly string[];
   modelCheck?: { step: string; maxSteps: number };
 };
 export type Observation = { checkpoint: string; value: unknown };
+
+type RecordBrands = { previous?: { source: unknown; records?: ReadonlyMap<object, unknown> | object[] } };
+
+function plainRecord(value: object, known: boolean): value is Record<string, unknown> {
+  if (types.isProxy(value) || Object.getPrototypeOf(value) !== Object.prototype) return false;
+  if (known) return Object.getOwnPropertySymbols(value).length === 0;
+  return !Array.isArray(value) && !types.isMap(value) && !types.isSet(value) && !types.isDate(value) &&
+    !types.isRegExp(value) && !types.isNativeError(value) && !types.isAnyArrayBuffer(value) &&
+    !types.isArrayBufferView(value) && !types.isBoxedPrimitive(value) && !types.isPromise(value) &&
+    !types.isWeakMap(value) && !types.isWeakSet(value) && !types.isMapIterator(value) &&
+    !types.isSetIterator(value) && !types.isGeneratorObject(value) && !types.isArgumentsObject(value) &&
+    Object.getOwnPropertySymbols(value).length === 0;
+}
+
+function dataField(value: object, key: string | number) {
+  const field = Object.getOwnPropertyDescriptor(value, key);
+  return field?.enumerable && Object.hasOwn(field, "value") &&
+    typeof field.value !== "symbol" && typeof field.value !== "function";
+}
+
+type Snapshot<P> = { history: P; copy: () => P };
+
+function primitiveSnapshot<P extends unknown[]>(source: P): Snapshot<P> {
+  const history = structuredClone(source);
+  const keys = Object.keys(history);
+  const dense = keys.length === history.length && (!history.length || keys.at(-1) === String(history.length - 1));
+  if (dense && history.every(value => value === null || typeof value !== "object")) {
+    return { history, copy: () => history.slice() as P };
+  }
+  return { history, copy: () => structuredClone(history) };
+}
+
+const lookupGetter: unknown = Object.getOwnPropertyDescriptor(Object.prototype, "__lookupGetter__")?.value;
+
+function hasOwnFieldWithoutGetter(record: Record<string, unknown>, key: string): boolean {
+  return typeof lookupGetter === "function"
+    ? Object.hasOwn(record, key) && !lookupGetter.call(record, key)
+    : !!dataField(record, key);
+}
+
+function copyRecord(row: Record<string, unknown>, keys: string | string[] | undefined) {
+  const copy = { ...row };
+  if (typeof keys === "string") copy[keys] = { ...row[keys] as object };
+  else if (keys) for (const key of keys) copy[key] = { ...row[key] as object };
+  return copy;
+}
+
+function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefined {
+  const repeated = brands.previous?.source === source;
+  const records = repeated ? brands.previous?.records : undefined;
+  let order = Array.isArray(records) ? records : undefined;
+  const known = Array.isArray(records) ? undefined : records;
+  let cursor = 0;
+  const directSearchLimit = 16;
+  let replacements = 0;
+  let identities: Set<object> | undefined;
+  brands.previous = undefined;
+  function replaceAt(order: object[], index: number, value: object) {
+    if (++replacements <= directSearchLimit) {
+      const position = order.indexOf(value);
+      if (position !== -1) {
+        if (position < index) return false;
+        order[position] = order[index];
+      }
+    } else {
+      identities ??= new Set(order);
+      if (identities.has(value)) return false;
+      identities.delete(order[index]);
+      identities.add(value);
+    }
+    order[index] = value;
+    return true;
+  }
+  if (types.isProxy(source) || !Array.isArray(source) || Object.getPrototypeOf(source) !== Array.prototype) return;
+  if (source.length && !dataField(source, 0)) return;
+  if (!source.length || source[0] === null || typeof source[0] !== "object") return primitiveSnapshot(source);
+  const arrayKeys = Object.keys(source);
+  if (arrayKeys.length !== source.length || arrayKeys.at(-1) !== String(source.length - 1)) return;
+  type Origin = number | { owner: number; key: string };
+  let firstIndex = order ? undefined : new Map<object, Origin>();
+  const children: (string | string[] | undefined)[] = [];
+  function indexPrefix(order: object[], current: number, partial?: string | string[]) {
+    const index = new Map<object, Origin>();
+    let position = 0;
+    for (let owner = 0; position < cursor; owner++) {
+      index.set(order[position++], owner);
+      const fields = owner === current ? partial : children[owner];
+      if (fields === undefined) continue;
+      index.set(order[position++], -owner - 1);
+      if (typeof fields !== "string") {
+        for (let j = 1; j < fields.length; j++) index.set(order[position++], { owner, key: fields[j] });
+      }
+    }
+    return index;
+  }
+  function copyRow(row: Record<string, unknown>, index: number) {
+    return copyRecord(row, children[index]);
+  }
+  const links: { row: number; key: string; owner: number; original: string }[] = [];
+  let aliases: Uint32Array | undefined;
+  const plan = new Array(source.length);
+  for (let i = 0; i < source.length; i++) {
+    if (i !== 0 && (typeof lookupGetter === "function" ? lookupGetter.call(source, i) : !dataField(source, i))) return;
+    const row = source[i];
+    if (row === null || typeof row !== "object") return;
+    let first: Origin | undefined;
+    let rowMatched = false;
+    if (order) {
+      if (cursor >= order.length) return historyCopier(source, brands);
+      rowMatched = order[cursor] === row;
+      if (!rowMatched && !replaceAt(order, cursor, row)) {
+        if (i + 1 === source.length && !children.length && cursor + 1 === order.length && replacements <= directSearchLimit) {
+          first = order.indexOf(row);
+        } else firstIndex = indexPrefix(order, i);
+        order = undefined;
+      } else cursor++;
+    }
+    first ??= firstIndex?.get(row);
+    if (first !== undefined) {
+      if (typeof first !== "number" || first < 0) return;
+      aliases ??= new Uint32Array(source.length);
+      aliases[i] = first + 1;
+      plan[i] = plan[first];
+      continue;
+    }
+    if (!plainRecord(row, rowMatched || !!known?.has(row))) return;
+    firstIndex?.set(row, i);
+    let keys: string | string[] | undefined;
+    for (const key in row) {
+      if (!hasOwnFieldWithoutGetter(row, key)) return;
+      const child = row[key];
+      if (typeof child === "symbol" || typeof child === "function") return;
+      if (child === null || typeof child !== "object") continue;
+      let childMatched = false;
+      if (order) {
+        if (cursor >= order.length) return historyCopier(source, brands);
+        childMatched = order[cursor] === child;
+        if (!childMatched && !replaceAt(order, cursor, child)) {
+          firstIndex = indexPrefix(order, i, keys);
+          order = undefined;
+        } else cursor++;
+      }
+      const origin = firstIndex?.get(child);
+      if (origin !== undefined) {
+        if (typeof origin === "number") {
+          if (origin >= 0) return;
+          const owner = -origin - 1;
+          const fields = owner === i ? keys : children[owner];
+          if (fields === undefined) return;
+          links.push({ row: i, key, owner, original: typeof fields === "string" ? fields : fields[0] });
+        } else {
+          links.push({ row: i, key, owner: origin.owner, original: origin.key });
+        }
+        continue;
+      }
+      if (!plainRecord(child, childMatched || !!known?.has(child))) return;
+      for (const field in child) {
+        if (!hasOwnFieldWithoutGetter(child, field)) return;
+        const value = child[field];
+        if (typeof value === "symbol" || typeof value === "function" || (value !== null && typeof value === "object")) return;
+      }
+      firstIndex?.set(child, keys === undefined ? -i - 1 : { owner: i, key });
+      if (keys === undefined) keys = key;
+      else if (typeof keys === "string") keys = [keys, key];
+      else keys.push(key);
+    }
+    if (keys === undefined) plan[i] = { ...row };
+    else {
+      children[i] = keys;
+      plan[i] = copyRecord(row, keys);
+    }
+  }
+  if (order && cursor !== order.length) return historyCopier(source, brands);
+  if (!repeated) brands.previous = { source };
+  else if (order) brands.previous = { source, records: order };
+  else if (Array.isArray(records) && records.length - cursor <= directSearchLimit) {
+    for (let i = cursor; i < records.length; i++) records[i] = {};
+    brands.previous = { source, records };
+  } else if (firstIndex) {
+    brands.previous = { source, records: aliases || links.length ? firstIndex : Array.from(firstIndex.keys()) };
+  }
+  const history = plan as P;
+  if (!aliases && !links.length) {
+    if (children.length) return { history, copy: () => plan.map(copyRow) as P };
+    return { history, copy: () => plan.map(row => ({ ...row })) as P };
+  }
+  function connect(rows: Record<string, unknown>[]) {
+    for (const { row, key, owner, original } of links) rows[row][key] = rows[owner][original];
+  }
+  if (links.length) connect(plan);
+  if (!aliases) return { history, copy: () => {
+    const copy = plan.map(copyRow);
+    connect(copy);
+    return copy as P;
+  } };
+  const indices = aliases;
+  const copyRows = () => {
+    const copy = new Array(plan.length);
+    for (let i = 0; i < plan.length; i++) {
+      const first = indices[i];
+      if (first) copy[i] = copy[first - 1];
+      else copy[i] = children.length ? copyRow(plan[i], i) : { ...plan[i] };
+    }
+    if (links.length) connect(copy);
+    return copy as P;
+  };
+  return { history, copy: copyRows };
+}
+
+function copyTrace(trace: Observation[]): Observation[] {
+  if (trace.length === 1) {
+    const { checkpoint, value } = trace[0];
+    if (typeof checkpoint === "string" && (value === null || typeof value !== "object")) {
+      return [{ checkpoint, value }];
+    }
+  }
+  return structuredClone(trace);
+}
+
 type Difference = {
   kind: "violation"; checkpoint: string; difference: string; law?: string;
   values?: { actual: unknown; expected: unknown }; cause?: unknown;
@@ -43,6 +267,16 @@ export function violation(checkpoint: string, difference: string, law?: string, 
 }
 
 export function differs(checkpoint: string, law: string, actual: unknown, expected: unknown, difference = "values differ") {
+  if (Object.is(actual, expected) && typeof law === "string" && /^[A-Za-z0-9_.-]+$/.test(law)) {
+    if (actual === null || actual === undefined) return;
+    switch (typeof actual) {
+      case "string":
+      case "number":
+      case "boolean":
+      case "bigint":
+        return;
+    }
+  }
   const result = wasm.compareObservations(JSON.stringify({
     law, expected: [encodeOracleComparison(expected)], actual: [encodeOracleComparison(actual)],
   }));
@@ -69,6 +303,7 @@ export type OraclePropertyOptions<H, E, P = H> = {
   calibrations?: readonly Calibration<H, P>[];
   owns?: readonly string[];
   quintSteps?: (history: H) => Step[];
+  repeatFirst?: number;
   timeout?: number;
   work?: { ratio: number };
 };
@@ -94,6 +329,10 @@ function matches(ref: CalibrationHistory | undefined, example: Example<unknown>,
     : isDeepStrictEqual(ref, example.ref);
 }
 
+function shellValue(value: string) {
+  return /^[\w.:-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
 function sourceFile() {
   const caller = getCallSites().find(site => site.scriptName && site.scriptName !== import.meta.url &&
     site.scriptName !== fileURLToPath(import.meta.url) && !site.scriptName.startsWith("node:"));
@@ -101,16 +340,19 @@ function sourceFile() {
   return caller.scriptName.startsWith("file:") ? fileURLToPath(caller.scriptName) : caller.scriptName;
 }
 
-type Evidence = { seed: number; path: string; unit?: string; law?: string; checkpoint?: string; difference?: string };
+type Evidence = { nextPath?: string; replayRuns?: number; caseChecked?: boolean; seed: number; path: string; unit?: string; law?: string; checkpoint?: string; difference?: string };
 type Event = (kind: "registered" | "failed" | "passed" | "replay", evidence?: Evidence) => void;
 
 const registrations = new Map<string, Set<string>>();
 export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions<H, E, P>, registerTest: Register = register) {
   const { id, owns = [], work, law, histories } = options;
+  if (options.repeatFirst !== undefined && (!Number.isSafeInteger(options.repeatFirst) || options.repeatFirst < 1)) {
+    throw new Error(id + " repeatFirst must be a positive safe integer");
+  }
   assertRegisteredOracleProperty(id);
   const file = sourceFile();
   const ids = registrations.get(file) ?? new Set<string>();
-  if (ids.has(id)) throw new Error("Duplicate oracle property " + id + " in " + file);
+  if (ids.has(id)) throw new Error("oracleProperty " + id + ": another oracleProperty in this file has this id (" + file + ")");
   ids.add(id);
   registrations.set(file, ids);
   if (![law.statement, law.authority, law.limits].every(value => value?.trim())) {
@@ -122,6 +364,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
     throw new Error(id + " requires a Quint authority, invariant, step and nonnegative bound");
   }
   const source: Source<H> = "enumerated" in histories || "arbitrary" in histories ? histories : { enumerated: histories };
+  validateCampaign(id, source);
   const manifest = process.env.ORACLE_MANIFEST;
   if (manifest) {
     const budget = "enumerated" in source ? source.enumerated.length : { runs: source.runs };
@@ -133,7 +376,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
   };
   event("registered");
   const input = process.env.TENKEI_REGRESSION;
-  const saved: Regression | undefined = input ? JSON.parse(wasm.parseRegressionCase(readFileSync(input, "utf8"))) : undefined;
+  const saved = input ? readCase(input) : undefined;
   if (saved && (id !== saved.property || saved.file !== projectPath(file))) return;
   logEvidence({ kind: "registered", id, file: projectPath(file) });
   if (!oracleReplaySkips(id)) {
@@ -147,6 +390,30 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   const { id, calibrations = [], work } = options;
   const config = runConfig();
   const replay = config.selection.kind === "replay";
+  const limit = process.env.TENKEI_REPLAY_SIBLINGS;
+  const siblings = limit === undefined ? 0 : Number(limit);
+  if (limit !== undefined) {
+    if (!/^[1-9]\d*$/.test(limit) || !Number.isSafeInteger(siblings)) {
+      throw new OracleModelError("TENKEI_REPLAY_SIBLINGS must be a positive safe integer");
+    }
+    if (!replay || saved || config.calibration !== null || process.env.TENKEI_EXPECT_CASE !== undefined) {
+      throw new OracleModelError("Sibling exploration requires a replay without calibration or a saved case");
+    }
+  }
+  let replayRuns = 0;
+  function recordReplayResult(failed: boolean) {
+    if (config.selection.kind === "replay") {
+      recordOracleFiniteReplay(id, { seed, path: config.selection.path, numRuns: replayRuns, failed, file });
+    }
+  }
+  const expectedPath = process.env.TENKEI_EXPECT_CASE;
+  const expectedCase = expectedPath === undefined ? undefined : readCase(expectedPath);
+  if (expectedCase) {
+    if (!replay || saved) throw new OracleModelError("TENKEI_EXPECT_CASE requires a seed and path replay");
+    if (expectedCase.property !== id || expectedCase.file !== projectPath(file)) {
+      throw new OracleModelError(`Replay target mismatch for ${id} in ${projectPath(file)}`);
+    }
+  }
   const seed = "arbitrary" in source ? oraclePropertyOptions(source.runs, id).seed : config.selection.seed ?? 0;
   const states = [...source.states ?? [], ...source.measured ?? []];
   const names = states.map(state => typeof state === "string" ? state : state.name);
@@ -159,23 +426,26 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   }
   if (work) globalThis.__oracleWorkBound?.(work.ratio);
 
+  const brands: RecordBrands = {};
   async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl) {
-    const history = structuredClone(example.history);
+    const prepared = options.resolve ? undefined : historyCopier(example.history, brands);
+    const history = prepared ? prepared.history : structuredClone(example.history);
     const plan = options.resolve ? options.resolve(history) : history as unknown as P;
+    const copyPlan = prepared ? () => prepared.copy() as unknown as P : () => structuredClone(plan);
     const driver = calibration && "driver" in calibration ? calibration.driver : options.driver;
     const trace: Observation[] = [];
     const recorder = createProbes(wasm, control);
     const previous = globalThis.__oracleProbe;
     const observe = (checkpoint: string, value: unknown) => {
       encodeOracleData(value);
-      trace.push({ checkpoint, value: structuredClone(value) });
+      trace.push({ checkpoint, value: value !== null && typeof value === "object" ? structuredClone(value) : value });
       globalThis.__oracleObserve?.(checkpoint, value);
     };
     try {
       globalThis.__oracleProbe = (name, condition) => recorder.record(name, Boolean(condition));
       let driverFailure: Difference | undefined;
       try {
-        await driver(structuredClone(plan), observe);
+        await driver(copyPlan(), observe);
       } catch (cause) {
         if (cause instanceof OracleDataError || cause instanceof OracleModelError) throw cause;
         const { law, checkpoint } = cause instanceof OracleClockLimitError || cause instanceof OracleCheckpointFailure
@@ -186,13 +456,14 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         else delete globalThis.__oracleProbe;
       }
       const observations = calibration && "corrupt" in calibration
-        ? calibration.corrupt(structuredClone(trace), structuredClone(plan)) : trace;
+        ? calibration.corrupt(structuredClone(trace), copyPlan()) : trace;
       if (!observations) return;
       let expected: E;
       let verdict: Verdict;
       try {
-        expected = options.model(structuredClone(plan), structuredClone(trace));
-        verdict = driverFailure ?? options.check(structuredClone(plan), structuredClone(observations), expected);
+        expected = options.model(copyPlan(), copyTrace(trace));
+        verdict = driverFailure ?? options.check(copyPlan(),
+          observations === trace ? copyTrace(trace) : structuredClone(observations), expected);
       } catch (cause) {
         const error = new OracleModelError(id + " model or check failed: " + String(cause), { cause });
         if (driverFailure) error.driverError = driverFailure.cause;
@@ -224,10 +495,10 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   type Result = NonNullable<Awaited<ReturnType<typeof evaluate>>>;
   function replayCommand({ seed, path, unit }: Example<H>, calibration?: string) {
     const env = prefix();
-    const args = [env + "_PROPERTY=" + id, env + "_SEED=" + seed, env + "_PATH=" + path];
-    if (unit) args.push(env + "_UNIT=" + JSON.stringify(unit));
+    const args = [env + "_PROPERTY=" + shellValue(id), env + "_SEED=" + seed, env + "_PATH=" + path];
+    if (unit) args.push(env + "_UNIT=" + shellValue(unit));
     if (config.multiplier !== 1) args.push(env + "_RUNS_MULTIPLIER=" + config.multiplier);
-    if (calibration) args.push(env + "_CALIBRATION=" + JSON.stringify(calibration));
+    if (calibration) args.push(env + "_CALIBRATION=" + shellValue(calibration));
     return "Replay: " + args.join(" ");
   }
 
@@ -259,14 +530,15 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     const witness = { law, checkpoint, difference };
     const directory = process.env.TENKEI_SAVE_FAILURES;
     let artifact: string | undefined;
-    if (directory && !saved && !process.env.TENKEI_PATCH) {
+    const saving = directory && !saved && !process.env.TENKEI_PATCH;
+    if (saving) {
       artifact = saveCase(directory, { version: 1, property: id, file: projectPath(file),
         original: example.history, reduced: current.history, witness });
     }
     logEvidence({ kind: "violation", id, witness, artifact });
     globalThis.__oracleVerdict?.({ property: id, checkpoint, law });
     event("failed", { seed, path, unit, checkpoint, difference, law });
-    if (replay) recordOracleFiniteReplay(id, { seed, path, failed: true, file });
+    recordReplayResult(true);
     const error = new OracleViolation([
       law + " at " + checkpoint + ": " + difference,
       options.law.statement,
@@ -275,6 +547,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       ...Array.from(different, item => "Different failure: " + item),
       ...(values ? [inspect(values, { depth: null })] : []),
       ...(artifact ? ["Saved " + artifact] : []),
+      ...(saving && !artifact ? ["Case not saved because JSON cannot preserve shared references or accessors."] : []),
       ...(saved ? [] : [replayCommand(current)]),
     ].join("\n"), { cause });
     if (values) Object.assign(error, values, { showDiff: true });
@@ -328,8 +601,14 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     return;
   }
   const evidence = process.env.TENKEI_VERIFICATION ? lawEvidence(options, source, file, wasm) : undefined;
-  let first = true;
-  for (const example of examples(source, config.selection, seed)) {
+  let repeatsLeft = options.repeatFirst ?? 1;
+  let nextPath: string | undefined;
+  const onNext = process.env.TENKEI_ORACLE_EVENTS ? (path: string) => { nextPath = path; } : undefined;
+  for (const example of examples(source, config.selection, seed, siblings, onNext)) {
+    if (replay) replayRuns++;
+    if (expectedCase && (hasSharedReferenceOrAccessor(example.history) || !isDeepStrictEqual(example.history, expectedCase.reduced))) {
+      throw new OracleModelError(`Replay input mismatch for ${id}, seed ${seed}, path ${example.path}. Check the generator or use tenkei replay-case.`);
+    }
     oracleRoute(example.route);
     const result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
     if (!result) throw new OracleModelError("No driver trace for " + id);
@@ -337,6 +616,13 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       evidence?.recordQuint(example, result);
       evidence?.conformance();
       await fail(example, result.failure);
+    }
+    try {
+      coverage.observe([...result.reached], [...example.enters ?? []]);
+    } catch (cause) {
+      recordReplayResult(true);
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new OracleModelError(id + ": " + reason + "\n" + replayCommand(example), { cause });
     }
     if (replay) {
       if (config.calibration !== null) {
@@ -347,20 +633,23 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         await calibrate(example, result);
         if (coverage.pending(selected.name)) throw new OracleModelError("Calibration never ran: " + selected.name);
       }
-      const evidence = { seed, path: example.path, unit: example.unit };
-      event("replay", evidence);
-      recordOracleFiniteReplay(id, { seed, path: example.path, failed: false, file });
-      return;
+      continue;
     }
-    if (first || process.env.TENKEI_STRICT === "1") {
-      first = false;
+    if (repeatsLeft > 0 || process.env.TENKEI_STRICT === "1") {
+      repeatsLeft--;
       const repeated = await evaluate(example);
       checkRepeat(id, example, result, repeated);
     }
     evidence?.recordQuint(example, result);
     evidence?.observe(example, result);
-    coverage.observe([...result.reached], [...example.enters ?? []]);
     await calibrate(example, result);
+  }
+  if (config.selection.kind === "replay") {
+    if (!replayRuns) throw new OracleModelError("Replay did not select a history");
+    const { path, unit } = config.selection;
+    event("replay", { seed, path, unit: unit ?? undefined, caseChecked: expectedCase !== undefined, replayRuns, nextPath });
+    recordReplayResult(false);
+    return;
   }
   for (const [name, refs] of Object.entries(options.probeHistories ?? {})) {
     if (!checkedProbes.has("probe:" + name + ":false") || (refs.entered && !checkedProbes.has("probe:" + name + ":true"))) {

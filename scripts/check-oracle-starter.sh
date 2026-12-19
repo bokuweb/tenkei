@@ -97,6 +97,35 @@ import { configureOracles } from "tenkei/oracles"; configureOracles({ envPrefix:
 ' stock.oracle.test.js > shop.test.js
 SHOP_PROPERTY=stock.unknown SHOP_SEED=42 SHOP_PATH=0 SHOP_UNIT="random seed: generated" \
   node_modules/.bin/tenkei oracle-replay --env-prefix SHOP shop.test.js
+(
+  export SHOP_PROPERTY=stock.unknown SHOP_SEED=42 SHOP_PATH=0 SHOP_UNIT="random seed: generated"
+  node_modules/.bin/tenkei oracle-replay shop.test.js
+  export ORACLE_PROPERTY=stock.unknown ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_UNIT="$SHOP_UNIT"
+  code=0
+  node_modules/.bin/tenkei oracle-replay shop.test.js >ambiguous.log 2>&1 || code=$?
+  test "$code" = 2
+  grep -q -- '--env-prefix' ambiguous.log
+  code=0
+  node_modules/.bin/tenkei oracle-replay --env-prefix ORACLE shop.test.js >mismatch.log 2>&1 || code=$?
+  test "$code" = 1
+  grep -q 'prefix mismatch' mismatch.log
+  export SHOP_UNIT="fixed history: empty command"
+  cat >expected.json <<'JSON'
+{"version":1,"property":"stock.unknown","file":"shop.test.js","original":"","reduced":"",
+ "witness":{"law":"stock.unknown","checkpoint":"invalid","difference":"accepted"}}
+JSON
+  node_modules/.bin/tenkei oracle-replay --env-prefix SHOP --expect-case expected.json shop.test.js
+  sed 's/"reduced":""/"reduced":"changed"/' expected.json >changed.json
+  code=0
+  node_modules/.bin/tenkei oracle-replay --expect-case changed.json --env-prefix SHOP shop.test.js >changed.log 2>&1 || code=$?
+  test "$code" = 1
+  grep -q 'Replay input mismatch' changed.log
+  sed 's/shop.test.js/other.test.js/' expected.json >other.json
+  code=0
+  node_modules/.bin/tenkei oracle-replay --env-prefix SHOP --expect-case other.json shop.test.js >other.log 2>&1 || code=$?
+  test "$code" = 1
+  grep -q 'Replay target mismatch' other.log
+)
 rm shop.test.js
 if ORACLE_PROPERTY=stock.missing ORACLE_SEED=42 ORACLE_PATH=0 npm run oracle:replay >missing.log 2>&1; then
   echo "Replay accepted a missing property" >&2

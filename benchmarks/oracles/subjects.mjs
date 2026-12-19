@@ -1,3 +1,6 @@
+import oldQueue from "queueold";
+import fixedQueue from "queuefixed";
+import { setImmediate as turn } from "node:timers/promises";
 import fc from "fast-check";
 import old from "dayold";
 import fixed from "dayfixed";
@@ -8,7 +11,7 @@ import qsFixed from "qsfixed";
 
 old.extend(oldDuration);
 fixed.extend(fixedDuration);
-export const subjects = { old: { date: old, qs: qsOld }, fixed: { date: fixed, qs: qsFixed } };
+export const subjects = { old: { date: old, qs: qsOld, Queue: oldQueue }, fixed: { date: fixed, qs: qsFixed, Queue: fixedQueue } };
 
 export const cases = {
   partial: {
@@ -28,6 +31,60 @@ export const cases = {
     run: ({ qs }) => qs.stringify({ a: "b", false: {} }, {
       filter: ["a", false, null], allowDots: true, encodeDotInKeys: true,
     }),
+  },
+  reentrant: {
+    expected: 1,
+    async run({ Queue }) {
+      const queue = new Queue({ concurrency: 1 });
+      let peak = 0;
+      let running = 0;
+      async function work() {
+        peak = Math.max(peak, ++running);
+        await turn();
+        running--;
+      }
+      let nested;
+      queue.once("active", () => { nested = queue.add(work); });
+      const first = queue.add(work);
+      await Promise.all([first, nested]);
+      return peak;
+    },
+  },
+  drained: {
+    expected: true,
+    async run({ Queue }) {
+      const queue = new Queue({ autoStart: false });
+      const gate = Promise.withResolvers();
+      const job = queue.add(() => gate.promise);
+      let notified = false;
+      const notification = queue.onSizeLessThan(1).then(() => { notified = true; });
+      queue.start();
+      await turn();
+      const beforeCompletion = notified;
+      gate.resolve();
+      await Promise.all([job, notification]);
+      return beforeCompletion;
+    },
+  },
+  aborted: {
+    expected: "cancelled",
+    async run({ Queue }) {
+      const queue = new Queue({ concurrency: 1 });
+      const controller = new AbortController();
+      const reason = new Error("cancelled");
+      const gate = Promise.withResolvers();
+      const job = queue.add(() => {
+        controller.abort(reason);
+        return gate.promise;
+      }, { signal: controller.signal });
+      const outcome = job.catch(error => {
+        if (error !== reason) throw error;
+        return reason.message;
+      });
+      await turn();
+      gate.resolve("completed");
+      return outcome;
+    },
   },
   rounded: {
     expected: 12,

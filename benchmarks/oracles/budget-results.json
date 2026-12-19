@@ -1,0 +1,496 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "delay": [
+    2,
+    6
+  ],
+  "baseline": "producer rejection",
+  "gap": [
+    2,
+    5
+  ],
+  "budgets": [
+    4,
+    8,
+    12
+  ],
+  "runs": 128,
+  "outcomes": {
+    "1": {
+      "turns": {
+        "5": 9,
+        "6": 13,
+        "7": 19,
+        "8": 23,
+        "9": 15,
+        "10": 17,
+        "11": 12,
+        "12": 5,
+        "13": 3,
+        "15": 2,
+        "16": 4,
+        "19": 2,
+        "21": 2,
+        "23": 1,
+        "24": 1
+      },
+      "atBudget": [
+        {
+          "turns": 4,
+          "producerRejected": 102,
+          "historiesWithUnhandled": 7
+        },
+        {
+          "turns": 8,
+          "producerRejected": 128,
+          "historiesWithUnhandled": 68
+        },
+        {
+          "turns": 12,
+          "producerRejected": 128,
+          "historiesWithUnhandled": 91
+        }
+      ],
+      "producerOnly": 33,
+      "historiesWithUnhandled": 95,
+      "afterClear": 48,
+      "firstFailure": 1,
+      "path": "0:0:0:0:1:1",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "delay": 2,
+          "jobs": [
+            "reject",
+            "read"
+          ],
+          "gap": 2
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ],
+          "early": [],
+          "firstError": "read",
+          "snapshots": [
+            {
+              "turns": 4,
+              "producers": [
+                "read",
+                "pending",
+                "accepted"
+              ],
+              "unhandled": [
+                "job"
+              ]
+            },
+            {
+              "turns": 8,
+              "producers": [
+                "read",
+                "pending",
+                "accepted"
+              ],
+              "unhandled": [
+                "job"
+              ]
+            },
+            {
+              "turns": 12,
+              "producers": [
+                "read",
+                "pending",
+                "accepted"
+              ],
+              "unhandled": [
+                "job"
+              ]
+            }
+          ],
+          "turns": 5
+        }
+      }
+    },
+    "42": {
+      "turns": {
+        "5": 8,
+        "6": 12,
+        "7": 16,
+        "8": 23,
+        "9": 23,
+        "10": 8,
+        "11": 14,
+        "12": 9,
+        "13": 3,
+        "14": 2,
+        "15": 2,
+        "16": 4,
+        "17": 1,
+        "21": 1,
+        "22": 1,
+        "23": 1
+      },
+      "atBudget": [
+        {
+          "turns": 4,
+          "producerRejected": 89,
+          "historiesWithUnhandled": 5
+        },
+        {
+          "turns": 8,
+          "producerRejected": 128,
+          "historiesWithUnhandled": 66
+        },
+        {
+          "turns": 12,
+          "producerRejected": 128,
+          "historiesWithUnhandled": 88
+        }
+      ],
+      "producerOnly": 36,
+      "historiesWithUnhandled": 92,
+      "afterClear": 44,
+      "firstFailure": 1,
+      "path": "0:1:0:0:0:1:1",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "delay": 2,
+          "jobs": [
+            "reject",
+            "read"
+          ],
+          "gap": 2
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ],
+          "early": [],
+          "firstError": "read",
+          "snapshots": [
+            {
+              "turns": 4,
+              "producers": [
+                "read",
+                "pending",
+                "accepted"
+              ],
+              "unhandled": [
+                "job"
+              ]
+            },
+            {
+              "turns": 8,
+              "producers": [
+                "read",
+                "pending",
+                "accepted"
+              ],
+              "unhandled": [
+                "job"
+              ]
+            },
+            {
+              "turns": 12,
+              "producers": [
+                "read",
+                "pending",
+                "accepted"
+              ],
+              "unhandled": [
+                "job"
+              ]
+            }
+          ],
+          "turns": 5
+        }
+      }
+    },
+    "20261108": {
+      "turns": {
+        "5": 9,
+        "6": 11,
+        "7": 15,
+        "8": 21,
+        "9": 19,
+        "10": 20,
+        "11": 8,
+        "12": 9,
+        "13": 2,
+        "14": 4,
+        "15": 2,
+        "16": 3,
+        "17": 1,
+        "18": 3,
+        "24": 1
+      },
+      "atBudget": [
+        {
+          "turns": 4,
+          "producerRejected": 97,
+          "historiesWithUnhandled": 6
+        },
+        {
+          "turns": 8,
+          "producerRejected": 128,
+          "historiesWithUnhandled": 62
+        },
+        {
+          "turns": 12,
+          "producerRejected": 128,
+          "historiesWithUnhandled": 87
+        }
+      ],
+      "producerOnly": 38,
+      "historiesWithUnhandled": 90,
+      "afterClear": 41,
+      "firstFailure": 1,
+      "path": "0:1:0:0:1",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "delay": 2,
+          "jobs": [
+            "reject",
+            "ok",
+            "read"
+          ],
+          "gap": 2
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0,
+            1
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ],
+          "early": [],
+          "firstError": "read",
+          "snapshots": [
+            {
+              "turns": 4,
+              "producers": [
+                "read",
+                "pending",
+                "accepted"
+              ],
+              "unhandled": [
+                "job"
+              ]
+            },
+            {
+              "turns": 8,
+              "producers": [
+                "read",
+                "pending",
+                "accepted"
+              ],
+              "unhandled": [
+                "job"
+              ]
+            },
+            {
+              "turns": 12,
+              "producers": [
+                "read",
+                "pending",
+                "accepted"
+              ],
+              "unhandled": [
+                "job"
+              ]
+            }
+          ],
+          "turns": 7
+        }
+      }
+    }
+  },
+  "fixed": [
+    {
+      "seed": 1,
+      "digest": "334ce167098d0bfb5c206896952500c0dc6a07ad390780042bfd6f1b3d452db7",
+      "tanstack": {
+        "ms": 293,
+        "suiteMs": 69.630833
+      },
+      "tenkei": {
+        "ms": 306,
+        "suiteMs": 68.90941600000001
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "ae52a15c848a9825b44b49e33fa3d22f1052af20d1d9c0da2cf674694683e252",
+      "tanstack": {
+        "ms": 298,
+        "suiteMs": 69.19866600000002
+      },
+      "tenkei": {
+        "ms": 312,
+        "suiteMs": 70.398708
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "26926b748a13cef9ee7efa75f4b32d31e4ff4362d5b7ca3d3ef931caac0a679c",
+      "tanstack": {
+        "ms": 296,
+        "suiteMs": 68.92762499999999
+      },
+      "tenkei": {
+        "ms": 307,
+        "suiteMs": 68.733208
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "334ce167098d0bfb5c206896952500c0dc6a07ad390780042bfd6f1b3d452db7",
+      "tanstack": {
+        "ms": 294,
+        "suiteMs": 69.618584
+      },
+      "tenkei": {
+        "ms": 307,
+        "suiteMs": 68.932875
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "ae52a15c848a9825b44b49e33fa3d22f1052af20d1d9c0da2cf674694683e252",
+      "tanstack": {
+        "ms": 328,
+        "suiteMs": 78.36020799999999
+      },
+      "tenkei": {
+        "ms": 326,
+        "suiteMs": 68.0155
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "26926b748a13cef9ee7efa75f4b32d31e4ff4362d5b7ca3d3ef931caac0a679c",
+      "tanstack": {
+        "ms": 296,
+        "suiteMs": 68.901125
+      },
+      "tenkei": {
+        "ms": 311,
+        "suiteMs": 68.848583
+      }
+    }
+  ],
+  "mixed": [
+    {
+      "seed": 1,
+      "digest": "958edadedec2382d5fcca94602c7c1255245e544704116d7e8bdca9e97c8e3ca",
+      "tanstack": {
+        "ms": 326,
+        "suiteMs": 107.675458
+      },
+      "tenkei": {
+        "ms": 340,
+        "suiteMs": 105.85887500000001
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "4eb93870be31550b5942f997cb4e249fabafe75a7e03578064715c60216145e8",
+      "tanstack": {
+        "ms": 337,
+        "suiteMs": 112.027334
+      },
+      "tenkei": {
+        "ms": 342,
+        "suiteMs": 105.28895899999999
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "f49c276c349bdd44454ffd40e09e9dcf32769b4cd99ac6e2fc3d80ea1dcd2af4",
+      "tanstack": {
+        "ms": 341,
+        "suiteMs": 106.45666700000001
+      },
+      "tenkei": {
+        "ms": 340,
+        "suiteMs": 104.19512499999999
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "958edadedec2382d5fcca94602c7c1255245e544704116d7e8bdca9e97c8e3ca",
+      "tanstack": {
+        "ms": 336,
+        "suiteMs": 107.831042
+      },
+      "tenkei": {
+        "ms": 345,
+        "suiteMs": 105.428792
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "4eb93870be31550b5942f997cb4e249fabafe75a7e03578064715c60216145e8",
+      "tanstack": {
+        "ms": 335,
+        "suiteMs": 107.592542
+      },
+      "tenkei": {
+        "ms": 363,
+        "suiteMs": 119.127
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "f49c276c349bdd44454ffd40e09e9dcf32769b4cd99ac6e2fc3d80ea1dcd2af4",
+      "tanstack": {
+        "ms": 335,
+        "suiteMs": 107.426875
+      },
+      "tenkei": {
+        "ms": 344,
+        "suiteMs": 104.489459
+      }
+    }
+  ],
+  "strictExit": {
+    "limitA": 1,
+    "limitB": 0
+  }
+}

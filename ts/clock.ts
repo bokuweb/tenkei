@@ -71,6 +71,78 @@ function nextHostTurn(): Promise<void> {
   });
 }
 
+export class OracleQueueTimeoutError extends Error {
+  override name = "OracleQueueTimeoutError";
+
+  readonly maxTurns: number;
+  readonly producers: readonly (PromiseSettledResult<unknown> | { status: "pending" })[];
+
+  constructor(maxTurns: number, producers: OracleQueueTimeoutError["producers"]) {
+    super("Could not confirm idle state within host turn budget " + maxTurns);
+    this.maxTurns = maxTurns;
+    this.producers = producers.slice();
+  }
+}
+
+export async function waitForIdle(
+  isIdle: () => boolean,
+  maxTurns: number,
+  { producers = [] }: { producers?: readonly PromiseLike<unknown>[] } = {},
+): Promise<number> {
+  const turns = await pollIdle(isIdle, maxTurns, producers);
+  if (turns === undefined) throw new Error("Could not confirm idle state within host turn budget " + maxTurns);
+  return turns;
+}
+
+async function pollIdle(
+  isIdle: () => boolean,
+  maxTurns: number,
+  producers: readonly PromiseLike<unknown>[],
+): Promise<number | undefined> {
+  if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) {
+    throw new RangeError("maxTurns must be a positive safe integer");
+  }
+  let submissions: Completion<void> = { kind: "returned", value: undefined };
+  if (producers.length) {
+    submissions = { kind: "pending" };
+    Promise.all(producers).then(
+      () => { submissions = { kind: "returned", value: undefined }; },
+      error => { submissions = { kind: "threw", error }; },
+    );
+  }
+  const sample = () => {
+    if (submissions.kind === "threw") throw submissions.error;
+    if (submissions.kind === "pending") return false;
+    const idle = isIdle();
+    if (typeof idle !== "boolean") throw new TypeError("isIdle must return a boolean");
+    return idle;
+  };
+  let previous = sample();
+  for (let turns = 1; turns <= maxTurns; turns++) {
+    await nextHostTurn();
+    const current = sample();
+    if (previous && current) return turns;
+    previous = current;
+  }
+  return undefined;
+}
+
+export async function settleQueue<T>(
+  isIdle: () => boolean,
+  maxTurns: number,
+  producers: readonly PromiseLike<T>[],
+): Promise<{ turns: number; producers: PromiseSettledResult<Awaited<T>>[] }> {
+  type Result = PromiseSettledResult<Awaited<T>>;
+  const outcomes: (Result | { status: "pending" })[] = Array.from(producers, () => ({ status: "pending" }));
+  const settled = Promise.all(Array.from(producers, (producer, i) => Promise.resolve(producer).then(
+    (value): Result => outcomes[i] = { status: "fulfilled", value },
+    (reason): Result => outcomes[i] = { status: "rejected", reason },
+  )));
+  const turns = await pollIdle(isIdle, maxTurns, producers.length ? [settled] : []);
+  if (turns === undefined) throw new OracleQueueTimeoutError(maxTurns, outcomes);
+  return { turns, producers: await settled };
+}
+
 /** Check whether a promise fulfills or rejects within the specified host turns. */
 export function withinTurns(promise: PromiseLike<unknown>, turns: number): Promise<boolean> {
   if (!Number.isSafeInteger(turns) || turns < 0) {
