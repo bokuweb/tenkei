@@ -127,13 +127,15 @@ function* constructedBatch<H>(
   }
 }
 
-function* campaignBatch<H>(arbitrary: FastCheckCampaign<H>, batch: Batch, siblings: number): Generator<Example<H>> {
+function* campaignBatch<H>(
+  arbitrary: FastCheckCampaign<H>, batch: Batch, siblings: number, onNext?: (path: string) => void,
+): Generator<Example<H>> {
   const { seed, route, unit, start, end, shrink } = batch;
   const from = (history: H, path: string): Example<H> => ({
     history, seed, route, unit: unit!, path,
     candidates: () => children(path, 0, Infinity),
   });
-  function* children(parent: string, index: number, remaining: number): Generator<Example<H>> {
+  function* children(parent: string, index: number, remaining: number): Generator<Example<H>, number | undefined> {
     while (remaining > 0) {
       const numRuns = Math.min(8, remaining);
       const values = arbitrary.samples({ seed, path: parent + ":" + index, numRuns });
@@ -142,6 +144,7 @@ function* campaignBatch<H>(arbitrary: FastCheckCampaign<H>, batch: Batch, siblin
       if (values.length < numRuns) return;
       remaining -= values.length;
     }
+    return index;
   }
   const path = [start, ...shrink].join(":");
   const values = arbitrary.samples({ seed, numRuns: end - start, ...(start || shrink.length ? { path } : {}) });
@@ -151,7 +154,11 @@ function* campaignBatch<H>(arbitrary: FastCheckCampaign<H>, batch: Batch, siblin
   }
   if (siblings) {
     const parent = [start, ...shrink.slice(0, -1)].join(":");
-    yield* children(parent, shrink.at(-1)! + 1, siblings);
+    const next = yield* children(parent, shrink.at(-1)! + 1, siblings);
+    if (onNext && next !== undefined) {
+      const path = parent + ":" + next;
+      if (arbitrary.samples({ seed, path, numRuns: 1 }).length) onNext(path);
+    }
   }
 }
 
@@ -198,7 +205,9 @@ function replayAt<H>(example: Example<H>, path: readonly number[]) {
   return example;
 }
 
-export function* examples<H>(source: Source<H>, selection: OracleSelection, seed: number, siblings = 0): Generator<Example<H>> {
+export function* examples<H>(
+  source: Source<H>, selection: OracleSelection, seed: number, siblings = 0, onNext?: (path: string) => void,
+): Generator<Example<H>> {
   if (siblings && (selection.kind !== "replay" || selection.unit !== "random seed: generated" ||
       !selection.path.includes(":") || !("arbitrary" in source) || !("samples" in source.arbitrary))) {
     throw new Error("Replay siblings require a fastCheckCampaign random seed: generated shrink path");
@@ -236,7 +245,7 @@ export function* examples<H>(source: Source<H>, selection: OracleSelection, seed
           ref: { fixed: fixed.name }, enters: fixed.enters,
         };
       } else if ("samples" in source.arbitrary) {
-        if (batch.construction === null) yield* campaignBatch(source.arbitrary, batch, siblings);
+        if (batch.construction === null) yield* campaignBatch(source.arbitrary, batch, siblings, onNext);
         else yield* constructedBatch(source.arbitrary, source.constructed![batch.construction], batch);
       } else {
         const construct = batch.construction === null ? undefined : source.constructed![batch.construction];

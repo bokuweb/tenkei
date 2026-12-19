@@ -142,3 +142,31 @@ test("additional pages are lazy and keep the final shrink index across page boun
   assert.deepEqual([...replay].map(t => [t.path, t.history]), expected.map((value, i) => ["0:" + (3 + i), value]));
   assert.deepEqual(pages, [1, 8, 4]);
 });
+
+test("a bounded replay reports only a confirmed unread sibling after successful iteration", async () => {
+  const { examples } = await import("../../npm/law-histories.ts");
+  const keys = fc.array(fc.constantFrom("unused", null, true, 0, false), { maxLength: 8 });
+  const calls: [string | undefined, number][] = [];
+  const arbitrary = fastCheckCampaign(params => {
+    calls.push([params.path, params.numRuns]);
+    return fc.sample(keys, params);
+  });
+  const selection = { kind: "replay", seed: 1, property: "old.filter", unit: "random seed: generated" } as const;
+  const next: string[] = [];
+  const page = (path: string, count: number) =>
+    examples({ runs: 32, arbitrary }, { ...selection, path }, 1, count, p => next.push(p));
+  for (const example of page("3:1:3", 1)) {
+    if (example.path === "3:1:4") break;
+  }
+  assert.deepEqual(calls.splice(0), [["3:1:3", 1], ["3:1:4", 1]]);
+  assert.deepEqual([...page("3:1:3", 0)].map(t => t.path), ["3:1:3"]);
+  assert.deepEqual(calls.splice(0), [["3:1:3", 1]]);
+  assert.deepEqual(next, []);
+  const first = [...page("3:1:3", 1)];
+  assert.deepEqual(calls.splice(0), [["3:1:3", 1], ["3:1:4", 1], ["3:1:5", 1]]);
+  assert.deepEqual(next, ["3:1:5"]);
+  const last = [...page(next[0], 4)];
+  assert.deepEqual([...first, ...last].map(t => t.history), fc.sample(keys, { seed: 1, path: "3:1:3", numRuns: 32 }));
+  assert.deepEqual(calls, [["3:1:5", 1], ["3:1:6", 4], ["3:1:10", 1]]);
+  assert.deepEqual(next, ["3:1:5"]);
+});
