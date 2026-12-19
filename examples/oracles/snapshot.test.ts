@@ -274,6 +274,32 @@ test("a getter after a newly shared child runs once and preserves the shared ref
   assert.equal(source[0].child.n, 1);
 });
 
+for (const edits of [15, 16]) {
+  test(`the last row can share a newly inserted row after ${edits} replacements`, async () => {
+    const source = Array.from({ length: 20 }, () => ({ n: 1 }));
+    const last = source[19];
+    const seen: number[] = [];
+    await execute<typeof source, number>({
+      id: `snapshot.tail.${edits}`, law, histories: [source, source, source],
+      driver(rows) { rows[0].n = -1; },
+      model: rows => rows[19].n,
+      check(rows, _, expected) {
+        assert.equal(expected, 1);
+        rows[0].n++;
+        seen.push(rows[19].n);
+        if (seen.length === 2) {
+          for (let i = 0; i < edits; i++) source[i] = { n: 1 };
+          source[19] = source[0];
+        }
+        if (seen.length === 3) source[19] = last;
+        return pass;
+      },
+    });
+    assert.deepEqual(seen, [1, 1, 2, 1]);
+    assert.equal(source[0].n, 1);
+  });
+}
+
 for (const remaining of [1, 16, 17]) {
   test(`sharing and separating a row with ${remaining} positions remaining preserves later writes`, async () => {
     const source = Array.from({ length: 20 }, () => ({ n: 1 }));

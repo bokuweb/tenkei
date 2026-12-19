@@ -141,16 +141,19 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
     if (i !== 0 && (typeof lookupGetter === "function" ? lookupGetter.call(source, i) : !dataField(source, i))) return;
     const row = source[i];
     if (row === null || typeof row !== "object") return;
+    let first: Origin | undefined;
     let rowMatched = false;
     if (order) {
       if (cursor >= order.length) return historyCopier(source, brands);
       rowMatched = order[cursor] === row;
       if (!rowMatched && !replaceAt(order, cursor, row)) {
-        firstIndex = indexPrefix(order, i);
+        if (i + 1 === source.length && !children.length && cursor + 1 === order.length && replacements <= directSearchLimit) {
+          first = order.indexOf(row);
+        } else firstIndex = indexPrefix(order, i);
         order = undefined;
       } else cursor++;
     }
-    const first = firstIndex?.get(row);
+    first ??= firstIndex?.get(row);
     if (first !== undefined) {
       if (typeof first !== "number" || first < 0) return;
       aliases ??= new Uint32Array(source.length);
