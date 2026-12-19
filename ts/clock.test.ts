@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { createCampaign } from "./campaign.ts";
 import type { CampaignBindings } from "./campaign.ts";
 import { setImmediate as nextImmediate } from "node:timers/promises";
-import { OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns, waitForIdle, settleQueue } from "./clock.ts";
+import { OracleQueueTimeoutError, OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns, waitForIdle, settleQueue } from "./clock.ts";
 
 const realTimers = [Date, setTimeout, clearTimeout, setInterval, clearInterval] as const;
 
@@ -226,4 +226,29 @@ test("settleQueue shares a single turn budget across submission and drain", asyn
   await assert.rejects(settleQueue(() => true, 2, [Promise.reject("failed"), new Promise(() => {})]),
     /host turn budget 2/);
   await assert.rejects(settleQueue(() => false, 2, [Promise.reject("failed")]), /host turn budget 2/);
+});
+
+test("a queue timeout preserves earlier outcomes in submission order after late settlement", async () => {
+  const failure = new Error("read");
+  let release!: (value: string) => void;
+  const late = new Promise<string>(resolve => { release = resolve; });
+  const error = await settleQueue(() => true, 2, [late, Promise.reject(failure), Promise.resolve("ok")])
+    .catch(reason => reason);
+  assert.ok(error instanceof OracleQueueTimeoutError);
+  assert.equal(error.maxTurns, 2);
+  release("later");
+  await nextImmediate();
+  assert.deepEqual(error.producers, [
+    { status: "pending" }, { status: "rejected", reason: failure }, { status: "fulfilled", value: "ok" },
+  ]);
+});
+
+test("settleQueue distinguishes a busy queue from a failed idle probe", async () => {
+  await assert.rejects(settleQueue(() => false, 2, [Promise.resolve(3)]), error => {
+    assert.ok(error instanceof OracleQueueTimeoutError);
+    assert.deepEqual(error.producers, [{ status: "fulfilled", value: 3 }]);
+    return true;
+  });
+  const issue = new Error("probe");
+  await assert.rejects(settleQueue(() => { throw issue; }, 2, []), error => error === issue);
 });
