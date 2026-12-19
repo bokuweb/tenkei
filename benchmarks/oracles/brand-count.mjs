@@ -4,15 +4,15 @@ import { parseArgs, types } from "node:util";
 
 const { values } = parseArgs({
   options: {
-    share: { type: "boolean" }, swap: { type: "boolean" }, baseline: { type: "boolean" }, "eager-baseline": { type: "boolean" },
+    release: { type: "boolean" }, share: { type: "boolean" }, swap: { type: "boolean" }, baseline: { type: "boolean" }, "eager-baseline": { type: "boolean" },
     "deferred-baseline": { type: "boolean" }, "restart-baseline": { type: "boolean" },
     "single-baseline": { type: "boolean" }, "replace-count": { type: "string" },
   },
 });
-const { swap, share } = values;
-const reuse = swap || share;
-if (reuse && (swap && share || Object.keys(values).some(key => !["swap", "share", "baseline"].includes(key)))) {
-  throw new Error("--swap or --share accepts only --baseline");
+const { swap, share, release } = values;
+const reuse = swap || share || release;
+if (reuse && Object.keys(values).length !== (values.baseline ? 2 : 1)) {
+  throw new Error("Use --swap, --share or --release with optional --baseline");
 }
 const replacements = reuse ? 0 : replacementCount(values) || 1;
 const eager = values["eager-baseline"];
@@ -25,6 +25,7 @@ const { oracleProperty, pass } = baseline ? await import("../../npm/dist/baselin
   : await import("../../npm/dist/npm/laws.js");
 const stableRuns = baseline && !reuse && !deferred && !restart && !single ? 2 : 3;
 const source = Array.from({ length: 16383 }, (_, n) => ({ child: { n } }));
+const original = source.at(-1).child;
 const records = new WeakSet(source);
 for (const row of source) records.add(row.child);
 let execute;
@@ -32,14 +33,14 @@ let checks = 0;
 oracleProperty({
   id: "snapshot.brands",
   law: { statement: "Readers see the latest child", authority: "snapshot", limits: "one array" },
-  histories: Array(stableRuns).fill(source),
+  histories: Array(release ? stableRuns + 1 : stableRuns).fill(source),
   driver(rows) { rows.at(-1).child.n = -1; },
   model: rows => rows.at(-1).child.n,
   check(rows, _, expected) {
-    assert.equal(expected, checks < stableRuns ? source.length - 1 : reuse ? source.length - 2 : 42);
+    assert.equal(expected, checks === stableRuns ? (reuse ? source.length - 2 : 42) : source.length - 1);
     assert.equal(rows.at(-1).child.n, expected);
     if (++checks === stableRuns) {
-      if (share) {
+      if (share || release) {
         source.at(-1).child = source.at(-2).child;
       } else if (swap) {
         const [a, b] = source.slice(-2);
@@ -51,6 +52,7 @@ oracleProperty({
         }
       }
     }
+    if (release && checks === stableRuns + 1) source.at(-1).child = original;
     return pass;
   },
 }, (_, body) => { execute = body; });
@@ -80,9 +82,13 @@ try {
   types.isMap = isMap;
   Object.getOwnPropertySymbols = symbols;
 }
-assert.equal(checks, stableRuns + 1);
+assert.equal(checks, stableRuns + (release ? 2 : 1));
 const count = source.length * 2;
-if (share) {
+if (release) {
+  assert.equal(writes, count * (baseline ? 4 : 3) - 1);
+  assert.equal(symbolChecks, count * checks - 1);
+  assert.equal(mapChecks, count * 2 + 1);
+} else if (share) {
   assert.equal(writes, count * 3 - 1);
   assert.equal(symbolChecks, count * checks - 1 + (baseline ? count - 1 : 0));
   assert.equal(mapChecks, baseline ? writes : count * 2);
