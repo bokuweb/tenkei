@@ -65,11 +65,14 @@ function primitiveSnapshot<P extends unknown[]>(source: P): Snapshot<P> {
   return { history, copy: () => structuredClone(history) };
 }
 
+const lookupGetter: unknown = Object.getOwnPropertyDescriptor(Object.prototype, "__lookupGetter__")?.value;
+
 function historyCopier<P>(source: P): Snapshot<P> | undefined {
   if (types.isProxy(source) || !Array.isArray(source) || Object.getPrototypeOf(source) !== Array.prototype) return;
   if (source.length && !dataField(source, 0)) return;
   if (!source.length || source[0] === null || typeof source[0] !== "object") return primitiveSnapshot(source);
-  if (Object.keys(source).length !== source.length) return;
+  const arrayKeys = Object.keys(source);
+  if (arrayKeys.length !== source.length || arrayKeys.at(-1) !== String(source.length - 1)) return;
   const firstIndex = new Map<object, number | { owner: number; key: string }>();
   const children: (string | string[] | undefined)[] = [];
   function copyRow(row: Record<string, unknown>, index: number) {
@@ -83,7 +86,7 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
   let aliases: Uint32Array | undefined;
   const plan = new Array(source.length);
   for (let i = 0; i < source.length; i++) {
-    if (i !== 0 && !dataField(source, i)) return;
+    if (i !== 0 && (typeof lookupGetter === "function" ? lookupGetter.call(source, i) : !dataField(source, i))) return;
     const row = source[i];
     if (row === null || typeof row !== "object") return;
     const first = firstIndex.get(row);
