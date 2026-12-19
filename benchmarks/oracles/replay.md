@@ -31,6 +31,20 @@ node --test benchmarks/oracles/replay.test.ts examples/oracles/history.test.ts
 TanStack Oracles 0.0.7 でも同じ生成器と仮説で、シード 1 から 2 回縮小してパス `1:1:3` と反例 `[35, 50]` を得た。
 テストは fast-check で再生成したパスを Tenkei に渡し、ドライバーがその反例だけを受け取り、法則違反を報告したことを確認する。
 
+## 保存した入力と照合する
+
+生成器の変更後も同じ入力を選んでいるか確認するには、失敗時の再生行に `--expect-case` を追加する。`case_file` は `verify-laws` が出力した JSON のパス。シード、パス、法則 ID、履歴名は元の失敗ログから引き継ぐ。
+
+```sh
+ORACLE_SEED=42 ORACLE_PATH=1:1:0:2:1:1 ORACLE_PROPERTY=old.months \
+  ORACLE_UNIT='random seed: generated' \
+  tenkei oracle-replay --expect-case "$case_file" months.test.js
+```
+
+同じプロジェクトのルートから実行する。Tenkei は保存したファイル名と法則 ID を確認し、再生成した履歴と JSON の `reduced` をドライバーの実行前に比較する。違えば `OracleModelError` で失敗する。テストファイルの読み込みと履歴の生成は行う。比較は JSON で表現できる保存入力が対象で、外部 I/O や失敗理由の一致は検査しない。
+
+Vitest では再生用の環境変数に `TENKEI_EXPECT_CASE` を追加して対象のテストを実行する。生成器を経由せず保存入力を使う場合、Node.js 標準ランナーのプロジェクトでは `tenkei replay-case "$case_file"` を使える。[生成器を変更した実測例](README.md#生成器を変更した後の再生)も参照。
+
 ## 環境変数の接頭辞
 
 `tenkei oracle-replay` は `_PROPERTY`、`_SEED`、`_PATH` がそろう接頭辞を自動で選ぶ。複数あれば `--env-prefix` でプロジェクトの `configureOracles({ envPrefix: "SHOP" })` に合わせる。
