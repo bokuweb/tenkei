@@ -1,0 +1,20 @@
+{
+  "tenkei": "38cf019bd88dcf59dfe1dd49995943f7c0f0ec4e",
+  "revision": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
+  "total": 17,
+  "passed": 5,
+  "failed": [
+    "follows the configured prefix for replay selection",
+    "refuses a configuration that would change a replay selection already read",
+    "rejects a property outside the registry",
+    "rejects a replay of a property outside the registry",
+    "rejects a duplicate registry entry",
+    "rejects a retired variable that is set",
+    "keeps the previous configuration when a registry is rejected",
+    "keeps the whole previous configuration when the replay environment is rejected",
+    "fails a first configuration that comes after oracles read the defaults",
+    "rejects a prefix that is not an upper-case name",
+    "never throws while recording a replay witness",
+    "never lets an unwritable witness channel replace a replay's report"
+  ]
+}

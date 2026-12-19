@@ -4,6 +4,16 @@
 
 Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を検査する。TanStack のパッケージやコードは同梱しない。Node.js はアプリの呼び出し、値の受け渡し、ファイル操作、子プロセスを担当する。ブラウザーでも履歴照合と仮想時計を利用できる。
 
+## 公開テストと実プロジェクトでの比較
+
+[再実行手順と結果](../benchmarks/oracles/README.md)では、上流の設定テスト 17 件すべてを実行した。Tenkei の通過数は 5 件から 17 件になった。Day.js と qs の修正 4 件を両者が検出した。週数に丸めると月換算の差を両者が見逃した。
+
+- [Vitest の例](../examples/oracles/compat.test.ts)では `oracleProperty(options, (name, body, timeout) => test(name, body, timeout))` と書くと、ほかの法則の登録先を変更せずに実行できる。
+- [既存の縮小パス](../benchmarks/oracles/replay.md)を使うときは元の fast-check 生成器を渡す。生成した履歴を再生する単位に対応する。
+- `oracle-gaps --project tsconfig.json` は対象プロジェクトの TypeScript で変異前と各変異後の型を検査する。パス別名と再エクスポートを通じて利用側で型エラーになる変異は診断とともに `results.json` の `excluded` に残す。元から型エラーがあれば停止する。候補ごとにプロジェクトを再検査するため、大きい場合は `--only` で絞る。
+
+## 機能別の対応範囲
+
 | 機能 | Rust ネイティブ | Node.js と Wasm |
 | --- | --- | --- |
 | 法則、モデル、ドライバー、チェックポイント | `tenkei::registry` の法則メタデータと `tenkei::campaign` の名前付きチェックポイント、同期と非同期のモデルおよびドライバー、計画と途中観測の決定性検査 | Todo の `oracleProperty` が Quint の期待値を使う。TypeScript からは Wasm のキャンペーンにも接続可能 |
