@@ -9,7 +9,8 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 [再実行手順と結果](../benchmarks/oracles/README.md)では、上流の設定テスト 17 件すべてを実行した。Tenkei の通過数は 5 件から 17 件になった。非同期の公開テストは上流の生成器と判定を共用し、両者とも withinTurns 13/13 件、scheduleFrom 16/16 件が成功した。呼び出し後の追加が waitOne の解放対象を変える問題も修正した。Day.js、qs、p-queue の既知の修正 7 件を両者が検出した。週数に丸めると月換算の差を両者が見逃した。
 
 [p-limit の比較](../benchmarks/oracles/README.md#p-limit-の操作列)では両者とも未変更版の 768 履歴に違反がなく、操作を省いた 18 条件すべてで違反を検出した。
-[構築履歴の登録テスト](../benchmarks/oracles/registration.test.ts)では通常シード、固定シード、縮小できない値、構築時例外の 4 条件が両者で一致した。これらは独自の比較項目で、上流の公開テスト 46 件には含めない。
+[同一ターン内の例外](../benchmarks/oracles/README.md#p-limit-の未処理の拒否)では 7.0.0 の未処理の拒否を両者が 3/3 シードで検出した。外側の Promise だけを判定すると両者が見逃した。
+[履歴の登録テスト](../benchmarks/oracles/registration.test.ts)では構築履歴 4 条件と固定履歴の値域・検査順 3 条件が両者で一致した。これらは独自の比較項目で、上流の公開テスト 46 件には含めない。
 
 - [Vitest の例](../examples/oracles/compat.test.ts)では `oracleProperty(options, (name, body, timeout) => test(name, body, timeout))` と書くと、ほかの法則の登録先を変更せずに実行できる。
 - 法則と非同期制御だけを使う場合は `tenkei/oracles/core` から読み込める。同じ法則を両方の入口で実行し、既知の違反の検出結果が一致することを CI で確認する。

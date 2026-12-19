@@ -1,0 +1,255 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "runs": 128,
+  "outcomes": {
+    "1": {
+      "historiesWithUnhandled": 39,
+      "afterClear": 23,
+      "firstFailure": 3,
+      "path": "2:0:1:3:3",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "jobs": [
+            "throw",
+            "read"
+          ]
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ]
+        }
+      }
+    },
+    "42": {
+      "historiesWithUnhandled": 38,
+      "afterClear": 19,
+      "firstFailure": 3,
+      "path": "2:0:1:4",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "jobs": [
+            "throw",
+            "read",
+            "ok"
+          ]
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ]
+        }
+      }
+    },
+    "20261108": {
+      "historiesWithUnhandled": 47,
+      "afterClear": 23,
+      "firstFailure": 3,
+      "path": "2:0:3",
+      "reduced": {
+        "history": {
+          "capacity": 1,
+          "clear": false,
+          "jobs": [
+            "reject",
+            "read"
+          ]
+        },
+        "actual": {
+          "result": "read",
+          "started": [
+            0
+          ],
+          "active": 0,
+          "pending": 0,
+          "unhandled": [
+            "job"
+          ]
+        }
+      }
+    }
+  },
+  "fixed": [
+    {
+      "seed": 1,
+      "digest": "392f5b6c5ae0626071a805b36c01bbda1d0602a448cc8bc070dedd772b77fb66",
+      "tanstack": {
+        "ms": 234,
+        "suiteMs": 19.586459000000005
+      },
+      "tenkei": {
+        "ms": 256,
+        "suiteMs": 22.417999999999992
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "7778e67851a51398506cb0796d7cf4dc69cf36d452c111011e534e32a5c9c3d9",
+      "tanstack": {
+        "ms": 238,
+        "suiteMs": 21.769667
+      },
+      "tenkei": {
+        "ms": 258,
+        "suiteMs": 19.941916000000006
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "3e7cf75470f63b8f04ccef5b0158e634ae608f772710f3a9b962f82343c1ecb8",
+      "tanstack": {
+        "ms": 260,
+        "suiteMs": 25.079832999999994
+      },
+      "tenkei": {
+        "ms": 279,
+        "suiteMs": 24.26537499999999
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "392f5b6c5ae0626071a805b36c01bbda1d0602a448cc8bc070dedd772b77fb66",
+      "tanstack": {
+        "ms": 239,
+        "suiteMs": 19.653000000000006
+      },
+      "tenkei": {
+        "ms": 279,
+        "suiteMs": 21.65424999999999
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "7778e67851a51398506cb0796d7cf4dc69cf36d452c111011e534e32a5c9c3d9",
+      "tanstack": {
+        "ms": 253,
+        "suiteMs": 20.421458
+      },
+      "tenkei": {
+        "ms": 255,
+        "suiteMs": 20.60529100000001
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "3e7cf75470f63b8f04ccef5b0158e634ae608f772710f3a9b962f82343c1ecb8",
+      "tanstack": {
+        "ms": 241,
+        "suiteMs": 20.421334
+      },
+      "tenkei": {
+        "ms": 262,
+        "suiteMs": 21.045249999999996
+      }
+    }
+  ],
+  "mixed": [
+    {
+      "seed": 1,
+      "digest": "c75f22e878bc0db264c12d2a3332b7e3ad1d9b726a1525582976f3dc302890e8",
+      "tanstack": {
+        "ms": 253,
+        "suiteMs": 30.453125
+      },
+      "tenkei": {
+        "ms": 274,
+        "suiteMs": 32.55254199999999
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "e8fa1df3a809bf8af71e22910d2c0e3914ad8e1cf7a37a073452e2556844dbd5",
+      "tanstack": {
+        "ms": 269,
+        "suiteMs": 35.79733300000001
+      },
+      "tenkei": {
+        "ms": 266,
+        "suiteMs": 32.176292000000004
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "febaf7b1b347748772c36d201348d127195802708a5f806a7c02c4e0e13e8216",
+      "tanstack": {
+        "ms": 257,
+        "suiteMs": 30.466624999999993
+      },
+      "tenkei": {
+        "ms": 270,
+        "suiteMs": 32.93745799999999
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "c75f22e878bc0db264c12d2a3332b7e3ad1d9b726a1525582976f3dc302890e8",
+      "tanstack": {
+        "ms": 256,
+        "suiteMs": 29.594166
+      },
+      "tenkei": {
+        "ms": 271,
+        "suiteMs": 32.818583000000004
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "e8fa1df3a809bf8af71e22910d2c0e3914ad8e1cf7a37a073452e2556844dbd5",
+      "tanstack": {
+        "ms": 260,
+        "suiteMs": 31.14458300000001
+      },
+      "tenkei": {
+        "ms": 270,
+        "suiteMs": 31.837124999999986
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "febaf7b1b347748772c36d201348d127195802708a5f806a7c02c4e0e13e8216",
+      "tanstack": {
+        "ms": 254,
+        "suiteMs": 30.584291000000007
+      },
+      "tenkei": {
+        "ms": 273,
+        "suiteMs": 33.78816699999999
+      }
+    }
+  ],
+  "strictExit": {
+    "limitA": 1,
+    "limitB": 0
+  }
+}

@@ -55,9 +55,18 @@ export type Example<H> = {
 };
 
 export function validateCampaign<H>(id: string, source: Source<H>) {
-  if (!("arbitrary" in source) || !("samples" in source.arbitrary) || !source.constructed?.length) return;
+  if (!("arbitrary" in source) || !("samples" in source.arbitrary)) return;
   const { samples, constructed: shrinker } = source.arbitrary;
-  if (!shrinker) throw new Error("Pass the fast-check arbitrary to fastCheckCampaign for constructed histories");
+  if (!shrinker) {
+    if (source.constructed?.length) throw new Error("Pass the fast-check arbitrary to fastCheckCampaign for constructed histories");
+    return;
+  }
+  for (const [index, fixed] of (source.fixed ?? []).entries()) {
+    if (!shrinker.canShrinkWithoutContext(fixed.history)) {
+      throw new Error(`${id}: fixed history ${index} ("${fixed.name}") cannot shrink because canShrinkWithoutContext returned false`);
+    }
+  }
+  if (!source.constructed?.length) return;
   const first = source.fixedSeeds?.[0] ?? 0;
   for (const [index, construct] of source.constructed.entries()) {
     const label = id + ': constructed history "' + construct.name + '"';
