@@ -13,6 +13,7 @@ const shape = process.env.REQUEST_SHAPE;
 const mode = process.env.REQUEST_COPY;
 const runs = Number(process.env.REQUEST_RUNS ?? 1);
 const size = Number(process.env.REQUEST_COUNT);
+const replace = process.env.REQUEST_REPLACE === "1";
 const nested = shape.startsWith("nested");
 const byChild = shape.startsWith("nested-child-");
 const multi = shape.startsWith("nested-child-multi-");
@@ -116,6 +117,11 @@ api.oracleProperty({
   },
   check: (rows, trace, expected) => {
     if (byIdentity) record.checked = (record.checked ?? 0) + requests(rows).size;
+    if (replace) {
+      if (nested) input.at(-1).duration = { ...input.at(-1).duration };
+      else input[size - 1] = { ...input[size - 1] };
+      record.replacements = (record.replacements ?? 0) + 1;
+    }
     record.checks++;
     record.actual = trace[0].value;
     record.expected = expected;

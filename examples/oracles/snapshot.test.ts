@@ -175,6 +175,45 @@ test("repeated object identities still pick up renamed and changed fields", asyn
   assert.equal(reads, 1);
 });
 
+test("a replacement Date keeps its brand in a row or child", async () => {
+  for (const nested of [false, true]) {
+    const wrap = (value: object) => nested ? { value } : value;
+    const source = [wrap({ n: 1 }), wrap({ n: 2 })];
+    const seen: object[] = [];
+    await execute<object[], void>({
+      id: "snapshot.replacement." + nested, law, histories: [source, source, source],
+      driver() {}, model() {},
+      check(rows) {
+        seen.push(rows[1]);
+        if (seen.length === 2) source[1] = wrap({ n: 3 });
+        if (seen.length === 3) source[1] = wrap(Object.setPrototypeOf(new Date(123), Object.prototype));
+        return pass;
+      },
+    });
+    assert.deepEqual(seen, [{ n: 2 }, { n: 2 }, { n: 3 }, new Date(123)].map(wrap));
+  }
+});
+
+test("replacement children can become aliases of later or newly inserted children", async () => {
+  const source = [1, 2, 3].map(n => ({ item: { n } }));
+  const seen: number[][] = [];
+  await execute<typeof source, void>({
+    id: "snapshot.replacement-alias", law, histories: Array(6).fill(source),
+    driver(rows) { rows[0].item.n = -1; },
+    model() {},
+    check(rows) {
+      rows[0].item.n++;
+      seen.push(rows.map(row => row.item.n));
+      if (seen.length === 2) source[0].item = source[2].item;
+      if (seen.length === 3) source[0].item = { n: 5 };
+      if (seen.length === 5) source[0].item = source[1].item = { n: 8 };
+      return pass;
+    },
+  });
+  assert.deepEqual(seen, [[2, 2, 3], [2, 2, 3], [4, 2, 4], [6, 2, 3], [6, 2, 3], [9, 9, 3], [9, 9, 3]]);
+  assert.deepEqual(source.map(row => row.item.n), [8, 8, 3]);
+});
+
 test("non-cloneable inputs fail before the driver without invoking proxy traps", async () => {
   const proxy = new Proxy({}, { ownKeys() { throw new Error("unexpected trap"); } });
   for (const [i, value] of [proxy, [proxy], [Symbol()], [{ bad: Symbol() }], [{ nested: { bad: () => 0 } }]].entries()) {
