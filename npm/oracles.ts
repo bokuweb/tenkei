@@ -6,8 +6,7 @@ import type { NodeIOOptions } from "../ts/node-io.ts";
 import type { IOContext } from "../ts/io.ts";
 import { captureFailure, defaultSettleTimeoutMs, recordingReplay, runHistory, type FailureCapture, type Recording } from "./recording.ts";
 
-export * from "./laws.ts";
-export * from "./controls.ts";
+export * from "./oracle-core.ts";
 export type { FailureCapture, Recording } from "./recording.ts";
 export { runRustChecks, type RustChecks } from "./rust-checks.ts";
 export { verifyKani } from "./kani.ts";

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import fc from "fast-check";
-import { fastCheckReplay, oracleProperty, OracleViolation, setOracleTest, pass, differs } from "../../npm/oracles.ts";
+import { fastCheckCampaign, fastCheckReplay, oracleProperty, OracleViolation, setOracleTest, pass, differs } from "../../npm/oracles.ts";
 
 test("Tenkei replays a fast-check counterexample at its original seed and shrink path", async () => {
   const orders = fc.array(fc.integer({ min: 0, max: 50 }), { maxLength: 8 });
@@ -43,4 +43,19 @@ test("a missing shrink candidate or unsupported unit cannot pass as a replay", a
   assert.throws(() => [...examples(source, selection, 1)], /select one fast-check history/);
   assert.throws(() => [...examples(source, { ...selection, unit: "random seed: insert" }, 1)], /requires a replay/);
   assert.throws(() => [...examples(source, { kind: "broad", seed: 1 }, 1)], /requires a replay/);
+});
+
+test("fixed and random batches use their own fast-check seed in order", async () => {
+  const { examples } = await import("../../npm/law-histories.ts");
+  const values = fc.array(fc.integer(), { maxLength: 6 });
+  const arbitrary = fastCheckCampaign(params => fc.sample(values, params));
+  const selection = { kind: "broad", seed: 42 } as const;
+  const plan = { runs: 5, fixedSeeds: [7], arbitrary };
+  const histories = [...examples(plan, selection, 42)];
+  assert.deepEqual(histories.map(t => t.history),
+    [7, 42].flatMap(seed => fc.sample(values, { seed, numRuns: 5 })));
+  const incomplete = fastCheckCampaign(() => []);
+  assert.throws(() => [...examples({ ...plan, arbitrary: incomplete }, selection, 42)], /Incomplete/);
+  const constructed = [{ name: "wrapped", enters: [], build: (value: number[]) => value }];
+  assert.throws(() => [...examples({ ...plan, constructed }, selection, 42)], /constructed/);
 });

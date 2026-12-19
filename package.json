@@ -40,6 +40,7 @@
     "./tenkei_bg.wasm": "./npm/dist/target/tenkei-wasm/tenkei_bg.wasm",
     "./clock": "./npm/dist/ts/clock.js",
     "./oracles": "./npm/dist/npm/oracles.js",
+    "./oracles/core": "./npm/dist/npm/oracle-core.js",
     "./oracles/route": {
       "import": "./npm/dist/npm/route.js",
       "require": "./npm/dist/npm/route.cjs"
