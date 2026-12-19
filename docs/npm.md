@@ -19,6 +19,12 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
 
 `stock.oracle.test.js` には 2 つの法則がある。`stock.no_oversell` は Quint が生成した予約履歴を Wasm で照合し、`stock.unknown` は Tenkei がシードから生成した未知のコマンドで在庫が減らないことを検査する。失敗時の再生には出力されたシード、パス、法則、実行単位を使う。`tenkei oracle-gaps` と `tenkei oracle-replay` は Tenkei に同梱される。スターターの依存は Tenkei だけで、Node.js の標準テストランナーを使う。変異検査は終了コードに加えて `gaps/summary.md` の検出漏れや暫定結果を確認する。
 
+## 先頭の履歴を再検査する
+
+通常実行で `oracleProperty({ ...options, repeatFirst: 3 })` と指定すると、訪問順の先頭 3 件を各 1 回追加で実行する。既定は 1。正の安全な整数を指定する。固定履歴や構築履歴も含めて数えるため、生成履歴だけを対象にする設定ではない。外部に書き込むドライバーは毎回状態を初期化する。
+
+`--strict` はすべての履歴を再検査する。パスを指定した再生は 1 回だけ実行する。非決定性を再確認するには同じシードと設定で通常実行する。
+
 ## ローカルと CI で同じ検査を実行する
 
 `npm run verify:oracles` は `tenkei verify-laws --strict --gaps` を実行する。法則が最後まで実行されたことを確認し、到達必須状態、観測したチェックポイント、校正、対象ファイル、試行回数、Quint 仕様ファイルのハッシュを `laws.json` と照合する。strict モードではシード 42 で各履歴を 2 回ずつ、別プロセス 2 つで計 4 回実行する。実際の書き込みも繰り返すので、履歴ごとに独立した環境を用意する。

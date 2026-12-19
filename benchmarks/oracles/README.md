@@ -20,6 +20,7 @@ node benchmarks/oracles/history-run.mjs
 node benchmarks/oracles/nested-run.mjs
 node benchmarks/oracles/nested-run.mjs --aliases
 node benchmarks/oracles/nested-run.mjs --batch target/oracles/reader/results.json
+node benchmarks/oracles/repeat-run.mjs target/oracles/repeat/results.json
 node benchmarks/oracles/constructed.mjs
 (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run registration.test.ts)
 node benchmarks/oracles/admission-run.mjs
@@ -492,6 +493,38 @@ node benchmarks/oracles/compare.mjs benchmarks/oracles/reader-public.json
 node benchmarks/oracles/nested-run.mjs --aliases benchmarks/oracles/reader-single.json
 node benchmarks/oracles/nested-run.mjs --batch benchmarks/oracles/reader-results.json
 node benchmarks/oracles/nested-run.mjs --batch benchmarks/oracles/reader-repeat.json
+```
+
+## 同じ入力でクエリの順序が変わる場合
+
+[比較コード](repeat-run.mjs)は TanStack Oracles 0.0.7 と Tenkei に同じ 6 入力を渡す。fast-check 4.10.2 のシードは 0。固定シードを指定しないと TanStack の再現性確認がシード 0 を使うため、通常生成にも 0 を指定した。各入力の ID と順序、ドライバーとモデルが受け取った列、判定数、失敗箇所を検査した。[初回](repeat-results.json)と[再測定](repeat-again.json)の 52 判定は一致した。
+
+[テスト](repeat.test.mjs)は qs 6.13.1 でクエリを生成し、パース後のパラメーターを照合する。対象 ID が偶数回目に現れたときだけ、ドライバーかモデルの片方でキー順を反転する。例えば 2 件目の `id=821949&page=1` が `page=1&id=821949` に変わる。どちらもパラメーターの照合には通る。ここでの検出は同じ入力から得る生の記録が変わったという報告であり、qs の不具合やアプリの法則違反には加算しない。
+
+| 設定 | ドライバーの変化 | モデルの変化 | 正常時の誤検出 | 正常時の実行 / 判定 |
+| --- | ---: | ---: | ---: | ---: |
+| TanStack 既定 | 3/6 | 0/6 | 0/1 | 12 / 6 |
+| Tenkei 既定 | 1/6 | 1/6 | 0/1 | 7 / 7 |
+| Tenkei repeatFirst 3 | 3/6 | 3/6 | 0/1 | 9 / 9 |
+| Tenkei repeatFirst 6 | 6/6 | 6/6 | 0/1 | 12 / 12 |
+
+既定ではドライバーの 2、3 件目は TanStack だけ、モデルの 1 件目は Tenkei だけが検出した。ドライバーの 4〜6 件目とモデルの 2〜6 件目は両者が見逃した。TanStack は通常生成後、先頭 3 件のドライバーを各 2 回追加で実行する。Tenkei は各対象の初回直後にモデルと判定まで再実行し、差が出た時点で止まる。追加実行の順序が異なるため、同じ検出結果を任意の状態依存の故障に一般化できない。
+
+### 正常な 256 入力の時間
+
+各条件 6 プロセスで 3 設定の順序を全通り試した。単位は ms、中央値（最小〜最大）。検査は Vitest の beforeAll から afterAll 冒頭まで。全体はプロセス起動とレポート出力を含む。macOS arm64、Node.js 24.24.0、Vitest 4.1.12。
+
+| 設定 | 実行 / 判定 | 検査 初回 | 検査 再測定 | 全体 初回 | 全体 再測定 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TanStack | 262 / 256 | 8.10 (7.61〜9.09) | 7.91 (7.58〜8.99) | 235.5 (223〜272) | 227 (224〜242) |
+| Tenkei 既定 | 257 / 257 | 11.01 (10.51〜12.64) | 11.70 (10.58〜13.57) | 248 (243〜263) | 245.5 (240〜253) |
+| Tenkei repeatFirst 6 | 262 / 262 | 11.62 (10.83〜20.25) | 12.98 (11.55〜15.09) | 272.5 (243〜299) | 248 (242〜257) |
+
+ドライバーを 262 回にそろえても Tenkei は判定が 6 回多く、検査時間は両測定で TanStack が短かった。Tenkei の設定間では測定範囲が重なり、追加コストの大きさは確定できない。JSON の engine が `"3"` と `"6"` の行は Tenkei の repeatFirst 設定値を表す。
+
+```sh
+node benchmarks/oracles/repeat-run.mjs benchmarks/oracles/repeat-results.json
+node benchmarks/oracles/repeat-run.mjs benchmarks/oracles/repeat-again.json
 ```
 
 ## 必須状態の登録

@@ -53,6 +53,17 @@ if (scenario === "probe" || scenario === "missing-probe") {
     },
     check: (_, trace, remaining) => differs("view", "stock.capacity", trace[0].value, { remaining }) ?? pass,
   });
+} else if (scenario === "repeat") {
+  let calls = 0;
+  oracleProperty<number, number>({
+    id: "repeat.quantity",
+    law: { statement: "Repeat quantities consistently", authority: "stock", limits: "three inputs" },
+    histories: [1, 2, 3],
+    repeatFirst: 2,
+    driver: (n, observe) => observe("quantity", n),
+    model: n => n === Number(process.env.DRIFT_AT) ? ++calls : n,
+    check: () => pass,
+  });
 } else if (scenario) {
   const id = "limits.quantity";
   const indexed = arbitrary.constant(0);
@@ -165,6 +176,30 @@ if (scenario === "probe" || scenario === "missing-probe") {
       assert.deepEqual(trace, [{ checkpoint: "stock", value: boxed ? { count: 1 } : 1 }]);
       return [];
     },
+  });
+
+  test("repeatFirst detects model drift only within the requested prefix", () => {
+    const second = run("repeat", { DRIFT_AT: "2", TENKEI_STRICT: "0" });
+    assert.equal(second.status, 1, second.output);
+    assert.match(second.output, /nondeterministic in expected/);
+    const third = run("repeat", { DRIFT_AT: "3", TENKEI_STRICT: "0" });
+    assert.equal(third.status, 0, third.output);
+    const strict = run("repeat", { DRIFT_AT: "3", TENKEI_STRICT: "1" });
+    assert.equal(strict.status, 1, strict.output);
+    assert.match(strict.output, /nondeterministic in expected/);
+    const replay = run("repeat", { DRIFT_AT: "2", ORACLE_PROPERTY: "repeat.quantity", ORACLE_PATH: "1" });
+    assert.equal(replay.status, 0, replay.output);
+    assert.equal(replay.event.replayRuns, 1);
+  });
+
+  test("repeatFirst requires a positive safe integer at registration", () => {
+    for (const repeatFirst of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.throws(() => oracleProperty({
+        id: "invalid.repeat." + repeatFirst,
+        law: { statement: "Repeat consistently", authority: "stock", limits: "one input" },
+        histories: [1], repeatFirst, driver: () => {}, model: () => 1, check: () => pass,
+      }, () => {}), /repeatFirst/);
+    }
   });
 
   test("replay includes the budget that made a later history reachable", () => {
