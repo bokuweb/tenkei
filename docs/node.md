@@ -70,6 +70,8 @@ To check that a seed and path still select the saved input, use the original rep
 
 A replay normally runs one input. For a shrunk `fastCheckCampaign` path in the `random seed: generated` unit, use `tenkei oracle-replay --siblings 1 <test-file>` to try one more candidate under the same parent if the selected input passes. Vitest accepts `TENKEI_REPLAY_SIBLINGS=1`. Isolate writes because every candidate runs the driver. The first failure stops exploration and prints its own replay path. Omit the option when replaying that failure or checking a saved case.
 
+When a bounded search passes and another candidate exists, the CLI prints the next path. Keep the generator, seed, property and unit unchanged and replace the path to continue. Tenkei samples one extra candidate to check availability without running the driver for that candidate. This resumes input selection only. It does not restore application state.
+
 To reproduce an I/O-dependent failure, run `npm run test:record` in the generated project. A Quint observation mismatch or driver exception writes a private JSON recording to `.tenkei/failures/`. Run `./node_modules/.bin/tenkei offline <recording.json> driver.js` before and after the fix. See [capture options](#record-a-failing-quint-history).
 
 ### Check the model and replay a counterexample

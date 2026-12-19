@@ -113,6 +113,7 @@ async function replayProperty(file, prefix = replayPrefix(), expectedCase, sibli
     }
     const detail = env.TENKEI_REPLAY_SIBLINGS ? ` (checked ${replay.replayRuns} histories)` : "";
     console.log(`Replayed ${selection.property} with seed ${selection.seed} and path ${selection.path}${detail}`);
+    if (replay.nextPath) console.log(`Next candidate: ${prefix}_PATH=${replay.nextPath}`);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

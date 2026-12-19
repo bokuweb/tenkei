@@ -119,6 +119,13 @@ try {
   assert.equal(recorded.path, "0:0");
   assert.equal(recorded.numRuns, 3);
   assert.equal(recorded.failed, false);
+  const nextPath = expanded.output.match(/Next candidate: ORACLE_PATH=([\d:]+)/)?.[1];
+  assert.equal(nextPath, "0:3");
+  const resumed = run("tenkei", target, id, undefined, ["--siblings", "3"], { ORACLE_PATH: nextPath });
+  assert.equal(resumed.status, 0, resumed.output);
+  assert.deepEqual(resumed.executions, [target, target, target, target]);
+  assert.doesNotMatch(resumed.output, /Next candidate/);
+
   for (const flags of [["--siblings", "0"], ["--siblings", "1.5"], ["--siblings", "1", "--expect-case", "x"]]) {
     const invalid = run("tenkei", target, id, undefined, flags, selection);
     assert.equal(invalid.status, 2, invalid.output);
@@ -133,6 +140,7 @@ try {
   assert.equal(later.status, 1, later.output);
   assert.deepEqual(later.executions, [target, target]);
   assert.match(later.output, /ORACLE_PATH=0:1\b/);
+  assert.doesNotMatch(later.output, /Next candidate/);
   const failure = JSON.parse(readFileSync(witness, "utf8"));
   assert.equal(failure.path, "0:0");
   assert.equal(failure.numRuns, 2);
