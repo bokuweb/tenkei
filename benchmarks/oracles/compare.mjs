@@ -1,3 +1,5 @@
+import { startup } from "./startup.mjs";
+import { campaigns } from "./campaigns.mjs";
 import { asyncCompatibility } from "./async-compat.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -17,7 +19,7 @@ mkdirSync(".generated", { recursive: true });
 const engines = ["tanstack", "tenkei"];
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(ORACLE_|ACME_ORACLE_|OTHER_ORACLE_)/.test(key)));
 
-function run(engine, file, fixedOnly = false) {
+function run(engine, file, fixedOnly = false, variables = {}) {
   const report = ".generated/report.json";
   rmSync(report, { force: true });
   const start = performance.now();
@@ -25,8 +27,8 @@ function run(engine, file, fixedOnly = false) {
     "--reporter=json", "--outputFile=" + report], {
     env: {
       ...env, ENGINE: engine, FIXED_ONLY: fixedOnly ? "1" : "0",
-      MEASURE_PACKAGE: file === "regressions.test.mjs" ? "1" : "0",
-      ...(file.includes("config.test") ? {} : { ORACLE_SEED: String(seed) }),
+      MEASURE_PACKAGE: file.endsWith(".test.mjs") ? "1" : "0",
+      ...(file.includes("config.test") ? {} : { ORACLE_SEED: String(seed) }), ...variables,
     }, encoding: "utf8", timeout: 30_000,
   });
   const ms = Math.round(performance.now() - start);
@@ -34,7 +36,7 @@ function run(engine, file, fixedOnly = false) {
   const result = JSON.parse(readFileSync(report));
   assert.equal(result.testResults.length, 1);
   const tests = result.testResults[0].assertionResults;
-  assert.ok(tests.length && tests.every(t => ["passed", "failed"].includes(t.status)));
+  assert.ok(tests.length && tests.every(t => ["passed", "failed"].includes(t.status) || (variables.ORACLE_PATH && t.status === "skipped")));
   assert.equal(child.status, Number(tests.some(t => t.status === "failed")));
   return { tests, ms };
 }
@@ -54,6 +56,8 @@ for (const engine of engines) {
   results.trials[engine] = [];
 }
 
+results.startup = startup();
+results.campaigns = campaigns(run);
 results.controls = asyncCompatibility(run, revision);
 results.edges = {};
 for (const engine of engines) {
@@ -105,17 +109,22 @@ function trial(engine, fixedOnly) {
   return { ms, ...metrics, detected };
 }
 
-results.fixedOnly = { tanstack: [], tenkei: [] };
-for (let n = 0; n < 6; n++) {
+results.trials.core = [];
+results.fixedOnly = { tanstack: [], tenkei: [], core: [] };
+const entries = [...engines, "core"];
+const orders = entries.map((_, i) => [...entries.slice(i), ...entries.slice(0, i)]);
+orders.push(...orders.map(order => [...order].reverse()));
+for (const [n, order] of orders.entries()) {
   for (const fixedOnly of n % 2 ? [true, false] : [false, true]) {
     const runs = fixedOnly ? results.fixedOnly : results.trials;
-    for (const engine of n % 2 ? [...engines].reverse() : engines) {
+    for (const engine of order) {
       const sample = trial(engine, fixedOnly);
       if (runs[engine].length) assert.deepEqual(sample.detected, runs[engine][0].detected);
       runs[engine].push(sample);
     }
   }
 }
+assert.deepEqual(results.trials.core[0].detected, results.trials.tenkei[0].detected);
 results.outcomes = {};
 for (const [suite, examples] of Object.entries({ known: cases, generated })) {
   const buckets = { both: [], tenkei: [], tanstack: [], neither: [] };
@@ -130,7 +139,7 @@ for (const [suite, examples] of Object.entries({ known: cases, generated })) {
   results.outcomes[suite] = buckets;
 }
 for (const [name, runs] of Object.entries({ trials: results.trials, fixedOnly: results.fixedOnly })) {
-  for (const engine of engines) {
+  for (const engine of entries) {
     runs[engine] = runs[engine].map(({ detected, ...metrics }) => metrics);
     for (const field of ["ms", "importMs", "suiteMs"]) {
       const times = runs[engine].map(t => t[field]).sort((a, b) => a - b);
