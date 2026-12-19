@@ -647,6 +647,46 @@ node benchmarks/oracles/nested-run.mjs --sustained target/oracles/initial/thread
 node benchmarks/oracles/cpu-report.mjs target/oracles/initial/single.json target/oracles/initial/batch.json target/oracles/initial/again.json target/oracles/initial/thread.json target/oracles/initial/thread-batch.json
 ```
 
+## 行ごとの初期コピー
+
+[公開テストと障害の再測定](cold-public.json)では TanStack Oracles 0.0.7 と Tenkei は選定した公開テスト 107/107、Day.js・qs・p-queue の既知の障害 7/7、生成した故障 47/47 で一致した。週単位に丸めた別の観測では両者が月換算の差を見逃した。障害比較の検査時間中央値は TanStack 18.2 ms、Tenkei 20.2 ms、Vitest 起動込みでは 353.5 ms と 293.0 ms。
+
+### 呼び出し後に入力が変わる場合
+
+[48 判定](external-results.json)は月換算と部分期間、平坦と入れ子の 4 条件を Day.js 1.11.9 と 1.11.10、元入力の変更有無、3 実装で比較する。呼び出し時点の入力を基準にした。ドライバーが結果を送った後、Promise の完了前に元入力の先頭の量を 0 から 1 に変更する。修正版で入力を固定すると全実装で違反 0/4 件。変更すると TanStack は 4/4 件、Tenkei 新旧は 0/4 件。月換算では実測 7,884,000,000 ms に対し TanStack のモデルが変更後の値から 10,512,000,000 ms を期待した。呼び出し元による変更を許す場合の差であり、上流の仕様違反とは断定できない。旧版は全条件で違反を報告したが、変更後の値を使った結果からは障害だけの影響を判定できない。
+
+### 入れ子のコピー費用
+
+子が一つならキーを行番号で引けるようにし、二つ以上の行だけキーの配列を作る。親の複製時に子も複製するため、子の位置を表すオブジェクト 16,383 個とコピー後の再走査を省けた。共有された子や getter は従来の処理に戻す。[回帰テスト](../../examples/oracles/snapshot.test.ts)では子がない行、空文字のキー、複数の子を同じ履歴で検査する。
+
+Node 24.24.0、macOS arm64、Vitest 4.1.12、seed 42。修正版の月換算 16,383 行。3 実装の順序を全 6 通りに変えた検査時間の中央値（ms）。右端は同じ組で変更前より検査が短かった回数。単発は path 0 で各 1 回検査。32 回生成は再現確認を含め TanStack がドライバー 38 回・検査 32 回、Tenkei は各 33 回。
+
+| 条件 | TanStack | Tenkei 99e3467 | Tenkei 変更後 | 短縮 |
+| --- | ---: | ---: | ---: | ---: |
+| [単発](cold-single.json)・入れ子 | 7.40 | 26.97 | 22.65 | 5/6 |
+| [再測定](cold-again.json)・入れ子 | 7.44 | 25.72 | 21.34 | 4/6 |
+| [32 回](cold-batch.json)・入れ子 | 106.67 | 367.71 | 365.58 | 4/6 |
+| 単発・平坦 | 7.28 | 15.14 | 18.77 | 2/6 |
+| 再測定・平坦 | 7.38 | 18.30 | 20.07 | 2/6 |
+| 32 回・平坦 | 107.77 | 257.53 | 259.93 | 2/6 |
+
+入れ子の単発でワーカースレッドの CPU 時間の組ごとの短縮率中央値は 8.54%、再測定は 18.72%。起動込みの中央値は 260 → 258 ms、再測定は 271 → 275 ms と方向が変わった。32 回の CPU 時間中央値は 361.75 → 361.68 ms。平坦な行では検査時間が増えた。数値配列でも単発の組ごとの短縮率中央値が 5.07% から −14.14% に振れたため、小さな差の解釈には追加測定が要る。全レポートで前回と同じ 72 判定を確認した。
+
+時間計測と別に V8 のサンプリングを各条件 1 回実行した。[単発](cold-profile.json)は 50 µs 間隔を指定し、入れ子の historyCopier 自身は 56/381 → 45/355、GC は 46 → 30 サンプル。[32 回](cold-batch-profile.json)は 250 µs で historyCopier が 315/1194 → 252/1184。新しい copyRow にも各 11、63 サンプルが移るため関数単体の減少を高速化率には使えない。変更後も単発の plainRecord と dataField に計 74/355 サンプルを費やした。
+
+[再実行の準備](#再実行)で 99e3467 のビルドを npm/dist/baseline に置き、次を順に実行する。
+
+```sh
+node benchmarks/oracles/compare.mjs target/oracles/cold/public.json
+node benchmarks/oracles/profile-run.mjs target/oracles/cold/single --single --baseline
+node benchmarks/oracles/profile-run.mjs target/oracles/cold/batch --baseline
+node benchmarks/oracles/nested-run.mjs --external target/oracles/cold/external.json --baseline
+node benchmarks/oracles/nested-run.mjs target/oracles/cold/single.json --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained target/oracles/cold/batch.json --baseline --thread
+node benchmarks/oracles/nested-run.mjs target/oracles/cold/again.json --baseline --thread
+node benchmarks/oracles/cpu-report.mjs target/oracles/cold/single.json target/oracles/cold/batch.json target/oracles/cold/again.json
+```
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。

@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import { run } from "./runner.mjs";
 
 const args = process.argv.slice(2);
-const dir = resolve(args.find(arg => arg !== "--baseline") ?? "target/oracles/cpu");
+const single = args.includes("--single");
+const dir = resolve(args.find(arg => !arg.startsWith("--")) ?? (single ? "target/oracles/cpu-single" : "target/oracles/cpu"));
 process.chdir(import.meta.dirname);
 mkdirSync(dir, { recursive: true });
 mkdirSync(".generated", { recursive: true });
@@ -16,13 +17,16 @@ for (const engine of engines) {
     const log = file + ".json";
     for (const path of [file, log]) rmSync(path, { force: true });
     const { tests } = run(engine, "nested.test.mjs", true, {
-      ORACLE_SEED: "42", TENKEI_STRICT: "0", REQUEST_ID: "months", REQUEST_RUNS: "32",
+      ORACLE_SEED: "42", TENKEI_STRICT: "0", REQUEST_ID: "months", REQUEST_RUNS: single ? "1" : "32",
+      ...(single && { ORACLE_PROPERTY: "months", ORACLE_PATH: "0", ORACLE_UNIT: "random seed: generated" }),
       REQUEST_SHAPE: shape, REQUEST_COPY: "readonly", REQUEST_COUNT: "16383", REQUEST_LOG: log, REQUEST_PROFILE: file,
     });
-    assert.ok(tests.every(t => t.status === "passed"));
+    const active = tests.filter(t => t.status !== "skipped");
+    assert.equal(active.length, single || engine !== "tanstack" ? 1 : 4);
+    assert.ok(active.every(t => t.status === "passed"));
     const { calls, checks, historyClones, modeled, converted, actual, expected } = JSON.parse(readFileSync(log));
     const upstream = engine === "tanstack";
-    assert.deepEqual([calls, checks], upstream ? [38, 32] : [33, 33]);
+    assert.deepEqual([calls, checks], single ? [1, 1] : upstream ? [38, 32] : [33, 33]);
     assert.deepEqual([converted, modeled], [calls * 16383, checks * 16383]);
     assert.deepEqual([actual, expected], Array(2).fill(16383 * 2628000000));
     const { nodes, samples } = JSON.parse(readFileSync(file));

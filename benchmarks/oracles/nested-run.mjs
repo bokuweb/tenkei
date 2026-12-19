@@ -7,7 +7,9 @@ const args = process.argv.slice(2);
 const batch = args.includes("--batch");
 const aliases = batch || args.includes("--aliases");
 const sustained = args.includes("--sustained");
-const name = sustained ? "sustained" : batch ? "reader" : aliases ? "alias" : "nested";
+const external = args.includes("--external");
+if (external && (aliases || sustained)) throw new Error("--external needs the flat and nested request fixtures");
+const name = external ? "external" : sustained ? "sustained" : batch ? "reader" : aliases ? "alias" : "nested";
 const output = resolve(args.find(arg => !arg.startsWith("--")) ?? resolve(import.meta.dirname, name + "-results.json"));
 process.chdir(import.meta.dirname);
 mkdirSync(".generated", { recursive: true });
@@ -37,7 +39,7 @@ function measure(engine, id, fixed, shape, mode, size) {
     Array.from({ length: extra }, (_, i) => [id + " determinism: generated " + i, "passed"]));
   const [test] = active;
   assert.equal(test.fullName, engine === "tanstack" ? id + " random seed: generated" : id);
-  const { calls, checks, converted, modeled, received, checked, input, modelInput, actual, expected, suiteMs, threadMs } =
+  const { calls, checks, converted, modeled, received, checked, input, modelInput, sourceAmount, actual, expected, suiteMs, threadMs } =
     JSON.parse(readFileSync(log));
   const months = id === "months";
   assert.equal(size % 3, 0);
@@ -52,8 +54,10 @@ function measure(engine, id, fixed, shape, mode, size) {
   const observed = fixed ? rate * processed : months ? 2592000000 * processed : "NaN";
   const shared = engine === "tanstack" && mode === "slice";
   assert.equal(actual, observed);
-  assert.equal(expected, shared ? observed : correct);
-  const failed = !shared && observed !== correct;
+  const changed = engine === "tanstack" && mode === "external";
+  if (mode === "external") assert.equal(sourceAmount, 1);
+  assert.equal(expected, shared ? observed : changed ? correct + rate : correct);
+  const failed = observed !== expected;
   assert.equal(test.status, failed ? "failed" : "passed", test.failureMessages.join("\n"));
   if (failed) assert.match(test.failureMessages[0], /ORACLE_PATH=0\b/);
   if (size === 3) {
@@ -61,8 +65,9 @@ function measure(engine, id, fixed, shape, mode, size) {
     const amounts = aliases ? [1, 1, 1] : [0, 1, 2];
     assert.deepEqual(input, amounts.map(amount => wrap({ amount, unit: months ? "months" : "minutes" })));
     const rewritten = amounts.map(i => wrap({ amount: observed === "NaN" ? "NaN" : i * observed / processed, unit: "ms" }));
-    assert.deepEqual(modelInput, shared ? rewritten : input);
-    report.trials.push({ engine, id, fixed, shape, mode, ...(aliases && { received, converted, modeled, checked }), actual, expected, status: test.status });
+    if (changed) assert.deepEqual(modelInput, [input[1], input[1], input[2]]);
+    else assert.deepEqual(modelInput, shared ? rewritten : input);
+    report.trials.push({ engine, id, fixed, shape, mode, ...(aliases && { received, converted, modeled, checked }), ...(external && { sourceAmount, correct }), actual, expected, status: test.status });
   } else {
     if (thread) assert.ok(threadMs > 0);
     report.timings.push({ engine, shape, size, ...(runs > 1 && { runs, calls, converted, modeled, checks }), ms, suiteMs, threadMs, actual, expected });
@@ -72,7 +77,7 @@ function measure(engine, id, fixed, shape, mode, size) {
 for (const id of ["months", "partial"]) {
   for (const fixed of [false, true]) {
     for (const shape of aliases ? ["shared"] : ["records", "nested"]) {
-      const modes = ["readonly", "slice", "deep"];
+      const modes = external ? ["readonly", "external"] : ["readonly", "slice", "deep"];
       if (aliases && fixed) modes.push("split");
       if (batch && fixed) modes.push("merge");
       for (const mode of modes) {
@@ -84,7 +89,7 @@ for (const id of ["months", "partial"]) {
 }
 
 const shapes = aliases ? ["shared", "distinct"] : sustained ? ["records", "nested"] : ["numbers", "records", "nested"];
-for (let i = 0; i < 6; i++) {
+for (let i = 0; !external && i < 6; i++) {
   const offset = Math.floor(i / 2) % engines.length;
   const order = [...engines.slice(offset), ...engines.slice(0, offset)];
   if (i % 2) order.reverse();

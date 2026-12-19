@@ -1,0 +1,1274 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dayold": "npm:dayjs@1.11.9",
+  "dayfixed": "npm:dayjs@1.11.10",
+  "tanstack": "0.0.7",
+  "fastCheck": "4.10.2",
+  "vitest": "4.1.12",
+  "trials": [
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": false,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": false,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": false,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": false,
+      "shape": "records",
+      "mode": "slice",
+      "actual": 7776000000,
+      "expected": 7776000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": false,
+      "shape": "records",
+      "mode": "slice",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": false,
+      "shape": "records",
+      "mode": "slice",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": false,
+      "shape": "records",
+      "mode": "deep",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": false,
+      "shape": "records",
+      "mode": "deep",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": false,
+      "shape": "records",
+      "mode": "deep",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": 7776000000,
+      "expected": 7776000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": 7776000000,
+      "expected": 7884000000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": true,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": true,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": true,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": true,
+      "shape": "records",
+      "mode": "slice",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": true,
+      "shape": "records",
+      "mode": "slice",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": true,
+      "shape": "records",
+      "mode": "slice",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": true,
+      "shape": "records",
+      "mode": "deep",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": true,
+      "shape": "records",
+      "mode": "deep",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": true,
+      "shape": "records",
+      "mode": "deep",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "months",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "months",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "months",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": 7884000000,
+      "expected": 7884000000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": false,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": false,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": false,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": false,
+      "shape": "records",
+      "mode": "slice",
+      "actual": "NaN",
+      "expected": "NaN",
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": false,
+      "shape": "records",
+      "mode": "slice",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": false,
+      "shape": "records",
+      "mode": "slice",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": false,
+      "shape": "records",
+      "mode": "deep",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": false,
+      "shape": "records",
+      "mode": "deep",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": false,
+      "shape": "records",
+      "mode": "deep",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": "NaN",
+      "expected": "NaN",
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": false,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": "NaN",
+      "expected": 180000,
+      "status": "failed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": true,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": true,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": true,
+      "shape": "records",
+      "mode": "readonly",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": true,
+      "shape": "records",
+      "mode": "slice",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": true,
+      "shape": "records",
+      "mode": "slice",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": true,
+      "shape": "records",
+      "mode": "slice",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": true,
+      "shape": "records",
+      "mode": "deep",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": true,
+      "shape": "records",
+      "mode": "deep",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": true,
+      "shape": "records",
+      "mode": "deep",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "readonly",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "slice",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tanstack",
+      "id": "partial",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "tenkei",
+      "id": "partial",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    },
+    {
+      "engine": "baseline",
+      "id": "partial",
+      "fixed": true,
+      "shape": "nested",
+      "mode": "deep",
+      "actual": 180000,
+      "expected": 180000,
+      "status": "passed"
+    }
+  ],
+  "timings": [
+    {
+      "engine": "tanstack",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 231,
+      "suiteMs": 7.061333000000005,
+      "threadMs": 7.035,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 244,
+      "suiteMs": 10.884625,
+      "threadMs": 10.906,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 245,
+      "suiteMs": 8.662042,
+      "threadMs": 8.629,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "records",
+      "size": 16383,
+      "ms": 232,
+      "suiteMs": 7.173625000000001,
+      "threadMs": 7.076,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "records",
+      "size": 16383,
+      "ms": 260,
+      "suiteMs": 19.589332999999996,
+      "threadMs": 19.62,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "records",
+      "size": 16383,
+      "ms": 253,
+      "suiteMs": 15.094916999999995,
+      "threadMs": 14.381,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 230,
+      "suiteMs": 7.470915999999988,
+      "threadMs": 7.48,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 258,
+      "suiteMs": 19.127500000000012,
+      "threadMs": 18.314,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 296,
+      "suiteMs": 29.276499999999984,
+      "threadMs": 29.081,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 251,
+      "suiteMs": 9.076833999999991,
+      "threadMs": 9.042,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 242,
+      "suiteMs": 8.676000000000002,
+      "threadMs": 8.674,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 229,
+      "suiteMs": 7.183415999999994,
+      "threadMs": 7.176,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "records",
+      "size": 16383,
+      "ms": 258,
+      "suiteMs": 18.759417,
+      "threadMs": 18.783,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "records",
+      "size": 16383,
+      "ms": 264,
+      "suiteMs": 21.463916999999995,
+      "threadMs": 21.487,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "records",
+      "size": 16383,
+      "ms": 243,
+      "suiteMs": 7.463417000000007,
+      "threadMs": 7.363,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 271,
+      "suiteMs": 22.123500000000007,
+      "threadMs": 20.974,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 269,
+      "suiteMs": 26.873250000000013,
+      "threadMs": 26.689,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 231,
+      "suiteMs": 7.329583999999997,
+      "threadMs": 7.297,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 251,
+      "suiteMs": 8.623874999999998,
+      "threadMs": 8.619,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 249,
+      "suiteMs": 8.620374999999996,
+      "threadMs": 8.6,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 246,
+      "suiteMs": 7.477833000000004,
+      "threadMs": 7.484,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "records",
+      "size": 16383,
+      "ms": 251,
+      "suiteMs": 14.734375,
+      "threadMs": 14.11,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "records",
+      "size": 16383,
+      "ms": 278,
+      "suiteMs": 24.65383399999999,
+      "threadMs": 21.81,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "records",
+      "size": 16383,
+      "ms": 236,
+      "suiteMs": 7.258499999999998,
+      "threadMs": 7.141,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 281,
+      "suiteMs": 22.129042,
+      "threadMs": 21.678,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 302,
+      "suiteMs": 31.33099999999999,
+      "threadMs": 30.701,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 254,
+      "suiteMs": 7.409791999999996,
+      "threadMs": 7.396,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 240,
+      "suiteMs": 7.058707999999996,
+      "threadMs": 7.048,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 258,
+      "suiteMs": 8.526250000000005,
+      "threadMs": 8.487,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 249,
+      "suiteMs": 11.33512499999999,
+      "threadMs": 11.341,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "records",
+      "size": 16383,
+      "ms": 234,
+      "suiteMs": 7.633082999999999,
+      "threadMs": 7.496,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "records",
+      "size": 16383,
+      "ms": 269,
+      "suiteMs": 14.809667000000005,
+      "threadMs": 14.012,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "records",
+      "size": 16383,
+      "ms": 265,
+      "suiteMs": 20.35766600000001,
+      "threadMs": 20.379,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 228,
+      "suiteMs": 7.394374999999997,
+      "threadMs": 7.406,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 268,
+      "suiteMs": 22.172334000000006,
+      "threadMs": 20.74,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 260,
+      "suiteMs": 19.95895800000001,
+      "threadMs": 19.072,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 268,
+      "suiteMs": 8.987832999999995,
+      "threadMs": 8.903,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 236,
+      "suiteMs": 7.917625000000001,
+      "threadMs": 7.898,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 253,
+      "suiteMs": 9.223832999999999,
+      "threadMs": 9.18,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "records",
+      "size": 16383,
+      "ms": 273,
+      "suiteMs": 24.662208000000007,
+      "threadMs": 21.283,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "records",
+      "size": 16383,
+      "ms": 233,
+      "suiteMs": 7.3049159999999915,
+      "threadMs": 7.164,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "records",
+      "size": 16383,
+      "ms": 259,
+      "suiteMs": 19.787499999999994,
+      "threadMs": 19.809,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 271,
+      "suiteMs": 31.999167,
+      "threadMs": 31.097,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 238,
+      "suiteMs": 10.075999999999993,
+      "threadMs": 8.829,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 287,
+      "suiteMs": 20.558209000000005,
+      "threadMs": 19.55,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 253,
+      "suiteMs": 11.736249999999998,
+      "threadMs": 11.736,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 233,
+      "suiteMs": 7.532250000000005,
+      "threadMs": 7.494,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "numbers",
+      "size": 16383,
+      "ms": 243,
+      "suiteMs": 8.427750000000003,
+      "threadMs": 8.394,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "records",
+      "size": 16383,
+      "ms": 268,
+      "suiteMs": 20.88341700000001,
+      "threadMs": 20.462,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "records",
+      "size": 16383,
+      "ms": 251,
+      "suiteMs": 8.411957999999998,
+      "threadMs": 7.979,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "records",
+      "size": 16383,
+      "ms": 278,
+      "suiteMs": 17.839084,
+      "threadMs": 15.784,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tenkei",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 284,
+      "suiteMs": 22.439166999999983,
+      "threadMs": 20.589,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "tanstack",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 233,
+      "suiteMs": 7.714624999999998,
+      "threadMs": 7.645,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    },
+    {
+      "engine": "baseline",
+      "shape": "nested",
+      "size": 16383,
+      "ms": 259,
+      "suiteMs": 20.551374999999993,
+      "threadMs": 19.432,
+      "actual": 43054524000000,
+      "expected": 43054524000000
+    }
+  ]
+}

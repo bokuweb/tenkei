@@ -110,3 +110,38 @@ test("an extra key cannot fill a missing array index", async () => {
     },
   });
 });
+
+test("each row keeps its own child keys across all readers", async () => {
+  const source = [{ id: 1 }, { item: { n: 2 } }, { "": { n: 3 } }, { a: { n: 4 }, b: { n: 5 } }];
+  const expected = structuredClone(source);
+  function mutate(rows: typeof source) {
+    assert.deepEqual(rows, expected);
+    rows[1].item!.n++;
+    rows[2][""]!.n++;
+    rows[3].a!.n++;
+    rows[3].b!.n++;
+  }
+  await execute<typeof source, void>({
+    id: "snapshot.keys", law, histories: [source],
+    driver: mutate, model: mutate,
+    check(rows) { mutate(rows); return pass; },
+    reached(rows) { assert.deepEqual(rows, expected); return []; },
+  });
+  assert.deepEqual(source, expected);
+});
+
+test("a getter after a child field is read only by the native snapshot", async () => {
+  let reads = 0;
+  const source = [{ item: { n: 1 }, get late() { reads++; return 2; } }];
+  await execute<typeof source, number>({
+    id: "snapshot.late", law, histories: [source],
+    driver(rows) { rows[0].item.n++; },
+    model: rows => rows[0].late,
+    check(rows, _, value) {
+      assert.deepEqual(rows, [{ item: { n: 1 }, late: 2 }]);
+      assert.equal(value, 2);
+      return pass;
+    },
+  });
+  assert.equal(reads, 2);
+});
