@@ -304,3 +304,38 @@ test("a shared third child keeps its original key across rows", async () => {
   });
   assert.equal(shared.n, 1);
 });
+
+test("a late index getter runs once per snapshot even when a later row requires cloning", async () => {
+  let reads = 0;
+  const source = [{ n: 0 }, { n: 1 }, { get n() { return 2; } }];
+  Object.defineProperty(source, 1, { enumerable: true, get() { reads++; return { n: 1 }; } });
+  Object.defineProperty(source, "__lookupGetter__", { get() { throw new Error("array method read"); } });
+  await execute<typeof source, number>({
+    id: "snapshot.index-getter", law, histories: [source],
+    driver(rows) { rows[1] = { n: -1 }; },
+    model: rows => rows[1].n,
+    check(rows, _, expected) {
+      assert.equal(expected, 1);
+      assert.deepEqual(rows, [{ n: 0 }, { n: 1 }, { n: 2 }]);
+      return pass;
+    },
+  });
+  assert.equal(reads, 2);
+});
+
+test("an extra enumerable key cannot replace a hidden record index", async () => {
+  const source = Object.assign([{ n: 0 }, { n: 1 }, { n: 2 }], { note: "kept" });
+  Object.defineProperty(source, 1, { enumerable: false });
+  const expected = structuredClone(source);
+  await execute<typeof source, null>({
+    id: "snapshot.hidden-index", law, histories: [source],
+    driver(rows) { rows[0].n++; },
+    model: () => null,
+    check(rows) {
+      assert.deepEqual(rows, expected);
+      assert.equal(Object.hasOwn(rows, 1), false);
+      assert.equal(rows.note, "kept");
+      return pass;
+    },
+  });
+});
