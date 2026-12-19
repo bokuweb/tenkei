@@ -10,7 +10,7 @@ const { values, positionals } = parseArgs({
     batch: { type: "boolean" }, aliases: { type: "boolean" }, "nested-aliases": { type: "boolean" },
     "child-aliases": { type: "boolean" }, "multi-child": { type: "boolean" },
     external: { type: "boolean" }, sustained: { type: "boolean" }, "checks-only": { type: "boolean" },
-    "replace-count": { type: "string" }, replace: { type: "boolean" }, fresh: { type: "boolean" }, sizes: { type: "boolean" }, baseline: { type: "boolean" }, thread: { type: "boolean" },
+    swap: { type: "boolean" }, "replace-count": { type: "string" }, replace: { type: "boolean" }, fresh: { type: "boolean" }, sizes: { type: "boolean" }, baseline: { type: "boolean" }, thread: { type: "boolean" },
   },
   allowPositionals: true,
 });
@@ -23,12 +23,14 @@ const aliases = batch || nestedAliases || values.aliases;
 if (external && (aliases || sustained)) throw new Error("--external needs the flat and nested request fixtures");
 if (sizes && (aliases || external || values["checks-only"])) throw new Error("--sizes needs readonly timings");
 const replace = replacementCount(values);
+const swap = values.swap;
+if (swap && (values.fresh || replace)) throw new Error("--swap cannot be combined with replacement or fresh inputs");
 if (values.fresh && replace) throw new Error("choose fresh or replace");
-if ((values.fresh || replace) && (!sustained || aliases || values["checks-only"])) throw new Error("--fresh or --replace requires --sustained without aliases");
+if ((values.fresh || replace || swap) && (!sustained || aliases || values["checks-only"])) throw new Error("--fresh, --swap or --replace requires --sustained without aliases");
 const fixture = batch ? "reader" : aliases ? "alias" : "nested";
 const prefix = multi ? "nested-child-multi-" : childAliases ? "nested-child-" : nestedAliases ? "nested-" : "";
 const name = sizes ? (sustained ? "sizes-sustained" : "sizes") : external ? "external" : sustained ? "sustained" : prefix + fixture;
-const variant = values.fresh ? "-fresh" : replace === 1 ? "-replace" : replace ? "-replace-" + replace : "";
+const variant = swap ? "-swap" : values.fresh ? "-fresh" : replace === 1 ? "-replace" : replace ? "-replace-" + replace : "";
 const output = resolve(positionals[0] ?? resolve(import.meta.dirname, name + variant + "-results.json"));
 process.chdir(import.meta.dirname);
 mkdirSync(".generated", { recursive: true });
@@ -47,6 +49,7 @@ function measure(engine, id, fixed, shape, mode, size) {
   const thread = values.thread && size > 3;
   const runs = (batch || sustained) && size > 3 ? 32 : 1;
   const { tests, ms } = run(engine, "nested.test.mjs", fixed, {
+    REQUEST_SWAP: swap && size > 3 ? "1" : "0",
     REQUEST_REPLACE: String(size > 3 ? replace : 0),
     REQUEST_FRESH: values.fresh && size > 3 ? "1" : "0",
     REQUEST_THREAD_TIME: thread ? "1" : "0",
@@ -60,7 +63,7 @@ function measure(engine, id, fixed, shape, mode, size) {
     Array.from({ length: extra }, (_, i) => [id + " determinism: generated " + i, "passed"]));
   const [test] = active;
   assert.equal(test.fullName, engine === "tanstack" ? id + " random seed: generated" : id);
-  const { calls, checks, replacements, generated, converted, modeled, received, checked, input, modelInput, sourceAmount, actual, expected, suiteMs, threadMs } =
+  const { calls, checks, replacements, swaps, generated, converted, modeled, received, checked, input, modelInput, sourceAmount, actual, expected, suiteMs, threadMs } =
     JSON.parse(readFileSync(log));
   const months = id === "months";
   assert.equal(size % 3, 0);
@@ -92,9 +95,10 @@ function measure(engine, id, fixed, shape, mode, size) {
     report.trials.push({ engine, id, fixed, shape, mode, ...(aliases && { received, converted, modeled, checked }), ...(external && { sourceAmount, correct }), actual, expected, status: test.status });
   } else {
     if (thread) assert.ok(threadMs > 0);
+    if (swap) assert.equal(swaps, checks);
     if (replace) assert.equal(replacements, checks * replace);
     if (values.fresh) assert.ok(generated >= runs);
-    report.timings.push({ engine, shape, size, replacements, ...(values.fresh && { fresh: true, generated }), ...(runs > 1 && { runs, calls, converted, modeled, checks }), ms, suiteMs, threadMs, actual, expected });
+    report.timings.push({ engine, shape, size, replacements, swaps, ...(values.fresh && { fresh: true, generated }), ...(runs > 1 && { runs, calls, converted, modeled, checks }), ms, suiteMs, threadMs, actual, expected });
   }
 }
 

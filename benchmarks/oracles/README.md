@@ -1488,6 +1488,82 @@ node benchmarks/oracles/nested-run.mjs --sustained --replace-count 17 "$b/day17-
 node benchmarks/oracles/cpu-report.mjs "$b"/day*.json
 ```
 
+## 同じ配列内での並べ替え
+
+[変更前](https://github.com/bokuweb/tenkei/commit/f13dd34)は保存した参照列のどこかに同じオブジェクトがあると、作成済みの初期コピーを破棄していた。変更後は最初の 16 件の不一致について、移動元がまだ検査していない後方の位置なら、押し出された参照をそこへ移す。検査済みの位置に同じ参照が現れた場合は共有を扱う Map で再検査する。17 件目以降は従来の Set を使う。入力の並びは変更しない。
+
+[回帰テスト](../../examples/oracles/snapshot.test.ts)は子を 3 件回転し、先頭と末尾で同じ子を共有してから再び分離する。判定中の書き込みが共有時だけ末尾に伝わり、ドライバーや元入力と混ざらないことを確認した。
+
+### Day.js の検査時間
+
+Node 24.24.0、macOS arm64、Vitest 4.1.12、Day.js 1.11.10、seed 42。16,383 行の月換算を 32 回生成し、判定ごとに末尾と末尾から 4 番目の行（入れ子なら子）を交換した。値は等しく参照が異なる。元の末尾の参照が交互に移動することを確認した。再現確認込みで TanStack は 38 回実行・32 回判定、Tenkei 新旧は各 33 回。交換回数は判定数に一致した。
+
+表は実行順全 6 通りの検査時間中央値（ms）と Tenkei 変更後の方が短い組数。4 件差し替えは毎回新しい参照に替える。
+
+| 入力 | TanStack | Tenkei 変更前 | Tenkei 変更後 | 短縮 |
+| --- | ---: | ---: | ---: | ---: |
+| [平坦・交換](permutation-swap.json) | 106.94 | 248.10 | 187.47 | 6/6 |
+| 入れ子・交換 | 105.43 | 360.43 | 247.07 | 6/6 |
+| [平坦・変更なし](permutation-stable.json) | 106.76 | 188.97 | 190.50 | 4/6 |
+| 入れ子・変更なし | 106.33 | 245.59 | 247.18 | 2/6 |
+| [平坦・4 件差し替え](permutation-replace.json) | 108.30 | 184.51 | 188.73 | 1/6 |
+| 入れ子・4 件差し替え | 104.90 | 248.83 | 239.15 | 5/6 |
+| [平坦・交換再測定](permutation-repeat.json) | 107.13 | 252.98 | 189.50 | 6/6 |
+| 入れ子・交換再測定 | 106.27 | 366.43 | 245.99 | 6/6 |
+
+交換では平坦・入れ子とも 12/12 組で短縮した。入れ子の組ごとの短縮率中央値は初回 32.78%（22.79〜36.30%）、再測定 32.73%（28.29〜35.10%）。スレッド CPU は 33.46% と 32.81% 短縮した。TanStack の検査時間中央値は全条件で最短だった。
+
+変更なしの入れ子は 4/6 組で遅く、組ごとの増加率中央値は 1.43%。新しい参照に 4 件差し替える平坦な入力も 5/6 組で遅く、増加率中央値は 2.29%。どちらも短縮した組があり、追加測定が必要。
+
+### 初期コピーの負荷
+
+[別実行のプロファイル](permutation-profile.json)では 16,383 行の入れ子で初期コピー以下の hitCount が 549/976 → 235/657、平坦で 294/672 → 139/517。historyCopier の再帰呼び出し以下を含む内数 restartHits は入れ子で 210 → 0、平坦で 111 → 0。これは CPU のサンプル数であり再実行の回数ではない。
+
+[計数テスト](brand-count.mjs)は 16,383 行と子を 4 回評価して 4 回目だけ末尾 2 件の子を交換する。対象への Map.set は 98,298 → 65,532 回、isMap は 98,298 → 65,533 回、Symbol キー検査は 163,827 → 131,064 回。先に検査済みの 32,763 件の再検査を省いた。
+
+[単独評価](permutation-cost.json)では Day.js を外して 16,383 行を 12 回評価した。表は評価全体のスレッド CPU 中央値（ms、全 6 順序）と、別実行で V8 HeapProfiler が推定した初期コピー以下の割り当て量（10 進 MB、16 KiB 間隔、回収済みを含む）。
+
+| 条件 | 変更前 CPU | 変更後 CPU | 変更前 MB | 変更後 MB |
+| --- | ---: | ---: | ---: | ---: |
+| 末尾 2 件の子を交換 | 114.00 | 94.88 | 72.6 | 38.9 |
+| 末尾 2 行を交換 | 106.80 | 87.28 | 74.1 | 38.8 |
+| 3 回に 1 回だけ末尾の子を共有 | 90.71 | 90.32 | 64.6 | 64.6 |
+| 変更なし | 61.42 | 62.73 | 39.6 | 39.6 |
+| 末尾 4 件を新しい子に差し替え | 85.19 | 84.78 | 39.1 | 39.9 |
+
+子の交換は 106.94〜117.13 → 92.98〜98.48 ms。共有が生じる場合は 89.95〜92.18 → 89.08〜91.16 ms と範囲が重なり、割り当て量も減っていない。
+
+### 互換性と検出率
+
+[公開テストと実プロジェクト](permutation-public.json)は @tanstack/oracles 0.0.7、上流 8b8a3d1 の選定 5 ファイルで両者 107/107。Day.js、qs、p-queue の既知障害は両者 7/7、差が出る生成入力は両者 47/47。週単位に丸めた差は両者が見逃し、これを含めた固定ケースは 7/8。片方だけが検出した固定ケースはなかった。
+
+障害を含む 6 回の検査中央値は TanStack 17.9 ms（16.7〜18.6）、Tenkei 18.7 ms（18.5〜19.2）。起動込みは 344.0 ms と 273.5 ms、修正版だけの起動込みは 236.5 ms と 254.5 ms。実行と判定が 432/144 回と 234/234 回で異なるため、1 操作あたりの速度は比較できない。
+
+Day.js 旧版の 2 障害 × 2 形式で浅いコピーを上書きすると Tenkei 新旧が 4/4、TanStack は 0/4 を検出。読み取り専用と深いコピーでは全実装が 4/4、修正版での誤検出は各 0/12。既知障害と重複するため件数に加算しない。
+
+[入力の順序が変わる対照実験](permutation-order-drift.json)では修正版 Day.js の 255 行で、値が異なる末尾 2 件を判定ごとに交換した。合計は 670,140,000,000 ms のまま。平坦・入れ子とも Tenkei 新旧は 2 回目の判定後に入力の不一致を報告し、TanStack は 32 回判定して通過した。テスト側が再現用入力を変更したことへの診断なので、ライブラリの障害検出数にも速度比較にも含めない。
+
+### 再実行
+
+[準備手順](#再実行)に従い、現行ビルド後に f13dd34 の npm/dist の内容を npm/dist/baseline に、型判定を再利用しない df26f93 の npm/dist の内容を npm/dist/uncached に置く。Vitest のレポートを共有するため順に実行する。
+
+```sh
+b=target/oracles/swap-order
+mkdir -p "$b"
+node --test examples/oracles/snapshot.test.ts
+node benchmarks/oracles/brand-count.mjs --swap --baseline
+node benchmarks/oracles/brand-count.mjs --swap
+node benchmarks/oracles/profile-run.mjs "$b/profile" --sizes --swap --baseline
+node benchmarks/oracles/compare.mjs "$b/public.json"
+node benchmarks/oracles/nested-run.mjs --sustained --swap "$b/swap.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained "$b/stable.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained --replace-count 4 "$b/replace.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained --swap "$b/repeat.json" --baseline --thread
+node benchmarks/oracles/cpu-report.mjs "$b/swap.json" "$b/stable.json" "$b/replace.json" "$b/repeat.json"
+node benchmarks/oracles/index-cost.mjs "$b/cost.json" --order
+node benchmarks/oracles/order-drift.mjs "$b/order-drift.json"
+```
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。

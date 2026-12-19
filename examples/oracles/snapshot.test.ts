@@ -214,6 +214,27 @@ test("replacement children can become aliases of later or newly inserted childre
   assert.deepEqual(source.map(row => row.item.n), [8, 8, 3]);
 });
 
+test("a child rotation followed by sharing keeps writes local to the current snapshot", async () => {
+  const [a, b, c] = [1, 2, 3].map(n => ({ n }));
+  const source = [{ child: a }, { child: b }, { child: c }];
+  const observed: number[][] = [];
+  await execute<typeof source, void>({
+    id: "snapshot.rotate", law, histories: Array(5).fill(source),
+    driver(rows) { rows[0].child.n = -1; },
+    model() {},
+    check(rows) {
+      rows[0].child.n += 10;
+      observed.push(rows.map(row => row.child.n));
+      if (observed.length === 2) [source[0].child, source[1].child, source[2].child] = [b, c, a];
+      if (observed.length === 3) source[0].child = a;
+      if (observed.length === 4) source[2].child = b;
+      return pass;
+    },
+  });
+  assert.deepEqual(observed, [[11, 2, 3], [11, 2, 3], [12, 3, 1], [11, 3, 11], [11, 3, 2], [11, 3, 2]]);
+  assert.deepEqual([a.n, b.n, c.n], [1, 2, 3]);
+});
+
 for (const count of [4, 16, 17, 18]) {
   test(`${count} replacements preserve aliases to earlier, later and newly inserted children`, async () => {
     const last = count - 1;
