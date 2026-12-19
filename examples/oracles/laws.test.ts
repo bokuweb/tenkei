@@ -83,6 +83,32 @@ if (scenario === "probe" || scenario === "missing-probe") {
     }] : [],
   });
 } else {
+  oracleProperty<boolean, number>({
+    id: "stock.snapshot",
+    law: { statement: "Each reader sees the published stock", authority: "stock", limits: "one publication" },
+    histories: [false, true],
+    driver: (boxed, observe) => {
+      const stock = { count: 1 };
+      observe("stock", boxed ? stock : stock.count);
+      stock.count = 2;
+    },
+    model: (boxed, trace) => {
+      assert.deepEqual(trace[0].value, boxed ? { count: 1 } : 1);
+      trace[0].checkpoint = "model";
+      if (boxed) (trace[0].value as { count: number }).count = 3;
+      return 1;
+    },
+    check: (boxed, trace, count) => {
+      assert.deepEqual(trace, [{ checkpoint: "stock", value: boxed ? { count } : count }]);
+      trace[0].value = 4;
+      return pass;
+    },
+    reached: (boxed, trace) => {
+      assert.deepEqual(trace, [{ checkpoint: "stock", value: boxed ? { count: 1 } : 1 }]);
+      return [];
+    },
+  });
+
   test("replay includes the budget that made a later history reachable", () => {
     const first = run("scaled", { ORACLE_RUNS_MULTIPLIER: "2" });
     assert.equal(first.event.path, "1", first.output);
