@@ -282,3 +282,25 @@ test("all sharing patterns for six child fields preserve write visibility", asyn
   assert.equal(checked.size, patterns.length);
   for (const rows of histories) assert.ok(rows.every(row => !row.a.value && !row.b.value));
 });
+
+test("a shared third child keeps its original key across rows", async () => {
+  const shared = { n: 1 };
+  const first = { original: { n: 1 }, other: { n: 1 }, "": shared, duplicate: shared };
+  const source = [first, { original: { n: 1 }, other: shared, "": { n: 1 }, duplicate: first.original }, first];
+  function verify(rows: typeof source) {
+    assert.equal(rows[0], rows[2]);
+    assert.equal(rows[0].original, rows[1].duplicate);
+    assert.equal(rows[0][""], rows[1].other);
+    assert.equal(rows[0].duplicate, rows[1].other);
+    rows[1].other.n++;
+    assert.deepEqual(rows.map(row => [row.original.n, row.other.n, row[""].n, row.duplicate.n]),
+      [[1, 1, 2, 2], [1, 2, 1, 1], [1, 1, 2, 2]]);
+  }
+  await execute<typeof source, void>({
+    id: "snapshot.third-child", law, histories: [source],
+    driver: verify, model: verify,
+    check(rows) { verify(rows); return pass; },
+    reached(rows) { verify(rows); return []; },
+  });
+  assert.equal(shared.n, 1);
+});

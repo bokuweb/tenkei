@@ -70,7 +70,7 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
   if (source.length && !dataField(source, 0)) return;
   if (!source.length || source[0] === null || typeof source[0] !== "object") return primitiveSnapshot(source);
   if (Object.keys(source).length !== source.length) return;
-  const firstIndex = new Map<object, number>();
+  const firstIndex = new Map<object, number | { owner: number; key: string }>();
   const children: (string | string[] | undefined)[] = [];
   function copyRow(row: Record<string, unknown>, index: number) {
     const keys = children[index];
@@ -88,7 +88,7 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
     if (row === null || typeof row !== "object") return;
     const first = firstIndex.get(row);
     if (first !== undefined) {
-      if (first < 0) return;
+      if (typeof first !== "number" || first < 0) return;
       aliases ??= new Uint32Array(source.length);
       aliases[i] = first + 1;
       plan[i] = plan[first];
@@ -103,18 +103,22 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
       if (child === null || typeof child !== "object") continue;
       const origin = firstIndex.get(child);
       if (origin !== undefined) {
-        if (origin >= 0) return;
-        const owner = -origin - 1;
-        const original = owner === i ? keys : children[owner];
-        if (typeof original !== "string") return;
-        links.push({ row: i, key, owner, original });
+        if (typeof origin === "number") {
+          if (origin >= 0) return;
+          const owner = -origin - 1;
+          const fields = owner === i ? keys : children[owner];
+          if (fields === undefined) return;
+          links.push({ row: i, key, owner, original: typeof fields === "string" ? fields : fields[0] });
+        } else {
+          links.push({ row: i, key, owner: origin.owner, original: origin.key });
+        }
         continue;
       }
       if (!plainRecord(child)) return;
       for (const field in child) {
         if (!dataField(child, field) || (child[field] !== null && typeof child[field] === "object")) return;
       }
-      firstIndex.set(child, -i - 1);
+      firstIndex.set(child, keys === undefined ? -i - 1 : { owner: i, key });
       if (keys === undefined) keys = key;
       else if (typeof keys === "string") keys = [keys, key];
       else keys.push(key);
@@ -133,16 +137,21 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
   function connect(rows: Record<string, unknown>[]) {
     for (const { row, key, owner, original } of links) rows[row][key] = rows[owner][original];
   }
-  connect(plan);
+  if (links.length) connect(plan);
+  if (!aliases) return { history, copy: () => {
+    const copy = plan.map(copyRow);
+    connect(copy);
+    return copy as P;
+  } };
   const indices = aliases;
   const copyRows = () => {
     const copy = new Array(plan.length);
     for (let i = 0; i < plan.length; i++) {
-      const first = indices?.[i];
+      const first = indices[i];
       if (first) copy[i] = copy[first - 1];
       else copy[i] = children.length ? copyRow(plan[i], i) : { ...plan[i] };
     }
-    connect(copy);
+    if (links.length) connect(copy);
     return copy as P;
   };
   return { history, copy: copyRows };
