@@ -1,0 +1,740 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "runs": 128,
+  "seeds": [
+    1,
+    42,
+    20261108
+  ],
+  "outcomes": {
+    "1": {
+      "limitA.skipClear": {
+        "firstFailure": 4,
+        "path": "3:1:0:3",
+        "reduced": {
+          "history": [
+            "add",
+            "add",
+            "add",
+            "clear",
+            "add"
+          ],
+          "mismatch": {
+            "index": 3,
+            "expected": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 1
+            }
+          }
+        }
+      },
+      "limitA.skipResize": {
+        "firstFailure": 4,
+        "path": "3:1:0:0:3:2",
+        "reduced": {
+          "history": [
+            "one",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 2,
+            "expected": {
+              "running": [
+                1
+              ],
+              "count": 1,
+              "pending": 1
+            },
+            "actual": {
+              "running": [
+                1,
+                2
+              ],
+              "count": 2,
+              "pending": 0
+            }
+          }
+        }
+      },
+      "limitA.skipFinish": {
+        "firstFailure": 4,
+        "path": "3:2:2:6:3",
+        "reduced": {
+          "history": [
+            "add",
+            "finish",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 1,
+            "expected": {
+              "running": [],
+              "count": 0,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0
+              ],
+              "count": 1,
+              "pending": 0
+            }
+          }
+        }
+      },
+      "limitB.skipClear": {
+        "firstFailure": 4,
+        "path": "3:1:0:3",
+        "reduced": {
+          "history": [
+            "add",
+            "add",
+            "add",
+            "clear",
+            "add"
+          ],
+          "mismatch": {
+            "index": 3,
+            "expected": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 1
+            }
+          }
+        }
+      },
+      "limitB.skipResize": {
+        "firstFailure": 4,
+        "path": "3:1:0:0:3:2",
+        "reduced": {
+          "history": [
+            "one",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 2,
+            "expected": {
+              "running": [
+                1
+              ],
+              "count": 1,
+              "pending": 1
+            },
+            "actual": {
+              "running": [
+                1,
+                2
+              ],
+              "count": 2,
+              "pending": 0
+            }
+          }
+        }
+      },
+      "limitB.skipFinish": {
+        "firstFailure": 4,
+        "path": "3:2:2:6:3",
+        "reduced": {
+          "history": [
+            "add",
+            "finish",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 1,
+            "expected": {
+              "running": [],
+              "count": 0,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0
+              ],
+              "count": 1,
+              "pending": 0
+            }
+          }
+        }
+      }
+    },
+    "42": {
+      "limitA.skipClear": {
+        "firstFailure": 22,
+        "path": "21:2:0:3:4:6:5",
+        "reduced": {
+          "history": [
+            "add",
+            "add",
+            "add",
+            "clear",
+            "add"
+          ],
+          "mismatch": {
+            "index": 3,
+            "expected": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 1
+            }
+          }
+        }
+      },
+      "limitA.skipResize": {
+        "firstFailure": 3,
+        "path": "2:1:0",
+        "reduced": {
+          "history": [
+            "three",
+            "add",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 3,
+            "expected": {
+              "running": [
+                1,
+                2,
+                3
+              ],
+              "count": 3,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                1,
+                2
+              ],
+              "count": 2,
+              "pending": 1
+            }
+          }
+        }
+      },
+      "limitA.skipFinish": {
+        "firstFailure": 2,
+        "path": "1:1:0:3",
+        "reduced": {
+          "history": [
+            "add",
+            "finish",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 1,
+            "expected": {
+              "running": [],
+              "count": 0,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0
+              ],
+              "count": 1,
+              "pending": 0
+            }
+          }
+        }
+      },
+      "limitB.skipClear": {
+        "firstFailure": 22,
+        "path": "21:2:0:3:4:6:5",
+        "reduced": {
+          "history": [
+            "add",
+            "add",
+            "add",
+            "clear",
+            "add"
+          ],
+          "mismatch": {
+            "index": 3,
+            "expected": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 1
+            }
+          }
+        }
+      },
+      "limitB.skipResize": {
+        "firstFailure": 3,
+        "path": "2:1:0",
+        "reduced": {
+          "history": [
+            "three",
+            "add",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 3,
+            "expected": {
+              "running": [
+                1,
+                2,
+                3
+              ],
+              "count": 3,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                1,
+                2
+              ],
+              "count": 2,
+              "pending": 1
+            }
+          }
+        }
+      },
+      "limitB.skipFinish": {
+        "firstFailure": 2,
+        "path": "1:1:0:3",
+        "reduced": {
+          "history": [
+            "add",
+            "finish",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 1,
+            "expected": {
+              "running": [],
+              "count": 0,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0
+              ],
+              "count": 1,
+              "pending": 0
+            }
+          }
+        }
+      }
+    },
+    "20261108": {
+      "limitA.skipClear": {
+        "firstFailure": 14,
+        "path": "13:3:7:12:11:9:10:8:8",
+        "reduced": {
+          "history": [
+            "add",
+            "add",
+            "add",
+            "clear",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 3,
+            "expected": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 1
+            }
+          }
+        }
+      },
+      "limitA.skipResize": {
+        "firstFailure": 11,
+        "path": "10:8:5:3:3:2",
+        "reduced": {
+          "history": [
+            "one",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 2,
+            "expected": {
+              "running": [
+                1
+              ],
+              "count": 1,
+              "pending": 1
+            },
+            "actual": {
+              "running": [
+                1,
+                2
+              ],
+              "count": 2,
+              "pending": 0
+            }
+          }
+        }
+      },
+      "limitA.skipFinish": {
+        "firstFailure": 1,
+        "path": "0:5:3",
+        "reduced": {
+          "history": [
+            "add",
+            "finish",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 1,
+            "expected": {
+              "running": [],
+              "count": 0,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0
+              ],
+              "count": 1,
+              "pending": 0
+            }
+          }
+        }
+      },
+      "limitB.skipClear": {
+        "firstFailure": 14,
+        "path": "13:3:7:12:11:9:10:8:8",
+        "reduced": {
+          "history": [
+            "add",
+            "add",
+            "add",
+            "clear",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 3,
+            "expected": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0,
+                1
+              ],
+              "count": 2,
+              "pending": 1
+            }
+          }
+        }
+      },
+      "limitB.skipResize": {
+        "firstFailure": 11,
+        "path": "10:8:5:3:3:2",
+        "reduced": {
+          "history": [
+            "one",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 2,
+            "expected": {
+              "running": [
+                1
+              ],
+              "count": 1,
+              "pending": 1
+            },
+            "actual": {
+              "running": [
+                1,
+                2
+              ],
+              "count": 2,
+              "pending": 0
+            }
+          }
+        }
+      },
+      "limitB.skipFinish": {
+        "firstFailure": 1,
+        "path": "0:5:3",
+        "reduced": {
+          "history": [
+            "add",
+            "finish",
+            "add",
+            "add"
+          ],
+          "mismatch": {
+            "index": 1,
+            "expected": {
+              "running": [],
+              "count": 0,
+              "pending": 0
+            },
+            "actual": {
+              "running": [
+                0
+              ],
+              "count": 1,
+              "pending": 0
+            }
+          }
+        }
+      }
+    }
+  },
+  "clean": [
+    {
+      "seed": 1,
+      "digest": "042f7f25bb10a353cad516b5d0306ce7df8ab868b9144bf23cbb867791b89418",
+      "tanstack": {
+        "ms": 261,
+        "suiteMs": 45.93345799999999
+      },
+      "tenkei": {
+        "ms": 271,
+        "suiteMs": 46.571292000000014
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "18170a56cefc502a6384f540adb6f5b766e36aa463ad28327fe7bb99043f5bf6",
+      "tanstack": {
+        "ms": 253,
+        "suiteMs": 45.606291999999996
+      },
+      "tenkei": {
+        "ms": 273,
+        "suiteMs": 47.55066600000001
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "e72411612cce5ac284a97daf9345f502deaee8ccc05c45ff9c24e9acd59c3317",
+      "tanstack": {
+        "ms": 280,
+        "suiteMs": 48.86024999999999
+      },
+      "tenkei": {
+        "ms": 291,
+        "suiteMs": 49.327208
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "042f7f25bb10a353cad516b5d0306ce7df8ab868b9144bf23cbb867791b89418",
+      "tanstack": {
+        "ms": 254,
+        "suiteMs": 44.576875
+      },
+      "tenkei": {
+        "ms": 270,
+        "suiteMs": 45.858208000000005
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "18170a56cefc502a6384f540adb6f5b766e36aa463ad28327fe7bb99043f5bf6",
+      "tanstack": {
+        "ms": 258,
+        "suiteMs": 45.374542000000005
+      },
+      "tenkei": {
+        "ms": 271,
+        "suiteMs": 47.52145800000001
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "e72411612cce5ac284a97daf9345f502deaee8ccc05c45ff9c24e9acd59c3317",
+      "tanstack": {
+        "ms": 254,
+        "suiteMs": 44.235749999999996
+      },
+      "tenkei": {
+        "ms": 270,
+        "suiteMs": 46.11054100000001
+      }
+    }
+  ],
+  "mixed": [
+    {
+      "seed": 1,
+      "digest": "ea68cb37abb1e5b7ff3e603e83f0c7643cddd50515cb611b683fc4e5aeb370fb",
+      "tanstack": {
+        "ms": 362,
+        "suiteMs": 73.19475
+      },
+      "tenkei": {
+        "ms": 303,
+        "suiteMs": 68.447375,
+        "sampling": {
+          "calls": 36,
+          "ms": 1.9894190000000407
+        }
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "6cf2f9b92d84e310977556bbde42bb76e9ff761a7d1ebeaa2f1eb5dc097e2374",
+      "tanstack": {
+        "ms": 297,
+        "suiteMs": 77.95004199999998
+      },
+      "tenkei": {
+        "ms": 306,
+        "suiteMs": 75.13891600000001,
+        "sampling": {
+          "calls": 34,
+          "ms": 2.32899799999997
+        }
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "aa03f00330e5609e790c2a6dcb5b300bf200198967a0ff8ec347f3cfa483ecf5",
+      "tanstack": {
+        "ms": 317,
+        "suiteMs": 92.26937500000001
+      },
+      "tenkei": {
+        "ms": 342,
+        "suiteMs": 108.99404200000001,
+        "sampling": {
+          "calls": 56,
+          "ms": 5.923998999999981
+        }
+      }
+    },
+    {
+      "seed": 1,
+      "digest": "ea68cb37abb1e5b7ff3e603e83f0c7643cddd50515cb611b683fc4e5aeb370fb",
+      "tanstack": {
+        "ms": 288,
+        "suiteMs": 68.88374999999999
+      },
+      "tenkei": {
+        "ms": 296,
+        "suiteMs": 70.987167,
+        "sampling": {
+          "calls": 36,
+          "ms": 2.1490020000000243
+        }
+      }
+    },
+    {
+      "seed": 42,
+      "digest": "6cf2f9b92d84e310977556bbde42bb76e9ff761a7d1ebeaa2f1eb5dc097e2374",
+      "tanstack": {
+        "ms": 293,
+        "suiteMs": 74.52454199999998
+      },
+      "tenkei": {
+        "ms": 307,
+        "suiteMs": 74.81862500000001,
+        "sampling": {
+          "calls": 34,
+          "ms": 2.149372999999983
+        }
+      }
+    },
+    {
+      "seed": 20261108,
+      "digest": "aa03f00330e5609e790c2a6dcb5b300bf200198967a0ff8ec347f3cfa483ecf5",
+      "tanstack": {
+        "ms": 312,
+        "suiteMs": 89.677916
+      },
+      "tenkei": {
+        "ms": 323,
+        "suiteMs": 96.09833400000001,
+        "sampling": {
+          "calls": 56,
+          "ms": 4.634627000000052
+        }
+      }
+    }
+  ]
+}

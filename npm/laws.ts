@@ -12,7 +12,7 @@ import { withLawWork } from "./gap-work.ts";
 import { oracleRoute } from "./route.ts";
 import { assertRegisteredOracleProperty, oraclePropertyOptions, oracleReplaySkips, prefix, recordOracleFiniteReplay, runConfig } from "./law-config.ts";
 import { OracleCheckpointFailure, OracleModelError, OracleViolation } from "./law-errors.ts";
-import { examples, type CalibrationHistory, type Example, type ProbeHistories, type Source } from "./law-histories.ts";
+import { examples, validateCampaign, type CalibrationHistory, type Example, type ProbeHistories, type Source } from "./law-histories.ts";
 
 export { OracleDataError };
 export * from "./law-arbitrary.ts";
@@ -123,6 +123,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
     throw new Error(id + " requires a Quint authority, invariant, step and nonnegative bound");
   }
   const source: Source<H> = "enumerated" in histories || "arbitrary" in histories ? histories : { enumerated: histories };
+  validateCampaign(id, source);
   const manifest = process.env.ORACLE_MANIFEST;
   if (manifest) {
     const budget = "enumerated" in source ? source.enumerated.length : { runs: source.runs };
