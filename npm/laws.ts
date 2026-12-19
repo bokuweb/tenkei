@@ -37,11 +37,11 @@ export type OracleLaw = {
 };
 export type Observation = { checkpoint: string; value: unknown };
 
-type RecordBrands = { previous?: { source: unknown; records?: ReadonlyMap<object, unknown> } };
+type RecordBrands = { previous?: { source: unknown; records?: ReadonlyMap<object, unknown> | object[] } };
 
-function plainRecord(value: object, known: ReadonlyMap<object, unknown> | undefined): value is Record<string, unknown> {
+function plainRecord(value: object, known: boolean): value is Record<string, unknown> {
   if (types.isProxy(value) || Object.getPrototypeOf(value) !== Object.prototype) return false;
-  if (known?.has(value)) return Object.getOwnPropertySymbols(value).length === 0;
+  if (known) return Object.getOwnPropertySymbols(value).length === 0;
   return !Array.isArray(value) && !types.isMap(value) && !types.isSet(value) && !types.isDate(value) &&
     !types.isRegExp(value) && !types.isNativeError(value) && !types.isAnyArrayBuffer(value) &&
     !types.isArrayBufferView(value) && !types.isBoxedPrimitive(value) && !types.isPromise(value) &&
@@ -82,14 +82,17 @@ function recordField(record: Record<string, unknown>, key: string) {
 
 function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefined {
   const repeated = brands.previous?.source === source;
-  const known = repeated ? brands.previous?.records : undefined;
+  const records = repeated ? brands.previous?.records : undefined;
+  const order = Array.isArray(records) ? records : undefined;
+  const known = Array.isArray(records) ? undefined : records;
+  let cursor = 0;
   brands.previous = undefined;
   if (types.isProxy(source) || !Array.isArray(source) || Object.getPrototypeOf(source) !== Array.prototype) return;
   if (source.length && !dataField(source, 0)) return;
   if (!source.length || source[0] === null || typeof source[0] !== "object") return primitiveSnapshot(source);
   const arrayKeys = Object.keys(source);
   if (arrayKeys.length !== source.length || arrayKeys.at(-1) !== String(source.length - 1)) return;
-  const firstIndex = new Map<object, number | { owner: number; key: string }>();
+  const firstIndex = order ? undefined : new Map<object, number | { owner: number; key: string }>();
   const children: (string | string[] | undefined)[] = [];
   function copyRow(row: Record<string, unknown>, index: number) {
     const keys = children[index];
@@ -105,7 +108,8 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
     if (i !== 0 && (typeof lookupGetter === "function" ? lookupGetter.call(source, i) : !dataField(source, i))) return;
     const row = source[i];
     if (row === null || typeof row !== "object") return;
-    const first = firstIndex.get(row);
+    if (order && (cursor >= order.length || order[cursor++] !== row)) return historyCopier(source, brands);
+    const first = firstIndex?.get(row);
     if (first !== undefined) {
       if (typeof first !== "number" || first < 0) return;
       aliases ??= new Uint32Array(source.length);
@@ -113,14 +117,15 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
       plan[i] = plan[first];
       continue;
     }
-    if (!plainRecord(row, known)) return;
-    firstIndex.set(row, i);
+    if (!plainRecord(row, !!order || !!known?.has(row))) return;
+    firstIndex?.set(row, i);
     let keys: string | string[] | undefined;
     for (const key in row) {
       const child = recordField(row, key);
       if (child === unsupported) return;
       if (child === null || typeof child !== "object") continue;
-      const origin = firstIndex.get(child);
+      if (order && (cursor >= order.length || order[cursor++] !== child)) return historyCopier(source, brands);
+      const origin = firstIndex?.get(child);
       if (origin !== undefined) {
         if (typeof origin === "number") {
           if (origin >= 0) return;
@@ -133,12 +138,12 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
         }
         continue;
       }
-      if (!plainRecord(child, known)) return;
+      if (!plainRecord(child, !!order || !!known?.has(child))) return;
       for (const field in child) {
         const value = recordField(child, field);
         if (value === unsupported || (value !== null && typeof value === "object")) return;
       }
-      firstIndex.set(child, keys === undefined ? -i - 1 : { owner: i, key });
+      firstIndex?.set(child, keys === undefined ? -i - 1 : { owner: i, key });
       if (keys === undefined) keys = key;
       else if (typeof keys === "string") keys = [keys, key];
       else keys.push(key);
@@ -149,7 +154,12 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
       plan[i] = copyRow(row, i);
     }
   }
-  brands.previous = repeated ? { source, records: firstIndex } : { source };
+  if (order && cursor !== order.length) return historyCopier(source, brands);
+  if (!repeated) brands.previous = { source };
+  else if (order) brands.previous = { source, records: order };
+  else if (firstIndex) {
+    brands.previous = { source, records: aliases || links.length ? firstIndex : Array.from(firstIndex.keys()) };
+  }
   const history = plan as P;
   if (!aliases && !links.length) {
     if (children.length) return { history, copy: () => plan.map(copyRow) as P };
