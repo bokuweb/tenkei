@@ -6,7 +6,7 @@ Use a disposable database. From the Tenkei root, choose a check.
 
 | Command | Requirements | Evidence |
 | --- | --- | --- |
-| `bash crates/tenkei-refine/db/check.sh --sqlite` | Cargo and Python 3.10+ with SQLite | Six Tenkei schedules, each with and without a conditional write |
+| `bash crates/tenkei-refine/db/check.sh --sqlite` | Cargo and Python 3.10+ with SQLite | Six schedules with and without a conditional write, checked directly and over loopback HTTP |
 | `bash crates/tenkei-refine/db/check.sh --z3-only` | Same tools and uv | SQLite plus Z3 witnesses replayed on temporary PostgreSQL |
 | `KANI_FORK="$(cd ../kani && pwd)" bash crates/tenkei-refine/db/check.sh --z3` | Same tools and [the Kani development build](../TRANSITION.md) with CBMC | Previous checks plus the Rust quota model and PostgreSQL examples |
 
@@ -14,6 +14,38 @@ Open `sqlite.jsonl` in the printed directory. Two doctors each check that anothe
 doctor will remain on call before leaving. In four of six schedules, both check
 before either leaves. Both leave if the application trusts those reads. A
 conditional delete keeps one doctor on call in every schedule.
+
+## Replay HTTP responses against committed rows
+
+The SQLite check runs the same roster operations twice with fresh databases.
+One driver calls them directly. The other sends a POST for each step to a local
+server on an ephemeral loopback port. An independent connection reads the
+roster after each response. Both drivers must match the expected results at
+every step, including the initial roster.
+
+For `A.read B.read A.commit B.commit`, both reads allow departure.
+After A leaves, an unconditional delete lets B leave too. The final response
+is HTTP 200 and the roster is empty. With the conditional write, B receives
+HTTP 409 with `left=false` and remains on call. Returning 200 for this
+rejection fails the check even when the database contains the correct row.
+
+The command prints the results directory. From that directory or the
+extracted `quota-z3` CI artifact, take one line of `http-shift.jsonl` per
+schedule you want to replay. For example, from the repository root with
+`results` set to that directory, run
+
+```sh
+grep -m1 '"violation": true' "$results/http-shift.jsonl" |
+  python3 crates/tenkei-refine/db/check_shift.py --replay
+```
+
+A successful replay reproduces the saved observations, including an expected
+violation in the unguarded control. The checker also recomputes the expected
+responses and roster. A missing step, changed response or unexpected write
+fails the check. Replay creates a fresh fixture and uses only the recorded
+order and guard setting as inputs. It never contacts an application URL
+from the recording. This covers FIFO interleavings at request boundaries.
+Requests do not overlap inside the server.
 
 ## Check your application
 

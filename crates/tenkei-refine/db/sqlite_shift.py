@@ -3,7 +3,7 @@
 import json
 import sqlite3
 import sys
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,7 +11,8 @@ from tempfile import TemporaryDirectory
 from db_replay import InvariantViolation, verify_schedule
 
 
-def replay(order, *, guarded):
+@contextmanager
+def shift(*, guarded):
     with TemporaryDirectory() as directory, ExitStack() as stack:
 
         def connect():
@@ -46,14 +47,19 @@ def replay(order, *, guarded):
 
             return {f"{doctor}.read": read, f"{doctor}.commit": commit}
 
-        return verify_schedule(
-            order,
-            {**register("A"), **register("B")},
-            read=lambda: [
+        def roster():
+            return [
                 r[0]
                 for r in observer.execute("SELECT doctor FROM roster ORDER BY doctor")
-            ],
-            invariant=lambda event: len(event.state) >= 1,
+            ]
+
+        yield {**register("A"), **register("B")}, roster
+
+
+def replay(order, *, guarded):
+    with shift(guarded=guarded) as (operations, roster):
+        return verify_schedule(
+            order, operations, read=roster, invariant=lambda event: bool(event.state)
         )
 
 
