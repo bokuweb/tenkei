@@ -48,14 +48,14 @@ export function createQueueSchedule(bindings: QueueBindings, choices: readonly n
   const core = new bindings.QueueSchedule([...choices]);
   let driving = false;
 
-  async function drive(turnLimit: number): Promise<QueueReport> {
+  async function drive(mode: "one" | "idle", turnLimit: number): Promise<QueueReport> {
     if (!Number.isSafeInteger(turnLimit) || turnLimit < 0) {
       throw new Error("Queue turn limit must be a nonnegative safe integer");
     }
     if (driving) throw new Error("A queue wait is already in progress");
     driving = true;
     try {
-      await hostTurn();
+      if (mode === "idle") await hostTurn();
       let released = 0;
       while (released < turnLimit && core.releaseOne()) {
         released += 1;
@@ -80,10 +80,10 @@ export function createQueueSchedule(bindings: QueueBindings, choices: readonly n
       return { promise, cancel: () => scheduled.cancel() };
     },
     async waitOne(): Promise<boolean> {
-      return (await drive(1)).released !== 0;
+      return (await drive("one", 1)).released !== 0;
     },
     waitIdle(turnLimit = 1000): Promise<QueueReport> {
-      return drive(turnLimit);
+      return drive("idle", turnLimit);
     },
     released(): string[] {
       return core.released();

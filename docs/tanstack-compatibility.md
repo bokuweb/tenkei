@@ -6,7 +6,7 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 ## 公開テストと実プロジェクトでの比較
 
-[再実行手順と結果](../benchmarks/oracles/README.md)では、上流の設定テスト 17 件すべてを実行した。Tenkei の通過数は 5 件から 17 件になった。Day.js と qs の修正 4 件を両者が検出した。週数に丸めると月換算の差を両者が見逃した。
+[再実行手順と結果](../benchmarks/oracles/README.md)では、上流の設定テスト 17 件すべてを実行した。Tenkei の通過数は 5 件から 17 件になった。非同期の公開テストは上流の生成器と判定を共用し、両者とも withinTurns 13/13 件、scheduleFrom 16/16 件が成功した。呼び出し後の追加が waitOne の解放対象を変える問題も修正した。Day.js、qs、p-queue の既知の修正 7 件を両者が検出した。週数に丸めると月換算の差を両者が見逃した。
 
 - [Vitest の例](../examples/oracles/compat.test.ts)では `oracleProperty(options, (name, body, timeout) => test(name, body, timeout))` と書くと、ほかの法則の登録先を変更せずに実行できる。
 - [既存の縮小パス](../benchmarks/oracles/replay.md)を使うときは元の fast-check 生成器を渡す。生成した履歴を再生する単位に対応する。
