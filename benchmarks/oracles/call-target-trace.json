@@ -1,0 +1,210 @@
+{
+  "node": "v24.24.0",
+  "v8": "13.6.233.17-node.66",
+  "results": [
+    {
+      "engine": "baseline",
+      "round": 0,
+      "threadMs": 85.209,
+      "noMaglevMs": 64.01,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "wrong call target": 1,
+        "Insufficient type feedback for call": 3,
+        "Insufficient type feedback for generic named access": 1,
+        "exit from OSR'd inner loop": 6688
+      },
+      "targets": [
+        {
+          "offset": 1353,
+          "position": 11916,
+          "call": "copyRow(row, i);"
+        }
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "round": 0,
+      "threadMs": 61.64,
+      "noMaglevMs": 62.818,
+      "optimized": 5,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 1,
+      "threadMs": 62.867,
+      "noMaglevMs": 62.483,
+      "optimized": 5,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 1,
+      "threadMs": 86.14,
+      "noMaglevMs": 63.957,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "wrong call target": 1,
+        "Insufficient type feedback for call": 3,
+        "Insufficient type feedback for generic named access": 1,
+        "exit from OSR'd inner loop": 6693
+      },
+      "targets": [
+        {
+          "offset": 1353,
+          "position": 11916,
+          "call": "copyRow(row, i);"
+        }
+      ]
+    },
+    {
+      "engine": "baseline",
+      "round": 2,
+      "threadMs": 86.187,
+      "noMaglevMs": 63.883,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "wrong call target": 1,
+        "Insufficient type feedback for call": 3,
+        "Insufficient type feedback for generic named access": 1,
+        "exit from OSR'd inner loop": 6674
+      },
+      "targets": [
+        {
+          "offset": 1353,
+          "position": 11916,
+          "call": "copyRow(row, i);"
+        }
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "round": 2,
+      "threadMs": 65.749,
+      "noMaglevMs": 65.927,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 3,
+      "threadMs": 64.441,
+      "noMaglevMs": 66.616,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 3,
+      "threadMs": 85.341,
+      "noMaglevMs": 64.485,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "wrong call target": 1,
+        "Insufficient type feedback for call": 3,
+        "Insufficient type feedback for generic named access": 1,
+        "exit from OSR'd inner loop": 6680
+      },
+      "targets": [
+        {
+          "offset": 1353,
+          "position": 11916,
+          "call": "copyRow(row, i);"
+        }
+      ]
+    },
+    {
+      "engine": "baseline",
+      "round": 4,
+      "threadMs": 85.361,
+      "noMaglevMs": 64.146,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "wrong call target": 1,
+        "Insufficient type feedback for call": 3,
+        "Insufficient type feedback for generic named access": 1,
+        "exit from OSR'd inner loop": 6684
+      },
+      "targets": [
+        {
+          "offset": 1353,
+          "position": 11916,
+          "call": "copyRow(row, i);"
+        }
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "round": 4,
+      "threadMs": 61.134,
+      "noMaglevMs": 62.182,
+      "optimized": 4,
+      "reasons": {
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 5,
+      "threadMs": 61.718,
+      "noMaglevMs": 61.802,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 5,
+      "threadMs": 84.939,
+      "noMaglevMs": 63.6,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "wrong call target": 1,
+        "Insufficient type feedback for call": 3,
+        "Insufficient type feedback for generic named access": 1,
+        "exit from OSR'd inner loop": 6706
+      },
+      "targets": [
+        {
+          "offset": 1353,
+          "position": 11916,
+          "call": "copyRow(row, i);"
+        }
+      ]
+    }
+  ]
+}
