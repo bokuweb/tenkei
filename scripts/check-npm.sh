@@ -58,6 +58,7 @@ const core = await import("tenkei/oracles/core");
 const full = await import("tenkei/oracles");
 assert.equal(core.oracleProperty, full.oracleProperty);
 assert.equal(await core.waitForIdle(() => true, 1), 1);
+assert.equal(await core.waitForIdle(() => true, 2, { producers: [Promise.resolve()] }), 2);
 assert.equal(core.differs("v", "same", 1, 2).kind, "violation");
 assert.deepEqual(Object.keys(await import("tenkei/io/node")), ["recordNodeIO", "replayNodeIO"]);
 const bindings = await loadTenkei();

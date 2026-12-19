@@ -4,10 +4,10 @@ import { Worker } from "node:worker_threads";
 import { once } from "node:events";
 import { afterAll, beforeAll, test } from "vitest";
 import fc from "fast-check";
-import { histories as immediateHistories, delayedHistories, model } from "./burst.mjs";
+import { profiles, model } from "./burst.mjs";
 
-const delayed = process.env.BURST_DELAYED === "1";
-const histories = delayed ? delayedHistories : immediateHistories;
+const { histories, baseline } = profiles[process.env.BURST_PROFILE ?? "burst"];
+const delayed = baseline === "early";
 const tenkei = process.env.ENGINE === "tenkei";
 const api = tenkei ? await import("../../npm/dist/npm/oracle-core.js") : await import("@tanstack/oracles");
 const arbitrary = tenkei ? api.fastCheckCampaign(params => fc.sample(histories, params)) : histories;
@@ -26,7 +26,7 @@ afterAll(async () => {
 });
 
 for (const version of process.env.FIXED_ONLY === "1" ? ["limitB"] : ["limitA", "limitB"]) {
-  for (const mode of [delayed ? "early" : "result", "full"]) {
+  for (const mode of [baseline, "full"]) {
     const id = version + "." + mode;
     const seen = records[id] = [];
     api.oracleProperty({
