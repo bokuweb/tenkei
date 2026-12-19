@@ -13,14 +13,16 @@ const shape = process.env.REQUEST_SHAPE;
 const mode = process.env.REQUEST_COPY;
 const runs = Number(process.env.REQUEST_RUNS ?? 1);
 const size = Number(process.env.REQUEST_COUNT);
-const byIdentity = shape === "shared" || shape === "distinct";
+const nested = shape.startsWith("nested");
+const shared = shape.endsWith("shared");
+const byIdentity = shared || shape.endsWith("distinct");
 const input = Array.from({ length: size }, (_, i) => {
   const amount = byIdentity ? 1 : i % 3;
   if (shape === "numbers") return amount;
   const duration = { amount, unit };
-  return shape === "nested" ? { duration } : duration;
+  return nested ? { duration } : duration;
 });
-if (shape === "shared") {
+if (shared) {
   for (let i = 2; i < size; i += 3) input[i] = input[i - 2];
 }
 const source = fc.constant(input);
@@ -48,7 +50,7 @@ afterAll(() => {
 
 function read(row) {
   if (shape === "numbers") return { amount: row, unit };
-  return shape === "nested" ? row.duration : row;
+  return nested ? row.duration : row;
 }
 
 api.oracleProperty({
@@ -62,7 +64,7 @@ api.oracleProperty({
     record.calls++;
     if (size === 3) record.input = structuredClone(rows);
     if (byIdentity) record.received = (record.received ?? 0) + new Set(rows).size;
-    const pending = mode === "split" ? rows.map(row => ({ ...row }))
+    const pending = mode === "split" ? rows.map(row => nested ? structuredClone(row) : { ...row })
       : mode === "merge" ? new Map(rows.map(row => [JSON.stringify(row), row])).values()
       : mode === "deep" ? structuredClone(rows) : mode === "slice" ? rows.slice() : rows;
     let total = 0;

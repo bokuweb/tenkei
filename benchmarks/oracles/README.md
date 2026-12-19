@@ -739,6 +739,55 @@ node benchmarks/oracles/nested-run.mjs --external "$b/external.json" --baseline
 node benchmarks/oracles/repeat-run.mjs "$b/repeat.json"
 ```
 
+## 同じ親行を繰り返す入れ子の履歴
+
+[変更前](https://github.com/bokuweb/tenkei/commit/8e32fb5)は、行に子があり、同じ行が再登場すると、検査済みのコピーを捨てて履歴全体の structuredClone に戻っていた。変更後は最初の出現時だけ親と子を複製し、同じ親の 2 回目からはその読み手が持つコピーを使う。別の親が同じ子を持つ場合は従来の深いコピーを使う。[テスト](../../examples/oracles/snapshot.test.ts)ではドライバー、モデル、判定、到達判定で子を書き換え、同じ読み手の中だけで値が連動することを確かめた。
+
+### 検出条件
+
+Day.js の月換算と部分期間の加算を、それぞれ [A, B, A] の順に処理した。A と B は同値の別オブジェクトで、それぞれが duration を一つ持つ。同じ依頼は一度だけ処理する。旧版 1.11.9 では、入力の読み取りだけ、または深いコピーへの書き戻しなら両者が各 2/2 件の障害を検出した。配列の浅いコピーに書き戻すと TanStack は 0/2 件、Tenkei 新旧は 2/2 件だった。修正版 1.11.10 の同じ 3 条件で誤検出は各 0/6 件。別々にコピーして A を二重処理する故障と、同じ値の B も除外する故障を修正版に加えると、両者が 4/4 件検出した。各実装 16 条件、3 実装で 48 判定。既知の障害の件数には加算しない。
+
+### 時間とコピー回数
+
+Node 24.24.0、macOS arm64、Vitest 4.1.12、seed 42。修正版の月換算で 16,383 行を使い、各実装の順序を全 6 通り入れ替えた。共有ありでは異なる親 10,922 件、対照では同値の別の親 16,383 件を各実行で処理した。単発は path 0 でドライバーと検査各 1 回。32 回生成では再現性確認を含め TanStack が 38 回実行・32 回判定、Tenkei 新旧が各 33 回。表は検査時間中央値（ms）。右端は変更前より速かった組数。
+
+| 入力 | TanStack | Tenkei 変更前 | Tenkei 変更後 | 短縮 |
+| --- | ---: | ---: | ---: | ---: |
+| [共有あり・単発](parents-single.json) | 8.24 | 43.99 | 18.05 | 6/6 |
+| [共有あり・再測定](parents-again.json) | 7.68 | 38.78 | 19.12 | 6/6 |
+| 共有なし・単発 | 9.40 | 22.99 | 24.22 | 2/6 |
+| 共有なし・再測定 | 9.17 | 24.79 | 23.31 | 4/6 |
+| [共有あり・32 回](parents-batch.json) | 116.26 | 963.04 | 301.61 | 6/6 |
+| 共有なし・32 回 | 162.52 | 402.65 | 396.62 | 4/6 |
+
+共有ありの 32 回生成では、検査時間が 959.72〜1,093.94 ms から 295.28〜383.30 ms になった。組ごとの短縮率中央値は検査 69.00%、スレッド CPU 69.47%、起動込み 55.14%。同じ条件で TanStack の検査時間は 114.69〜127.85 ms だった。
+
+共有ありの単発の範囲は 38.57〜51.08 → 17.26〜22.63 ms、再測定は 38.20〜51.92 → 16.67〜22.59 ms。組ごとの短縮率中央値は初回 56.03%、再測定 51.43%。起動込みでは 296.50 → 272.50 ms と 277.00 → 265.00 ms。共有なしでは短縮が 6/12 組で、改善を確認できなかった。[前回と同じ独立した入れ子](parents-independent.json)の単発は 19.04 → 19.37 ms、[平坦な共有行](parents-flat.json)の 32 回は 237.70 → 239.40 ms で、どちらも測定範囲が重なる。
+
+時間計測と別に V8 のプロファイルを各条件 1 回取得した。共有ありの履歴全体を structuredClone に渡した回数は[単発](parents-once.json)で 4 → 0、[32 回](parents-many.json)で 132 → 0。structuredClone 自身は単発 348/681 → 0/317 サンプル、32 回は 2,207/3,148 → 0/1,139 サンプル。変更後も単発の初期コピーに 113/317 サンプルを費やし、うち plainRecord と dataField が計 65。親と子の検査はこの計測では区別できない。
+
+[公開テストと実プロジェクト](parents-public.json)は @tanstack/oracles 0.0.7 と上流 8b8a3d1 の選定 5 ファイルで両者 107/107。Day.js、qs、p-queue の既知の障害 7/7 件と、生成入力で差が出た 47/47 件を両者が検出した。週数に丸めると両者が月換算の差を見逃した。障害比較 6 回の検査中央値は TanStack 19.1 ms、Tenkei 19.5 ms、起動込みは各 361.5 ms、281.0 ms。前者は実行 432 回・判定 144 回、後者は実行と判定が各 234 回なので、1 回あたりの速さには換算できない。
+
+### 再実行
+
+[ビルドの準備](#再実行)で 8e32fb5 の npm/dist を現行ビルド後の npm/dist/baseline に置く。Vitest の出力先を共用するので、順番に実行する。
+
+```sh
+b=target/oracles/fields
+node benchmarks/oracles/nested-run.mjs --nested-aliases "$b/single.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --nested-aliases "$b/again.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --batch "$b/flat.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs "$b/independent.json" --baseline --thread
+node benchmarks/oracles/profile-run.mjs "$b/once" --single --baseline
+node benchmarks/oracles/profile-run.mjs "$b/many" --baseline
+node benchmarks/oracles/compare.mjs "$b/public.json"
+node benchmarks/oracles/nested-run.mjs --external "$b/external.json" --baseline
+node benchmarks/oracles/nested-run.mjs --nested-aliases --batch "$b/batch.json" --baseline --thread
+node benchmarks/oracles/cpu-report.mjs "$b/single.json" "$b/again.json" "$b/batch.json"
+```
+
+CI は `--nested-aliases --checks-only` で両者の 32 判定を実行する。プロファイルでは Tenkei の上記入力で履歴全体を structuredClone に渡していないことを検査する。所要時間にしきい値は設けない。
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。

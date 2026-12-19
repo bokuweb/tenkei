@@ -116,17 +116,17 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
     }
   }
   const history = plan as P;
-  if (children.length) {
-    if (aliases) return;
-    return { history, copy: () => plan.map(copyRow) as P };
+  if (!aliases) {
+    if (children.length) return { history, copy: () => plan.map(copyRow) as P };
+    return { history, copy: () => plan.map(row => ({ ...row })) as P };
   }
-  if (!aliases) return { history, copy: () => plan.map(row => ({ ...row })) as P };
   const indices = aliases;
   const copyRows = () => {
     const copy = new Array(plan.length);
     for (let i = 0; i < indices.length; i++) {
       const first = indices[i];
-      copy[i] = first ? copy[first - 1] : { ...plan[i] };
+      if (first) copy[i] = copy[first - 1];
+      else copy[i] = children.length ? copyRow(plan[i], i) : { ...plan[i] };
     }
     return copy as P;
   };

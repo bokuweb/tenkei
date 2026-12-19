@@ -14,7 +14,7 @@ if (!files.length) files.push(...["cpu-single", "sustained-results", "sustained-
 let reference;
 for (const file of files) {
   const { trials, timings } = JSON.parse(readFileSync(file));
-  assert.equal(trials.length, timings.some(t => t.shape === "shared") ? 48 : 72);
+  assert.equal(trials.length, timings.some(t => t.shape.endsWith("shared")) ? 48 : 72);
   reference ??= trials;
   assert.deepEqual(trials, reference);
   console.log(String(file), "median min max");
