@@ -16,6 +16,7 @@ node benchmarks/oracles/siblings-run.mjs --roots
 node benchmarks/oracles/batch-run.mjs
 node benchmarks/oracles/count-clones.mjs
 node benchmarks/oracles/scalar-run.mjs
+node benchmarks/oracles/history-run.mjs
 node benchmarks/oracles/constructed.mjs
 (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run registration.test.ts)
 node benchmarks/oracles/admission-run.mjs
@@ -344,6 +345,48 @@ node benchmarks/oracles/scalar-run.mjs --baseline
 node benchmarks/oracles/scalar-profile.mjs
 node benchmarks/oracles/batch-run.mjs benchmarks/oracles/scalar-batch-results.json --baseline
 node benchmarks/oracles/batch-run.mjs benchmarks/oracles/scalar-repeat.json --baseline
+```
+
+## ドライバーが入力を消費する場合
+
+Day.js 1.11.9 の月換算と、時・分だけを指定した期間の加算を [同じテスト](history.test.mjs)で検査した。両者が検出済みの 7 件から選んだ 2 件。修正版は 1.11.10。各実行でシード 42、パス `0`、入力 `[0, 1, 2]` を使い、ドライバーと判定を各 1 回だけ呼んだ。入力を変えるのはテスト用ドライバーで、Day.js には数値を渡す。
+
+[全 48 実行の記録](history-results.json)で、下表の Tenkei は[変更前](https://github.com/bokuweb/tenkei/commit/7a2f6a6b7f352822e85990e9fd1f495df645ddae)と変更後で一致した。旧版では経過時間の不一致を検出した件数だけを数え、長さの不一致を別に示した。
+
+| 入力の扱い | TanStack 旧版 | Tenkei 旧版 | TanStack 修正版の誤検出 | Tenkei 修正版の誤検出 |
+| --- | ---: | ---: | ---: | ---: |
+| ドライバー内でコピーして消費 | 2/2 | 2/2 | 0/2 | 0/2 |
+| 渡された配列を直接消費 | 0/2 | 2/2 | 0/2 | 0/2 |
+| resolve でコピーし、ドライバーがその配列を消費 | 0/2 | 2/2 | 0/2 | 0/2 |
+| 直接消費して長さも照合 | 長さで 2 件失敗 | 2/2 | 2/2 | 0/2 |
+
+月換算では、1 か月の期待値は 2,628,000,000 ms、旧版の観測値は 2,592,000,000 ms。期間加算では旧版の観測値が 3 件とも NaN になった。ドライバーが `shift()` で配列を空にすると、TanStack 0.0.7 のモデルも空配列を受け取る。期待値ごとに照合するループが 0 回で終わり、両方の障害を見逃した。長さを先に検査すると、正常な修正版も期待 0 件、実測 3 件で失敗する。
+
+これは履歴を共有するテストの書き方に依存する。[TanStack のガイド](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/docs/guide.md#L19-L21)も実装とモデルの入力を分けるよう勧めている。ドライバーでコピーした対照群では検出差が消えた。Tenkei の入力分離は以前からあり、今回の最適化後も維持した。独自の移植テストなので公開テスト 107 件に加算しない。
+
+### 平坦な配列のコピー
+
+初回は必ず structuredClone で複製する。resolve がなく、要素がすべてプリミティブで、欠損と追加プロパティがない配列だけ、ドライバー、モデル、判定関数にそれぞれ別の浅いコピーを渡す。それ以外は深く複製する。[回帰テスト](../../examples/oracles/laws.test.ts)では各読み手が配列を変更し、後続の読み手と生成元に変更が漏れないことを確認した。
+
+[初回](history-batch-results.json)と[再測定](history-repeat.json)は Node 24.24.0、macOS arm64、Vitest 4.1.12、fast-check 4.10.2 で各 8 回。実行順を交替した。下表は初回の中央値（最小〜最大）、単位は ms。全体は Vitest の起動から終了まで。検査は beforeAll から afterAll の結果記録前まで。
+
+| 条件 | TanStack | Tenkei 変更前 | Tenkei 変更後 |
+| --- | ---: | ---: | ---: |
+| 80 条件の全体 | 378.5 (301〜552) | 349.5 (277〜418) | 344 (270〜465) |
+| 80 条件の検査 | 57.30 (46.25〜83.19) | 29.92 (24.45〜35.66) | 28.43 (23.64〜41.47) |
+| qs 16,384 件の全体 | 379 (302〜481) | 521 (395〜779) | 472 (366〜641) |
+| qs 16,384 件の検査 | 85.18 (67.69〜96.87) | 213.99 (149.84〜286.90) | 161.96 (118.94〜218.75) |
+
+qs の検査時間は再測定でも中央値 222.22 ms から 169.89 ms に短縮し、変更後が 16 組すべてで短かった。別に測った structuredClone 呼び出しは 16,385 判定で 65,540 回から 16,385 回に減った。浅いコピーはこの数に含めない。80 条件の検査は再測定で 29.40 ms から 30.92 ms に増えた。全体時間もばらつきが大きく、安定した短縮とは判定しない。入力・観測値のハッシュと検出条件は前節と一致した。
+
+[再現スクリプト](history-run.mjs)の通常実行は現行版と TanStack の計 32 条件。変更前も試すには 7a2f6a6 のビルド成果物を現行ビルド後の `npm/dist/baseline/` に置く。
+
+```sh
+node benchmarks/oracles/history-run.mjs benchmarks/oracles/history-results.json --baseline
+node benchmarks/oracles/batch-run.mjs benchmarks/oracles/history-batch-results.json --baseline
+node benchmarks/oracles/batch-run.mjs benchmarks/oracles/history-repeat.json --baseline
+node benchmarks/oracles/count-clones.mjs --baseline
+node benchmarks/oracles/count-clones.mjs
 ```
 
 ## 必須状態の登録
