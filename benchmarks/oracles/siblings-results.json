@@ -1,0 +1,804 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "trials": [
+    {
+      "seed": 1,
+      "subject": "qs",
+      "fixed": false,
+      "path": "3:1:3",
+      "exact": {
+        "effects": [
+          [
+            true
+          ]
+        ],
+        "values": [
+          "a=b"
+        ],
+        "ms": 330
+      },
+      "one": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            false,
+            "unused",
+            0
+          ]
+        ],
+        "values": [
+          "a=b",
+          {
+            "error": "prefix.replace is not a function"
+          }
+        ],
+        "failurePath": "3:1:4",
+        "ms": 225
+      },
+      "matched": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            false,
+            "unused",
+            0
+          ]
+        ],
+        "values": [
+          "a=b",
+          {
+            "error": "prefix.replace is not a function"
+          }
+        ],
+        "failurePath": "3:1:4"
+      },
+      "tanstack": [
+        216,
+        216
+      ],
+      "tenkei": [
+        226,
+        228
+      ]
+    },
+    {
+      "seed": 1,
+      "subject": "qs",
+      "fixed": true,
+      "path": "3:1:3",
+      "exact": {
+        "effects": [
+          [
+            true
+          ]
+        ],
+        "values": [
+          "a=b"
+        ],
+        "ms": 227
+      },
+      "one": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            false,
+            "unused",
+            0
+          ]
+        ],
+        "values": [
+          "a=b",
+          "a=b"
+        ],
+        "ms": 226
+      },
+      "matched": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            false,
+            "unused",
+            0
+          ],
+          [
+            false,
+            "unused",
+            "unused",
+            0
+          ],
+          [
+            false,
+            0
+          ],
+          [
+            false,
+            0,
+            0
+          ],
+          [
+            false,
+            0,
+            "unused"
+          ],
+          [
+            false,
+            0,
+            "unused",
+            "unused"
+          ]
+        ],
+        "values": [
+          "a=b",
+          "a=b",
+          "a=b",
+          "a=b",
+          "a=b",
+          "a=b",
+          "a=b"
+        ]
+      },
+      "tanstack": [
+        211,
+        215
+      ],
+      "tenkei": [
+        229,
+        228
+      ]
+    },
+    {
+      "seed": 1,
+      "subject": "p-queue",
+      "fixed": false,
+      "path": "0:1:0:4:4",
+      "exact": {
+        "effects": [
+          [
+            4,
+            0
+          ]
+        ],
+        "values": [
+          1
+        ],
+        "ms": 213
+      },
+      "one": {
+        "effects": [
+          [
+            4,
+            0
+          ],
+          [
+            4,
+            2
+          ]
+        ],
+        "values": [
+          1,
+          2
+        ],
+        "failurePath": "0:1:0:4:5",
+        "ms": 218
+      },
+      "matched": {
+        "effects": [
+          [
+            4,
+            0
+          ],
+          [
+            4,
+            2
+          ]
+        ],
+        "values": [
+          1,
+          2
+        ],
+        "failurePath": "0:1:0:4:5"
+      },
+      "tanstack": [
+        204,
+        202
+      ],
+      "tenkei": [
+        215,
+        217
+      ]
+    },
+    {
+      "seed": 1,
+      "subject": "p-queue",
+      "fixed": true,
+      "path": "0:1:0:4:4",
+      "exact": {
+        "effects": [
+          [
+            4,
+            0
+          ]
+        ],
+        "values": [
+          1
+        ],
+        "ms": 213
+      },
+      "one": {
+        "effects": [
+          [
+            4,
+            0
+          ],
+          [
+            4,
+            2
+          ]
+        ],
+        "values": [
+          1,
+          1
+        ],
+        "ms": 214
+      },
+      "matched": {
+        "effects": [
+          [
+            4,
+            0
+          ],
+          [
+            4,
+            2
+          ]
+        ],
+        "values": [
+          1,
+          1
+        ]
+      },
+      "tanstack": [
+        199,
+        221
+      ],
+      "tenkei": [
+        217,
+        238
+      ]
+    },
+    {
+      "seed": 42,
+      "subject": "qs",
+      "fixed": false,
+      "path": "1:1:0",
+      "exact": {
+        "effects": [
+          [
+            true
+          ]
+        ],
+        "values": [
+          "a=b"
+        ],
+        "ms": 248
+      },
+      "one": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            "unused"
+          ]
+        ],
+        "values": [
+          "a=b",
+          "a=b"
+        ],
+        "ms": 232
+      },
+      "matched": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            "unused"
+          ],
+          [
+            "unused",
+            "unused"
+          ]
+        ],
+        "values": [
+          "a=b",
+          "a=b",
+          "a=b"
+        ]
+      },
+      "tanstack": [
+        217,
+        218
+      ],
+      "tenkei": [
+        232,
+        234
+      ]
+    },
+    {
+      "seed": 42,
+      "subject": "qs",
+      "fixed": true,
+      "path": "1:1:0",
+      "exact": {
+        "effects": [
+          [
+            true
+          ]
+        ],
+        "values": [
+          "a=b"
+        ],
+        "ms": 231
+      },
+      "one": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            "unused"
+          ]
+        ],
+        "values": [
+          "a=b",
+          "a=b"
+        ],
+        "ms": 232
+      },
+      "matched": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            "unused"
+          ],
+          [
+            "unused",
+            "unused"
+          ]
+        ],
+        "values": [
+          "a=b",
+          "a=b",
+          "a=b"
+        ]
+      },
+      "tanstack": [
+        216,
+        220
+      ],
+      "tenkei": [
+        232,
+        231
+      ]
+    },
+    {
+      "seed": 42,
+      "subject": "p-queue",
+      "fixed": false,
+      "path": "10:0",
+      "exact": {
+        "effects": [
+          [
+            4
+          ]
+        ],
+        "values": [
+          1
+        ],
+        "ms": 216
+      },
+      "one": {
+        "effects": [
+          [
+            4
+          ],
+          [
+            4,
+            4
+          ]
+        ],
+        "values": [
+          1,
+          3
+        ],
+        "failurePath": "10:1",
+        "ms": 218
+      },
+      "matched": {
+        "effects": [
+          [
+            4
+          ],
+          [
+            4,
+            4
+          ]
+        ],
+        "values": [
+          1,
+          3
+        ],
+        "failurePath": "10:1"
+      },
+      "tanstack": [
+        207,
+        206
+      ],
+      "tenkei": [
+        220,
+        222
+      ]
+    },
+    {
+      "seed": 42,
+      "subject": "p-queue",
+      "fixed": true,
+      "path": "10:0",
+      "exact": {
+        "effects": [
+          [
+            4
+          ]
+        ],
+        "values": [
+          1
+        ],
+        "ms": 217
+      },
+      "one": {
+        "effects": [
+          [
+            4
+          ],
+          [
+            4,
+            4
+          ]
+        ],
+        "values": [
+          1,
+          1
+        ],
+        "ms": 218
+      },
+      "matched": {
+        "effects": [
+          [
+            4
+          ],
+          [
+            4,
+            4
+          ],
+          [
+            0,
+            4
+          ],
+          [
+            0,
+            0,
+            4
+          ],
+          [
+            0,
+            2,
+            4
+          ],
+          [
+            0,
+            3,
+            4
+          ],
+          [
+            0,
+            4,
+            0
+          ],
+          [
+            0,
+            4,
+            2
+          ],
+          [
+            0,
+            4,
+            3
+          ]
+        ],
+        "values": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "tanstack": [
+        201,
+        202
+      ],
+      "tenkei": [
+        217,
+        219
+      ]
+    },
+    {
+      "seed": 20261108,
+      "subject": "qs",
+      "fixed": false,
+      "path": "0:1:2",
+      "exact": {
+        "effects": [
+          [
+            true
+          ]
+        ],
+        "values": [
+          "a=b"
+        ],
+        "ms": 234
+      },
+      "one": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            false,
+            "unused"
+          ]
+        ],
+        "values": [
+          "a=b",
+          {
+            "error": "prefix.replace is not a function"
+          }
+        ],
+        "failurePath": "0:1:3",
+        "ms": 243
+      },
+      "matched": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            false,
+            "unused"
+          ]
+        ],
+        "values": [
+          "a=b",
+          {
+            "error": "prefix.replace is not a function"
+          }
+        ],
+        "failurePath": "0:1:3"
+      },
+      "tanstack": [
+        220,
+        237
+      ],
+      "tenkei": [
+        257,
+        260
+      ]
+    },
+    {
+      "seed": 20261108,
+      "subject": "qs",
+      "fixed": true,
+      "path": "0:1:2",
+      "exact": {
+        "effects": [
+          [
+            true
+          ]
+        ],
+        "values": [
+          "a=b"
+        ],
+        "ms": 235
+      },
+      "one": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            false,
+            "unused"
+          ]
+        ],
+        "values": [
+          "a=b",
+          "a=b"
+        ],
+        "ms": 235
+      },
+      "matched": {
+        "effects": [
+          [
+            true
+          ],
+          [
+            false,
+            "unused"
+          ]
+        ],
+        "values": [
+          "a=b",
+          "a=b"
+        ]
+      },
+      "tanstack": [
+        218,
+        218
+      ],
+      "tenkei": [
+        235,
+        234
+      ]
+    },
+    {
+      "seed": 20261108,
+      "subject": "p-queue",
+      "fixed": false,
+      "path": "0:4",
+      "exact": {
+        "effects": [
+          [
+            4,
+            0
+          ]
+        ],
+        "values": [
+          1
+        ],
+        "ms": 218
+      },
+      "one": {
+        "effects": [
+          [
+            4,
+            0
+          ],
+          [
+            4,
+            1
+          ]
+        ],
+        "values": [
+          1,
+          2
+        ],
+        "failurePath": "0:5",
+        "ms": 220
+      },
+      "matched": {
+        "effects": [
+          [
+            4,
+            0
+          ],
+          [
+            4,
+            1
+          ]
+        ],
+        "values": [
+          1,
+          2
+        ],
+        "failurePath": "0:5"
+      },
+      "tanstack": [
+        206,
+        209
+      ],
+      "tenkei": [
+        220,
+        220
+      ]
+    },
+    {
+      "seed": 20261108,
+      "subject": "p-queue",
+      "fixed": true,
+      "path": "0:4",
+      "exact": {
+        "effects": [
+          [
+            4,
+            0
+          ]
+        ],
+        "values": [
+          1
+        ],
+        "ms": 218
+      },
+      "one": {
+        "effects": [
+          [
+            4,
+            0
+          ],
+          [
+            4,
+            1
+          ]
+        ],
+        "values": [
+          1,
+          1
+        ],
+        "ms": 218
+      },
+      "matched": {
+        "effects": [
+          [
+            4,
+            0
+          ],
+          [
+            4,
+            1
+          ]
+        ],
+        "values": [
+          1,
+          1
+        ]
+      },
+      "tanstack": [
+        204,
+        203
+      ],
+      "tenkei": [
+        218,
+        219
+      ]
+    }
+  ]
+}

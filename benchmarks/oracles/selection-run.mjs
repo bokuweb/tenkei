@@ -26,6 +26,7 @@ const replay = resolve("node_modules/@tanstack/oracles/oracle-replay/index.mjs")
 
 function fixture(engine, file, property, broken = false) {
   const local = engine === "tenkei";
+  const offset = broken === "nonzero" ? "Number(n !== 0)" : Number(broken);
   writeFileSync(join(cwd, file), `
 import { appendFileSync } from "node:fs";
 import fc from "fast-check";
@@ -39,23 +40,23 @@ api.oracleProperty({
   model: n => n * 2,
   driver: (n, observe) => {
     appendFileSync(process.env.SELECTION_LOG, ${JSON.stringify(file + "\n")});
-    observe("doubled", n * 2 + ${broken ? 1 : 0});
+    observe("doubled", n * 2 + ${offset});
   },
   check: (_, trace, expected) => api.differs("doubled", "doubled", trace[0].value, expected) ?? api.pass,
 });
 `);
 }
 
-function run(engine, file, property, scenario) {
+function run(engine, file, property, scenario, flags = [], variables = {}) {
   writeFileSync(log, "");
-  const args = engine === "tenkei" ? [tenkei, "oracle-replay", file]
+  const args = engine === "tenkei" ? [tenkei, "oracle-replay", ...flags, file]
     : [replay, "--config", "vitest.config.mjs", file, "-t", "^fixture\\.doubles(?: | > )random seed: generated$"];
   const start = performance.now();
   const child = spawnSync(process.execPath, args, {
     cwd, encoding: "utf8", timeout: 30000,
     env: {
       ...env, SELECTION_LOG: log, NO_COLOR: "1", ORACLE_PROPERTY: property, ORACLE_SEED: "42",
-      ORACLE_PATH: "0", ORACLE_UNIT: "random seed: generated",
+      ORACLE_PATH: "0", ORACLE_UNIT: "random seed: generated", ...variables,
     },
   });
   const ms = Math.round(performance.now() - start);
@@ -108,6 +109,39 @@ try {
     assert.match(broken.output, local ? /OracleViolation/ : /property failed: fixture\.doubles/);
     console.log(engine, "passing target with broken sibling", unrelated.status, unrelated.executions);
   }
+  const witness = join(cwd, "witness.jsonl");
+  const selection = { ORACLE_PATH: "0:0", ORACLE_REPLAY_WITNESS: witness };
+  const expanded = run("tenkei", target, id, undefined, ["--siblings", "2"], selection);
+  assert.equal(expanded.status, 0, expanded.output);
+  assert.match(expanded.output, /checked 3 histories/);
+  assert.deepEqual(expanded.executions, [target, target, target]);
+  const recorded = JSON.parse(readFileSync(witness, "utf8"));
+  assert.equal(recorded.path, "0:0");
+  assert.equal(recorded.numRuns, 3);
+  assert.equal(recorded.failed, false);
+  for (const flags of [["--siblings", "0"], ["--siblings", "1.5"], ["--siblings", "1", "--expect-case", "x"]]) {
+    const invalid = run("tenkei", target, id, undefined, flags, selection);
+    assert.equal(invalid.status, 2, invalid.output);
+    assert.deepEqual(invalid.executions, []);
+  }
+  const invalidPath = run("tenkei", target, id, undefined, ["--siblings", "1"]);
+  assert.equal(invalidPath.status, 1, invalidPath.output);
+  assert.deepEqual(invalidPath.executions, []);
+  fixture("tenkei", target, id, "nonzero");
+  writeFileSync(witness, "");
+  const later = run("tenkei", target, id, undefined, ["--siblings", "2"], selection);
+  assert.equal(later.status, 1, later.output);
+  assert.deepEqual(later.executions, [target, target]);
+  assert.match(later.output, /ORACLE_PATH=0:1\b/);
+  const failure = JSON.parse(readFileSync(witness, "utf8"));
+  assert.equal(failure.path, "0:0");
+  assert.equal(failure.numRuns, 2);
+  assert.equal(failure.failed, true);
+  fixture("tenkei", target, id, true);
+  const failed = run("tenkei", target, id, undefined, ["--siblings", "2"], { ORACLE_PATH: "0:0" });
+  assert.equal(failed.status, 1, failed.output);
+  assert.deepEqual(failed.executions, [target]);
+  assert.match(failed.output, /OracleViolation/);
   for (let i = 0; i < 6; i++) {
     for (const engine of i % 2 ? engines.toReversed() : engines) {
       const pair = {};

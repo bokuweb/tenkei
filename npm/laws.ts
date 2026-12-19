@@ -110,7 +110,7 @@ function sourceFile() {
   return caller.scriptName.startsWith("file:") ? fileURLToPath(caller.scriptName) : caller.scriptName;
 }
 
-type Evidence = { seed: number; path: string; unit?: string; law?: string; checkpoint?: string; difference?: string };
+type Evidence = { replayRuns?: number; caseChecked?: boolean; seed: number; path: string; unit?: string; law?: string; checkpoint?: string; difference?: string };
 type Event = (kind: "registered" | "failed" | "passed" | "replay", evidence?: Evidence) => void;
 
 const registrations = new Map<string, Set<string>>();
@@ -157,6 +157,22 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   const { id, calibrations = [], work } = options;
   const config = runConfig();
   const replay = config.selection.kind === "replay";
+  const limit = process.env.TENKEI_REPLAY_SIBLINGS;
+  const siblings = limit === undefined ? 0 : Number(limit);
+  if (limit !== undefined) {
+    if (!/^[1-9]\d*$/.test(limit) || !Number.isSafeInteger(siblings)) {
+      throw new OracleModelError("TENKEI_REPLAY_SIBLINGS must be a positive safe integer");
+    }
+    if (!replay || saved || config.calibration !== null || process.env.TENKEI_EXPECT_CASE !== undefined) {
+      throw new OracleModelError("Sibling exploration requires a replay without calibration or a saved case");
+    }
+  }
+  let replayRuns = 0;
+  function recordReplayResult(failed: boolean) {
+    if (config.selection.kind === "replay") {
+      recordOracleFiniteReplay(id, { seed, path: config.selection.path, numRuns: replayRuns, failed, file });
+    }
+  }
   const expectedPath = process.env.TENKEI_EXPECT_CASE;
   const expectedCase = expectedPath === undefined ? undefined : readCase(expectedPath);
   if (expectedCase) {
@@ -284,7 +300,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     logEvidence({ kind: "violation", id, witness, artifact });
     globalThis.__oracleVerdict?.({ property: id, checkpoint, law });
     event("failed", { seed, path, unit, checkpoint, difference, law });
-    if (replay) recordOracleFiniteReplay(id, { seed, path, failed: true, file });
+    recordReplayResult(true);
     const error = new OracleViolation([
       law + " at " + checkpoint + ": " + difference,
       options.law.statement,
@@ -347,7 +363,8 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   }
   const evidence = process.env.TENKEI_VERIFICATION ? lawEvidence(options, source, file, wasm) : undefined;
   let first = true;
-  for (const example of examples(source, config.selection, seed)) {
+  for (const example of examples(source, config.selection, seed, siblings)) {
+    if (replay) replayRuns++;
     if (expectedCase && !isDeepStrictEqual(example.history, expectedCase.reduced)) {
       throw new OracleModelError(`Replay input mismatch for ${id}, seed ${seed}, path ${example.path}. Check the generator or use tenkei replay-case.`);
     }
@@ -362,7 +379,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     try {
       coverage.observe([...result.reached], [...example.enters ?? []]);
     } catch (cause) {
-      if (replay) recordOracleFiniteReplay(id, { seed, path: example.path, failed: true, file });
+      recordReplayResult(true);
       const reason = cause instanceof Error ? cause.message : String(cause);
       throw new OracleModelError(id + ": " + reason + "\n" + replayCommand(example), { cause });
     }
@@ -375,10 +392,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         await calibrate(example, result);
         if (coverage.pending(selected.name)) throw new OracleModelError("Calibration never ran: " + selected.name);
       }
-      const evidence = { seed, path: example.path, unit: example.unit, caseChecked: expectedCase !== undefined };
-      event("replay", evidence);
-      recordOracleFiniteReplay(id, { seed, path: example.path, failed: false, file });
-      return;
+      continue;
     }
     if (first || process.env.TENKEI_STRICT === "1") {
       first = false;
@@ -388,6 +402,13 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     evidence?.recordQuint(example, result);
     evidence?.observe(example, result);
     await calibrate(example, result);
+  }
+  if (config.selection.kind === "replay") {
+    if (!replayRuns) throw new OracleModelError("Replay did not select a history");
+    const { path, unit } = config.selection;
+    event("replay", { seed, path, unit: unit ?? undefined, caseChecked: expectedCase !== undefined, replayRuns });
+    recordReplayResult(false);
+    return;
   }
   for (const [name, refs] of Object.entries(options.probeHistories ?? {})) {
     if (!checkedProbes.has("probe:" + name + ":false") || (refs.entered && !checkedProbes.has("probe:" + name + ":true"))) {

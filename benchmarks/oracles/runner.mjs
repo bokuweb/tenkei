@@ -4,7 +4,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { seed } from "./subjects.mjs";
 
 export function run(engine, file, fixedOnly = false, variables = {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(ORACLE_|ACME_ORACLE_|OTHER_ORACLE_|JOB_RUNS|JOB_PROFILE)/.test(key)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(ORACLE_|ACME_ORACLE_|OTHER_ORACLE_|TENKEI_REPLAY_SIBLINGS|TENKEI_EXPECT_CASE|SIBLING_LOG|TRANSFER_|JOB_REQUIRE_SECOND|JOB_RUNS|JOB_PROFILE)/.test(key)));
   const report = ".generated/report.json";
   rmSync(report, { force: true });
   const start = performance.now();
