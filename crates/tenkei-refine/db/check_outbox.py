@@ -3,6 +3,8 @@ import sys
 from itertools import product
 from pathlib import Path
 
+import leases
+
 
 def verify(directory):
     orders = json.loads((directory / "outbox.json").read_text())
@@ -53,4 +55,6 @@ def verify(directory):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]))
+    directory = Path(sys.argv[1])
+    verify(directory)
+    leases.verify(directory)
