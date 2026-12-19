@@ -687,6 +687,58 @@ node benchmarks/oracles/nested-run.mjs target/oracles/cold/again.json --baseline
 node benchmarks/oracles/cpu-report.mjs target/oracles/cold/single.json target/oracles/cold/batch.json target/oracles/cold/again.json
 ```
 
+## 平坦な行と共有参照の初期コピー
+
+前回の [709552a](https://github.com/bokuweb/tenkei/commit/709552acc91c0ef8fcd8d9e49170b3eae554cb01) と比較した。平坦な行では子キーの配列に触れず、列挙したプロパティは引き続き自身のデータプロパティか検査する。同じ行に再び出会ったときは型検査を省き、その場で最初の位置を記録する。共有がある場合だけ Uint32Array を確保し、0 は新しい行、正の値は最初の位置に 1 を足した値とした。これで全行の位置を引き直す処理と、各読み手が上書きする配列の事前コピーを省いた。
+
+[回帰テスト](../../examples/oracles/snapshot.test.ts)は同値の別オブジェクト A と B を [A, B, B, A] の順に渡す。ドライバーが元配列をすべて A に変えても、モデルと判定は元の共有関係を保つ。先頭の変更は最後の行だけに伝わる。
+
+### 検出結果
+
+[公開版との比較](flat-public.json)は @tanstack/oracles 0.0.7、上流 8b8a3d1 の選定 5 ファイルで両者 107/107。Day.js・qs・p-queue の既知の障害 7/7、生成した差分 47/47 を両者が検出した。週数への丸めで差が消える対照は両者が見逃した。検査時間の中央値は TanStack 18.0 ms（17.0〜20.4）、Tenkei 19.1 ms（18.3〜22.1）。プロセス全体は 347.0 ms と 279.5 ms。6 回とも同じ判定だが、実行と検査はそれぞれ 432/144 回と 234/234 回で異なる。
+
+Day.js 1.11.9 の月換算と部分期間の加算で、配列を浅く複製して要素に結果を書き戻すと、[共有あり](flat-shared.json)で Tenkei 新旧は 2/2 件、TanStack は 0/2 件を検出した。修正版 1.11.10 の同条件で誤検出は全実装 0/2 件。共有を壊す故障と別の依頼を一つにまとめる故障の注入は両者 4/4 件を検出した。同じ障害の観測条件を変えたため既知 7 件には加算しない。[非同期の入力変更](external-results.json)も前回と全 48 判定が一致した。
+
+### 何が速くなったか
+
+Node 24.24.0、macOS arm64、Vitest 4.1.12。Day.js 1.11.10 の月換算 16,383 行を seed 42 で実行した。単発は path 0 でドライバーと判定が各 1 回。32 回生成では再現性確認を含め TanStack が 38 回実行・32 回判定、Tenkei 新旧が 33 回実行・33 回判定。各条件で 3 実装の実行順を全 6 通り入れ替えた。表は検査時間の中央値（ms）と、同じ組で変更前より速かった回数。
+
+| 入力 | TanStack | 変更前 | 変更後 | 短縮 |
+| --- | ---: | ---: | ---: | ---: |
+| [共有あり・32 回](flat-shared.json) | 117.12 | 244.55 | 219.15 | 6/6 |
+| 同値の別オブジェクト・32 回 | 161.23 | 314.84 | 313.27 | 4/6 |
+| [平坦・32 回](flat-batch.json) | 108.26 | 271.02 | 267.50 | 4/6 |
+| 入れ子・32 回 | 108.33 | 374.19 | 363.84 | 6/6 |
+| [平坦・単発](flat-single.json) | 7.46 | 16.06 | 16.16 | 4/6 |
+| [平坦・単発再測定](flat-again.json) | 8.30 | 19.07 | 19.74 | 5/6 |
+| 入れ子・単発 | 7.54 | 20.77 | 25.17 | 2/6 |
+| 入れ子・単発再測定 | 7.62 | 23.45 | 26.07 | 2/6 |
+
+共有ありでは 3 行ごとに先頭と末尾が同一で、各実行が 10,922 件を変換する。検査時間は 232.50〜260.43 ms から 215.85〜222.93 ms になった。組ごとの短縮率中央値は検査 10.58%、ワーカースレッド CPU 9.39%、起動込み 5.35%。同値の別オブジェクトでは 16,383 件すべてを変換し、CPU 時間は 299.96 → 300.41 ms。異なる行数の間では短縮率を求めていない。
+
+平坦な単発は 9/12 組で短縮したが、各回の中央値は増え、再測定の組ごとの短縮率は −43.76〜23.83% とばらついた。入れ子の単発は 8/12 組で遅くなった。単発全般の改善は確認できない。
+
+[単発](flat-once.json)と[32 回生成](flat-many.json)の V8 プロファイルは時間計測と別に各 1 回取得した。initialSamples は historyCopier とその呼び出し先にいる間のサンプル数。後から各読み手に渡すコピーは含めない。TanStack には該当関数がないので null。共有ありの 32 回では 346/915 → 253/723、平坦では 346/908 → 358/888、入れ子では 582/1267 → 597/1302。変更後の入れ子では plainRecord と dataField 自身で計 260 サンプルを占める。
+
+### 再現手順
+
+[ビルド手順](#再実行)で 709552a の npm/dist を現行ビルド後の npm/dist/baseline に置く。同じ Vitest レポートを使うため順番に実行する。
+
+```sh
+b=target/oracles/flat
+node benchmarks/oracles/nested-run.mjs "$b/single.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained "$b/batch.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --batch "$b/shared.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs "$b/again.json" --baseline --thread
+node benchmarks/oracles/cpu-report.mjs "$b/single.json" "$b/batch.json" "$b/again.json"
+node benchmarks/oracles/cpu-report.mjs "$b/shared.json"
+node benchmarks/oracles/profile-run.mjs "$b/once" --single --baseline
+node benchmarks/oracles/profile-run.mjs "$b/many" --baseline
+node benchmarks/oracles/compare.mjs "$b/public.json"
+node benchmarks/oracles/nested-run.mjs --external "$b/external.json" --baseline
+node benchmarks/oracles/repeat-run.mjs "$b/repeat.json"
+```
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。
