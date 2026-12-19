@@ -1,0 +1,162 @@
+{
+  "node": "v24.24.0",
+  "v8": "13.6.233.17-node.66",
+  "results": [
+    {
+      "engine": "baseline",
+      "round": 0,
+      "threadMs": 63.147,
+      "noMaglevMs": 62.247,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 0,
+      "threadMs": 60.632,
+      "noMaglevMs": 61.941,
+      "optimized": 5,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 1,
+      "threadMs": 60.185,
+      "noMaglevMs": 61.433,
+      "optimized": 5,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 1,
+      "threadMs": 61.886,
+      "noMaglevMs": 63.011,
+      "optimized": 5,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 2,
+      "threadMs": 61.238,
+      "noMaglevMs": 62.41,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 2,
+      "threadMs": 60.242,
+      "noMaglevMs": 61.791,
+      "optimized": 5,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 3,
+      "threadMs": 60.294,
+      "noMaglevMs": 61.384,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 3,
+      "threadMs": 60.254,
+      "noMaglevMs": 63.365,
+      "optimized": 5,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 4,
+      "threadMs": 61.56,
+      "noMaglevMs": 62.322,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 4,
+      "threadMs": 59.756,
+      "noMaglevMs": 61.455,
+      "optimized": 5,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 5,
+      "threadMs": 60.192,
+      "noMaglevMs": 61.59,
+      "optimized": 5,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 5,
+      "threadMs": 60.839,
+      "noMaglevMs": 62.836,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 2
+      },
+      "targets": []
+    }
+  ]
+}

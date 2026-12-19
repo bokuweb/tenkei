@@ -5,10 +5,11 @@ import { dirname, resolve } from "node:path";
 
 const output = process.argv[2];
 if (!output) throw new Error("Expected output path");
-const workload = resolve(import.meta.dirname, "index-cost.mjs");
+const size = process.argv[3];
+const workload = resolve(import.meta.dirname, size ? "flat-cost.mjs" : "index-cost.mjs");
 
 function run(engine, ...flags) {
-  return execFileSync(process.execPath, [...flags, workload, engine, "four"], {
+  return execFileSync(process.execPath, [...flags, workload, engine, size ?? "four"], {
     encoding: "utf8", maxBuffer: 32 * 1024 * 1024,
   });
 }
@@ -49,4 +50,4 @@ for (let round = 0; round < 6; round++) {
   engines.reverse();
 }
 mkdirSync(dirname(output), { recursive: true });
-writeFileSync(output, JSON.stringify({ node: process.version, v8: process.versions.v8, results }, null, 2) + "\n");
+writeFileSync(output, JSON.stringify({ node: process.version, v8: process.versions.v8, flatRows: size && Number(size), results }, null, 2) + "\n");

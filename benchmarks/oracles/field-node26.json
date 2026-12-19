@@ -1,0 +1,188 @@
+{
+  "node": "v26.15.0",
+  "v8": "14.6.202.34-node.58",
+  "flatRows": 16383,
+  "results": [
+    {
+      "engine": "baseline",
+      "round": 0,
+      "threadMs": 43.272,
+      "noMaglevMs": 41.376,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 0,
+      "threadMs": 38.512,
+      "noMaglevMs": 41.041,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 1,
+      "threadMs": 38.333,
+      "noMaglevMs": 40.651,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 1,
+      "threadMs": 39.353,
+      "noMaglevMs": 46.57,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 2,
+      "threadMs": 39.691,
+      "noMaglevMs": 41.117,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 2,
+      "threadMs": 39.259,
+      "noMaglevMs": 41.097,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "prepare for on stack replacement (OSR)": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 3,
+      "threadMs": 39.367,
+      "noMaglevMs": 40.818,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 3,
+      "threadMs": 39.313,
+      "noMaglevMs": 41.277,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 4,
+      "threadMs": 39.184,
+      "noMaglevMs": 41.617,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 4,
+      "threadMs": 39.691,
+      "noMaglevMs": 40.848,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 5,
+      "threadMs": 39.934,
+      "noMaglevMs": 40.784,
+      "optimized": 3,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1,
+        "wrong call target": 2
+      },
+      "targets": [
+        {
+          "offset": 530,
+          "position": 8854,
+          "call": "[cursor] === row;"
+        },
+        {
+          "offset": 481,
+          "position": 8599,
+          "call": "[i];"
+        }
+      ]
+    },
+    {
+      "engine": "baseline",
+      "round": 5,
+      "threadMs": 39.514,
+      "noMaglevMs": 41.371,
+      "optimized": 2,
+      "reasons": {
+        "Insufficient type feedback for object literal": 1,
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1,
+        "Insufficient type feedback for compare operation": 8
+      },
+      "targets": []
+    }
+  ]
+}

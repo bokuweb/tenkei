@@ -70,14 +70,10 @@ function primitiveSnapshot<P extends unknown[]>(source: P): Snapshot<P> {
 
 const lookupGetter: unknown = Object.getOwnPropertyDescriptor(Object.prototype, "__lookupGetter__")?.value;
 
-const unsupported = Symbol();
-
-function recordField(record: Record<string, unknown>, key: string) {
-  if (typeof lookupGetter === "function") {
-    if (!Object.hasOwn(record, key) || lookupGetter.call(record, key)) return unsupported;
-  } else if (!dataField(record, key)) return unsupported;
-  const value = record[key];
-  return typeof value === "symbol" || typeof value === "function" ? unsupported : value;
+function hasOwnFieldWithoutGetter(record: Record<string, unknown>, key: string): boolean {
+  return typeof lookupGetter === "function"
+    ? Object.hasOwn(record, key) && !lookupGetter.call(record, key)
+    : !!dataField(record, key);
 }
 
 function copyRecord(row: Record<string, unknown>, keys: string | string[] | undefined) {
@@ -166,8 +162,9 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
     firstIndex?.set(row, i);
     let keys: string | string[] | undefined;
     for (const key in row) {
-      const child = recordField(row, key);
-      if (child === unsupported) return;
+      if (!hasOwnFieldWithoutGetter(row, key)) return;
+      const child = row[key];
+      if (typeof child === "symbol" || typeof child === "function") return;
       if (child === null || typeof child !== "object") continue;
       let childMatched = false;
       if (order) {
@@ -193,8 +190,9 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
       }
       if (!plainRecord(child, childMatched || !!known?.has(child))) return;
       for (const field in child) {
-        const value = recordField(child, field);
-        if (value === unsupported || (value !== null && typeof value === "object")) return;
+        if (!hasOwnFieldWithoutGetter(child, field)) return;
+        const value = child[field];
+        if (typeof value === "symbol" || typeof value === "function" || (value !== null && typeof value === "object")) return;
       }
       firstIndex?.set(child, keys === undefined ? -i - 1 : { owner: i, key });
       if (keys === undefined) keys = key;

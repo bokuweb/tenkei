@@ -1,0 +1,151 @@
+{
+  "node": "v22.24.0",
+  "v8": "12.4.254.21-node.57",
+  "flatRows": 16383,
+  "results": [
+    {
+      "engine": "baseline",
+      "round": 0,
+      "threadMs": 46.342,
+      "noMaglevMs": 46.272,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 0,
+      "threadMs": 46.198,
+      "noMaglevMs": 46.028,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 1,
+      "threadMs": 46.13,
+      "noMaglevMs": 46.477,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 1,
+      "threadMs": 45.753,
+      "noMaglevMs": 46.375,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 2,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 2,
+      "threadMs": 48.801,
+      "noMaglevMs": 46.243,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 2,
+      "threadMs": 46.058,
+      "noMaglevMs": 46.36,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 3,
+      "threadMs": 45.435,
+      "noMaglevMs": 45.856,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 3,
+      "threadMs": 45.9,
+      "noMaglevMs": 46.253,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 4,
+      "threadMs": 46.142,
+      "noMaglevMs": 46.137,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 4,
+      "threadMs": 45.836,
+      "noMaglevMs": 46.64,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "tenkei",
+      "round": 5,
+      "threadMs": 46.059,
+      "noMaglevMs": 45.388,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    },
+    {
+      "engine": "baseline",
+      "round": 5,
+      "threadMs": 46.594,
+      "noMaglevMs": 46.287,
+      "optimized": 4,
+      "reasons": {
+        "Insufficient type feedback for generic named access": 3,
+        "Insufficient type feedback for call": 1
+      },
+      "targets": []
+    }
+  ]
+}
