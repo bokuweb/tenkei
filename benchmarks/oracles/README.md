@@ -959,6 +959,57 @@ node benchmarks/oracles/indices.mjs
 node --import 'data:text/javascript,delete Object.prototype.__lookupGetter__' benchmarks/oracles/indices.mjs
 ```
 
+## 行数別の初期コピーと読み手への複製
+
+[変更前](https://github.com/bokuweb/tenkei/commit/1e67439)は行とその直下の子の各フィールドでプロパティ記述子を取得していた。変更後は列挙中のキーが自身のものか、getter があるかを確認してから値を読む。getter、関数、Symbol 値などは標準の複製に戻す。setter だけのフィールドは書き込み可能な undefined になる。[回帰テスト](../../examples/oracles/snapshot.test.ts)で書き込みが別の読み手や元入力に届かないことを確認した。
+
+[記述子の計数](indices.mjs)では、1 フィールドの 16,383 行を再現確認込みで 2 回実行した。行のフィールドでの取得は 32,766 → 0 回、配列の添字は 2 → 2 回。組み込みの `__lookupGetter__` を外したプロセスでは両方とも 32,766 回に戻り、判定は一致した。
+
+### Day.js の月換算
+
+Node 24.24.0、macOS arm64、Vitest 4.1.12、Day.js 1.11.10。seed 42、読み取り専用、共有なし。各行は 3 実装の順序を入れ替えた全 6 組の検査時間中央値（ms）と、Tenkei の変更後が変更前より短かった組数。単発は path 0 で実行・判定が各 1 回。32 回生成は再現確認を含め TanStack が 38 回実行・32 回判定、Tenkei が新旧とも各 33 回。変換と集計の件数、合計値を照合した。
+
+| 入力 | 行数 | TanStack | Tenkei 変更前 | Tenkei 変更後 | 短縮 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [平坦・単発](sizes-single.json) | 255 | 2.47 | 3.92 | 3.89 | 5/6 |
+| 入れ子・単発 | 255 | 2.54 | 4.22 | 4.19 | 2/6 |
+| 平坦・単発 | 2,046 | 3.36 | 5.49 | 5.66 | 2/6 |
+| 入れ子・単発 | 2,046 | 3.34 | 6.90 | 6.45 | 4/6 |
+| 平坦・単発 | 16,383 | 7.85 | 15.35 | 14.65 | 4/6 |
+| 入れ子・単発 | 16,383 | 7.52 | 22.32 | 19.75 | 4/6 |
+| [平坦・32 回](sizes-batch.json) | 16,383 | 107.15 | 225.08 | 220.34 | 5/6 |
+| 入れ子・32 回 | 16,383 | 105.26 | 339.09 | 316.16 | 6/6 |
+| [平坦・32 回再測定](sizes-again.json) | 16,383 | 106.20 | 239.23 | 227.58 | 4/6 |
+| 入れ子・32 回再測定 | 16,383 | 106.14 | 351.99 | 323.58 | 6/6 |
+
+入れ子の 32 回生成では、各組の短縮率の中央値が初回 5.91%（2.09〜10.70%）、再測定 7.63%（6.09〜9.94%）。スレッド CPU は 5.37% と 6.34%、起動込みは 4.23% と 4.37% 短縮した。単発は全条件で新旧の範囲が重なった。入れ子 16,383 行でも 18.78〜30.25 → 16.93〜31.16 ms で、改善を確認できない。測定後の 1 分負荷平均は論理 10 コアで 9.59。単発の測定中に別の型検査とテストも実行した。
+
+時間計測とは別に [単発](sizes-once.json)と [32 回生成](sizes-many.json)の V8 CPU プロファイルを採取した。初期コピーは historyCopier とその配下、読み手への複製は初期コピーを除く laws.js の copyPlan、copy、copyRow、copyRows とその配下を集計した。TanStack にこれらの関数はなく、対応する値は null とした。
+
+入れ子 16,383 行の単発で初期コピーは 100 → 100、読み手への複製は 10 → 12 サンプル。32 回生成では全体 979 → 895、初期コピー 445 → 441、読み手への複製 108 → 63。後者のコードは変更しておらず、サンプル数から検査時間短縮の内訳は断定できない。初期コピー内の plainRecord 自身は 95 → 93 サンプルで、次はこの型判定の費用を調べる。
+
+[公開テストと実プロジェクト](sizes-public.json)は @tanstack/oracles 0.0.7、上流 8b8a3d1 の選定 5 ファイルで両者 107/107。Day.js、qs、p-queue の既知障害は両者 7/7。生成入力のうち差が出る 47 件も両者がすべて検出し、週単位に丸めた月換算の差は両者が見逃した。6 回の検査中央値は TanStack 17.5 ms、Tenkei 19.2 ms、起動込みは 354.0 ms と 284.0 ms。修正版だけの起動込みは 243.0 ms と 262.5 ms で順序が逆転する。実行・判定が 432/144 回と 234/234 回のため、1 操作あたりの速度は比較できない。
+
+Day.js の新旧 72 判定は前回と一致。浅いコピーに結果を書き戻す場合は旧版の 2 障害 × 2 形式で Tenkei 新旧が 4/4、TanStack が 0/4。修正版の誤検出は各 0/12。観測条件の違いなので障害数に加算しない。
+
+### 再実行
+
+[準備手順](#再実行)に従い、1e67439 の npm/dist の内容を現行ビルド後に npm/dist/baseline に置く。Vitest のレポートを共有するので順に実行する。
+
+```sh
+b=target/oracles/sizes
+node benchmarks/oracles/profile-run.mjs "$b/once" --single --sizes --baseline
+node benchmarks/oracles/profile-run.mjs "$b/many" --sizes --baseline
+node benchmarks/oracles/nested-run.mjs --sustained "$b/batch.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sizes "$b/single.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained "$b/again.json" --baseline --thread
+node benchmarks/oracles/cpu-report.mjs "$b/batch.json" "$b/single.json" "$b/again.json"
+node benchmarks/oracles/compare.mjs "$b/public.json"
+node benchmarks/oracles/indices.mjs --dense-baseline
+node benchmarks/oracles/indices.mjs
+node --import 'data:text/javascript,delete Object.prototype.__lookupGetter__' benchmarks/oracles/indices.mjs
+```
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。

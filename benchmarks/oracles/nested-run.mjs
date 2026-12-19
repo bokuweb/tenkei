@@ -9,20 +9,21 @@ const { values, positionals } = parseArgs({
     batch: { type: "boolean" }, aliases: { type: "boolean" }, "nested-aliases": { type: "boolean" },
     "child-aliases": { type: "boolean" }, "multi-child": { type: "boolean" },
     external: { type: "boolean" }, sustained: { type: "boolean" }, "checks-only": { type: "boolean" },
-    baseline: { type: "boolean" }, thread: { type: "boolean" },
+    sizes: { type: "boolean" }, baseline: { type: "boolean" }, thread: { type: "boolean" },
   },
   allowPositionals: true,
 });
 if (positionals.length > 1) throw new Error("Expected one output path");
-const { batch, external, sustained } = values;
+const { batch, external, sizes, sustained } = values;
 const multi = values["multi-child"];
 const childAliases = multi || values["child-aliases"];
 const nestedAliases = childAliases || values["nested-aliases"];
 const aliases = batch || nestedAliases || values.aliases;
 if (external && (aliases || sustained)) throw new Error("--external needs the flat and nested request fixtures");
+if (sizes && (aliases || external || values["checks-only"])) throw new Error("--sizes needs readonly timings");
 const fixture = batch ? "reader" : aliases ? "alias" : "nested";
 const prefix = multi ? "nested-child-multi-" : childAliases ? "nested-child-" : nestedAliases ? "nested-" : "";
-const name = external ? "external" : sustained ? "sustained" : prefix + fixture;
+const name = sizes ? (sustained ? "sizes-sustained" : "sizes") : external ? "external" : sustained ? "sustained" : prefix + fixture;
 const output = resolve(positionals[0] ?? resolve(import.meta.dirname, name + "-results.json"));
 process.chdir(import.meta.dirname);
 mkdirSync(".generated", { recursive: true });
@@ -103,14 +104,14 @@ for (const id of ["months", "partial"]) {
   console.log(id, "verified");
 }
 
-const shapes = aliases ? identityShapes : sustained ? ["records", "nested"] : ["numbers", "records", "nested"];
+const shapes = aliases ? identityShapes : sustained || sizes ? ["records", "nested"] : ["numbers", "records", "nested"];
 const rounds = external || values["checks-only"] ? 0 : 6;
 for (let i = 0; i < rounds; i++) {
   const offset = Math.floor(i / 2) % engines.length;
   const order = [...engines.slice(offset), ...engines.slice(0, offset)];
   if (i % 2) order.reverse();
-  for (const shape of shapes) {
-    for (const engine of order) measure(engine, "months", true, shape, "readonly", 16383);
+  for (const size of sizes ? [255, 2046, 16383] : [16383]) for (const shape of shapes) {
+    for (const engine of order) measure(engine, "months", true, shape, "readonly", size);
   }
   console.log("timing round", i + 1);
 }
