@@ -79,49 +79,54 @@ function historyCopier<P>(source: P): Snapshot<P> | undefined {
     else if (keys) for (const key of keys) copy[key] = { ...row[key] as object };
     return copy;
   }
-  let aliased = false;
+  let aliases: Uint32Array | undefined;
   const plan = new Array(source.length);
   for (let i = 0; i < source.length; i++) {
-    if (!dataField(source, i)) return;
+    if (i !== 0 && !dataField(source, i)) return;
     const row = source[i];
-    if (row === null || typeof row !== "object" || !plainRecord(row)) return;
+    if (row === null || typeof row !== "object") return;
     const first = firstIndex.get(row);
     if (first !== undefined) {
       if (first < 0) return;
-      aliased = true;
+      aliases ??= new Uint32Array(source.length);
+      aliases[i] = first + 1;
       plan[i] = plan[first];
       continue;
     }
+    if (!plainRecord(row)) return;
     firstIndex.set(row, i);
-    for (const key of Object.keys(row)) {
+    let keys: string | string[] | undefined;
+    for (const key in row) {
       if (!dataField(row, key)) return;
       const child = row[key];
       if (child === null || typeof child !== "object") continue;
       if (!plainRecord(child) || firstIndex.has(child)) return;
-      for (const field of Object.keys(child)) {
+      for (const field in child) {
         if (!dataField(child, field) || (child[field] !== null && typeof child[field] === "object")) return;
       }
       firstIndex.set(child, -1);
-      const prior = children[i];
-      if (prior === undefined) children[i] = key;
-      else if (typeof prior === "string") children[i] = [prior, key];
-      else prior.push(key);
+      if (keys === undefined) keys = key;
+      else if (typeof keys === "string") keys = [keys, key];
+      else keys.push(key);
     }
-    plan[i] = children[i] === undefined ? { ...row } : copyRow(row, i);
+    if (keys === undefined) plan[i] = { ...row };
+    else {
+      children[i] = keys;
+      plan[i] = copyRow(row, i);
+    }
   }
   const history = plan as P;
   if (children.length) {
-    if (aliased) return;
+    if (aliases) return;
     return { history, copy: () => plan.map(copyRow) as P };
   }
-  if (!aliased) return { history, copy: () => plan.map(row => ({ ...row })) as P };
-  const indices = new Array<number>(plan.length);
-  for (let i = 0; i < plan.length; i++) indices[i] = firstIndex.get(source[i])!;
+  if (!aliases) return { history, copy: () => plan.map(row => ({ ...row })) as P };
+  const indices = aliases;
   const copyRows = () => {
-    const copy = plan.slice();
+    const copy = new Array(plan.length);
     for (let i = 0; i < indices.length; i++) {
       const first = indices[i];
-      copy[i] = first === i ? { ...plan[i] } : copy[first];
+      copy[i] = first ? copy[first - 1] : { ...plan[i] };
     }
     return copy as P;
   };

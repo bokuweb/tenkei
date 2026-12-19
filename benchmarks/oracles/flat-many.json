@@ -1,0 +1,200 @@
+[
+  {
+    "engine": "tanstack",
+    "shape": "records",
+    "calls": 38,
+    "checks": 32,
+    "historyClones": 0,
+    "cloneSamples": 0,
+    "initialSamples": null,
+    "samples": 432,
+    "top": {
+      "dayjs.min.js p": 69,
+      "duration.js l": 66,
+      "duration.js (anonymous)": 61,
+      "duration.js y.as": 35,
+      "duration.js f": 31,
+      "oracle-property.js (anonymous)": 27,
+      "nested.test.mjs driver": 25,
+      "V8 (garbage collector)": 18,
+      "V8 RegExp: s$": 14,
+      "duration.js y.calMilliseconds": 8
+    }
+  },
+  {
+    "engine": "tanstack",
+    "shape": "nested",
+    "calls": 38,
+    "checks": 32,
+    "historyClones": 0,
+    "cloneSamples": 0,
+    "initialSamples": null,
+    "samples": 410,
+    "top": {
+      "dayjs.min.js p": 65,
+      "duration.js l": 49,
+      "duration.js y.as": 45,
+      "duration.js (anonymous)": 42,
+      "oracle-property.js (anonymous)": 36,
+      "duration.js f": 32,
+      "nested.test.mjs driver": 26,
+      "V8 RegExp: s$": 15,
+      "V8 (garbage collector)": 14,
+      "nested.test.mjs model": 8
+    }
+  },
+  {
+    "engine": "tanstack",
+    "shape": "shared",
+    "calls": 38,
+    "checks": 32,
+    "historyClones": 0,
+    "cloneSamples": 0,
+    "initialSamples": null,
+    "samples": 429,
+    "top": {
+      "nested.test.mjs driver": 101,
+      "dayjs.min.js p": 55,
+      "duration.js (anonymous)": 37,
+      "nested.test.mjs model": 37,
+      "nested.test.mjs check": 32,
+      "V8 (garbage collector)": 31,
+      "oracle-property.js (anonymous)": 24,
+      "duration.js y.as": 24,
+      "duration.js f": 21,
+      "duration.js l": 15
+    }
+  },
+  {
+    "engine": "baseline",
+    "shape": "records",
+    "calls": 33,
+    "checks": 33,
+    "historyClones": 0,
+    "cloneSamples": 0,
+    "initialSamples": 346,
+    "samples": 908,
+    "top": {
+      "laws.js historyCopier": 140,
+      "laws.js dataField": 106,
+      "dayjs.min.js p": 71,
+      "laws.js copy": 66,
+      "V8 (garbage collector)": 66,
+      "duration.js l": 47,
+      "duration.js (anonymous)": 46,
+      "laws.js plainRecord": 45,
+      "laws.js evaluate": 37,
+      "duration.js y.as": 33
+    }
+  },
+  {
+    "engine": "baseline",
+    "shape": "nested",
+    "calls": 33,
+    "checks": 33,
+    "historyClones": 0,
+    "cloneSamples": 0,
+    "initialSamples": 582,
+    "samples": 1267,
+    "top": {
+      "laws.js historyCopier": 247,
+      "laws.js dataField": 168,
+      "laws.js plainRecord": 117,
+      "V8 (garbage collector)": 103,
+      "laws.js copy": 90,
+      "laws.js copyRow": 83,
+      "laws.js evaluate": 61,
+      "dayjs.min.js p": 52,
+      "duration.js l": 51,
+      "duration.js (anonymous)": 50
+    }
+  },
+  {
+    "engine": "baseline",
+    "shape": "shared",
+    "calls": 33,
+    "checks": 33,
+    "historyClones": 0,
+    "cloneSamples": 0,
+    "initialSamples": 346,
+    "samples": 915,
+    "top": {
+      "laws.js historyCopier": 156,
+      "laws.js dataField": 116,
+      "nested.test.mjs driver": 87,
+      "V8 (garbage collector)": 79,
+      "laws.js copyRows": 52,
+      "nested.test.mjs model": 44,
+      "dayjs.min.js p": 41,
+      "laws.js plainRecord": 39,
+      "laws.js evaluate": 38,
+      "V8 (anonymous)": 29
+    }
+  },
+  {
+    "engine": "tenkei",
+    "shape": "records",
+    "calls": 33,
+    "checks": 33,
+    "historyClones": 0,
+    "cloneSamples": 0,
+    "initialSamples": 358,
+    "samples": 888,
+    "top": {
+      "laws.js historyCopier": 144,
+      "laws.js dataField": 122,
+      "dayjs.min.js p": 67,
+      "V8 (garbage collector)": 60,
+      "laws.js copy": 53,
+      "duration.js l": 53,
+      "duration.js (anonymous)": 41,
+      "laws.js plainRecord": 37,
+      "duration.js f": 34,
+      "laws.js evaluate": 31
+    }
+  },
+  {
+    "engine": "tenkei",
+    "shape": "nested",
+    "calls": 33,
+    "checks": 33,
+    "historyClones": 0,
+    "cloneSamples": 0,
+    "initialSamples": 597,
+    "samples": 1302,
+    "top": {
+      "laws.js historyCopier": 268,
+      "laws.js dataField": 147,
+      "V8 (garbage collector)": 117,
+      "laws.js plainRecord": 113,
+      "laws.js copyRow": 91,
+      "laws.js copy": 77,
+      "dayjs.min.js p": 69,
+      "duration.js l": 54,
+      "V8 (anonymous)": 54,
+      "laws.js evaluate": 51
+    }
+  },
+  {
+    "engine": "tenkei",
+    "shape": "shared",
+    "calls": 33,
+    "checks": 33,
+    "historyClones": 0,
+    "cloneSamples": 0,
+    "initialSamples": 253,
+    "samples": 723,
+    "top": {
+      "laws.js historyCopier": 116,
+      "laws.js dataField": 86,
+      "nested.test.mjs driver": 80,
+      "V8 (garbage collector)": 57,
+      "dayjs.min.js p": 46,
+      "laws.js copyRows": 36,
+      "nested.test.mjs model": 35,
+      "laws.js plainRecord": 30,
+      "nested.test.mjs check": 29,
+      "duration.js (anonymous)": 26
+    }
+  }
+]
