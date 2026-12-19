@@ -77,6 +77,9 @@ async function replayProperty(file, prefix = "ORACLE") {
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith(prefix + "_")));
   const { selection } = readOracleConfig(wasm, environment, { prefix });
   if (selection.kind !== "replay") throw new Error(`Set ${prefix}_PROPERTY, ${prefix}_SEED and ${prefix}_PATH for replay`);
+  if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`Replay requires an existing test file: ${file}`);
+  }
   const directory = await mkdtemp(join(tmpdir(), "tenkei-replay-"));
   try {
     const events = join(directory, "events.jsonl");
@@ -93,7 +96,7 @@ async function replayProperty(file, prefix = "ORACLE") {
     if (!records.some(event => event.kind === "replay" && event.id === selection.property && realpathSync(event.file) === realpathSync(file)
         && event.seed === selection.seed && event.path === selection.path
         && (!selection.unit || event.unit === selection.unit))) {
-      throw new Error(`Replay never ran: ${selection.property}`);
+      throw new Error(`Replay never ran: ${selection.property} in ${file}, seed ${selection.seed}, path ${selection.path}`);
     }
     console.log(`Replayed ${selection.property} with seed ${selection.seed} and path ${selection.path}`);
   } finally {
