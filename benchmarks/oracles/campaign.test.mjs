@@ -1,5 +1,5 @@
 import { appendFileSync, writeFileSync } from "node:fs";
-import { setImmediate as turn } from "node:timers/promises";
+import { queuePeak } from "./queue-peak.mjs";
 import fc from "fast-check";
 import OldQueue from "queueold";
 import FixedQueue from "queuefixed";
@@ -42,21 +42,7 @@ for (const [version, Queue] of Object.entries(versions)) {
     model: () => 1,
     driver: async (history, publish) => {
       if (process.env.SIBLING_LOG) appendFileSync(process.env.SIBLING_LOG, JSON.stringify(history) + "\n");
-      const queue = new Queue({ concurrency: 1 });
-      let live = 0;
-      let peak = 0;
-      async function work() {
-        peak = Math.max(peak, ++live);
-        await turn();
-        live--;
-      }
-      const nested = [];
-      let index = 0;
-      queue.on("active", () => {
-        if (history[index++] === trigger && (process.env.JOB_REQUIRE_SECOND !== "1" || history[1] > 0)) nested.push(queue.add(work));
-      });
-      await Promise.all(history.map(() => queue.add(work)));
-      await Promise.all(nested);
+      const peak = await queuePeak(Queue, history, trigger, process.env.JOB_REQUIRE_SECOND === "1");
       publish("peak", peak);
     },
     check: (history, trace, expected) => {

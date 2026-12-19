@@ -13,6 +13,8 @@ node benchmarks/oracles/drift-run.mjs
 node benchmarks/oracles/siblings-run.mjs
 node benchmarks/oracles/siblings-run.mjs --sweep
 node benchmarks/oracles/siblings-run.mjs --roots
+node benchmarks/oracles/batch-run.mjs
+node benchmarks/oracles/count-clones.mjs
 node benchmarks/oracles/constructed.mjs
 (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run registration.test.ts)
 node benchmarks/oracles/admission-run.mjs
@@ -268,6 +270,41 @@ p-queue のシード 19 はパス `0:0` の入力 `[0]` で同時実行数が 1�
 | p-queue 9.3.5 | 204 (202〜209) | 220 (218〜238) | 2.90 (2.73〜3.09) | 5.60 (4.31〜6.91) |
 
 80 組中 78 組で TanStack の全体時間が短かった。対象テストの時間が全体に占める割合の中央値は各条件で 0.99〜3.16%。起動やモジュール読み込みなどを含むテスト外の時間が大きく、この差を探索処理だけに帰属させることはできない。常駐プロセスでの性能は未測定。
+
+## 同一プロセスでの連続実行
+
+[実測値](batch-results.json)では、80 条件をまとめて実行すると Tenkei の全体時間が短く、qs の長い入力列では TanStack が短かった。各ツールの再現性確認が追加する処理量が違うため、どちらの結果も 1 回の判定速度に換算しない。
+
+[比較コード](batch-run.mjs)は [Vitest のテスト](batch.test.mjs)を各条件で 8 回起動し、実行順を毎回反転する。前節と同じ環境で TanStack Oracles 0.0.7、Tenkei core、[コピー削減前](https://github.com/bokuweb/tenkei/commit/ad23b75eafcacdfd0711fa4366a5228ea5a73f7d)の Tenkei core を比較した。下表は ms 単位の中央値（最小〜最大）。全体はプロセス起動から終了まで。読み込みは対象 API の動的 import、検査は beforeAll から afterAll の記録開始まで。全体にはテスト登録、記録の書き出し、終了処理も含む。
+
+| 入力 | ツール | 全体 | 読み込み | 検査 | ドライバー実行 | 判定 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 80 条件 | TanStack | 286 (277〜294) | 1.86 (1.73〜1.95) | 45.25 (44.40〜51.82) | 560 | 80 |
+| 80 条件 | Tenkei 変更前 | 260 (254〜264) | 14.93 (13.64〜19.31) | 24.25 (22.33〜24.99) | 140 | 140 |
+| 80 条件 | Tenkei 変更後 | 259 (251〜267) | 14.47 (13.58〜15.70) | 23.69 (22.17〜24.78) | 140 | 140 |
+| qs 16,384 件 | TanStack | 281 (276〜288) | 1.86 (1.76〜1.88) | 62.95 (62.13〜63.74) | 16,390 | 16,384 |
+| qs 16,384 件 | Tenkei 変更前 | 434.5 (425〜466) | 15.43 (14.20〜16.25) | 198.46 (194.28〜217.97) | 16,385 | 16,385 |
+| qs 16,384 件 | Tenkei 変更後 | 420 (408〜435) | 14.12 (13.53〜17.32) | 184.55 (174.51〜193.68) | 16,385 | 16,385 |
+
+### 検出結果と追加実行
+
+前節のシード 1〜20 で qs と p-queue の先頭入力を各 1 件生成し、旧版と修正版に同じ入力を渡す。各入力を独立した法則として登録し、途中の違反で他の入力が省かれないようにした。両者とも旧版は qs 7/20、p-queue 13/20 で検出し、修正版は 0/40。片方だけが検出した条件はなかった。単発再生で保存した入力と観測値に照合し、誤った例外や判定の欠落を失敗にする。
+
+TanStack は法則ごとに追加で 3 入力を各 2 回実行し、Tenkei は初回が成功した 60 条件を各 1 回再判定した。両者とも再実行の内容と回数を先に検証し、比較用のハッシュから追加分を除いた。実行時間には追加分も含む。
+
+長い入力列は qs 6.13.1 のみで、シード 0 の 16,384 入力を 1 つの法則に渡した。両者とも全件正常で、判定対象の入力列と観測値が一致した。変更前を除いて 8 回ずつ再測定しても検出条件とハッシュは同じだった。
+
+### 観測値のコピー削減
+
+Tenkei は観測がプリミティブ値 1 件のとき、モデルと判定関数に別々のレコードを渡す。オブジェクト値や複数件の記録は引き続き深く複製する。[計時と別の呼び出し回数検査](count-clones.mjs)では、長い入力列で structuredClone が 114,695 回から 65,540 回に減った。検査区間は 8 回すべてで短縮し、中央値で約 7% 短くなった。全体時間は範囲が重なり、80 条件では検査時間にも明確な改善が見られない。
+
+変更前も比較するには、上記コミットからビルドした `npm/dist` の内容を現行ビルド後の `npm/dist/baseline/` に置き、次を実行する。通常の CI は現行版と TanStack のみで実行する。
+
+```sh
+node benchmarks/oracles/batch-run.mjs target/oracles/batch/results.json --baseline
+node benchmarks/oracles/count-clones.mjs --baseline
+node benchmarks/oracles/count-clones.mjs
+```
 
 ## 必須状態の登録
 
