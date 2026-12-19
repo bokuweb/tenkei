@@ -139,6 +139,7 @@ jobs:
           node benchmarks/oracles/brand-count.mjs --replace-count 2
           node benchmarks/oracles/brand-count.mjs --replace-count 4
           node benchmarks/oracles/brand-count.mjs --swap
+          node benchmarks/oracles/brand-count.mjs --share
           node --import 'data:text/javascript,delete Object.prototype.__lookupGetter__' benchmarks/oracles/indices.mjs
           node benchmarks/oracles/nested-run.mjs --batch target/oracles/reader/results.json
           node benchmarks/oracles/repeat-run.mjs target/oracles/repeat/results.json

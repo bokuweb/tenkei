@@ -29,7 +29,7 @@ for (const file of files) {
       console.log(shape, engine, "suite ms", range(samples.map(t => t.suiteMs)), "total ms", range(samples.map(t => t.ms)));
       if ("threadMs" in samples[0]) console.log(shape, engine, "thread ms", range(samples.map(t => t.threadMs)));
     }
-    const work = t => [t.size, t.runs, t.calls, t.checks, t.converted, t.modeled, t.fresh, t.generated, t.replacements, t.swaps, t.actual, t.expected];
+    const work = t => [t.size, t.runs, t.calls, t.checks, t.converted, t.modeled, t.fresh, t.generated, t.replacements, t.swaps, t.sharedChecks, t.actual, t.expected];
     for (const key of "threadMs" in rows[0] ? ["suiteMs", "ms", "threadMs"] : ["suiteMs", "ms"]) {
       const before = times("baseline");
       const changes = times("tenkei").map((sample, i) => {

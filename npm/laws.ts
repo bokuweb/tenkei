@@ -83,7 +83,7 @@ function recordField(record: Record<string, unknown>, key: string) {
 function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefined {
   const repeated = brands.previous?.source === source;
   const records = repeated ? brands.previous?.records : undefined;
-  const order = Array.isArray(records) ? records : undefined;
+  let order = Array.isArray(records) ? records : undefined;
   const known = Array.isArray(records) ? undefined : records;
   let cursor = 0;
   let replacements = 0;
@@ -110,8 +110,23 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
   if (!source.length || source[0] === null || typeof source[0] !== "object") return primitiveSnapshot(source);
   const arrayKeys = Object.keys(source);
   if (arrayKeys.length !== source.length || arrayKeys.at(-1) !== String(source.length - 1)) return;
-  const firstIndex = order ? undefined : new Map<object, number | { owner: number; key: string }>();
+  type Origin = number | { owner: number; key: string };
+  let firstIndex = order ? undefined : new Map<object, Origin>();
   const children: (string | string[] | undefined)[] = [];
+  function indexPrefix(order: object[], current: number, partial?: string | string[]) {
+    const index = new Map<object, Origin>();
+    let position = 0;
+    for (let owner = 0; position < cursor; owner++) {
+      index.set(order[position++], owner);
+      const fields = owner === current ? partial : children[owner];
+      if (fields === undefined) continue;
+      index.set(order[position++], -owner - 1);
+      if (typeof fields !== "string") {
+        for (let j = 1; j < fields.length; j++) index.set(order[position++], { owner, key: fields[j] });
+      }
+    }
+    return index;
+  }
   function copyRow(row: Record<string, unknown>, index: number) {
     const keys = children[index];
     const copy = { ...row };
@@ -130,8 +145,10 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
     if (order) {
       if (cursor >= order.length) return historyCopier(source, brands);
       rowMatched = order[cursor] === row;
-      if (!rowMatched && !replaceAt(order, cursor, row)) return historyCopier(source, brands);
-      cursor++;
+      if (!rowMatched && !replaceAt(order, cursor, row)) {
+        firstIndex = indexPrefix(order, i);
+        order = undefined;
+      } else cursor++;
     }
     const first = firstIndex?.get(row);
     if (first !== undefined) {
@@ -152,8 +169,10 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
       if (order) {
         if (cursor >= order.length) return historyCopier(source, brands);
         childMatched = order[cursor] === child;
-        if (!childMatched && !replaceAt(order, cursor, child)) return historyCopier(source, brands);
-        cursor++;
+        if (!childMatched && !replaceAt(order, cursor, child)) {
+          firstIndex = indexPrefix(order, i, keys);
+          order = undefined;
+        } else cursor++;
       }
       const origin = firstIndex?.get(child);
       if (origin !== undefined) {

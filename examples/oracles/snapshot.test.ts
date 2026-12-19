@@ -214,6 +214,66 @@ test("replacement children can become aliases of later or newly inserted childre
   assert.deepEqual(source.map(row => row.item.n), [8, 8, 3]);
 });
 
+for (const change of ["row", "earlier field", "current field"] as const) {
+  test(`sharing after replacements preserves earlier and later references (${change})`, async () => {
+    const item = () => ({ n: 1 });
+    const row = () => ({ a: item(), b: item(), c: item() });
+    const source = Array.from({ length: 9 }, row);
+    const observations: number[][] = [];
+    await execute<typeof source, void>({
+      id: "snapshot.shared." + change.replace(" ", "-"), law, histories: [source, source, source],
+      driver(rows) { rows[6].b.n = -1; },
+      model() {},
+      check(rows) {
+        rows[6].b.n += 10;
+        rows[7].b.n += 20;
+        observations.push([rows[6].b.n, rows[7].b.n, rows[7].c.n, rows[8].a.n, rows[8].b.n]);
+        if (observations.length === 2) {
+          for (let i = 0; i < 6; i++) source[i] = row();
+          if (change === "row") source[7] = source[6];
+          if (change === "earlier field") source[7].c = source[6].b;
+          if (change === "current field") source[7].c = source[7].b;
+          source[8].a = source[6].b;
+          source[8].b = source[7].b;
+        }
+        return pass;
+      },
+    });
+    const original = [11, 21, 1, 1, 1];
+    const linked = change === "row" ? [31, 31, 1, 31, 31]
+      : [11, 21, change === "earlier field" ? 11 : 21, 11, 21];
+    assert.deepEqual(observations, [original, original, linked, linked]);
+    assert.ok(source.every(r => r.a.n === 1 && r.b.n === 1 && r.c.n === 1));
+  });
+}
+
+test("a getter after a newly shared child runs once and preserves the shared reference", async () => {
+  const source = [1, 2, 3].map(n => ({ child: { n } }));
+  let reads = 0;
+  let checks = 0;
+  await execute<typeof source, void>({
+    id: "snapshot.shared.getter", law, histories: [source, source],
+    driver(rows) { rows[0].child.n = -1; },
+    model() {},
+    check(rows) {
+      if (++checks === 2) {
+        source[1].child = source[0].child;
+        Object.defineProperty(source[2], "child", { enumerable: true, get() {
+          reads++;
+          return source[0].child;
+        } });
+      } else if (checks === 3) {
+        rows[1].child.n++;
+        assert.deepEqual(rows.map(row => row.child.n), [2, 2, 2]);
+      }
+      return pass;
+    },
+  });
+  assert.equal(checks, 3);
+  assert.equal(reads, 1);
+  assert.equal(source[0].child.n, 1);
+});
+
 test("a child rotation followed by sharing keeps writes local to the current snapshot", async () => {
   const [a, b, c] = [1, 2, 3].map(n => ({ n }));
   const source = [{ child: a }, { child: b }, { child: c }];
