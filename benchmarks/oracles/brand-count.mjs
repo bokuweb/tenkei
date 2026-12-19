@@ -3,10 +3,11 @@ import { types } from "node:util";
 
 const eager = process.argv.includes("--eager-baseline");
 const deferred = process.argv.includes("--deferred-baseline");
-const baseline = eager || deferred || process.argv.includes("--baseline");
+const restart = process.argv.includes("--restart-baseline");
+const baseline = eager || deferred || restart || process.argv.includes("--baseline");
 const { oracleProperty, pass } = baseline ? await import("../../npm/dist/baseline/npm/laws.js")
   : await import("../../npm/dist/npm/laws.js");
-const stableRuns = baseline && !deferred ? 2 : 3;
+const stableRuns = baseline && !deferred && !restart ? 2 : 3;
 const source = Array.from({ length: 16383 }, (_, n) => ({ child: { n } }));
 const records = new WeakSet(source);
 for (const row of source) records.add(row.child);
@@ -56,8 +57,9 @@ try {
 }
 assert.equal(checks, stableRuns + 1);
 const count = source.length * 2;
-assert.equal(writes, count * (baseline ? checks : checks - 1));
-assert.equal(symbolChecks, count * checks + (baseline ? 0 : count - 1));
-if (eager || deferred) assert.equal(mapChecks, count * (eager ? 1 : 2) + 1);
+const indexed = restart ? 3 : baseline ? checks : 2;
+assert.equal(writes, count * indexed);
+assert.equal(symbolChecks, count * checks + (restart ? count - 1 : 0));
+if (eager || deferred || !baseline) assert.equal(mapChecks, count * (eager ? 1 : 2) + 1);
 else assert.equal(mapChecks, writes);
 console.log({ baseline, checks, mapChecks, symbolChecks, writes });
