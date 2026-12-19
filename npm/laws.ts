@@ -37,12 +37,24 @@ export type OracleLaw = {
 };
 export type Observation = { checkpoint: string; value: unknown };
 
-function isFlatHistory(value: unknown): value is unknown[] {
-  if (!Array.isArray(value) || Object.keys(value).length !== value.length) return false;
-  for (let i = 0; i < value.length; i++) {
-    if (!Object.hasOwn(value, i) || (value[i] !== null && typeof value[i] === "object")) return false;
+function historyCopier<P>(plan: P): (() => P) | undefined {
+  if (!Array.isArray(plan) || Object.keys(plan).length !== plan.length) return;
+  let seen: Set<object> | undefined;
+  for (let i = 0; i < plan.length; i++) {
+    if (!Object.hasOwn(plan, i)) return;
+    const row = plan[i];
+    if (row === null || typeof row !== "object") {
+      if (seen) return;
+      continue;
+    }
+    if (i === 0) seen = new Set();
+    if (!seen || Object.getPrototypeOf(row) !== Object.prototype || seen.has(row)) return;
+    seen.add(row);
+    for (const key of Object.keys(row)) {
+      if (row[key] !== null && typeof row[key] === "object") return;
+    }
   }
-  return true;
+  return seen ? () => plan.map(row => ({ ...row })) as P : () => plan.slice() as P;
 }
 
 function copyTrace(trace: Observation[]): Observation[] {
@@ -225,9 +237,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl) {
     const history = structuredClone(example.history);
     const plan = options.resolve ? options.resolve(history) : history as unknown as P;
-    const copyPlan = !options.resolve && isFlatHistory(plan)
-      ? () => plan.slice() as P
-      : () => structuredClone(plan);
+    const copyPlan = (options.resolve ? undefined : historyCopier(plan)) ?? (() => structuredClone(plan));
     const driver = calibration && "driver" in calibration ? calibration.driver : options.driver;
     const trace: Observation[] = [];
     const recorder = createProbes(wasm, control);
