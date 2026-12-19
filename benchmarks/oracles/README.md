@@ -1751,6 +1751,92 @@ node benchmarks/oracles/index-cost.mjs "$b/cost.json" --order
 node benchmarks/oracles/sharing-phases.mjs "$b/phases.json"
 ```
 
+## 初期コピーで呼ぶ関数と V8 の脱最適化
+
+[変更前](https://github.com/bokuweb/tenkei/commit/899ac45)は初期コピーで子を持つ行を複製するたびに、評価ごとに作られる copyRow を呼んでいた。変更後はモジュール内の copyRecord に行と検査済みの子のキーを渡す。読み手向けの複製では従来どおり行番号からキーを選び、同じ関数に渡す。平坦な行の初期コピー、参照共有の判定、getter や組み込み型の扱いは変えていない。
+
+### 互換性と検出率
+
+[公開テストと実プロジェクト](call-target-public.json)は @tanstack/oracles 0.0.7、上流 8b8a3d1 の選定 5 ファイルで両者 107/107。Day.js、qs、p-queue の既知障害は両者 7/7、差が出る生成入力は両者 47/47。週単位に丸めた差は両者が見逃し、これを含む固定ケースは 7/8。片方だけが検出した固定ケースはない。
+
+障害を含む 6 回の検査中央値は TanStack 17.8 ms（16.6〜18.7）、Tenkei 19.2 ms（18.7〜19.4）。起動込みは 343.0 ms と 273.5 ms、修正版だけの起動込みは 235.5 ms と 253.5 ms。実行と判定が 432/144 回と 234/234 回で異なるため、1 操作あたりの比較には使えない。
+
+Day.js 旧版 2 障害 × 2 形式で浅いコピーを上書きすると Tenkei 新旧は 4/4、TanStack は 0/4 を検出。読み取り専用と深いコピーでは全実装が 4/4、修正版での誤検出は各 0/12。[合計値が同じでも順序が変わる入力](call-target-drift.json)は Tenkei 新旧だけが 2/2 で入力の不一致を報告した。前者は既知障害と重複し、後者はテスト入力の診断なので検出数に加算しない。
+
+### Day.js の検査時間
+
+Node 24.24.0、macOS arm64、Vitest 4.1.12、Day.js 1.11.10。seed 42、16,383 行の月換算を 32 回生成した。4 件差し替えでは判定ごとに末尾 4 行（入れ子では子だけ）を同じ値の別オブジェクトに替える。再現確認込みで TanStack が 38 回実行・32 回判定・128 件差し替え、Tenkei 新旧は各 33 回実行・33 回判定・132 件差し替え。断続的な共有は 3 回に 1 回だけ同じ参照を使う。実行順全 6 通りの検査時間中央値（ms）と Tenkei 変更後の方が短い組数を示す。
+
+| 入力 | TanStack | Tenkei 変更前 | Tenkei 変更後 | 短縮 |
+| --- | ---: | ---: | ---: | ---: |
+| [平坦・4 件差し替え](call-target-replace.json) | 106.14 | 186.28 | 191.03 | 0/6 |
+| 入れ子・4 件差し替え | 105.08 | 264.21 | 238.47 | 6/6 |
+| [平坦・断続的な共有](call-target-alias.json) | 107.90 | 191.78 | 194.60 | 4/6 |
+| 入れ子・断続的な共有 | 106.40 | 273.26 | 258.39 | 5/6 |
+| [平坦・変更なし](call-target-stable.json) | 106.12 | 191.06 | 185.11 | 5/6 |
+| 入れ子・変更なし | 104.62 | 243.83 | 241.47 | 4/6 |
+| [平坦・交換](call-target-swap.json) | 105.30 | 188.03 | 185.86 | 5/6 |
+| 入れ子・交換 | 105.59 | 262.44 | 238.40 | 6/6 |
+| [平坦・毎回生成](call-target-fresh.json) | 121.10 | 228.39 | 224.25 | 4/6 |
+| 入れ子・毎回生成 | 127.52 | 312.39 | 304.26 | 4/6 |
+| [平坦・4 件差し替えの再測定](call-target-repeat.json) | 106.16 | 185.17 | 186.83 | 2/6 |
+| 入れ子・4 件差し替えの再測定 | 105.09 | 264.01 | 238.95 | 6/6 |
+
+入れ子の 4 件差し替えは 12/12 組で短縮した。組ごとの短縮率中央値は初回 9.64%（3.21〜14.51%）、再測定 8.46%（3.98〜11.74%）。スレッド CPU は 9.81% と 8.35% 短縮した。子を交換する場合も 6/6 組で短縮した。
+
+平坦な配列の 4 件差し替えは 10/12 組で遅くなり、組ごとの増加率中央値は 2.23% と 1.11%。平坦な行は今回の複製関数を呼ばないため原因は未確定。変更なし、断続的な共有、毎回生成では短縮と悪化が混在した。全条件で TanStack の検査時間中央値が最短だった。
+
+### 初期コピーの負荷
+
+[別実行の V8 プロファイル](call-target-profile.json)で 16,383 行の子 4 件を差し替えると初期コピー以下の hitCount は 255/747 → 233/660、読み手向け複製は 63 → 72。平坦な配列の初期コピーは 142/503 → 141/505。入れ子の時間差ゼロの記録は 5,946 → 7 件。生の samples の件数から速度は推定せず、時間はプロファイラを外して測った。
+
+[単独評価](call-target-cost.json)は Day.js を外し、16,383 行の入力を用意して 12 回評価した。表は評価全体のスレッド CPU 中央値（ms、全 6 順序）と、別実行で V8 HeapProfiler が推定した初期コピー以下の割り当て量（10 進 MB、16 KiB 間隔、回収済みを含む）。
+
+| 条件 | 変更前 CPU | 変更後 CPU | 変更前 MB | 変更後 MB |
+| --- | ---: | ---: | ---: | ---: |
+| 3 回に 1 回だけ末尾の子を共有 | 67.36 | 65.70 | 46.8 | 47.3 |
+| 変更なし | 60.50 | 59.84 | 39.2 | 38.6 |
+| 末尾 2 件の子を交換 | 85.60 | 62.10 | 38.3 | 39.3 |
+| 末尾 2 行を交換 | 86.09 | 61.67 | 39.9 | 39.5 |
+| 末尾 4 件の子を差し替え | 86.27 | 62.09 | 38.4 | 39.0 |
+
+4 件差し替えの CPU は 85.71〜95.50 → 61.04〜65.70 ms と短縮した。推定割り当て量は減らなかった。
+
+### V8 の最適化を切り分ける
+
+[診断スクリプト](four-trace.mjs)は同じ単独評価を新旧交互に各 6 回実行する。通常の CPU 計測、Maglev を無効にした CPU 計測、最適化と脱最適化のトレースにはそれぞれ別プロセスを使う。[実測結果](call-target-trace.json)は Node 24.24.0、V8 13.6.233.17-node.66 に限定される。
+
+| 条件 | 変更前 | 変更後 |
+| --- | ---: | ---: |
+| 通常のスレッド CPU 中央値と範囲（ms） | 85.35（84.94〜86.19） | 62.29（61.13〜65.75） |
+| `--no-maglev` のスレッド CPU 中央値と範囲（ms） | 63.98（63.60〜64.49） | 62.65（61.80〜66.62） |
+| historyCopier の wrong call target（回 / プロセス） | 1 | 0 |
+| historyCopier の exit from OSR'd inner loop（回 / プロセス） | 6,674〜6,706 | 0 |
+
+変更前の全 6 回で、呼び出し先が変わったことによる脱最適化はバイトコード位置 1,353 にあった。出力した JavaScript の位置 11,916 は `copyRow(row, i)` に対応した。変更後はこの脱最適化と内側ループからの離脱が観測されず、Maglev を無効にした対照では新旧の時間差が小さくなった。V8 の最適化の影響を示す結果だが、前回の変更だけが原因かは特定できない。別の V8 ではトレースの形式や件数も変わり得るため、件数を CI の合否条件には使わない。
+
+### 再実行
+
+[準備手順](#再実行)に従い、現行ビルド後に 899ac45 の npm/dist の内容を npm/dist/baseline に、型判定を再利用しない df26f93 の npm/dist の内容を npm/dist/uncached に置く。Vitest のレポートを共有するため順に実行する。
+
+```sh
+b=target/oracles/four-trace
+mkdir -p "$b"
+node --test examples/oracles/snapshot.test.ts
+node benchmarks/oracles/profile-run.mjs "$b/profile" --sizes --replace-count 4 --baseline
+node benchmarks/oracles/compare.mjs "$b/public.json"
+node benchmarks/oracles/order-drift.mjs "$b/drift.json"
+node benchmarks/oracles/nested-run.mjs --sustained --replace-count 4 "$b/replace.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained --intermittent "$b/alias.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained "$b/stable.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained --swap "$b/swap.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained --fresh "$b/fresh.json" --baseline --thread
+node benchmarks/oracles/nested-run.mjs --sustained --replace-count 4 "$b/repeat.json" --baseline --thread
+node benchmarks/oracles/cpu-report.mjs "$b/replace.json" "$b/alias.json" "$b/stable.json" "$b/swap.json" "$b/fresh.json" "$b/repeat.json"
+node benchmarks/oracles/index-cost.mjs "$b/cost.json" --order
+node benchmarks/oracles/four-trace.mjs "$b/trace.json"
+```
+
 ## 必須状態の登録
 
 [登録テスト](registration.test.ts)で必須状態に入る構築履歴がない場合、未宣言の状態を指定した場合、計測専用の状態を必須扱いした場合を比較した。登録時の拒否は TanStack 3/3、Tenkei は修正前 0/3、修正後 3/3。後者 2 件は修正前も実行時に失敗していた。既存の 7 条件を合わせて各 10/10 件。公開テストとは別集計。
