@@ -7,6 +7,65 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
   RUST_TEST_THREADS: 4
 jobs:
+  quota-z3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.13.4
+      - name: Install DynamoDB Local
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 'https://s3.us-west-2.amazonaws.com/dynamodb-local/dynamodb_local_latest.tar.gz?versionId=N8xrK36lMqN6zMZzcqduL7zlP4fPWNvV' -o local.tar.gz
+          echo '55b425a9a42cfc728436eaf0e4ae64d688b64d177c99c4f4c4d7e3dbb3ac6c09  local.tar.gz' | sha256sum --check
+          tar xzf local.tar.gz
+      - id: replay
+        env:
+          DYNAMODB_LOCAL_PORT: 29385
+        run: |
+          java -Djava.library.path="$RUNNER_TEMP/DynamoDBLocal_lib" -jar "$RUNNER_TEMP/DynamoDBLocal.jar" -inMemory -sharedDb -disableTelemetry -port "$DYNAMODB_LOCAL_PORT" &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -sS --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$DYNAMODB_LOCAL_PORT/" -o /dev/null
+          bash crates/tenkei-refine/db/check.sh --z3-only
+          bash crates/tenkei-refine/db/check.sh --outbox
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.replay.outputs.results != ''
+        with:
+          name: quota-z3
+          path: |
+            ${{ steps.replay.outputs.results }}/orders.json
+            ${{ steps.replay.outputs.results }}/z3.jsonl
+            ${{ steps.replay.outputs.results }}/allocations.jsonl
+            ${{ steps.replay.outputs.results }}/dynamo.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.replay.outputs.outbox != ''
+        with:
+          name: outbox
+          path: |
+            ${{ steps.replay.outputs.outbox }}/outbox.json
+            ${{ steps.replay.outputs.outbox }}/pg-outbox.jsonl
+            ${{ steps.replay.outputs.outbox }}/dynamo-outbox.jsonl
+            ${{ steps.replay.outputs.outbox }}/leases.json
+            ${{ steps.replay.outputs.outbox }}/pg-leases.jsonl
+            ${{ steps.replay.outputs.outbox }}/dynamo-leases.jsonl
+            ${{ steps.replay.outputs.outbox }}/renewals.json
+            ${{ steps.replay.outputs.outbox }}/pg-renewals.jsonl
+            ${{ steps.replay.outputs.outbox }}/dynamo-renewals.jsonl
+            ${{ steps.replay.outputs.outbox }}/clocks.json
+            ${{ steps.replay.outputs.outbox }}/pg-clocks.jsonl
+            ${{ steps.replay.outputs.outbox }}/dynamo-clocks.jsonl
+            ${{ steps.replay.outputs.outbox }}/time-bounds.json
+            ${{ steps.replay.outputs.outbox }}/pg-bounds.jsonl
+            ${{ steps.replay.outputs.outbox }}/dynamo-bounds.jsonl
+            ${{ steps.replay.outputs.outbox }}/recovery.json
+            ${{ steps.replay.outputs.outbox }}/pg-recovery.jsonl
+            ${{ steps.replay.outputs.outbox }}/dynamo-recovery.jsonl
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 45

@@ -15,6 +15,27 @@ a temporary directory. It prints the directory so you can inspect each log.
 The final failure messages are expected. The script exits successfully only
 when every positive check passes and every negative control fails as expected.
 
+## Choose a run
+
+Use Python 3.10 or later. All modes need the fork checkout for the reservation source.
+
+- Pushes and PRs use `--quick` for native tests with standard collections.
+  This mode needs no Kani build. CI also runs the log parser tests.
+- The default adds six Kani harnesses at capacity 2 and unwind 4, followed by
+  eight negative controls. Each must fail on the intended harness and check.
+  The positive run requires 19 named cover goals across reservation and
+  billing steps (six each), relation equivalence (two) and billing retries (five).
+- Monday and manual runs use `--full` to add an eight-request reservation
+  history at capacity 2 and unwind 18. Both duplicate and sold-out paths
+  must be reachable. Set `KANI_TIMEOUT_SECONDS` to change the per-harness
+  budget from 120 seconds.
+
+The `refinement` artifact contains logs and `results.jsonl`. Rows identify
+both Git revisions and record the observed tests or Kani bounds and goals.
+A timeout, incomplete coverage or tool error fails the run. A counterexample
+passes only for an expected negative control. Local revisions identify HEAD
+and exclude uncommitted edits.
+
 ## Use the core crate
 
 [tenkei-refine-core](core/Cargo.toml) exports three macros and has no runtime

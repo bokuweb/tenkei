@@ -1,0 +1,53 @@
+name: Refinement
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+permissions:
+  contents: read
+jobs:
+  transitions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      KANI_FORK: ${{ github.workspace }}/collection-kani
+      FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: bokuweb/kani
+          ref: dfec42d8f99b89227d5a05dc1c7b7f32b8135b30
+          path: collection-kani
+          persist-credentials: false
+      - name: Test result classification
+        working-directory: crates/tenkei-refine
+        run: python3 -m unittest -v test_kani_results
+      - name: Build the collection verifier
+        if: env.FULL == 'true'
+        working-directory: collection-kani
+        run: |
+          git submodule update --init --depth 1 charon
+          ./scripts/setup/ubuntu-24.04/install_cbmc.sh
+          rustup toolchain install
+          cargo build-dev
+      - id: check
+        name: Check refinement transitions
+        run: |
+          if [[ "$FULL" == true ]]; then
+            bash crates/tenkei-refine/check-transition.sh --full
+          else
+            bash crates/tenkei-refine/check-transition.sh --quick
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.check.outputs.results != ''
+        with:
+          name: refinement
+          path: |
+            ${{ steps.check.outputs.results }}/*.jsonl
+            ${{ steps.check.outputs.results }}/*.log
+            ${{ steps.check.outputs.results }}/history.rs
