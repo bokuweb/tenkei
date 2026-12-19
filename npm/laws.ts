@@ -40,6 +40,7 @@ export type Observation = { checkpoint: string; value: unknown };
 function historyCopier<P>(plan: P): (() => P) | undefined {
   if (!Array.isArray(plan) || Object.keys(plan).length !== plan.length) return;
   let firstIndex: Map<object, number> | undefined;
+  const children: { index: number; key: string }[] = [];
   for (let i = 0; i < plan.length; i++) {
     if (!Object.hasOwn(plan, i)) return;
     const row = plan[i];
@@ -52,10 +53,25 @@ function historyCopier<P>(plan: P): (() => P) | undefined {
     if (firstIndex.has(row)) continue;
     firstIndex.set(row, i);
     for (const key of Object.keys(row)) {
-      if (row[key] !== null && typeof row[key] === "object") return;
+      const child = row[key];
+      if (child === null || typeof child !== "object") continue;
+      if (Object.getPrototypeOf(child) !== Object.prototype || firstIndex.has(child)) return;
+      for (const field of Object.keys(child)) {
+        if (child[field] !== null && typeof child[field] === "object") return;
+      }
+      firstIndex.set(child, i);
+      children.push({ index: i, key });
     }
   }
   if (!firstIndex) return () => plan.slice() as P;
+  if (children.length) {
+    if (firstIndex.size !== plan.length + children.length) return;
+    return () => {
+      const copy = plan.map(row => ({ ...row }));
+      for (const { index, key } of children) copy[index][key] = { ...plan[index][key] };
+      return copy as P;
+    };
+  }
   if (firstIndex.size === plan.length) return () => plan.map(row => ({ ...row })) as P;
   const indices = plan.map(row => firstIndex.get(row)!);
   return () => {
