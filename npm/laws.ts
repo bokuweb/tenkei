@@ -110,7 +110,7 @@ function sourceFile() {
   return caller.scriptName.startsWith("file:") ? fileURLToPath(caller.scriptName) : caller.scriptName;
 }
 
-type Evidence = { replayRuns?: number; caseChecked?: boolean; seed: number; path: string; unit?: string; law?: string; checkpoint?: string; difference?: string };
+type Evidence = { nextPath?: string; replayRuns?: number; caseChecked?: boolean; seed: number; path: string; unit?: string; law?: string; checkpoint?: string; difference?: string };
 type Event = (kind: "registered" | "failed" | "passed" | "replay", evidence?: Evidence) => void;
 
 const registrations = new Map<string, Set<string>>();
@@ -363,7 +363,9 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   }
   const evidence = process.env.TENKEI_VERIFICATION ? lawEvidence(options, source, file, wasm) : undefined;
   let first = true;
-  for (const example of examples(source, config.selection, seed, siblings)) {
+  let nextPath: string | undefined;
+  const onNext = process.env.TENKEI_ORACLE_EVENTS ? (path: string) => { nextPath = path; } : undefined;
+  for (const example of examples(source, config.selection, seed, siblings, onNext)) {
     if (replay) replayRuns++;
     if (expectedCase && !isDeepStrictEqual(example.history, expectedCase.reduced)) {
       throw new OracleModelError(`Replay input mismatch for ${id}, seed ${seed}, path ${example.path}. Check the generator or use tenkei replay-case.`);
@@ -406,7 +408,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   if (config.selection.kind === "replay") {
     if (!replayRuns) throw new OracleModelError("Replay did not select a history");
     const { path, unit } = config.selection;
-    event("replay", { seed, path, unit: unit ?? undefined, caseChecked: expectedCase !== undefined, replayRuns });
+    event("replay", { seed, path, unit: unit ?? undefined, caseChecked: expectedCase !== undefined, replayRuns, nextPath });
     recordReplayResult(false);
     return;
   }
