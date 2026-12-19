@@ -15,6 +15,8 @@ node benchmarks/oracles/burst-run.mjs
 node benchmarks/oracles/burst-run.mjs --delayed
 node benchmarks/oracles/burst-run.mjs --producers
 node benchmarks/oracles/burst-run.mjs --dual
+node benchmarks/oracles/burst-run.mjs --budget
+node benchmarks/oracles/selection-run.mjs
 node benchmarks/oracles/reach-run.mjs
 node benchmarks/oracles/quoting-run.mjs
 node benchmarks/oracles/identity-run.mjs
@@ -320,6 +322,45 @@ const { turns, producers } = await settleQueue(
 
 [実測値](dual-results.json)は前節と同じ環境で先行ランナーを交替し、各シード 2 回、合計 6 回の中央値（最小〜最大）を示す。
 両版の全体時間は測定範囲が重なる。1.5 ms の中央値の差から優劣は判断できない。CI は `target/oracles/dual/results.json` を保存する。
+
+## 待機上限と検出漏れ
+
+両ランナーで前節の操作列を再利用した。実際の投入と並行して、完了しない Promise と成功済みの Promise を加えた観測を 3 本走らせる。
+`settleQueue` は上限に達すると `OracleQueueTimeoutError` を投げる。`maxTurns` と投入順の `producers` から、その時点の成功値、失敗理由、未完了（`pending`）を取得できる。後から完了しても記録した状態は変わらない。投入処理はキャンセルしない。
+
+| 観測時点 | 読み取り失敗を確認した履歴 | 7.0.0 の未処理の拒否を確認した履歴 | 見逃した履歴 |
+| --- | ---: | ---: | ---: |
+| 4 ターン | 288/384 | 18/277（6.5%） | 259 |
+| 8 ターン | 384/384 | 196/277（70.8%） | 81 |
+| 12 ターン | 384/384 | 266/277（96.0%） | 11 |
+| 実際の投入とキューの終了確認後（上限 30） | 384/384 | 277/277 | 0 |
+
+分母の 277 は実際の投入だけを待つ並行観測で未処理の拒否があった履歴数で、同じ障害を繰り返し観測した。両者の結果は一致し、7.3.3 は全時点で 0/384 件。8 ターンですべての投入失敗を確認してもジョブの拒否を 81 件見逃すため、上限到達を成功扱いしない。
+[検査コード](burst-run.mjs)は投入までの遅延、並列数、ジョブの位置と遅延から各時点の期待値を求める。
+
+[実測値](budget-results.json)は Node.js 24.24.0、macOS arm64、Vitest 4.1.12。3 シード各 2 回の中央値（最小〜最大）。全時点の観測を含むため、途中で打ち切った場合の時間は測っていない。
+
+| 条件 | 区間 | TanStack ms | Tenkei core ms |
+| --- | --- | ---: | ---: |
+| 7.3.3 | プロセス全体 | 296（293〜328） | 309（306〜326） |
+| 7.3.3 | 検査本体 | 69.4（68.9〜78.4） | 68.9（68.0〜70.4） |
+| 両版 | プロセス全体 | 335.5（326〜341） | 343（340〜363） |
+| 両版 | 検査本体 | 107.6（106.5〜112.0） | 105.4（104.2〜119.1） |
+
+## 再生対象の選択
+
+[比較コード](selection-run.mjs)で両 CLI の終了コードとドライバーを実行したファイルを記録する。
+[上流の再生テスト](https://github.com/TanStack/oracles/blob/8b8a3d1ee4dcfffcc331069c9d2026e39d054902/packages/oracles/tests/oracle-replay-command.test.ts#L532-L551)から移植した ID の誤記と別ファイルにだけ ID がある場合は、どちらも 2/2 件で未実行を報告した。終了コードは TanStack 1、Tenkei 2。公開テスト 107 件とは別集計。
+
+独自の 6 条件のうち正常な対象、壊れた対象、ディレクトリ、存在しないファイルの 4 条件で終了コードと実行先が一致した。
+残る 2 条件では同じ ID を登録した `renamed.test.mjs` と `renamed.test.mjs.d/renamed.test.mjs` を用意し、前者を指定した。TanStack は両方、Tenkei は前者だけを実行した。両方正常なら両者とも成功し、後者だけが失敗すると TanStack は対象の実行を確認したうえで Vitest の失敗を報告し、Tenkei は成功した。別ファイルにだけ ID がある場合も TanStack では別ファイルのドライバーが動いた。
+
+[実測値](selection-results.json)は同じ環境で fast-check 4.10.2、シード 42、パス 0 を使い、対象が一意のときの各 CLI 起動から終了までを先行順を交替して 6 回測った。誤りは倍算に 1 を加えたもの。両者とも 6/6 回検出した。ランナーが異なるため検査本体の速度差は分離できない。
+
+| 対象 | TanStack + Vitest ms | Tenkei + node:test ms |
+| --- | ---: | ---: |
+| 正常 | 221（219〜224） | 130（128〜131） |
+| 倍算の誤り | 226（224〜227） | 131.5（129〜135） |
 
 ## 実行時間
 

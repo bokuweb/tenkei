@@ -6,7 +6,7 @@ import { afterAll, beforeAll, test } from "vitest";
 import fc from "fast-check";
 import { profiles, model } from "./burst.mjs";
 
-const { histories, baseline, dual } = profiles[process.env.BURST_PROFILE ?? "burst"];
+const { histories, baseline, dual, budgets } = profiles[process.env.BURST_PROFILE ?? "burst"];
 const delayed = baseline === "early";
 const tenkei = process.env.ENGINE === "tenkei";
 const api = tenkei ? await import("../../npm/dist/npm/oracle-core.js") : await import("@tanstack/oracles");
@@ -15,7 +15,7 @@ const records = {};
 let worker;
 let start;
 beforeAll(async () => {
-  worker = new Worker(new URL("./burst-worker.mjs", import.meta.url), { workerData: { delayed, dual }, execArgv: ["--unhandled-rejections=throw"] });
+  worker = new Worker(new URL("./burst-worker.mjs", import.meta.url), { workerData: { delayed, dual, budgets }, execArgv: ["--unhandled-rejections=throw"] });
   await once(worker, "message");
   start = performance.now();
 });

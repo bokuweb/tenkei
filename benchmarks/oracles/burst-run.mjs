@@ -10,7 +10,7 @@ import { run } from "./runner.mjs";
 const args = process.argv.slice(2);
 const profile = args[0]?.startsWith("--") ? args.shift().slice(2) : "burst";
 if (!Object.hasOwn(profiles, profile)) throw new Error("Unknown profile " + profile);
-const { histories, baseline, gap, dual } = profiles[profile];
+const { histories, baseline, gap, dual, budgets } = profiles[profile];
 const delayed = profile !== "burst";
 const output = resolve(args[0] ?? import.meta.dirname + "/" + profile + "-results.json");
 process.chdir(import.meta.dirname);
@@ -25,7 +25,7 @@ const results = {
   ...(delayed ? { delay: [2, 6] } : {}),
   ...(gap ? { baseline: dual ? "producer rejection" : "queue only", gap: [2, 5] }
     : delayed ? { baseline: "one turn" } : {}),
-  runs: 128, outcomes: {}, fixed: [], mixed: [],
+  budgets, runs: 128, outcomes: {}, fixed: [], mixed: [],
 };
 
 function execute(engine, seed, fixed, path) {
@@ -64,6 +64,14 @@ function execute(engine, seed, fixed, path) {
         expected.early = [];
         const batches = Math.ceil(expected.started.length / history.capacity);
         expected.turns = (history.gap ?? 0) + batches * history.delay + 1;
+        if (budgets) {
+          expected.snapshots = budgets.map(turns => ({
+            turns,
+            producers: [history.gap <= turns ? "read" : "pending", "pending", "accepted"],
+            unhandled: expected.started.filter(i => id.startsWith("limitA.") && history.jobs[i] === "reject"
+              && history.gap + (1 + Math.floor(i / history.capacity)) * history.delay <= turns).map(() => "job"),
+          }));
+        }
         if (dual) expected.firstError = "read";
         else if (history.gap) expected.queueOnlyTurns = 1;
       }
@@ -96,6 +104,11 @@ function check(seed, fixed, { records, reported }) {
       counts[turn] = (counts[turn] ?? 0) + 1;
       return counts;
     }, {}) } : {}),
+    ...(budgets ? { atBudget: budgets.map((turns, i) => ({
+      turns,
+      producerRejected: old.filter(t => t.actual.snapshots[i].producers[0] === "read").length,
+      historiesWithUnhandled: old.filter(t => t.actual.snapshots[i].unhandled.length).length,
+    })) } : {}),
     ...(dual ? { producerOnly: old.filter(t => !leaked(t)).length } : {}),
     historiesWithUnhandled: old.filter(leaked).length,
     afterClear: old.filter(t => leaked(t) && t.history.clear).length,

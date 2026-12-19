@@ -11,6 +11,22 @@ async function delayedJob(kind, index, delay) {
   return index;
 }
 
+async function snapshot(idle, producer, unhandled, budget) {
+  const blocked = new Promise(() => {});
+  try {
+    await clock.settleQueue(idle, budget, [producer, blocked, Promise.resolve("accepted")]);
+    throw new Error("An unfinished producer was reported as idle");
+  } catch (error) {
+    if (!(error instanceof clock.OracleQueueTimeoutError)) throw error;
+    return {
+      turns: error.maxTurns,
+      producers: error.producers.map(p => p.status === "rejected" ? p.reason.message
+        : p.status === "fulfilled" ? p.value : "pending"),
+      unhandled: [...unhandled],
+    };
+  }
+}
+
 async function observe({ version, history: { capacity, clear, jobs, delay, gap = 0 } }) {
   const limit = (version === "limitA" ? limitA : limitB)(capacity);
   const unhandled = [];
@@ -52,7 +68,11 @@ async function observe({ version, history: { capacity, clear, jobs, delay, gap =
           observation.early = [...unhandled];
           observation.firstError = error.message;
         });
-        const report = await clock.settleQueue(idle, 30, producers);
+        const [report, ...snapshots] = await Promise.all([
+          clock.settleQueue(idle, 30, producers),
+          ...(workerData.budgets ?? []).map(budget => snapshot(idle, producer, unhandled, budget)),
+        ]);
+        if (snapshots.length) observation.snapshots = snapshots;
         await early;
         observation.turns = report.turns;
         const [submission] = report.producers;
