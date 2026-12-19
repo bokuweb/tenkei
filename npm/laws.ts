@@ -86,11 +86,12 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
   let order = Array.isArray(records) ? records : undefined;
   const known = Array.isArray(records) ? undefined : records;
   let cursor = 0;
+  const directSearchLimit = 16;
   let replacements = 0;
   let identities: Set<object> | undefined;
   brands.previous = undefined;
   function replaceAt(order: object[], index: number, value: object) {
-    if (++replacements <= 16) {
+    if (++replacements <= directSearchLimit) {
       const position = order.indexOf(value);
       if (position !== -1) {
         if (position < index) return false;
@@ -206,7 +207,10 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
   if (order && cursor !== order.length) return historyCopier(source, brands);
   if (!repeated) brands.previous = { source };
   else if (order) brands.previous = { source, records: order };
-  else if (firstIndex) {
+  else if (Array.isArray(records) && records.length - cursor <= directSearchLimit) {
+    for (let i = cursor; i < records.length; i++) records[i] = {};
+    brands.previous = { source, records };
+  } else if (firstIndex) {
     brands.previous = { source, records: aliases || links.length ? firstIndex : Array.from(firstIndex.keys()) };
   }
   const history = plan as P;
