@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { runGaps } from "../../npm/gaps.ts";
 import { test } from "node:test";
 import { loadTenkei } from "../../npm/node.ts";
 
@@ -91,4 +94,40 @@ test("mutations remove effects, values and individual fields without breaking sy
 test("a missing optional callback can disable a default guard", () => {
   const { edits } = analyze("const blocked = probe?.(present) ?? present;");
   assert.ok(edits.some((edit: { replacement: string }) => edit.replacement === "((probe?.(present)) && (present))"));
+});
+
+test("project checks detect incompatible consumers behind re-exports and path aliases", async t => {
+  const pkg = mkdtempSync(join(import.meta.dirname, "../../target/project-"));
+  t.after(() => rmSync(pkg, { recursive: true, force: true }));
+  const write = (name: string, body: string) => writeFileSync(join(pkg, name), body);
+  write("tsconfig.json", JSON.stringify({
+    compilerOptions: { strict: true, types: [], skipLibCheck: true, paths: { "@app/api": ["./api.ts"] } },
+    files: ["consumer.ts"],
+  }));
+  write("flags.ts", "export const ready = true;\nexport const visible: boolean = true;");
+  write("api.ts", 'export { ready as enabled, visible } from "./flags";');
+  write("consumer.ts", 'import { enabled } from "@app/api"; export const required: true = enabled;');
+  write("flags.test.ts", `
+    import { test } from "node:test";
+    import assert from "node:assert/strict";
+    import { visible } from "./flags.ts";
+    test("visible", () => assert.equal(visible, true));
+  `);
+  const args = ["--package", pkg, "--ordinary", "--source", "flags.ts", "--test", "flags.test.ts", "--seed", "42"];
+  const report = () => JSON.parse(readFileSync(join(pkg, "gaps/results.json"), "utf8"));
+  await runGaps(args);
+  assert.equal(report().results[0].outcome, "survived");
+  const typed = [...args, "--project", "tsconfig.json"];
+  await runGaps(typed);
+  const { results, excluded } = report();
+  assert.equal(excluded.length, 1);
+  assert.equal(excluded[0].id, "flags.ts:M1");
+  assert.match(excluded[0].diagnostic, /consumer.ts.*TS2322/);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].outcome, "killed");
+  await runGaps([...typed, "--only", "flags.ts:M1"]);
+  assert.deepEqual(report().results, []);
+  assert.equal(report().excluded.length, 1);
+  write("consumer.ts", 'import { enabled } from "@app/api"; export const required: false = enabled;');
+  await assert.rejects(runGaps(typed), /consumer.ts.*TS2322/);
 });

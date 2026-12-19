@@ -5,6 +5,7 @@ import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { projectCheck } from "./gap-project.ts";
 import { createGapStore } from "./gap-store.ts";
 import { workFailure, type WorkEvidence } from "./gap-work.ts";
 import type { Patch } from "./gap-hook.ts";
@@ -48,6 +49,7 @@ async function execute(settings: Settings, file: string, patch?: Patch, count = 
     const ordinary = settings.ordinary && !file.includes(".oracle.test.");
     const args = ["--test", "--test-isolation=none", "--test-timeout=" + settings.testTimeout, "--test-reporter=" + (ordinary ? reporter.href : "tap"), resolve(settings.pkg, file)];
     const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
     for (const key of Object.keys(env)) {
       if (key.startsWith(settings.prefix + "_") || key.startsWith("ORACLE_")) delete env[key];
     }
@@ -164,11 +166,13 @@ export async function runGaps(args: string[]) {
   if (args.includes("--help")) return console.log(`Usage: tenkei oracle-gaps [--package <dir>] [--test <test-file>] [--source <path,...>]
   [--out <dir>] [--seed <number>] [--env-prefix <name>] [--contexts <count>] [--ordinary] [--no-store | --store | --audit-reuse <fraction>] [--input <file>]
   [--only <id,...>] [--mutants <dir|file>] [--gaps-of <dir|results.json>] [--diff-base <revision>]
-  [--daemon | --stop-daemon] [--sample <count>] [--sample-seed <seed>] [--test-timeout <ms>] [--hang-limit <ms>]
+  [--project <tsconfig.json>] [--daemon | --stop-daemon] [--sample <count>] [--sample-seed <seed>] [--test-timeout <ms>] [--hang-limit <ms>]
 
+Use --project to exclude mutations with TypeScript errors in the project before runtime trials.
 Sources and tests resolve from the package. Without --test, Tenkei runs *.oracle.test.* files.
 Use --ordinary to include Node tests, and --store for reuse with known inputs. Fresh runs are the default. A completed report may contain gaps.`);
   const { values: options } = parseArgs({ args, options: {
+    project: { type: "string" },
     package: { type: "string", default: "." },
     source: { type: "string", multiple: true },
     test: { type: "string", multiple: true },
@@ -212,6 +216,9 @@ Use --ordinary to include Node tests, and --store for reuse with known inputs. F
     cwd: pkg, exclude: ["**/node_modules/**", "**/target/**", "**/dist/**"],
   });
   if (!tests.length) throw new Error("No oracle tests found. Specify --test <file>.");
+  const project = options.project && local(pkg, options.project);
+  const typecheck = project ? projectCheck(join(pkg, project)) : undefined;
+  const excluded: (Candidate & { diagnostic: string })[] = [];
   const baselines: Baseline[] = [];
   for (const file of tests.sort()) baselines.push(await baseline(settings, local(pkg, file)));
   const owned = baselines.flatMap(test => test.registrations.flatMap(law => law.owns ?? []));
@@ -221,6 +228,9 @@ Use --ordinary to include Node tests, and --store for reuse with known inputs. F
   const only = new Set(options.only?.flatMap(value => value.includes("#") ? [value] : value.split(",")));
   if (options["gaps-of"]) for (const key of failedKeys(options["gaps-of"])) only.add(key);
   if (!only.size && options["gaps-of"]) throw new Error("The supplied report contains no gaps");
+  function apply(body: Buffer, { source, start, end, replacement }: Candidate): Patch {
+    return { file: join(pkg, source), body: body.subarray(0, start).toString() + replacement + body.subarray(end).toString() };
+  }
   const selected: Candidate[] = [];
   const bodies = new Map<string, { body: Buffer; owners: Owner[] }>();
   for (const source of sources) {
@@ -233,18 +243,25 @@ Use --ordinary to include Node tests, and --store for reuse with known inputs. F
     if (only.size) edits = edits.filter(edit => only.has(edit.key) || only.has(edit.id) || only.has(edit.operator));
     if (options["diff-base"]) edits = edits.filter(changedLines(pkg, options["diff-base"], source));
     if (options.sample) edits = sample(edits, options["sample-seed"] ?? seed, positive(options.sample, "--sample"));
+    if (typecheck) edits = edits.filter(edit => {
+      if (!edit.line) return true;
+      const diagnostic = typecheck(apply(body, edit));
+      if (!diagnostic) return true;
+      excluded.push({ ...edit, diagnostic });
+      return false;
+    });
     if (edits.length) bodies.set(source, {
       body, owners: await collectOwners(settings, baselines, source, body.toString()),
     });
     selected.push(...edits);
   }
-  if (!selected.length) throw new Error("No matching mutation candidates");
+  if (!selected.length && !excluded.length) throw new Error("No matching mutation candidates");
   async function check(candidate: Candidate) {
-    const { source, start, end, replacement } = candidate;
+    const { source } = candidate;
     if (candidate.line === 0) return { ...candidate, outcome: "does-not-apply", laws: [] };
     const { body, owners } = bodies.get(source)!;
     if (!owners.length) return { ...candidate, outcome: "unowned", laws: [] };
-    const patch = { file: join(pkg, source), body: body.subarray(0, start).toString() + replacement + body.subarray(end).toString() };
+    const patch = apply(body, candidate);
     const runs = [await trial(settings, owners, patch), await trial(settings, owners, patch)];
     const judgment: Judgment = JSON.parse(wasm.judgeOracleMutation(JSON.stringify(runs)));
     return { ...candidate, ...judgment };
@@ -263,10 +280,11 @@ Use --ordinary to include Node tests, and --store for reuse with known inputs. F
   }));
   store.finish();
   const nondeterministic = results.filter(m => m.outcome === "nondeterministic").map(m => m.id);
-  const report = { options: { pkg, sources, seed, contexts, noStore: !store.stats.enabled }, evidence: store.stats, baseline: baselines,
-    provisional: store.stats.mismatches.length > 0, nondeterministic, excluded: [], results };
+  const report = { options: { pkg, sources, project, seed, contexts, noStore: !store.stats.enabled }, evidence: store.stats, baseline: baselines,
+    provisional: store.stats.mismatches.length > 0, nondeterministic, excluded, results };
   const gaps = results.filter(result => result.outcome !== "killed");
-  const summary = `${results.length} mutants, ${results.length - gaps.length} killed, ${gaps.length} gaps, seed ${seed}`;
+  const summary = `${results.length} mutants, ${results.length - gaps.length} killed, ${gaps.length} gaps, seed ${seed}` +
+    (typecheck ? `, ${excluded.length} excluded by TypeScript` : "");
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "results.json"), JSON.stringify(report, null, 2) + "\n");
   writeFileSync(join(out, "summary.md"), ["# Tenkei mutation check", "", summary, "",
