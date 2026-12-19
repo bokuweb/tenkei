@@ -80,6 +80,13 @@ function recordField(record: Record<string, unknown>, key: string) {
   return typeof value === "symbol" || typeof value === "function" ? unsupported : value;
 }
 
+function copyRecord(row: Record<string, unknown>, keys: string | string[] | undefined) {
+  const copy = { ...row };
+  if (typeof keys === "string") copy[keys] = { ...row[keys] as object };
+  else if (keys) for (const key of keys) copy[key] = { ...row[key] as object };
+  return copy;
+}
+
 function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefined {
   const repeated = brands.previous?.source === source;
   const records = repeated ? brands.previous?.records : undefined;
@@ -129,11 +136,7 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
     return index;
   }
   function copyRow(row: Record<string, unknown>, index: number) {
-    const keys = children[index];
-    const copy = { ...row };
-    if (typeof keys === "string") copy[keys] = { ...row[keys] as object };
-    else if (keys) for (const key of keys) copy[key] = { ...row[key] as object };
-    return copy;
+    return copyRecord(row, children[index]);
   }
   const links: { row: number; key: string; owner: number; original: string }[] = [];
   let aliases: Uint32Array | undefined;
@@ -201,7 +204,7 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
     if (keys === undefined) plan[i] = { ...row };
     else {
       children[i] = keys;
-      plan[i] = copyRow(row, i);
+      plan[i] = copyRecord(row, keys);
     }
   }
   if (order && cursor !== order.length) return historyCopier(source, brands);
