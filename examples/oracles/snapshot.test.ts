@@ -122,6 +122,59 @@ test("returning to an array rebuilds aliases after a different input and a gette
   assert.deepEqual([first.n, other.n], [1, 5]);
 });
 
+test("repeated snapshots notice late aliases, reordered rows and a shorter input", async () => {
+  const first = { child: { n: 1 } };
+  const last = { child: { n: 2 } };
+  const source = [first, last];
+  const seen: number[][] = [];
+  await execute<typeof source, void>({
+    id: "snapshot.order", law, histories: Array(9).fill(source),
+    driver(rows) { rows[0].child.n = -1; },
+    model() {},
+    check(rows) {
+      rows[0].child.n += 10;
+      seen.push(rows.map(row => row.child.n));
+      if (seen.length === 2) last.child = first.child;
+      if (seen.length === 3) last.child = { n: 3 };
+      if (seen.length === 5) source.reverse();
+      if (seen.length === 7) source.pop();
+      if (seen.length === 9) source.push(last);
+      return pass;
+    },
+  });
+  assert.deepEqual(seen, [
+    [11, 2], [11, 2], [11, 11], [11, 3], [11, 3],
+    [13, 1], [13, 1], [13], [13], [13, 13],
+  ]);
+  assert.equal(last.child.n, 3);
+});
+
+test("repeated object identities still pick up renamed and changed fields", async () => {
+  const item = { n: 1 };
+  const row: Record<string, unknown> = { item };
+  const source = [row];
+  const seen: unknown[] = [];
+  let reads = 0;
+  await execute<typeof source, void>({
+    id: "snapshot.field-order", law, histories: [source, source, source],
+    driver() {}, model() {},
+    check(rows) {
+      seen.push(rows[0]);
+      if (seen.length === 2) {
+        delete row.item;
+        row.renamed = item;
+        item.n = 2;
+      }
+      if (seen.length === 3) {
+        Object.defineProperty(item, "n", { get() { reads++; return 3; } });
+      }
+      return pass;
+    },
+  });
+  assert.deepEqual(seen, [{ item: { n: 1 } }, { item: { n: 1 } }, { renamed: { n: 2 } }, { renamed: { n: 3 } }]);
+  assert.equal(reads, 1);
+});
+
 test("non-cloneable inputs fail before the driver without invoking proxy traps", async () => {
   const proxy = new Proxy({}, { ownKeys() { throw new Error("unexpected trap"); } });
   for (const [i, value] of [proxy, [proxy], [Symbol()], [{ bad: Symbol() }], [{ nested: { bad: () => 0 } }]].entries()) {
