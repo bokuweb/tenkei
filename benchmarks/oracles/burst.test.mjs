@@ -4,8 +4,10 @@ import { Worker } from "node:worker_threads";
 import { once } from "node:events";
 import { afterAll, beforeAll, test } from "vitest";
 import fc from "fast-check";
-import { histories, model } from "./burst.mjs";
+import { histories as immediateHistories, delayedHistories, model } from "./burst.mjs";
 
+const delayed = process.env.BURST_DELAYED === "1";
+const histories = delayed ? delayedHistories : immediateHistories;
 const tenkei = process.env.ENGINE === "tenkei";
 const api = tenkei ? await import("../../npm/dist/npm/oracle-core.js") : await import("@tanstack/oracles");
 const arbitrary = tenkei ? api.fastCheckCampaign(params => fc.sample(histories, params)) : histories;
@@ -13,7 +15,7 @@ const records = {};
 let worker;
 let start;
 beforeAll(async () => {
-  worker = new Worker(new URL("./burst-worker.mjs", import.meta.url), { execArgv: ["--unhandled-rejections=throw"] });
+  worker = new Worker(new URL("./burst-worker.mjs", import.meta.url), { workerData: { delayed }, execArgv: ["--unhandled-rejections=throw"] });
   await once(worker, "message");
   start = performance.now();
 });
@@ -24,7 +26,7 @@ afterAll(async () => {
 });
 
 for (const version of process.env.FIXED_ONLY === "1" ? ["limitB"] : ["limitA", "limitB"]) {
-  for (const mode of ["result", "full"]) {
+  for (const mode of [delayed ? "early" : "result", "full"]) {
     const id = version + "." + mode;
     const seen = records[id] = [];
     api.oracleProperty({
@@ -44,9 +46,11 @@ for (const version of process.env.FIXED_ONLY === "1" ? ["limitB"] : ["limitA", "
       check: (history, trace, expected) => {
         const actual = trace[0].value;
         seen.push({ history, actual });
-        const project = value => mode === "full" ? value : value.result;
-        return isDeepStrictEqual(project(actual), project(expected)) ? api.pass
-          : api.differs("settled", id, project(actual), project(expected), "MAP_FAILURE");
+        const observed = delayed ? (mode === "early" ? actual.early : actual.unhandled)
+          : mode === "result" ? actual.result : actual;
+        const wanted = delayed ? expected.unhandled : mode === "result" ? expected.result : expected;
+        return isDeepStrictEqual(observed, wanted) ? api.pass
+          : api.differs("settled", id, observed, wanted, "MAP_FAILURE");
       },
     }, (name, body, timeout) => test(name, body, timeout));
   }

@@ -4,10 +4,14 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import fc from "fast-check";
-import { histories, model } from "./burst.mjs";
+import { histories as immediateHistories, delayedHistories, model } from "./burst.mjs";
 import { run } from "./runner.mjs";
 
-const output = resolve(process.argv[2] ?? import.meta.dirname + "/burst-results.json");
+const delayed = process.argv[2] === "--delayed";
+const histories = delayed ? delayedHistories : immediateHistories;
+const baseline = delayed ? "early" : "result";
+const filename = delayed ? "delayed-results.json" : "burst-results.json";
+const output = resolve(process.argv[delayed ? 3 : 2] ?? import.meta.dirname + "/" + filename);
 process.chdir(import.meta.dirname);
 process.env.TZ = "UTC";
 mkdirSync(".generated", { recursive: true });
@@ -17,12 +21,13 @@ const engines = ["tanstack", "tenkei"];
 const results = {
   node: process.version, platform: process.platform, arch: process.arch,
   dependencies: JSON.parse(readFileSync("package.json")).dependencies,
+  ...(delayed ? { baseline: "one turn", delay: [2, 6] } : {}),
   runs: 128, outcomes: {}, fixed: [], mixed: [],
 };
 
 function execute(engine, seed, fixed, path) {
   rmSync(file, { force: true });
-  const variables = { ORACLE_SEED: String(seed) };
+  const variables = { ORACLE_SEED: String(seed), BURST_DELAYED: delayed ? "1" : "0" };
   if (path) Object.assign(variables, {
     ORACLE_PROPERTY: "limitA.full", ORACLE_UNIT: "random seed: generated", ORACLE_PATH: path,
   });
@@ -52,6 +57,10 @@ function execute(engine, seed, fixed, path) {
       if (id.startsWith("limitA.") && expected.result === "read") {
         expected.unhandled = expected.started.filter(i => history.jobs[i] !== "ok").map(() => "job");
       }
+      if (delayed) {
+        expected.early = [];
+        expected.turns = Math.ceil(expected.started.length / history.capacity) * history.delay + 1;
+      }
       assert.deepEqual(actual, expected);
     }
   }
@@ -60,12 +69,12 @@ function execute(engine, seed, fixed, path) {
 
 function check(seed, fixed, { records, reported }) {
   const stream = fc.sample(histories, { seed, numRuns: results.runs }).map(h => ({ ...h }));
-  for (const id of ["limitB.result", "limitB.full", ...(fixed ? [] : ["limitA.result"])]) {
+  for (const id of ["limitB." + baseline, "limitB.full", ...(fixed ? [] : ["limitA." + baseline])]) {
     assert.deepEqual(records[id].map(t => t.history), stream);
   }
   if (fixed) return;
   const leaked = t => t.actual.unhandled.length > 0;
-  const old = records["limitA.result"];
+  const old = records["limitA." + baseline];
   const first = old.findIndex(leaked);
   assert.ok(first >= 0);
   assert.equal(Number(reported.split(":")[0]), first);
@@ -77,6 +86,10 @@ function check(seed, fixed, { records, reported }) {
     assert.deepEqual(replay.records["limitA.full"], [reduced]);
   }
   return {
+    ...(delayed ? { turns: old.map(t => t.actual.turns).reduce((counts, turn) => {
+      counts[turn] = (counts[turn] ?? 0) + 1;
+      return counts;
+    }, {}) } : {}),
     historiesWithUnhandled: old.filter(leaked).length,
     afterClear: old.filter(t => leaked(t) && t.history.clear).length,
     firstFailure: first + 1, path: reported, reduced,
@@ -85,7 +98,7 @@ function check(seed, fixed, { records, reported }) {
 
 results.strictExit = {};
 for (const version of ["limitA", "limitB"]) {
-  const child = spawnSync(process.execPath, ["--unhandled-rejections=strict", "burst-strict.mjs", version],
+  const child = spawnSync(process.execPath, ["--unhandled-rejections=strict", "burst-strict.mjs", version, delayed ? "3" : "0"],
     { encoding: "utf8", timeout: 5000 });
   assert.equal(child.stdout.trim(), "caught read");
   assert.equal(child.status, version === "limitA" ? 1 : 0, child.stderr);

@@ -1,4 +1,10 @@
 const { default: create } = await import(process.argv[2] === "limitA" ? "limitA" : "limitB");
+const delay = Number(process.argv[3] ?? 0);
 const input = [1, 2];
 Object.defineProperty(input, 1, { get() { throw new Error("read"); } });
-await create(1).map(input, () => { throw new Error("job"); }).catch(error => console.log("caught", error.message));
+async function delayedFailure() {
+  for (let i = 0; i < delay; i++) await new Promise(resolve => setImmediate(resolve));
+  throw new Error("job");
+}
+await create(1).map(input, delay ? delayedFailure : () => { throw new Error("job"); })
+  .catch(error => console.log("caught", error.message));
