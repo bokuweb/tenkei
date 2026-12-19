@@ -15,6 +15,17 @@ flowchart LR
     B -->|期待値| F
 ```
 
+## エージェントに検証を頼む
+
+このリポジトリでは Codex と Claude Code から [`$tenkei`](skills/tenkei/SKILL.md) を使えます。普段は検証したい振る舞いを伝えてください。入力が `$tenkei` だけなら、作業中の差分や失敗中のテストから対象を探します。
+
+```text
+$tenkei 予約を再試行しても在庫が二重に減らないことを確認して
+$tenkei この失敗を再現して、最初に仕様とずれた箇所を直して
+```
+
+別のプロジェクトでは [スキルの登録手順](README.md#agent-skills) を参照してください。Rust では Node.js なしで登録できます。初期導入だけを依頼する場合は [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) を使います。
+
 ## アプリに導入する
 
 | 目的 | 最初に読む手順 |
