@@ -145,3 +145,33 @@ test("a getter after a child field is read only by the native snapshot", async (
   });
   assert.equal(reads, 2);
 });
+
+test("reader aliases follow the original positions even after the source changes", async () => {
+  const first = { n: 1 };
+  const second = { n: 1 };
+  const source = [first, second, second, first];
+  function verify(rows: typeof source) {
+    assert.notEqual(rows[0], rows[1]);
+    assert.equal(rows[0], rows[3]);
+    assert.equal(rows[1], rows[2]);
+    assert.deepEqual(rows.map(row => row.n), [1, 1, 1, 1]);
+    rows[0].n++;
+    assert.deepEqual(rows.map(row => row.n), [2, 1, 1, 2]);
+  }
+  await execute<typeof source, void>({
+    id: "snapshot.alias-source", law, histories: [source],
+    driver(rows) {
+      verify(rows);
+      source.fill(first);
+    },
+    model: verify,
+    check(rows) { verify(rows); return pass; },
+    reached(rows) {
+      verify(rows);
+      source[1] = source[2] = second;
+      return [];
+    },
+  });
+  assert.equal(first.n, 1);
+  assert.equal(second.n, 1);
+});
