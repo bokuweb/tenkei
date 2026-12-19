@@ -49,11 +49,23 @@ class Postgres:
             (self.event,),
         )
 
+    def tick(self):
+        return self.db.execute(
+            "SELECT tick FROM receipts WHERE id=%s", (self.event,)
+        ).fetchone()["tick"]
+
+    def advance(self, until):
+        result = self.db.execute(
+            "UPDATE receipts SET tick=%s WHERE id=%s AND tick<%s",
+            (until, self.event, until),
+        )
+        return result.rowcount == 1
+
     def claim(self, now):
         row = self.db.execute(
-            """UPDATE receipts SET token=token+1, deadline=%s
-            WHERE id=%s AND NOT sent AND deadline<=%s RETURNING token""",
-            (now + 1, self.event, now),
+            """UPDATE receipts SET token=token+1, deadline=coalesce(%s,tick)+1
+            WHERE id=%s AND NOT sent AND deadline<=coalesce(%s,tick) RETURNING token""",
+            (now, self.event, now),
         ).fetchone()
         return row["token"] if row else None
 
@@ -62,7 +74,7 @@ class Postgres:
         result = self.db.execute(
             """UPDATE receipts SET deadline=%s
             WHERE id=%s AND NOT sent AND deadline<%s
-            AND (NOT %s OR token=%s) AND (NOT %s OR deadline>%s)""",
+            AND (NOT %s OR token=%s) AND (NOT %s OR deadline>coalesce(%s,tick))""",
             (
                 until,
                 self.event,
@@ -78,7 +90,7 @@ class Postgres:
     def finish(self, token, now, fenced):
         result = self.db.execute(
             """UPDATE receipts SET sent=true WHERE id=%s AND NOT sent
-            AND (NOT %s OR (token=%s AND deadline>%s))""",
+            AND (NOT %s OR (token=%s AND deadline>coalesce(%s,tick)))""",
             (self.event, fenced, token, now),
         )
         return result.rowcount == 1
@@ -108,7 +120,9 @@ class Dynamo:
         run = self.run
         receipt = {**run.key("/receipt"), "units": number(units)}
         if durable:
-            receipt.update(sent=number(0), token=number(0), deadline=number(0))
+            receipt.update(
+                sent=number(0), token=number(0), deadline=number(0), tick=number(10)
+            )
         update = {
             "TableName": run.table,
             "Key": run.key(),
@@ -152,27 +166,51 @@ class Dynamo:
             if not dedup:
                 raise
 
-    def claim(self, now):
+    def tick(self):
+        return self.run.read("/receipt")["tick"]
+
+    def advance(self, until):
         from dynamo_z3 import number
 
         run = self.run
         try:
+            run.client.update_item(
+                TableName=run.table,
+                Key=run.key("/receipt"),
+                UpdateExpression="SET #tick = :until",
+                ConditionExpression="#tick < :until",
+                ExpressionAttributeNames={"#tick": "tick"},
+                ExpressionAttributeValues={":until": number(until)},
+            )
+        except run.client.exceptions.ConditionalCheckFailedException:
+            return False
+        return True
+
+    @staticmethod
+    def clock(now, names, values):
+        from dynamo_z3 import number
+
+        if now is None:
+            names["#tick"] = "tick"
+            return "#tick"
+        values[":now"] = number(now)
+        return ":now"
+
+    def claim(self, now):
+        from dynamo_z3 import number
+
+        run = self.run
+        names = {"#s": "sent", "#t": "token", "#d": "deadline"}
+        values = {":zero": number(0), ":one": number(1)}
+        clock = self.clock(now, names, values)
+        try:
             result = run.client.update_item(
                 TableName=run.table,
                 Key=run.key("/receipt"),
-                UpdateExpression="SET #t = #t + :one, #d = :until",
-                ConditionExpression="#s = :zero AND #d <= :now",
-                ExpressionAttributeNames={
-                    "#s": "sent",
-                    "#t": "token",
-                    "#d": "deadline",
-                },
-                ExpressionAttributeValues={
-                    ":zero": number(0),
-                    ":one": number(1),
-                    ":now": number(now),
-                    ":until": number(now + 1),
-                },
+                UpdateExpression=f"SET #t = #t + :one, #d = {clock} + :one",
+                ConditionExpression=f"#s = :zero AND #d <= {clock}",
+                ExpressionAttributeNames=names,
+                ExpressionAttributeValues=values,
                 ReturnValues="UPDATED_NEW",
             )
         except run.client.exceptions.ConditionalCheckFailedException:
@@ -192,8 +230,7 @@ class Dynamo:
             values[":token"] = number(token)
             condition += " AND #t = :token"
         if "deadline" in checks:
-            values[":now"] = number(now)
-            condition += " AND #d > :now"
+            condition += f" AND #d > {self.clock(now, names, values)}"
         try:
             run.client.update_item(
                 TableName=run.table,
@@ -216,8 +253,8 @@ class Dynamo:
         condition = "#s = :zero"
         if fenced:
             names.update({"#t": "token", "#d": "deadline"})
-            values.update({":token": number(token), ":now": number(now)})
-            condition += " AND #t = :token AND #d > :now"
+            values[":token"] = number(token)
+            condition += f" AND #t = :token AND #d > {self.clock(now, names, values)}"
         try:
             run.client.update_item(
                 TableName=run.table,
@@ -261,7 +298,8 @@ def database(port):
                 db.execute(
                     """CREATE TABLE receipts (
                         id text PRIMARY KEY, units int NOT NULL, sent boolean,
-                        token bigint NOT NULL DEFAULT 0, deadline bigint NOT NULL DEFAULT 0
+                        token bigint NOT NULL DEFAULT 0, deadline bigint NOT NULL DEFAULT 0,
+                        tick bigint NOT NULL DEFAULT 10
                     )"""
                 )
                 db.execute("CREATE TABLE effects (id text PRIMARY KEY, n int NOT NULL)")
@@ -391,13 +429,16 @@ def main():
     scenarios = parser.add_mutually_exclusive_group()
     scenarios.add_argument("--leases", action="store_true")
     scenarios.add_argument("--renewals", action="store_true")
+    scenarios.add_argument("--clocks", action="store_true")
     args = parser.parse_args()
     orders = json.loads(args.orders.read_text())
-    if args.leases or args.renewals:
+    if args.leases or args.renewals or args.clocks:
         if args.leases:
             import leases as scenario
-        else:
+        elif args.renewals:
             import renewals as scenario
+        else:
+            import clocks as scenario
 
         with database(args.port) as config:
             scenario.run(config, orders, connect)
