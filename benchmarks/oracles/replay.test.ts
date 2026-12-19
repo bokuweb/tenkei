@@ -85,3 +85,18 @@ test("constructed examples use the fixed seed, then the campaign seed for drawn 
   const invalid = [{ name: "bad", enters: [], build: () => [51] }];
   assert.throws(() => [...examples({ ...source, constructed: invalid }, { kind: "broad", seed: 42 }, 42)], /Cannot shrink/);
 });
+
+test("sibling shrink paths keep fast-check order across multiple batches", async () => {
+  const { examples } = await import("../../npm/law-histories.ts");
+  const values = fc.integer({ min: 0, max: 1_000_000 });
+  const seed = 42;
+  const arbitrary = fastCheckCampaign(params => fc.sample(values, params));
+  const [root] = examples({ runs: 1, arbitrary }, { kind: "broad", seed }, seed);
+  const siblings = [...root.candidates!()];
+  const expected = fc.sample(values, { seed, path: "0:0", numRuns: 100 });
+  assert.equal(expected.length, 20);
+  assert.deepEqual(siblings.map(t => [t.path, t.history]), expected.map((value, i) => ["0:" + i, value]));
+  const last = siblings.at(-1)!;
+  assert.deepEqual([...last.candidates!()].map(t => t.history),
+    fc.sample(values, { seed, path: last.path + ":0", numRuns: 100 }));
+});

@@ -54,6 +54,27 @@ export type Example<H> = {
   candidates?: () => Iterable<Example<H>>;
 };
 
+export function validateCampaign<H>(id: string, source: Source<H>) {
+  if (!("arbitrary" in source) || !("samples" in source.arbitrary) || !source.constructed?.length) return;
+  const { samples, constructed: shrinker } = source.arbitrary;
+  if (!shrinker) throw new Error("Pass the fast-check arbitrary to fastCheckCampaign for constructed histories");
+  const first = source.fixedSeeds?.[0] ?? 0;
+  for (const [index, construct] of source.constructed.entries()) {
+    const label = id + ': constructed history "' + construct.name + '"';
+    let history;
+    try {
+      const bases = samples({ seed: first + index, numRuns: 1 });
+      if (bases.length !== 1) throw new Error("Incomplete fast-check construction bases");
+      history = construct.build(bases[0]);
+    } catch (cause) {
+      throw new Error(label + " threw while it was built for registration: " + String(cause), { cause });
+    }
+    if (!shrinker.canShrinkWithoutContext(history)) {
+      throw new Error(label + " cannot shrink because canShrinkWithoutContext returned false");
+    }
+  }
+}
+
 function* constructedBatch<H>(
   arbitrary: FastCheckCampaign<H>,
   construct: ConstructedHistory<H>,
@@ -89,12 +110,13 @@ function* campaignBatch<H>(arbitrary: FastCheckCampaign<H>, batch: Batch): Gener
   const from = (history: H, path: string): Example<H> => ({
     history, seed, route, unit: unit!, path,
     *candidates() {
-      for (let i = 0; ; i++) {
-        const child = path + ":" + i;
-        const values = arbitrary.samples({ seed, path: child, numRuns: 1 });
+      const batchSize = 8;
+      let index = 0;
+      while (true) {
+        const values = arbitrary.samples({ seed, path: path + ":" + index, numRuns: batchSize });
         if (!values.length) return;
-        if (values.length !== 1) throw new Error("Expected one fast-check shrink candidate");
-        yield from(values[0], child);
+        if (values.length > batchSize) throw new Error("Too many fast-check shrink candidates");
+        for (const value of values) yield from(value, path + ":" + index++);
       }
     },
   });

@@ -8,13 +8,22 @@ import { commands, faults, model, observe, runs } from "./admission.mjs";
 
 const tenkei = process.env.ENGINE === "tenkei";
 const api = tenkei ? await import("../../npm/dist/npm/oracle-core.js") : await import("@tanstack/oracles");
-const arbitrary = tenkei ? api.fastCheckCampaign(params => fc.sample(commands, params)) : commands;
+const sampling = { calls: 0, ms: 0 };
+const arbitrary = tenkei ? api.fastCheckCampaign(params => {
+  const started = performance.now();
+  const values = fc.sample(commands, params);
+  if (params.path?.includes(":")) {
+    sampling.calls++;
+    sampling.ms += performance.now() - started;
+  }
+  return values;
+}) : commands;
 const records = {};
 let start;
 beforeAll(() => { start = performance.now(); });
 afterAll(() => {
   const ms = performance.now() - start;
-  writeFileSync(".generated/admission.json", JSON.stringify({ records, ms }));
+  writeFileSync(".generated/admission.json", JSON.stringify({ records, ms, sampling }));
 });
 
 for (const [name, create] of Object.entries({ limitA, limitB })) {
