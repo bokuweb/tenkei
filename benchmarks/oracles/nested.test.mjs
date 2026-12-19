@@ -12,12 +12,16 @@ const unit = id === "partial" ? "minutes" : "months";
 const shape = process.env.REQUEST_SHAPE;
 const mode = process.env.REQUEST_COPY;
 const size = Number(process.env.REQUEST_COUNT);
+const byIdentity = shape === "shared" || shape === "distinct";
 const input = Array.from({ length: size }, (_, i) => {
-  const amount = i % 3;
+  const amount = byIdentity ? 1 : i % 3;
   if (shape === "numbers") return amount;
   const duration = { amount, unit };
-  return shape === "records" ? duration : { duration };
+  return shape === "nested" ? { duration } : duration;
 });
+if (shape === "shared") {
+  for (let i = 2; i < size; i += 3) input[i] = input[i - 2];
+}
 const source = fc.constant(input);
 const record = { calls: 0, checks: 0, converted: 0, modeled: 0 };
 let begin;
@@ -29,12 +33,12 @@ afterAll(() => {
 
 function read(row) {
   if (shape === "numbers") return { amount: row, unit };
-  return shape === "records" ? row : row.duration;
+  return shape === "nested" ? row.duration : row;
 }
 
 api.oracleProperty({
   id,
-  law: { statement: "Elapsed time equals the sum of all requests", authority: "Day.js", limits: String(size) },
+  law: { statement: byIdentity ? "Count each request object once" : "Elapsed time equals the sum of all requests", authority: "Day.js", limits: String(size) },
   histories: {
     arbitrary: local ? api.fastCheckCampaign(p => fc.sample(source, p)) : source,
     runs: 1, fixedSeeds: [],
@@ -42,9 +46,11 @@ api.oracleProperty({
   driver: (rows, publish) => {
     record.calls++;
     if (size === 3) record.input = structuredClone(rows);
-    const pending = mode === "deep" ? structuredClone(rows) : mode === "slice" ? rows.slice() : rows;
+    if (byIdentity) record.received = new Set(rows).size;
+    const pending = mode === "split" ? rows.map(row => ({ ...row }))
+      : mode === "deep" ? structuredClone(rows) : mode === "slice" ? rows.slice() : rows;
     let total = 0;
-    for (const row of pending) {
+    for (const row of byIdentity ? new Set(pending) : pending) {
       const duration = read(row);
       const ms = duration.unit === "months" ? date.duration({ months: duration.amount }).asMilliseconds()
         : date(0).add(date.duration({ hours: 0, minutes: duration.amount })).valueOf();
@@ -60,14 +66,15 @@ api.oracleProperty({
   model: rows => {
     if (size === 3) record.modelInput = structuredClone(rows);
     let expected = 0;
-    for (const row of rows) {
+    for (const row of byIdentity ? new Set(rows) : rows) {
       const { unit, amount } = read(row);
       expected += amount * (unit === "ms" ? 1 : unit === "months" ? 365 * 7200000 : 60000);
       record.modeled++;
     }
     return expected;
   },
-  check: (_, trace, expected) => {
+  check: (rows, trace, expected) => {
+    if (byIdentity) record.checked = new Set(rows).size;
     record.checks++;
     record.actual = trace[0].value;
     record.expected = expected;

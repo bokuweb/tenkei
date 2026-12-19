@@ -66,6 +66,8 @@ ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_PROPERTY=stock.unknown \
   ORACLE_UNIT='random seed: generated' npm run oracle:replay
 ```
 
+If the original or reduced input contains shared references or cycles, Tenkei skips saving the JSON case because it would lose object identity. Replay with the reported seed and path using the same generator. `--expect-case` rejects a regenerated input with shared references before calling the driver.
+
 To check that a seed and path still select the saved input, use the original replay variables with `tenkei oracle-replay --expect-case "$case_file" stock.oracle.test.js`. The file, property ID and generated input must match the saved file, property and reduced input before the driver runs. The test module and generator still run. With Vitest, set `TENKEI_EXPECT_CASE` to the case path alongside the replay variables.
 
 Use `tenkei oracle-replay --root <test-file>` with a `random seed: generated` shrink path to run the original input once. For example, `1:1:3` selects `1`. Keep the same seed and generator. Use this option on its own, without `--siblings` or `--expect-case`.
