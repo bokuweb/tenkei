@@ -96,3 +96,17 @@ test("fallback preserves built-in brands and reads a nested getter once per exec
   });
   assert.equal(reads, 2);
 });
+
+test("an extra key cannot fill a missing array index", async () => {
+  const source = Object.assign([1, , 3], { every: 7 });
+  await execute<unknown[], null>({
+    id: "snapshot.sparse", law, histories: [source],
+    driver(rows) { rows[1] = 2; },
+    model: () => null,
+    check(rows) {
+      assert.deepEqual(rows, source);
+      assert.equal(Object.hasOwn(rows, 1), false);
+      return pass;
+    },
+  });
+});
