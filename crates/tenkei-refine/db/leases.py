@@ -76,15 +76,19 @@ def replay(observer, a, b, order, mode):
         yield step, actual, state
 
 
-def race(observer, a, b, now):
+def compete(first, second):
     ready = Barrier(2, timeout=10)
 
-    def compete(worker):
+    def start(operation):
         ready.wait()
-        return worker.claim(now)
+        return operation()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(compete, (a, b)))
+        return list(pool.map(start, (first, second)))
+
+
+def race(observer, a, b, now):
+    results = compete(lambda: a.claim(now), lambda: b.claim(now))
     winners = [token for token in results if token is not None]
     return [winners, observer.lease(), observer.observe()]
 
@@ -142,9 +146,16 @@ def verify(directory):
         for step, _, state in parallel_states():
             yield [], "parallel", step, state
 
-    with (directory / "pg-leases.jsonl").open() as source:
+    verify_events(directory / "pg-leases.jsonl", observations())
+    print(
+        f"Verified {len(orders) * len(MODES)} lease schedules and two concurrent claims"
+    )
+
+
+def verify_events(path, observations):
+    with path.open() as source:
         for (order, mode, step, state), event in zip(
-            observations(), map(json.loads, source), strict=True
+            observations, map(json.loads, source), strict=True
         ):
             if event != {
                 "order": order,
@@ -154,6 +165,3 @@ def verify(directory):
                 "expected": state,
             }:
                 raise ValueError(event)
-    print(
-        f"Verified {len(orders) * len(MODES)} lease schedules and two concurrent claims"
-    )

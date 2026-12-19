@@ -13,6 +13,11 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 CRASH = 73
+RENEWAL_CHECKS = {
+    "guarded": {"token", "deadline"},
+    "token_only": {"token"},
+    "deadline_only": {"deadline"},
+}
 
 
 class Postgres:
@@ -51,6 +56,24 @@ class Postgres:
             (now + 1, self.event, now),
         ).fetchone()
         return row["token"] if row else None
+
+    def renew(self, token, now, until, mode):
+        checks = RENEWAL_CHECKS[mode]
+        result = self.db.execute(
+            """UPDATE receipts SET deadline=%s
+            WHERE id=%s AND NOT sent AND deadline<%s
+            AND (NOT %s OR token=%s) AND (NOT %s OR deadline>%s)""",
+            (
+                until,
+                self.event,
+                until,
+                "token" in checks,
+                token,
+                "deadline" in checks,
+                now,
+            ),
+        )
+        return result.rowcount == 1
 
     def finish(self, token, now, fenced):
         result = self.db.execute(
@@ -155,6 +178,34 @@ class Dynamo:
         except run.client.exceptions.ConditionalCheckFailedException:
             return None
         return int(result["Attributes"]["token"]["N"])
+
+    def renew(self, token, now, until, mode):
+        from dynamo_z3 import number
+
+        checks = RENEWAL_CHECKS[mode]
+        run = self.run
+        names = {"#s": "sent", "#d": "deadline"}
+        values = {":zero": number(0), ":until": number(until)}
+        condition = "#s = :zero AND #d < :until"
+        if "token" in checks:
+            names["#t"] = "token"
+            values[":token"] = number(token)
+            condition += " AND #t = :token"
+        if "deadline" in checks:
+            values[":now"] = number(now)
+            condition += " AND #d > :now"
+        try:
+            run.client.update_item(
+                TableName=run.table,
+                Key=run.key("/receipt"),
+                UpdateExpression="SET #d = :until",
+                ConditionExpression=condition,
+                ExpressionAttributeNames=names,
+                ExpressionAttributeValues=values,
+            )
+        except run.client.exceptions.ConditionalCheckFailedException:
+            return False
+        return True
 
     def finish(self, token, now, fenced):
         from dynamo_z3 import number
@@ -337,14 +388,19 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--orders", type=Path, required=True)
     parser.add_argument("--port", type=int)
-    parser.add_argument("--leases", action="store_true")
+    scenarios = parser.add_mutually_exclusive_group()
+    scenarios.add_argument("--leases", action="store_true")
+    scenarios.add_argument("--renewals", action="store_true")
     args = parser.parse_args()
     orders = json.loads(args.orders.read_text())
-    if args.leases:
-        import leases
+    if args.leases or args.renewals:
+        if args.leases:
+            import leases as scenario
+        else:
+            import renewals as scenario
 
         with database(args.port) as config:
-            leases.run(config, orders, connect)
+            scenario.run(config, orders, connect)
         return
     steps = ["A.commit", "A.receive", "A.ack"]
     valid = [steps[:i] + ["B.crash"] + steps[i:] for i in range(4)]
