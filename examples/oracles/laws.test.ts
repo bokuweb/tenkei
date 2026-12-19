@@ -84,9 +84,11 @@ if (scenario === "probe" || scenario === "missing-probe") {
   });
 } else {
   const shared = { pending: true };
+  const other = { pending: true };
   const plans = {
     records: [{ pending: true, n: 1 }, { pending: true, n: 2 }],
     aliased: [shared, shared],
+    interleaved: [shared, other, shared, { pending: true }, other, shared],
     deep: [{ item: { pending: true } }],
     mixed: [{ pending: true }, 2],
     dated: [new Date(0)],
@@ -101,6 +103,16 @@ if (scenario === "probe" || scenario === "missing-probe") {
     function consume(plan: unknown[]) {
       assert.deepEqual(plan, expected);
       if (Array.isArray(plan[0])) plan[0].pop();
+      if (name === "interleaved") {
+        const rows = plan as typeof shared[];
+        assert.equal(rows[5], rows[0]);
+        assert.equal(rows[2], rows[0]);
+        assert.equal(rows[4], rows[1]);
+        rows[5].pending = false;
+        assert.deepEqual(rows.map(row => row.pending), [false, true, false, true, true, false]);
+        rows[4].pending = false;
+        assert.deepEqual(rows.map(row => row.pending), [false, false, false, true, false, false]);
+      }
       if (name === "deep") (plan[0] as { item: typeof shared }).item.pending = false;
       if (name === "records" || name === "aliased" || name === "mixed") {
         (plan[0] as typeof shared).pending = false;
