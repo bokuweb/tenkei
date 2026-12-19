@@ -1,0 +1,1917 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "dependencies": {
+    "@tanstack/oracles": "0.0.7",
+    "dayfixed": "npm:dayjs@1.11.10",
+    "dayold": "npm:dayjs@1.11.9",
+    "fast-check": "4.10.2",
+    "limitA": "npm:p-limit@7.0.0",
+    "limitB": "npm:p-limit@7.3.3",
+    "qsfixed": "npm:qs@6.13.1",
+    "qsold": "npm:qs@6.13.0",
+    "queuefixed": "npm:p-queue@9.3.5",
+    "queueold": "npm:p-queue@9.3.0",
+    "vitest": "4.1.12"
+  },
+  "trials": [
+    {
+      "seed": "1",
+      "name": "months",
+      "fixed": false,
+      "path": "0:2:1:1",
+      "original": {
+        "tanstack": {
+          "ms": 222,
+          "suiteMs": 4.314624999999992,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 5.420833000000002,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tanstack": {
+          "ms": 214,
+          "suiteMs": 2.5341669999999965,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 231,
+          "suiteMs": 3.8782919999999876,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tanstack": {
+          "ms": 220,
+          "suiteMs": 4.107291999999987,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 250,
+          "suiteMs": 5.158291999999989,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 257,
+          "suiteMs": 6.2392090000000024,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 252,
+          "suiteMs": 4.130916999999997,
+          "status": "mismatch",
+          "drivers": []
+        }
+      }
+    },
+    {
+      "seed": "1",
+      "name": "months",
+      "fixed": true,
+      "path": "0:2:1:1",
+      "original": {
+        "tanstack": {
+          "ms": 216,
+          "suiteMs": 2.5534999999999997,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 4.094834000000006,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tanstack": {
+          "ms": 216,
+          "suiteMs": 2.609874999999988,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 232,
+          "suiteMs": 3.843166999999994,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tanstack": {
+          "ms": 216,
+          "suiteMs": 2.099082999999993,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 231,
+          "suiteMs": 3.5087079999999986,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 4.428665999999993,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 237,
+          "suiteMs": 4.074000000000012,
+          "status": "mismatch",
+          "drivers": []
+        }
+      }
+    },
+    {
+      "seed": "1",
+      "name": "filter",
+      "fixed": false,
+      "path": "3:1:3",
+      "original": {
+        "tenkei": {
+          "ms": 237,
+          "suiteMs": 5.3187500000000085,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 222,
+          "suiteMs": 4.602457999999999,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tenkei": {
+          "ms": 231,
+          "suiteMs": 4.0752080000000035,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 219,
+          "suiteMs": 2.9397089999999935,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                "unused",
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                "unused",
+                "unused",
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                0,
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                0,
+                "unused"
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                0,
+                "unused",
+                "unused"
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tenkei": {
+          "ms": 237,
+          "suiteMs": 4.834625000000003,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 221,
+          "suiteMs": 4.066333,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 237,
+          "suiteMs": 6.129625000000004,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 4.015124999999998,
+          "status": "mismatch",
+          "drivers": []
+        }
+      },
+      "single": {
+        "tenkei": {
+          "ms": 232,
+          "suiteMs": 4.041667000000004,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 224,
+          "suiteMs": 4.7224159999999955,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                false,
+                "unused",
+                0
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "pair": {
+        "tenkei": [
+          {
+            "ms": 251,
+            "suiteMs": 3.9609999999999985,
+            "status": "pass",
+            "drivers": [
+              {
+                "history": [
+                  true
+                ],
+                "value": "a=b"
+              }
+            ]
+          },
+          {
+            "ms": 256,
+            "suiteMs": 5.4924159999999915,
+            "status": "violation",
+            "drivers": [
+              {
+                "history": [
+                  false,
+                  "unused",
+                  0
+                ],
+                "value": {
+                  "error": "prefix.replace is not a function"
+                }
+              }
+            ]
+          }
+        ],
+        "tanstack": [
+          {
+            "ms": 229,
+            "suiteMs": 2.291832999999997,
+            "status": "pass",
+            "drivers": [
+              {
+                "history": [
+                  true
+                ],
+                "value": "a=b"
+              }
+            ]
+          },
+          {
+            "ms": 222,
+            "suiteMs": 4.184375000000003,
+            "status": "violation",
+            "drivers": [
+              {
+                "history": [
+                  false,
+                  "unused",
+                  0
+                ],
+                "value": {
+                  "error": "prefix.replace is not a function"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "seed": "1",
+      "name": "filter",
+      "fixed": true,
+      "path": "3:1:3",
+      "original": {
+        "tenkei": {
+          "ms": 234,
+          "suiteMs": 4.293458999999999,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 219,
+          "suiteMs": 3.107959000000008,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                false,
+                "unused",
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                false,
+                "unused",
+                "unused",
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                false,
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                false,
+                0,
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                false,
+                0,
+                "unused"
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                false,
+                0,
+                "unused",
+                "unused"
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 4.280791999999991,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 218,
+          "suiteMs": 3.0682919999999996,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                "unused",
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                "unused",
+                "unused",
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                0,
+                0
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                0,
+                "unused"
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                0,
+                "unused",
+                "unused"
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tenkei": {
+          "ms": 234,
+          "suiteMs": 3.6122080000000096,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 219,
+          "suiteMs": 2.2752920000000074,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 235,
+          "suiteMs": 4.919832999999997,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 4.316374999999994,
+          "status": "mismatch",
+          "drivers": []
+        }
+      }
+    },
+    {
+      "seed": "42",
+      "name": "months",
+      "fixed": false,
+      "path": "1:1:0:2:1:1",
+      "original": {
+        "tanstack": {
+          "ms": 226,
+          "suiteMs": 4.534374999999997,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 244,
+          "suiteMs": 5.7990410000000026,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tanstack": {
+          "ms": 239,
+          "suiteMs": 2.8544999999999874,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 252,
+          "suiteMs": 4.684332999999995,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tanstack": {
+          "ms": 229,
+          "suiteMs": 4.192374999999998,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 237,
+          "suiteMs": 5.159666000000001,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 236,
+          "suiteMs": 6.169583000000003,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 236,
+          "suiteMs": 4.198667,
+          "status": "mismatch",
+          "drivers": []
+        }
+      }
+    },
+    {
+      "seed": "42",
+      "name": "months",
+      "fixed": true,
+      "path": "1:1:0:2:1:1",
+      "original": {
+        "tanstack": {
+          "ms": 217,
+          "suiteMs": 2.6071249999999964,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 235,
+          "suiteMs": 3.8732909999999947,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tanstack": {
+          "ms": 219,
+          "suiteMs": 2.6973330000000004,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 236,
+          "suiteMs": 3.956833000000003,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tanstack": {
+          "ms": 215,
+          "suiteMs": 2.1660419999999903,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 234,
+          "suiteMs": 3.441541000000001,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 4.747292000000002,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 4.283041999999995,
+          "status": "mismatch",
+          "drivers": []
+        }
+      }
+    },
+    {
+      "seed": "42",
+      "name": "filter",
+      "fixed": false,
+      "path": "1:1:0",
+      "original": {
+        "tenkei": {
+          "ms": 235,
+          "suiteMs": 5.299582999999998,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 222,
+          "suiteMs": 4.536542000000011,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 4.1257090000000005,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 218,
+          "suiteMs": 2.771000000000001,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                "unused"
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                "unused",
+                "unused"
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tenkei": {
+          "ms": 243,
+          "suiteMs": 5.149291000000005,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 221,
+          "suiteMs": 4.244540999999998,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 252,
+          "suiteMs": 5.862708999999995,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 236,
+          "suiteMs": 3.878582999999992,
+          "status": "mismatch",
+          "drivers": []
+        }
+      },
+      "single": {
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 4.024583000000007,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 217,
+          "suiteMs": 2.8187089999999984,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                "unused"
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                "unused",
+                "unused"
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "pair": {
+        "tenkei": [
+          {
+            "ms": 234,
+            "suiteMs": 3.59729200000001,
+            "status": "pass",
+            "drivers": [
+              {
+                "history": [
+                  true
+                ],
+                "value": "a=b"
+              }
+            ]
+          },
+          {
+            "ms": 233,
+            "suiteMs": 3.7485829999999964,
+            "status": "pass",
+            "drivers": [
+              {
+                "history": [
+                  "unused"
+                ],
+                "value": "a=b"
+              }
+            ]
+          }
+        ],
+        "tanstack": [
+          {
+            "ms": 217,
+            "suiteMs": 2.1824999999999903,
+            "status": "pass",
+            "drivers": [
+              {
+                "history": [
+                  true
+                ],
+                "value": "a=b"
+              }
+            ]
+          },
+          {
+            "ms": 227,
+            "suiteMs": 2.385708000000008,
+            "status": "pass",
+            "drivers": [
+              {
+                "history": [
+                  "unused"
+                ],
+                "value": "a=b"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "seed": "42",
+      "name": "filter",
+      "fixed": true,
+      "path": "1:1:0",
+      "original": {
+        "tenkei": {
+          "ms": 264,
+          "suiteMs": 4.414500000000004,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 255,
+          "suiteMs": 3.011499999999998,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                "unused"
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                "unused",
+                "unused"
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tenkei": {
+          "ms": 238,
+          "suiteMs": 4.002416999999994,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 219,
+          "suiteMs": 2.8108330000000024,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                "unused"
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                "unused",
+                "unused"
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tenkei": {
+          "ms": 235,
+          "suiteMs": 3.6876669999999905,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 220,
+          "suiteMs": 2.330875000000006,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 235,
+          "suiteMs": 4.756999999999991,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 235,
+          "suiteMs": 4.041958999999991,
+          "status": "mismatch",
+          "drivers": []
+        }
+      }
+    },
+    {
+      "seed": "20261108",
+      "name": "months",
+      "fixed": false,
+      "path": "0:1:0:2",
+      "original": {
+        "tanstack": {
+          "ms": 223,
+          "suiteMs": 4.612583999999998,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 239,
+          "suiteMs": 5.551249999999996,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tanstack": {
+          "ms": 219,
+          "suiteMs": 2.5962080000000043,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 234,
+          "suiteMs": 3.9252910000000014,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tanstack": {
+          "ms": 223,
+          "suiteMs": 4.131,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 235,
+          "suiteMs": 4.836792000000003,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 237,
+          "suiteMs": 6.160667000000004,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2592000000
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 235,
+          "suiteMs": 4.064915999999997,
+          "status": "mismatch",
+          "drivers": []
+        }
+      }
+    },
+    {
+      "seed": "20261108",
+      "name": "months",
+      "fixed": true,
+      "path": "0:1:0:2",
+      "original": {
+        "tanstack": {
+          "ms": 218,
+          "suiteMs": 2.6292080000000055,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 3.952332999999996,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tanstack": {
+          "ms": 217,
+          "suiteMs": 2.6351669999999956,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 235,
+          "suiteMs": 4.164375000000007,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                0
+              ],
+              "value": 0
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tanstack": {
+          "ms": 234,
+          "suiteMs": 2.305000000000007,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        },
+        "tenkei": {
+          "ms": 252,
+          "suiteMs": 3.801833000000002,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 250,
+          "suiteMs": 4.687750000000008,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                1
+              ],
+              "value": 2628000000
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 238,
+          "suiteMs": 4.172540999999995,
+          "status": "mismatch",
+          "drivers": []
+        }
+      }
+    },
+    {
+      "seed": "20261108",
+      "name": "filter",
+      "fixed": false,
+      "path": "0:1:2",
+      "original": {
+        "tenkei": {
+          "ms": 240,
+          "suiteMs": 5.623999999999995,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 224,
+          "suiteMs": 4.582374999999999,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tenkei": {
+          "ms": 233,
+          "suiteMs": 4.189875000000001,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 220,
+          "suiteMs": 2.7038749999999965,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                "unused"
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tenkei": {
+          "ms": 238,
+          "suiteMs": 5.500957999999997,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 224,
+          "suiteMs": 4.150042000000013,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 236,
+          "suiteMs": 6.350416999999993,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 237,
+          "suiteMs": 4.142624999999995,
+          "status": "mismatch",
+          "drivers": []
+        }
+      },
+      "single": {
+        "tenkei": {
+          "ms": 237,
+          "suiteMs": 4.169791000000004,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 226,
+          "suiteMs": 4.776166999999987,
+          "status": "violation",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                false,
+                "unused"
+              ],
+              "value": {
+                "error": "prefix.replace is not a function"
+              }
+            }
+          ]
+        }
+      },
+      "pair": {
+        "tenkei": [
+          {
+            "ms": 234,
+            "suiteMs": 3.6076249999999987,
+            "status": "pass",
+            "drivers": [
+              {
+                "history": [
+                  true
+                ],
+                "value": "a=b"
+              }
+            ]
+          },
+          {
+            "ms": 238,
+            "suiteMs": 4.980790999999996,
+            "status": "violation",
+            "drivers": [
+              {
+                "history": [
+                  false,
+                  "unused"
+                ],
+                "value": {
+                  "error": "prefix.replace is not a function"
+                }
+              }
+            ]
+          }
+        ],
+        "tanstack": [
+          {
+            "ms": 219,
+            "suiteMs": 2.4752089999999924,
+            "status": "pass",
+            "drivers": [
+              {
+                "history": [
+                  true
+                ],
+                "value": "a=b"
+              }
+            ]
+          },
+          {
+            "ms": 227,
+            "suiteMs": 4.344542000000004,
+            "status": "violation",
+            "drivers": [
+              {
+                "history": [
+                  false,
+                  "unused"
+                ],
+                "value": {
+                  "error": "prefix.replace is not a function"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "seed": "20261108",
+      "name": "filter",
+      "fixed": true,
+      "path": "0:1:2",
+      "original": {
+        "tenkei": {
+          "ms": 255,
+          "suiteMs": 4.492541000000003,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 237,
+          "suiteMs": 3.010458,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                false,
+                "unused"
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "changed": {
+        "tenkei": {
+          "ms": 249,
+          "suiteMs": 4.000917000000001,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 222,
+          "suiteMs": 2.8541249999999962,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                true
+              ],
+              "value": "a=b"
+            },
+            {
+              "history": [
+                true,
+                "unused"
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "constant": {
+        "tenkei": {
+          "ms": 248,
+          "suiteMs": 3.70174999999999,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        },
+        "tanstack": {
+          "ms": 221,
+          "suiteMs": 2.335208999999992,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "guard": {
+        "tenkei": {
+          "ms": 239,
+          "suiteMs": 4.7365410000000026,
+          "status": "pass",
+          "drivers": [
+            {
+              "history": [
+                false
+              ],
+              "value": "a=b"
+            }
+          ]
+        }
+      },
+      "guardChanged": {
+        "tenkei": {
+          "ms": 241,
+          "suiteMs": 4.102707999999993,
+          "status": "mismatch",
+          "drivers": []
+        }
+      }
+    }
+  ]
+}
