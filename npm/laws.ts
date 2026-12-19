@@ -37,6 +37,14 @@ export type OracleLaw = {
 };
 export type Observation = { checkpoint: string; value: unknown };
 
+function isFlatHistory(value: unknown): value is unknown[] {
+  if (!Array.isArray(value) || Object.keys(value).length !== value.length) return false;
+  for (let i = 0; i < value.length; i++) {
+    if (!Object.hasOwn(value, i) || (value[i] !== null && typeof value[i] === "object")) return false;
+  }
+  return true;
+}
+
 function copyTrace(trace: Observation[]): Observation[] {
   if (trace.length === 1) {
     const { checkpoint, value } = trace[0];
@@ -217,6 +225,9 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl) {
     const history = structuredClone(example.history);
     const plan = options.resolve ? options.resolve(history) : history as unknown as P;
+    const copyPlan = !options.resolve && isFlatHistory(plan)
+      ? () => plan.slice() as P
+      : () => structuredClone(plan);
     const driver = calibration && "driver" in calibration ? calibration.driver : options.driver;
     const trace: Observation[] = [];
     const recorder = createProbes(wasm, control);
@@ -230,7 +241,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       globalThis.__oracleProbe = (name, condition) => recorder.record(name, Boolean(condition));
       let driverFailure: Difference | undefined;
       try {
-        await driver(structuredClone(plan), observe);
+        await driver(copyPlan(), observe);
       } catch (cause) {
         if (cause instanceof OracleDataError || cause instanceof OracleModelError) throw cause;
         const { law, checkpoint } = cause instanceof OracleClockLimitError || cause instanceof OracleCheckpointFailure
@@ -241,13 +252,13 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         else delete globalThis.__oracleProbe;
       }
       const observations = calibration && "corrupt" in calibration
-        ? calibration.corrupt(structuredClone(trace), structuredClone(plan)) : trace;
+        ? calibration.corrupt(structuredClone(trace), copyPlan()) : trace;
       if (!observations) return;
       let expected: E;
       let verdict: Verdict;
       try {
-        expected = options.model(structuredClone(plan), copyTrace(trace));
-        verdict = driverFailure ?? options.check(structuredClone(plan),
+        expected = options.model(copyPlan(), copyTrace(trace));
+        verdict = driverFailure ?? options.check(copyPlan(),
           observations === trace ? copyTrace(trace) : structuredClone(observations), expected);
       } catch (cause) {
         const error = new OracleModelError(id + " model or check failed: " + String(cause), { cause });
