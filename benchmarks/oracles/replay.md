@@ -30,3 +30,34 @@ node --test benchmarks/oracles/replay.test.ts examples/oracles/history.test.ts
 [再生テスト](replay.test.ts) は注文合計が 85 未満という仮説を fast-check 4.10.2 で検査する。
 TanStack Oracles 0.0.7 でも同じ生成器と仮説で、シード 1 から 2 回縮小してパス `1:1:3` と反例 `[35, 50]` を得た。
 テストは fast-check で再生成したパスを Tenkei に渡し、ドライバーがその反例だけを受け取り、法則違反を報告したことを確認する。
+
+## 同じ生成器で探索から再生まで実行する
+
+通常の探索には次のように `fastCheckCampaign` を使う。Vitest から法則と非同期制御だけを使う場合は `tenkei/oracles/core` を読み込める。Quint、I/O 記録、Rust の検証も使う場合は従来の `tenkei/oracles` を選ぶ。
+
+```ts
+import fc from "fast-check";
+import { fastCheckCampaign } from "tenkei/oracles/core";
+
+const jobs = fc.array(fc.integer({ min: 0, max: 4 }), { minLength: 1, maxLength: 8 });
+const histories = {
+  runs: 32,
+  fixedSeeds: [7],
+  arbitrary: fastCheckCampaign(params => fc.sample(jobs, params)),
+};
+```
+
+この `histories` を `oracleProperty` に渡す。各シードで指定件数をまとめて生成する。
+違反が起きると候補のパスを元の生成器に渡し、法則、観測点、違反内容が同じ候補を採用する。
+縮小時には候補ごとに生成器を呼び直す。大きな履歴の探索では生成コストとメモリ使用量に注意する。
+このアダプターは単一の生成器が対象で、`constructed` はエラーになる。fast-check の事前条件によるスキップや独自の乱数設定の互換性は未検証。
+
+[実行例](campaign.test.mjs)では `p-queue` のジョブを生成し、先行ジョブが処理中のときに後続ジョブが動くかを確認する。
+修正前の失敗を単独で再生するには、ビルドと依存取得の後に以下を実行する。想定どおり違反を検出すると Vitest は終了コード 1 を返す。
+
+```sh
+cd benchmarks/oracles
+ENGINE=tenkei ORACLE_SEED=42 ORACLE_PROPERTY=concurrency.old \
+  ORACLE_UNIT='random seed: generated' ORACLE_PATH=10:0 \
+  node_modules/.bin/vitest run campaign.test.mjs
+```

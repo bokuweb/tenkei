@@ -2,9 +2,12 @@ import { writeFileSync } from "node:fs";
 import { test, beforeAll, afterAll } from "vitest";
 
 const importing = performance.now();
-const api = process.env.ENGINE === "tenkei"
-  ? await import("../../npm/dist/npm/oracles.js")
-  : await import("@tanstack/oracles");
+const entries = {
+  tanstack: () => import("@tanstack/oracles"),
+  tenkei: () => import("../../npm/dist/npm/oracles.js"),
+  core: () => import("../../npm/dist/npm/oracle-core.js"),
+};
+const api = await entries[process.env.ENGINE]();
 const importMs = performance.now() - importing;
 const { cases, generated, observe, subjects } = await import("./subjects.mjs");
 const observations = {};
