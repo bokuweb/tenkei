@@ -10,7 +10,7 @@ export function compareTail({ prior, pkg, vitest, env, repo, out, json, self, cl
   const gaps = files.filter(f => f.startsWith("oracle-gaps/") && !(f in prior.gaps.upstream));
   const tooling = files.filter(f => f.startsWith("tests/") && f !== self && f !== cli && !(f in prior.tanstack.results));
   const section = process.argv[5] ?? "all";
-  assert.ok(["all", "gaps", "tooling", "e2e", "fast"].includes(section));
+  assert.ok(["all", "gaps", "tooling", "e2e", "fast", "retry"].includes(section));
   const e2e = "oracle-gaps/gap-report-oracle.property.test.mjs";
   const entry = join(repo, "npm/dist/npm/vitest.js");
   const childEnv = { ...env, ORACLE_SEED: "42", GAP_E2E_SHRINKS: "0", PATH: join(deps, ".bin") + ":" + env.PATH };
@@ -26,7 +26,8 @@ export function compareTail({ prior, pkg, vitest, env, repo, out, json, self, cl
   const runId = { tenkeiBuild: buildId(), revision: prior.revision, seed: 42, e2eShrinks: 0, node: process.version,
     vite: json(join(deps, "vite/package.json")).version, vitest: json(join(deps, "vitest/package.json")).version };
   const result = existsSync(out) ? json(out) : { ...runId, files: {} };
-  const { files: saved, ...metadata } = result;
+  const { files: saved, retries, ...metadata } = result;
+  assert.ok(section === "retry" ? !Object.keys(saved).length : !retries);
   assert.deepEqual(metadata, runId);
   assert.ok(saved);
   mkdirSync(dirname(out), { recursive: true });
@@ -52,8 +53,11 @@ export function compareTail({ prior, pkg, vitest, env, repo, out, json, self, cl
     return { executed: active.length, failed: failed.map(t => t.fullName) };
   }
   function save(file, data) {
-    assert.equal(buildId(), runId.tenkeiBuild, "Tenkei changed during measurement");
     result.files[file] = data;
+    checkpoint();
+  }
+  function checkpoint() {
+    assert.equal(buildId(), runId.tenkeiBuild, "Tenkei changed during measurement");
     writeFileSync(out + ".tmp", JSON.stringify(result, null, 2) + "\n");
     renameSync(out + ".tmp", out);
   }
@@ -75,7 +79,8 @@ export function compareTail({ prior, pkg, vitest, env, repo, out, json, self, cl
   }
   if (section === "tooling") return;
   for (const file of gaps) {
-    if (section === "e2e" && file !== e2e || section === "fast" && file === e2e) continue;
+    if (["e2e", "retry"].includes(section) && file !== e2e) continue;
+    if (section === "fast" && file === e2e) continue;
     if (file !== e2e && result.files[file]?.tenkei?.executed === prior.counts[file] &&
         result.files[file]?.upstream?.executed === prior.counts[file]) continue;
     const path = join(pkg, file);
@@ -91,13 +96,37 @@ export function compareTail({ prior, pkg, vitest, env, repo, out, json, self, cl
     }
     const names = listing.filter(t => t.file === path).map(t => t.name.replace(" > ", " "));
     assert.equal(new Set(names).size, prior.counts[file]);
+    const exact = selected => "^(" + selected.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")$";
+    if (section === "retry") {
+      const initial = json(process.argv[6]);
+      assert.equal(initial.revision, prior.revision);
+      assert.equal(initial.seed, runId.seed);
+      const failures = new Set(initial.files[file].batches.flatMap(b =>
+        [...b.upstream.failed, ...b.tenkei.failed]));
+      assert.ok(failures.size > 0);
+      result.retries ??= {};
+      for (const name of failures) {
+        assert.ok(names.includes(name));
+        if (result.retries[name]) continue;
+        const pattern = exact([name]);
+        writeFileSync(path, source);
+        const upstream = run(file, "upstream", pattern);
+        writeFileSync(path, changed);
+        const tenkei = run(file, "tenkei", pattern);
+        assert.equal(upstream.executed, 1);
+        assert.equal(tenkei.executed, 1);
+        result.retries[name] = { upstream, tenkei };
+        checkpoint();
+      }
+      return;
+    }
     const data = result.files[file] ?? { batches: [] };
     const size = 5;
     for (let i = 0; i < names.length; i += size) {
       const selected = names.slice(i, i + size);
       const batch = data.batches[i / size] ??= { selected };
       assert.deepEqual(batch.selected, selected);
-      const pattern = "^(" + selected.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")$";
+      const pattern = exact(selected);
       for (const engine of ["upstream", "tenkei"]) {
         if (batch[engine]) {
           assert.equal(batch[engine].executed, selected.length);
