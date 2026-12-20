@@ -79,8 +79,12 @@ function compare(engine, counts) {
     const suites = json(join(pkg, report)).testResults;
     assert.equal(suites.length, 1);
     const [suite] = suites;
-    const planned = adapted ? 1 : pattern.length ? 3 : counts[name];
+    const planned = pattern.length ? 3 : counts[name];
     const active = suite.assertionResults.filter(t => t.status !== "skipped" && t.status !== "pending");
+    if (adapted) {
+      const original = json(join(pkg, "tanstack-" + file + ".json")).testResults[0];
+      assert.deepEqual(active.map(t => t.fullName).sort(), original.assertionResults.map(t => t.fullName).sort(), name);
+    }
     const passed = active.filter(t => t.status === "passed").length;
     const failed = active.filter(t => t.status === "failed").map(t => t.fullName);
     const missing = planned - passed - failed.length;
@@ -104,7 +108,8 @@ function compare(engine, counts) {
 }
 
 function gapCampaigns(counts) {
-  const files = ["path-operations", "probe-form"].map(name => "oracle-gaps/gap-report-" + name + "-oracle.property.test.mjs");
+  const files = ["path-operations-oracle", "probe-form-oracle", "static-oracle-dispatch"]
+    .map(name => "oracle-gaps/gap-report-" + name + ".property.test.mjs");
   const options = { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 240000 };
   execFileSync(process.execPath, [vitest, "run", ...files, "--config", "inventory.mjs",
     "--reporter=json", "--outputFile=gap.json"], options);
@@ -114,6 +119,10 @@ function gapCampaigns(counts) {
     const tests = suites.find(t => t.name === join(pkg, file)).assertionResults;
     assert.equal(tests.length, counts[file]);
     assert.ok(tests.every(t => t.status === "passed"));
+    if (file.endsWith("static-oracle-dispatch.property.test.mjs")) {
+      const baseline = json(join(pkg, "listing.json")).filter(t => t.file === join(pkg, file));
+      assert.deepEqual(tests.map(t => t.fullName).sort(), baseline.map(t => t.name.replaceAll(" > ", " ")).sort());
+    }
     return [file, tests.length];
   }));
 }
@@ -133,6 +142,7 @@ function registrations(counts) {
   execFileSync(process.execPath, [vitest, "list", "--config", "inventory.mjs", "--json=registered.json", ...files], options);
   const upstream = json(join(pkg, "listing.json"));
   const local = json(join(pkg, "registered.json"));
+  const units = {};
   const results = {};
   for (const file of files) {
     const path = join(pkg, file);
@@ -142,8 +152,18 @@ function registrations(counts) {
     assert.equal(names.length, counts[file]);
     assert.deepEqual(ids, [...new Set(names.map(name => name.split(" > ")[0]))].sort(), file);
     results[file] = ids;
+    const remaining = new Map();
+    for (const name of names) remaining.set(name, (remaining.get(name) ?? 0) + 1);
+    let matched = 0;
+    for (const title of titles) {
+      const count = remaining.get(title);
+      if (!count) continue;
+      remaining.set(title, count - 1);
+      matched++;
+    }
+    units[file] = { upstream: names.length, vitest: titles.length, matched };
   }
-  return results;
+  return { registered: results, units };
 }
 
 const cli = "tests/oracle-replay-command.test.ts";
@@ -188,6 +208,19 @@ function childSuites(producer, runner, counts) {
     "a calibration that requires the empty",
     "a calibration that requires a pattern matching",
     "an unregistered enumerated",
+    "round2 generated fixed history rejects undeclared reach",
+    "a replayed campaign failure reproduces its path",
+    "the determinism test also samples generated histories",
+    "a required state needs a constructed history",
+    "a law violation outranks a constructed history",
+    "a constructed history must enter",
+    "a fixed history must enter",
+    "each unit decides its own first failure",
+    "a generated unit's replay runs only that unit",
+    "a unit's rerun runs it beside",
+    "a second fixed seed",
+    "an ordinary run's random",
+    "a replay command under a custom prefix",
     "UNIT without PROPERTY",
     "UNIT alone fails",
     "PATH requires SEED before UNIT",
@@ -210,7 +243,7 @@ function childSuites(producer, runner, counts) {
     const tests = suites[0].assertionResults;
     assert.equal(tests.length, counts[file]);
     const active = tests.filter(t => t.status === "passed" || t.status === "failed");
-    assert.equal(active.length, file === self ? 68 : counts[file], suites[0].message);
+    assert.equal(active.length, file === self ? 96 : counts[file], suites[0].message);
     const failed = active.filter(t => t.status === "failed").map(t => t.fullName);
     assert.equal(run.status, Number(failed.length > 0));
     assert.deepEqual(failed, [], suites[0].message || active.find(t => t.status === "failed")?.failureMessages[0]);
@@ -235,9 +268,9 @@ try {
   }
   result.children = { tanstack, tenkei, tanstackToTenkei, tenkeiToTanstack };
   const original = gapCampaigns(result.counts);
-  result.registered = registrations(result.counts);
-  const grouped = Object.fromEntries(Object.entries(result.registered).map(([file, ids]) => [file, ids.length]));
-  result.gaps = { upstream: original, vitest: gapCampaigns(grouped) };
+  Object.assign(result, registrations(result.counts));
+  const adapted = Object.fromEntries(Object.entries(result.units).map(([file, stats]) => [file, stats.vitest]));
+  result.gaps = { upstream: original, vitest: gapCampaigns(adapted) };
   mkdirSync(resolve(out, ".."), { recursive: true });
   writeFileSync(out, JSON.stringify(result, null, 2) + "\n");
 } finally {

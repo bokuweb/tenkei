@@ -113,4 +113,67 @@ test("replay the packed Vitest command and distinguish a repair from an unselect
     const enumerated = run(process.execPath, args, extra);
     assert.equal(enumerated.status, 0, enumerated.output);
   }
+
+  writeFileSync(join(cwd, file), String.raw`
+    import { appendFileSync } from "node:fs";
+    import fc from "fast-check";
+    import { oracleProperty, pass } from "tenkei/oracles/vitest";
+    oracleProperty({
+      id: "stock.count",
+      law: { statement: "An empty stock reaches zero", authority: "catalog", limits: "0 through 100" },
+      histories: {
+        arbitrary: fc.integer({ min: 0, max: 100 }), runs: 2, fixedSeeds: [7],
+        fixed: [{ name: "low", history: 1 }, { name: "low.1", history: 2, enters: ["zero"] }],
+        constructed: [{ name: "low", enters: ["zero"], build: () => 0 }],
+        states: ["zero"]
+      },
+      model: n => n,
+      driver(n) { appendFileSync("fixed-calls", String(n)); },
+      reached: n => n === 0 ? ["zero"] : [],
+      check: () => pass
+    });
+  `);
+  const fixed = run(process.execPath, [...args, "-t", "fixed history: low$"]);
+  assert.equal(fixed.status, 0, fixed.output);
+  assert.equal(readFileSync(join(cwd, "fixed-calls"), "utf8"), "111");
+  const missed = run(process.execPath, [...args, "-t", "^stock.count fixed history: low.1$"], { npm_config_user_agent: "npm/11" });
+  assert.equal(missed.status, 1, missed.output);
+  assert.match(missed.output, /fixed history "low.1" did not enter zero/);
+  const retry = /^Rerun: (.+)$/m.exec(missed.output)?.[1];
+  assert.ok(retry, missed.output);
+  const rerunFixed = run("/bin/sh", ["-c", retry]);
+  assert.equal(rerunFixed.status, 1, rerunFixed.output);
+  assert.match(rerunFixed.output, /fixed history "low.1" did not enter zero/);
+  assert.equal(readFileSync(join(cwd, "fixed-calls"), "utf8"), "11122");
+
+  writeFileSync(join(cwd, file), `
+    import fc from "fast-check";
+    import { beforeAll, afterAll, vi } from "vitest";
+    import { writeFileSync } from "node:fs";
+    import { oracleProperty, pass } from "tenkei/oracles/vitest";
+    beforeAll(() => {
+      vi.spyOn(Math, "random").mockReturnValue(0.25);
+      vi.spyOn(console, "info").mockImplementation(() => {});
+    });
+    afterAll(() => {
+      writeFileSync("logs.json", JSON.stringify(console.info.mock.calls.flat()));
+      vi.restoreAllMocks();
+    });
+    oracleProperty({
+      id: "stock.count",
+      law: { statement: "Counts are nonnegative", authority: "catalog", limits: "0 through 100" },
+      histories: {
+        arbitrary: fc.integer({ min: 0, max: 100 }), runs: 2, fixedSeeds: [7],
+        constructed: [{ name: "empty", enters: [], build: () => 0 }]
+      },
+      model: n => n, driver() {}, check: () => pass
+    });
+  `);
+  for (const [extra, expected] of [[{}, -1073741824], [{ ORACLE_SEED: "42" }, 42]]) {
+    const campaign = run(process.execPath, args, extra);
+    assert.equal(campaign.status, 0, campaign.output);
+    const logs = JSON.parse(readFileSync(join(cwd, "logs.json"), "utf8"));
+    const seeds = logs.filter(line => line.startsWith("ORACLE_SEED ")).map(line => JSON.parse(line.slice(12)));
+    assert.deepEqual(seeds, [{ property: "stock.count", seed: expected }], campaign.output);
+  }
 });
