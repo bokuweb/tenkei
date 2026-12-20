@@ -477,13 +477,24 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   if (work) globalThis.__oracleWorkBound?.(work.ratio);
 
   const brands: RecordBrands = {};
-  async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl, clean?: readonly Observation[]) {
-    const prepared = options.resolve ? undefined : historyCopier(example.history, brands);
-    const history = prepared ? prepared.history : structuredClone(example.history);
-    const plan = options.resolve ? options.resolve(history) : history as unknown as P;
-    const copyPlan = prepared ? () => prepared.copy() as unknown as P : () => structuredClone(plan);
+  async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl, clean?: { plan: P; observations: readonly Observation[] }) {
+    const input = example.history;
+    // A resolver needs the authored key. A class instance may also carry private fields.
+    const prototype = test && input !== null && typeof input === "object" ? Object.getPrototypeOf(input) : null;
+    const instance = prototype && prototype !== Object.prototype && prototype !== Array.prototype;
+    let plan: P;
+    let planForCall: () => P;
+    if (ref || (test && options.resolve) || instance) {
+      plan = clean ? clean.plan : options.resolve ? options.resolve(input) : input as unknown as P;
+      planForCall = () => plan;
+    } else {
+      const prepared = options.resolve ? undefined : historyCopier(input, brands);
+      const history = prepared ? prepared.history : structuredClone(input);
+      plan = options.resolve ? options.resolve(history) : history as unknown as P;
+      planForCall = prepared ? () => prepared.copy() as unknown as P : () => structuredClone(plan);
+    }
     const driver = calibration && "driver" in calibration ? calibration.driver : options.driver;
-    const trace: Observation[] = clean ? [...clean] : [];
+    const trace: Observation[] = clean ? [...clean.observations] : [];
     const recorder = createProbes(wasm, control);
     const previous = globalThis.__oracleProbe;
     const observe = (checkpoint: string, value: unknown) => {
@@ -495,9 +506,12 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       globalThis.__oracleProbe = (name, condition) => recorder.record(name, Boolean(condition));
       let driverFailure: Difference | undefined;
       try {
-        if (!clean) await driver(copyPlan(), observe);
+        if (!clean) await driver(planForCall(), observe);
       } catch (cause) {
-        if (fault && !ref && !calibration) return;
+        if (fault && !calibration) {
+          if (!ref) return;
+          throw new Error(id + ": calibration " + fault.name + " selected clean run failed", { cause });
+        }
         if (select?.kind === "determinism" || cause instanceof OracleDataError || cause instanceof OracleModelError) throw cause;
         const { law, checkpoint } = cause instanceof OracleClockLimitError || cause instanceof OracleCheckpointFailure
           ? cause : { law: id, checkpoint: "driver" };
@@ -507,13 +521,13 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         else delete globalThis.__oracleProbe;
       }
       const observations = calibration && "corrupt" in calibration
-        ? calibration.corrupt(structuredClone(trace), copyPlan()) : trace;
+        ? calibration.corrupt(structuredClone(trace), planForCall()) : trace;
       if (!observations) return;
       let expected: E;
       let verdict: Verdict;
       try {
-        expected = options.model(copyPlan(), copyTrace(trace));
-        verdict = driverFailure && !judgePrefix ? driverFailure : options.check(copyPlan(),
+        expected = options.model(planForCall(), copyTrace(trace));
+        verdict = driverFailure && !judgePrefix ? driverFailure : options.check(planForCall(),
           observations === trace ? copyTrace(trace) : structuredClone(observations), expected);
       } catch (cause) {
         const error = new OracleModelError(id + " model or check failed: " + String(cause), { cause });
@@ -623,13 +637,20 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     throw error;
   }
 
+  function mutantInput(example: Example<H>) {
+    if (!ref || !("constructed" in ref)) return example;
+    // Rebuild the selected history from the same seed so the mutant owns a fresh plan.
+    for (const fresh of examples(source, config.selection, seed, siblings, onNext, filter)) return fresh;
+    throw new OracleModelError(id + " could not rebuild the selected construction");
+  }
+
   async function calibrate(example: Example<H>, result: Result) {
     for (const fault of calibrations) {
       if (replay && config.calibration !== fault.name) continue;
       if (!coverage.pending(fault.name) || !matches(fault.history, example, options.label?.(example.history))) continue;
       oracleRoute("calibration");
-      const changed = await evaluate(example, fault, undefined,
-        select?.kind === "calibration" && "corrupt" in fault ? result.observations : undefined);
+      const changed = await evaluate("driver" in fault ? mutantInput(example) : example, fault, undefined,
+        select?.kind === "calibration" && "corrupt" in fault ? result : undefined);
       if (!changed && !fault.history) continue;
       const failure = changed?.failure;
       const difference = fault.difference;
@@ -645,7 +666,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         const law = failure.law ?? id;
         if (law !== fault.law && search) continue;
         if (law !== fault.law) reject('expected law "' + fault.law + '", but the check reported law "' + law + '"');
-        if (failure.cause) throw failure.cause;
+        if (!ref && failure.cause) throw failure.cause;
         if (difference !== undefined) {
           if (typeof failure.difference !== "string") reject("received a difference that is not text");
           const matched = typeof difference === "string" ? failure.difference.includes(difference)
