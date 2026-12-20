@@ -483,16 +483,38 @@
   "children": {
     "tanstack": {
       "tests/oracle-property-self-oracle.test.ts": {
-        "passed": 96,
+        "passed": 144,
         "failed": [],
         "selected": [
+          "self-oracle.framework fixed history: round2 bound calibrations keep stdout quiet",
           "self-oracle.framework fixed history: round2 generated fixed history rejects undeclared reach",
+          "self-oracle.framework fixed history: bound calibrations use only their selected histories",
+          "self-oracle.framework fixed history: a failed selected clean run cannot search for another",
+          "self-oracle.framework fixed history: a selected history must prove its declared reach",
+          "self-oracle.framework fixed history: invalid binding 0 fails at registration",
+          "self-oracle.framework fixed history: invalid binding 1 fails at registration",
+          "self-oracle.framework fixed history: invalid binding 2 fails at registration",
+          "self-oracle.framework fixed history: invalid binding 3 fails at registration",
+          "self-oracle.framework fixed history: invalid binding 4 fails at registration",
+          "self-oracle.framework fixed history: invalid binding 5 fails at registration",
+          "self-oracle.framework fixed history: enumerated histories can be selected by label",
+          "self-oracle.framework fixed history: a rerun command escapes a label with |",
+          "self-oracle.framework fixed history: a driver error after a violation is the violation's cause",
           "self-oracle.framework fixed history: a replayed campaign failure reproduces its path",
           "self-oracle.framework fixed history: the determinism test also samples generated histories",
           "self-oracle.framework fixed history: a required state needs a constructed history",
           "self-oracle.framework fixed history: an unregistered enumerated property fails to load",
+          "self-oracle.framework fixed history: a calibration skips a candidate whose clean trace fails",
+          "self-oracle.framework fixed history: calibrations need the named law",
+          "self-oracle.framework fixed history: a mutant driver calibration",
+          "self-oracle.framework fixed history: a calibration that requires a difference its violation has applies (text match, pattern match)",
+          "self-oracle.framework fixed history: a calibration that requires a difference its violation has applies (pattern match, text match)",
+          "self-oracle.framework fixed history: a calibration that requires a difference its violation lacks fails (text mismatch, pattern mismatch)",
+          "self-oracle.framework fixed history: a calibration that requires a difference its violation lacks fails (pattern mismatch, text mismatch)",
           "self-oracle.framework fixed history: a calibration that requires the empty text fails to load",
           "self-oracle.framework fixed history: a calibration that requires a pattern matching the empty string fails to load",
+          "self-oracle.framework fixed history: a difference that is not text fails a calibration that requires one",
+          "self-oracle.framework fixed history: a calibration's wrong law decides before its difference",
           "self-oracle.framework fixed history: a law violation outranks a constructed history that misses its state",
           "self-oracle.framework fixed history: a constructed history must enter the states it names",
           "self-oracle.framework fixed history: a fixed history must enter the states it names",
@@ -512,6 +534,8 @@
           "self-oracle.framework fixed history: predict needs a probe-bound state",
           "self-oracle.framework fixed history: predict on an enumerated source fails to load",
           "self-oracle.framework fixed history: an owns error outranks a predict error on an enumerated source",
+          "self-oracle.framework fixed history: a violating enumerated history counts toward a required state, and its rerun stands the reach test aside",
+          "self-oracle.framework fixed history: the reach test does not run again a history whose driver threw",
           "self-oracle.framework fixed history: an enumerated source with a generated source's key fails to load",
           "self-oracle.framework fixed history: an enumerated source with a probe-bound state fails to load",
           "self-oracle.framework fixed history: a label that names the reach test fails to load",
@@ -534,13 +558,35 @@
           "self-oracle.framework fixed history: a UNIT that names no random unit fails its load",
           "self-oracle.framework fixed history: a UNIT on an enumerated property fails its load",
           "self-oracle.framework fixed history: a UNIT that names a random unit runs only that unit",
+          "self-oracle.framework determinism: fixed history: round2 bound calibrations keep stdout quiet",
           "self-oracle.framework determinism: fixed history: round2 generated fixed history rejects undeclared reach",
+          "self-oracle.framework determinism: fixed history: bound calibrations use only their selected histories",
+          "self-oracle.framework determinism: fixed history: a failed selected clean run cannot search for another",
+          "self-oracle.framework determinism: fixed history: a selected history must prove its declared reach",
+          "self-oracle.framework determinism: fixed history: invalid binding 0 fails at registration",
+          "self-oracle.framework determinism: fixed history: invalid binding 1 fails at registration",
+          "self-oracle.framework determinism: fixed history: invalid binding 2 fails at registration",
+          "self-oracle.framework determinism: fixed history: invalid binding 3 fails at registration",
+          "self-oracle.framework determinism: fixed history: invalid binding 4 fails at registration",
+          "self-oracle.framework determinism: fixed history: invalid binding 5 fails at registration",
+          "self-oracle.framework determinism: fixed history: enumerated histories can be selected by label",
+          "self-oracle.framework determinism: fixed history: a rerun command escapes a label with |",
+          "self-oracle.framework determinism: fixed history: a driver error after a violation is the violation's cause",
           "self-oracle.framework determinism: fixed history: a replayed campaign failure reproduces its path",
           "self-oracle.framework determinism: fixed history: the determinism test also samples generated histories",
           "self-oracle.framework determinism: fixed history: a required state needs a constructed history",
           "self-oracle.framework determinism: fixed history: an unregistered enumerated property fails to load",
+          "self-oracle.framework determinism: fixed history: a calibration skips a candidate whose clean trace fails",
+          "self-oracle.framework determinism: fixed history: calibrations need the named law",
+          "self-oracle.framework determinism: fixed history: a mutant driver calibration",
+          "self-oracle.framework determinism: fixed history: a calibration that requires a difference its violation has applies (text match, pattern match)",
+          "self-oracle.framework determinism: fixed history: a calibration that requires a difference its violation has applies (pattern match, text match)",
+          "self-oracle.framework determinism: fixed history: a calibration that requires a difference its violation lacks fails (text mismatch, pattern mismatch)",
+          "self-oracle.framework determinism: fixed history: a calibration that requires a difference its violation lacks fails (pattern mismatch, text mismatch)",
           "self-oracle.framework determinism: fixed history: a calibration that requires the empty text fails to load",
           "self-oracle.framework determinism: fixed history: a calibration that requires a pattern matching the empty string fails to load",
+          "self-oracle.framework determinism: fixed history: a difference that is not text fails a calibration that requires one",
+          "self-oracle.framework determinism: fixed history: a calibration's wrong law decides before its difference",
           "self-oracle.framework determinism: fixed history: a law violation outranks a constructed history that misses its state",
           "self-oracle.framework determinism: fixed history: a constructed history must enter the states it names",
           "self-oracle.framework determinism: fixed history: a fixed history must enter the states it names",
@@ -560,6 +606,8 @@
           "self-oracle.framework determinism: fixed history: predict needs a probe-bound state",
           "self-oracle.framework determinism: fixed history: predict on an enumerated source fails to load",
           "self-oracle.framework determinism: fixed history: an owns error outranks a predict error on an enumerated source",
+          "self-oracle.framework determinism: fixed history: a violating enumerated history counts toward a required state, and its rerun stands the reach test aside",
+          "self-oracle.framework determinism: fixed history: the reach test does not run again a history whose driver threw",
           "self-oracle.framework determinism: fixed history: an enumerated source with a generated source's key fails to load",
           "self-oracle.framework determinism: fixed history: an enumerated source with a probe-bound state fails to load",
           "self-oracle.framework determinism: fixed history: a label that names the reach test fails to load",
@@ -618,16 +666,44 @@
     },
     "tenkei": {
       "tests/oracle-property-self-oracle.test.ts": {
-        "passed": 96,
-        "failed": [],
+        "passed": 139,
+        "failed": [
+          "self-oracle.framework fixed history: round2 bound calibrations keep stdout quiet",
+          "self-oracle.framework fixed history: bound calibrations use only their selected histories",
+          "self-oracle.framework fixed history: a failed selected clean run cannot search for another",
+          "self-oracle.framework fixed history: a selected history must prove its declared reach",
+          "self-oracle.framework fixed history: enumerated histories can be selected by label"
+        ],
         "selected": [
+          "self-oracle.framework fixed history: round2 bound calibrations keep stdout quiet",
           "self-oracle.framework fixed history: round2 generated fixed history rejects undeclared reach",
+          "self-oracle.framework fixed history: bound calibrations use only their selected histories",
+          "self-oracle.framework fixed history: a failed selected clean run cannot search for another",
+          "self-oracle.framework fixed history: a selected history must prove its declared reach",
+          "self-oracle.framework fixed history: invalid binding 0 fails at registration",
+          "self-oracle.framework fixed history: invalid binding 1 fails at registration",
+          "self-oracle.framework fixed history: invalid binding 2 fails at registration",
+          "self-oracle.framework fixed history: invalid binding 3 fails at registration",
+          "self-oracle.framework fixed history: invalid binding 4 fails at registration",
+          "self-oracle.framework fixed history: invalid binding 5 fails at registration",
+          "self-oracle.framework fixed history: enumerated histories can be selected by label",
+          "self-oracle.framework fixed history: a rerun command escapes a label with |",
+          "self-oracle.framework fixed history: a driver error after a violation is the violation's cause",
           "self-oracle.framework fixed history: a replayed campaign failure reproduces its path",
           "self-oracle.framework fixed history: the determinism test also samples generated histories",
           "self-oracle.framework fixed history: a required state needs a constructed history",
           "self-oracle.framework fixed history: an unregistered enumerated property fails to load",
+          "self-oracle.framework fixed history: a calibration skips a candidate whose clean trace fails",
+          "self-oracle.framework fixed history: calibrations need the named law",
+          "self-oracle.framework fixed history: a mutant driver calibration",
+          "self-oracle.framework fixed history: a calibration that requires a difference its violation has applies (text match, pattern match)",
+          "self-oracle.framework fixed history: a calibration that requires a difference its violation has applies (pattern match, text match)",
+          "self-oracle.framework fixed history: a calibration that requires a difference its violation lacks fails (text mismatch, pattern mismatch)",
+          "self-oracle.framework fixed history: a calibration that requires a difference its violation lacks fails (pattern mismatch, text mismatch)",
           "self-oracle.framework fixed history: a calibration that requires the empty text fails to load",
           "self-oracle.framework fixed history: a calibration that requires a pattern matching the empty string fails to load",
+          "self-oracle.framework fixed history: a difference that is not text fails a calibration that requires one",
+          "self-oracle.framework fixed history: a calibration's wrong law decides before its difference",
           "self-oracle.framework fixed history: a law violation outranks a constructed history that misses its state",
           "self-oracle.framework fixed history: a constructed history must enter the states it names",
           "self-oracle.framework fixed history: a fixed history must enter the states it names",
@@ -647,6 +723,8 @@
           "self-oracle.framework fixed history: predict needs a probe-bound state",
           "self-oracle.framework fixed history: predict on an enumerated source fails to load",
           "self-oracle.framework fixed history: an owns error outranks a predict error on an enumerated source",
+          "self-oracle.framework fixed history: a violating enumerated history counts toward a required state, and its rerun stands the reach test aside",
+          "self-oracle.framework fixed history: the reach test does not run again a history whose driver threw",
           "self-oracle.framework fixed history: an enumerated source with a generated source's key fails to load",
           "self-oracle.framework fixed history: an enumerated source with a probe-bound state fails to load",
           "self-oracle.framework fixed history: a label that names the reach test fails to load",
@@ -669,13 +747,35 @@
           "self-oracle.framework fixed history: a UNIT that names no random unit fails its load",
           "self-oracle.framework fixed history: a UNIT on an enumerated property fails its load",
           "self-oracle.framework fixed history: a UNIT that names a random unit runs only that unit",
+          "self-oracle.framework determinism: fixed history: round2 bound calibrations keep stdout quiet",
           "self-oracle.framework determinism: fixed history: round2 generated fixed history rejects undeclared reach",
+          "self-oracle.framework determinism: fixed history: bound calibrations use only their selected histories",
+          "self-oracle.framework determinism: fixed history: a failed selected clean run cannot search for another",
+          "self-oracle.framework determinism: fixed history: a selected history must prove its declared reach",
+          "self-oracle.framework determinism: fixed history: invalid binding 0 fails at registration",
+          "self-oracle.framework determinism: fixed history: invalid binding 1 fails at registration",
+          "self-oracle.framework determinism: fixed history: invalid binding 2 fails at registration",
+          "self-oracle.framework determinism: fixed history: invalid binding 3 fails at registration",
+          "self-oracle.framework determinism: fixed history: invalid binding 4 fails at registration",
+          "self-oracle.framework determinism: fixed history: invalid binding 5 fails at registration",
+          "self-oracle.framework determinism: fixed history: enumerated histories can be selected by label",
+          "self-oracle.framework determinism: fixed history: a rerun command escapes a label with |",
+          "self-oracle.framework determinism: fixed history: a driver error after a violation is the violation's cause",
           "self-oracle.framework determinism: fixed history: a replayed campaign failure reproduces its path",
           "self-oracle.framework determinism: fixed history: the determinism test also samples generated histories",
           "self-oracle.framework determinism: fixed history: a required state needs a constructed history",
           "self-oracle.framework determinism: fixed history: an unregistered enumerated property fails to load",
+          "self-oracle.framework determinism: fixed history: a calibration skips a candidate whose clean trace fails",
+          "self-oracle.framework determinism: fixed history: calibrations need the named law",
+          "self-oracle.framework determinism: fixed history: a mutant driver calibration",
+          "self-oracle.framework determinism: fixed history: a calibration that requires a difference its violation has applies (text match, pattern match)",
+          "self-oracle.framework determinism: fixed history: a calibration that requires a difference its violation has applies (pattern match, text match)",
+          "self-oracle.framework determinism: fixed history: a calibration that requires a difference its violation lacks fails (text mismatch, pattern mismatch)",
+          "self-oracle.framework determinism: fixed history: a calibration that requires a difference its violation lacks fails (pattern mismatch, text mismatch)",
           "self-oracle.framework determinism: fixed history: a calibration that requires the empty text fails to load",
           "self-oracle.framework determinism: fixed history: a calibration that requires a pattern matching the empty string fails to load",
+          "self-oracle.framework determinism: fixed history: a difference that is not text fails a calibration that requires one",
+          "self-oracle.framework determinism: fixed history: a calibration's wrong law decides before its difference",
           "self-oracle.framework determinism: fixed history: a law violation outranks a constructed history that misses its state",
           "self-oracle.framework determinism: fixed history: a constructed history must enter the states it names",
           "self-oracle.framework determinism: fixed history: a fixed history must enter the states it names",
@@ -695,6 +795,8 @@
           "self-oracle.framework determinism: fixed history: predict needs a probe-bound state",
           "self-oracle.framework determinism: fixed history: predict on an enumerated source fails to load",
           "self-oracle.framework determinism: fixed history: an owns error outranks a predict error on an enumerated source",
+          "self-oracle.framework determinism: fixed history: a violating enumerated history counts toward a required state, and its rerun stands the reach test aside",
+          "self-oracle.framework determinism: fixed history: the reach test does not run again a history whose driver threw",
           "self-oracle.framework determinism: fixed history: an enumerated source with a generated source's key fails to load",
           "self-oracle.framework determinism: fixed history: an enumerated source with a probe-bound state fails to load",
           "self-oracle.framework determinism: fixed history: a label that names the reach test fails to load",
@@ -934,78 +1036,78 @@
     },
     "tests/oracle-property-self-oracle.test.ts": {
       "upstream": 877,
-      "vitest": 1,
-      "matched": 0
+      "vitest": 877,
+      "matched": 877
     },
     "oracle-gaps/gap-report-analysis-termination-oracle.property.test.mjs": {
       "upstream": 21,
-      "vitest": 1,
-      "matched": 0
+      "vitest": 21,
+      "matched": 21
     },
     "oracle-gaps/gap-report-capture-oracle.property.test.mjs": {
       "upstream": 73,
-      "vitest": 2,
-      "matched": 0
+      "vitest": 73,
+      "matched": 73
     },
     "oracle-gaps/gap-report-capture-records-oracle.property.test.mjs": {
       "upstream": 133,
-      "vitest": 3,
-      "matched": 0
+      "vitest": 133,
+      "matched": 133
     },
     "oracle-gaps/gap-report-classify-oracle.property.test.mjs": {
       "upstream": 313,
-      "vitest": 1,
-      "matched": 0
+      "vitest": 313,
+      "matched": 313
     },
     "oracle-gaps/gap-report-mutant-validity-oracle.property.test.mjs": {
       "upstream": 33395,
-      "vitest": 1,
-      "matched": 0
+      "vitest": 33395,
+      "matched": 33395
     },
     "oracle-gaps/gap-report-mutant-validity-scope-oracle.property.test.mjs": {
       "upstream": 18,
-      "vitest": 1,
-      "matched": 0
+      "vitest": 18,
+      "matched": 18
     },
     "oracle-gaps/gap-report-native-preload-oracle.property.test.mjs": {
       "upstream": 54,
-      "vitest": 2,
-      "matched": 0
+      "vitest": 54,
+      "matched": 54
     },
     "oracle-gaps/gap-report-native-telemetry-oracle.property.test.mjs": {
       "upstream": 213,
-      "vitest": 4,
-      "matched": 0
+      "vitest": 213,
+      "matched": 213
     },
     "oracle-gaps/gap-report-oracle.property.test.mjs": {
       "upstream": 733,
-      "vitest": 1,
-      "matched": 0
+      "vitest": 733,
+      "matched": 733
     },
     "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": {
       "upstream": 81,
-      "vitest": 3,
-      "matched": 0
+      "vitest": 81,
+      "matched": 81
     },
     "oracle-gaps/gap-report-path-spelling-oracle.property.test.mjs": {
       "upstream": 31,
-      "vitest": 1,
-      "matched": 0
+      "vitest": 31,
+      "matched": 31
     },
     "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": {
       "upstream": 48,
-      "vitest": 1,
-      "matched": 0
+      "vitest": 48,
+      "matched": 48
     },
     "oracle-gaps/gap-report-runtime-source-oracle.property.test.mjs": {
       "upstream": 91,
-      "vitest": 3,
-      "matched": 0
+      "vitest": 91,
+      "matched": 91
     },
     "oracle-gaps/gap-report-session-oracle.property.test.mjs": {
       "upstream": 138,
-      "vitest": 5,
-      "matched": 0
+      "vitest": 138,
+      "matched": 138
     },
     "oracle-gaps/gap-report-static-oracle-dispatch.property.test.mjs": {
       "upstream": 32,
@@ -1014,35 +1116,37 @@
     },
     "oracle-gaps/gap-report-static-oracle.property.test.mjs": {
       "upstream": 218,
-      "vitest": 2,
-      "matched": 0
+      "vitest": 218,
+      "matched": 218
     },
     "oracle-gaps/gap-report-subprocess-oracle.property.test.mjs": {
       "upstream": 170,
-      "vitest": 3,
-      "matched": 0
+      "vitest": 170,
+      "matched": 170
     },
     "oracle-gaps/gap-report-transport-oracle.property.test.mjs": {
       "upstream": 42,
-      "vitest": 2,
-      "matched": 0
+      "vitest": 42,
+      "matched": 42
     },
     "oracle-gaps/gap-report-typecheck-oracle.property.test.mjs": {
       "upstream": 27,
-      "vitest": 1,
-      "matched": 0
+      "vitest": 27,
+      "matched": 27
     }
   },
   "gaps": {
     "upstream": {
       "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": 81,
       "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": 48,
-      "oracle-gaps/gap-report-static-oracle-dispatch.property.test.mjs": 32
+      "oracle-gaps/gap-report-static-oracle-dispatch.property.test.mjs": 32,
+      "oracle-gaps/gap-report-mutant-validity-oracle.property.test.mjs": 33395
     },
     "vitest": {
-      "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": 3,
-      "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": 1,
-      "oracle-gaps/gap-report-static-oracle-dispatch.property.test.mjs": 32
+      "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": 81,
+      "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": 48,
+      "oracle-gaps/gap-report-static-oracle-dispatch.property.test.mjs": 32,
+      "oracle-gaps/gap-report-mutant-validity-oracle.property.test.mjs": 33395
     }
   }
 }

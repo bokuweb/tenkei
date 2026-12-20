@@ -176,4 +176,87 @@ test("replay the packed Vitest command and distinguish a repair from an unselect
     const seeds = logs.filter(line => line.startsWith("ORACLE_SEED ")).map(line => JSON.parse(line.slice(12)));
     assert.deepEqual(seeds, [{ property: "stock.count", seed: expected }], campaign.output);
   }
+
+  writeFileSync(join(cwd, file), `
+    import { appendFileSync } from "node:fs";
+    import { oracleProperty, differs, pass } from "tenkei/oracles/vitest";
+    oracleProperty({
+      id: "stock.count",
+      law: { statement: "Reported stock matches inventory", authority: "catalog", limits: "zero or one" },
+      histories: { enumerated: [0, 1], states: ["empty", "available"] },
+      label: n => "count " + n,
+      model: n => n,
+      driver(n, observe) {
+        appendFileSync("inventory", n + " ");
+        if (n === 1 && process.env.THROW_AVAILABLE) throw new Error("driver stopped");
+        observe("count", n);
+      },
+      reached: n => n === 0 ? ["empty"] : process.env.OMIT_AVAILABLE ? [] : ["available"],
+      check: (_, trace, expected) => differs("count", "stock.count", trace[0].value, expected) ?? pass,
+      calibrations: [{
+        name: "lost item", law: "stock.count", history: { enumerated: 1 },
+        driver(n, observe) {
+          appendFileSync("inventory", "mutant-" + n + " ");
+          observe("count", n - 1);
+        }
+      }]
+    });
+  `);
+  for (const [filter, calls, omit, stop] of [
+    ["calibration: lost item$", "1 mutant-1", false],
+    ["reach$", "0 1", false],
+    ["", "0 0 0 1 1 1 1 mutant-1", false],
+    ["reach$", "0 1", true],
+    ["reach$", "0 1", false, true],
+  ]) {
+    const log = join(cwd, "inventory");
+    writeFileSync(log, "");
+    const result = run(process.execPath, filter ? [...args, "-t", filter] : args, {
+      OMIT_AVAILABLE: omit ? "1" : "", THROW_AVAILABLE: stop ? "1" : "",
+    });
+    assert.equal(result.status, omit || stop ? 1 : 0, result.output);
+    if (omit || stop) assert.match(result.output, /no enumerated history entered available/);
+    const observed = readFileSync(log, "utf8").trim().split(" ");
+    assert.deepEqual(filter ? observed : observed.sort(), calls.split(" "), result.output);
+  }
+
+  writeFileSync(join(cwd, file), `
+    import { appendFileSync } from "node:fs";
+    import fc from "fast-check";
+    import { oracleProperty, differs, pass } from "tenkei/oracles/vitest";
+    oracleProperty({
+      id: "stock.count",
+      law: { statement: "Stock matches the input", authority: "catalog", limits: "0 through 100" },
+      histories: {
+        arbitrary: fc.integer({ min: 0, max: 100 }), runs: 1, fixedSeeds: [7],
+        bases: 1, drawnBases: 1,
+        constructed: [
+          { name: "copy", enters: [], build: n => n },
+          { name: "only fixed", enters: [], build: n => n, drawnBases: 0 }
+        ]
+      },
+      model: n => n,
+      driver(n, observe) {
+        appendFileSync("draws", n + " ");
+        observe("count", n === 24 ? 0 : n);
+      },
+      check: (_, trace, expected) => differs("count", "stock.count", trace[0].value, expected) ?? pass
+    });
+  `);
+  const draws = join(cwd, "draws");
+  const drawn = run(process.execPath, [...args, "-t", "fixed seed 7: copy$"],
+    { ORACLE_SEED: "42", npm_config_user_agent: "npm/11" });
+  assert.equal(drawn.status, 1, drawn.output);
+  assert.match(readFileSync(draws, "utf8"), /^0 24 /);
+  const replayDraw = /^Replay: (.+)$/m.exec(drawn.output)?.[1];
+  assert.ok(replayDraw, drawn.output);
+  writeFileSync(draws, "");
+  const repeated = run("/bin/sh", ["-c", replayDraw]);
+  assert.equal(repeated.status, 1, repeated.output);
+  assert.match(repeated.output, /oracle-replay: property failed: stock\.count/);
+  assert.equal(readFileSync(draws, "utf8"), "24 ");
+  writeFileSync(draws, "");
+  const noDraws = run(process.execPath, [...args, "-t", "fixed seed 7: only fixed$"], { ORACLE_SEED: "42" });
+  assert.equal(noDraws.status, 0, noDraws.output);
+  assert.equal(readFileSync(draws, "utf8").trim().split(" ").length, 1);
 });

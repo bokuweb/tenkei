@@ -17,6 +17,8 @@ export type OraclePropertyOptions<H, E, P = H> = Omit<Options<H, E, P>, "histori
   histories: readonly H[] | EnumeratedHistories<H> | GeneratedHistories<H>;
 };
 
+const warned = new Set<string>();
+
 export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions<H, E, P>) {
   const { histories } = options;
   const source = "arbitrary" in histories ? {
@@ -26,12 +28,37 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
   register({ ...options, histories: source }, {
     register(file, timeout, run) {
       const { id } = options;
+      const entries = new Map<number, ReadonlySet<string>>();
+      function calibrations(labels?: readonly string[]) {
+        options.calibrations?.forEach(({ name, history }, index) => {
+          const select = { kind: "calibration" as const, index };
+          if (history === undefined) return unit("calibration: " + name, select);
+          const invalid = () => new Error(id + ': calibration history selector for "' + name + '" must identify exactly one history');
+          if (!history || typeof history !== "object" || Object.keys(history).length !== 1) throw invalid();
+          const key = Object.keys(history)[0];
+          if (key === "enumerated" && "enumerated" in history && labels) {
+            const target = history.enumerated;
+            const at = typeof target === "string" ? labels.indexOf(target) : target;
+            if (!Number.isInteger(at) || at < 0 || at >= labels.length ||
+                (typeof target === "string" && labels.lastIndexOf(target) !== at)) throw invalid();
+            return unit("calibration: " + name, { ...select, history: { enumerated: at } });
+          }
+          if (!("arbitrary" in source)) throw invalid();
+          if (key === "constructed" && "constructed" in history && source.constructed?.some(c => c.name === history.constructed)) {
+            return unit("calibration: " + name, { ...select, history: { constructed: history.constructed } });
+          }
+          if (key === "fixed" && "fixed" in history && source.fixed?.some(c => c.name === history.fixed)) {
+            return unit("calibration: " + name, { ...select, history: { fixed: history.fixed } });
+          }
+          throw invalid();
+        });
+      }
       function unit(name?: string, select?: Parameters<typeof run>[0]["select"]) {
         const title = name ?? id;
         const skipped = selection.kind === "replay" &&
           (selection.property !== id || (name !== undefined && name !== selection.unit));
-        test.skipIf(skipped)(title, () => run({
-          select,
+        test.skipIf(skipped)(title, ({ signal }) => run({
+          select, signal,
           campaignSeed,
           command: variables => replayLine(file, id, variables && select?.kind === "fixed" ? "random seed: " + select.name : name, variables),
         }), timeout);
@@ -46,10 +73,19 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
         if (probes) throw new Error(id + ": an enumerated source declares its states by name");
       }
       if (probes !== Boolean(options.predict)) throw new Error(id + ": pair probe-bound states with predict");
+      const calibrationNames = new Set<string>();
       for (const { name, difference } of options.calibrations ?? []) {
+        if (!name.trim() || calibrationNames.has(name)) throw new Error(id + ": empty or duplicate calibration name " + name);
+        calibrationNames.add(name);
         if (difference === "" || (difference instanceof RegExp && new RegExp(difference).test(""))) {
           throw new Error(id + ': calibration "' + name + '" requires difference to exclude the empty string');
         }
+      }
+      const unbound = options.calibrations?.filter(c => c.history === undefined);
+      if (unbound?.length && process.env.ORACLE_MANIFEST === undefined && !warned.has(id)) {
+        warned.add(id);
+        const list = unbound.map(c => '"' + c.name + '"').join(", ");
+        console.warn(id + ": calibrations " + list + " have no history binding; using transitional candidate search.");
       }
       if (selection.kind === "replay" && selection.property === id) {
         const valid = "arbitrary" in source
@@ -63,10 +99,10 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
       const campaignSeed = (runs: number) => seed ??= selection.seed === null
         ? oracleRandomParameters(oracleRuns(runs), Math.floor(Math.random() * 2 ** 32) - 2 ** 31, id).seed
         : oraclePropertyOptions(runs, id).seed;
-      const shared = options.calibrations?.length || options.probeHistories || process.env.TENKEI_VERIFICATION ||
+      const shared = options.probeHistories || process.env.TENKEI_VERIFICATION ||
         process.env.TENKEI_REGRESSION || probes;
       if ("arbitrary" in source) {
-        if (shared || source.drawnBases || source.constructed?.some(c => c.drawnBases)) return unit();
+        if (shared) return unit();
         const names = [...(source.constructed ?? []).map(c => c.name), "generated"];
         describe(id, () => {
           for (const seed of source.fixedSeeds ?? []) {
@@ -75,6 +111,9 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
           for (const name of names) unit("random seed: " + name, { kind: "random", name });
           for (const { name } of source.fixed ?? []) {
             unit("fixed history: " + name, { kind: "history", name });
+          }
+          calibrations();
+          for (const { name } of source.fixed ?? []) {
             unit("determinism: fixed history: " + name, { kind: "determinism", fixed: name });
           }
           for (const c of source.constructed ?? []) {
@@ -91,10 +130,12 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
           if (label === "reach" || label === "determinism") throw new Error(id + ': label "' + label + '" names a framework test');
           return label;
         });
-        if (shared || states.length || !cases.length || selection.kind === "replay") return unit();
+        if (shared || !cases.length || selection.kind === "replay") return unit();
         if (labels.includes("") || new Set(labels).size !== labels.length) throw new Error(id + ": empty or duplicate case label");
         describe(id, () => {
-          labels.forEach((label, index) => unit(label, { kind: "case", index }));
+          labels.forEach((label, index) => unit(label, { kind: "case", index, entries }));
+          if ("enumerated" in source && (source.states || source.measured)) unit("reach", { kind: "reach", entries });
+          calibrations(labels);
           unit("determinism", { kind: "determinism" });
         });
       }

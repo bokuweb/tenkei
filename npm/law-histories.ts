@@ -225,7 +225,8 @@ function replayAt<H>(example: Example<H>, path: readonly number[]) {
 }
 
 export function* examples<H>(
-  source: Source<H>, selection: OracleSelection, seed: number, siblings = 0, onNext?: (path: string) => void, fixedSeedOnly = false, selectedUnit?: string,
+  source: Source<H>, selection: OracleSelection, seed: number, siblings = 0, onNext?: (path: string) => void,
+  selectionOptions?: { fixedSeedOnly: boolean; unit?: string; unscaled: boolean },
 ): Generator<Example<H>> {
   if (siblings && (selection.kind !== "replay" || selection.unit !== "random seed: generated" ||
       !selection.path.includes(":") || !("arbitrary" in source) || !("samples" in source.arbitrary))) {
@@ -242,7 +243,7 @@ export function* examples<H>(
   const plan = new wasm.HistoryPlan(JSON.stringify({
     seed, replay: selection.kind === "replay" ? selection : null,
     source: "enumerated" in source ? { kind: "enumerated", count: source.enumerated.length } : {
-      kind: "generated", runs: source.runs, multiplier: runConfig().multiplier,
+      kind: "generated", runs: source.runs, multiplier: selectionOptions?.unscaled ? 1 : runConfig().multiplier,
       seeds: source.fixedSeeds ?? [], fixed: source.fixed?.map(item => item.name) ?? [],
       bases: source.bases ?? 5, constructed_first: "samples" in source.arbitrary,
       constructed: source.constructed?.map(item => ({
@@ -253,8 +254,9 @@ export function* examples<H>(
   try {
     for (let json; (json = plan.nextBatch()) !== undefined;) {
       const batch: Batch = JSON.parse(json);
-      if (selectedUnit && batch.unit !== selectedUnit) continue;
-      if (fixedSeedOnly && batch.route !== "fixed seed") break;
+      if (selectionOptions?.unit && batch.unit !== selectionOptions.unit) continue;
+      // A fixed construction can append a suffix from the campaign seed before the full random batch.
+      if (selectionOptions?.fixedSeedOnly && batch.route === "random seed" && batch.start === 0) break;
       if ("enumerated" in source) {
         for (let i = batch.start; i < batch.end; i++) {
           yield { history: source.enumerated[i], route: batch.route, seed: batch.seed, path: String(i), ref: { enumerated: i } };
