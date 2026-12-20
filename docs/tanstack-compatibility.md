@@ -6,6 +6,10 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 ## 公開テストと実プロジェクトでの比較
 
+[上流全体の調査](../benchmarks/oracles/upstream-coverage.md)では本体の実行時テスト 37,000 件を収集した。import 先を差し替えて比較した 110 件のうち、TanStack は 110 件成功、Tenkei は 18 件成功、2 件不一致、90 件未登録。未登録の 4 ファイルはアダプター経由で 4 キャンペーンとして成功した。以下の 107 件は上流ランナーを共用した対象実装の比較である。
+
+[date-fns の旧版と修正版](../benchmarks/oracles/history-dates.md)では入力の共有方法によって検出結果が変わった。[シードと縮小パスの相互再生](../benchmarks/oracles/seed-replay.md)では反例に加えて再生記録の一致も検査した。
+
 [再実行手順と結果](../benchmarks/oracles/README.md)では、選定した上流の 5 ファイルで両者とも 107/107 件成功した。設定変更の操作列 33 件と再生経路の分類 28 件は上流の生成器と判定を共用した。設定テスト config.test.ts は 17 件すべてを実行した。Tenkei の通過数は 5 件から 17 件になった。非同期の公開テストは上流の生成器と判定を共用し、両者とも withinTurns 13/13 件、scheduleFrom 16/16 件が成功した。呼び出し後の追加が waitOne の解放対象を変える問題も修正した。Day.js、qs、p-queue の既知の修正 7 件を両者が検出した。週数に丸めると月換算の差を両者が見逃した。
 
 [p-limit の比較](../benchmarks/oracles/README.md#p-limit-の操作列)では両者とも未変更版の 768 履歴に違反がなく、操作を省いた 18 条件すべてで違反を検出した。

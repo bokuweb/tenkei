@@ -6,7 +6,7 @@ Use a disposable database. From the Tenkei root, choose a check.
 
 | Command | Requirements | Evidence |
 | --- | --- | --- |
-| `bash crates/tenkei-refine/db/check.sh --sqlite` | Cargo and Python 3.10+ with SQLite | Six schedules with and without a conditional write, checked directly and over loopback HTTP |
+| `bash crates/tenkei-refine/db/check.sh --sqlite` | Cargo and Python 3.10+ with SQLite | Six schedules each for roster changes (direct and HTTP) and document replacement (direct), with and without guards |
 | `bash crates/tenkei-refine/db/check.sh --z3-only` | Same tools and uv | SQLite plus Z3 witnesses replayed on temporary PostgreSQL |
 | `KANI_FORK="$(cd ../kani && pwd)" bash crates/tenkei-refine/db/check.sh --z3` | Same tools and [the Kani development build](../TRANSITION.md) with CBMC | Previous checks plus the Rust quota model and PostgreSQL examples |
 
@@ -14,6 +14,24 @@ Open `sqlite.jsonl` in the printed directory. Two doctors each check that anothe
 doctor will remain on call before leaving. In four of six schedules, both check
 before either leaves. Both leave if the application trusts those reads. A
 conditional delete keeps one doctor on call in every schedule.
+
+## Check for stale edits after document replacement
+
+Open `sqlite-aba.jsonl` in the results directory. The [document check](sqlite_aba.py)
+uses a fresh SQLite file per run. Two clients take two steps each. A reads
+and edits a draft. B deletes it and creates another draft with the same key
+and revision zero. A third connection reads the committed generation, revision,
+and body after each step. The model checks those values and each client result.
+
+In `A.read B.delete B.create A.edit`, the key and revision return to their
+original values (the ABA problem). Matching only those fields lets A overwrite
+B's new draft in 1 of 6 schedules. An atomic update that also matches the
+generation has 0 violations in 6 schedules. It changes zero rows in the stale
+case and one row when A reads and edits the replacement after B creates it.
+
+This covers every order that preserves each client's two steps. The check
+assumes distinct generations for the two drafts. It excludes overlapping SQL
+statements and generation reuse.
 
 ## Replay HTTP responses against committed rows
 

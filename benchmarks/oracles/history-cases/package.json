@@ -1,0 +1,9 @@
+{
+  "name": "tenkei-date-fns-history",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "before": "npm:date-fns@3.2.0",
+    "after": "npm:date-fns@3.3.0"
+  }
+}

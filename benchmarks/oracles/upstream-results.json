@@ -1,0 +1,482 @@
+{
+  "revision": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
+  "digest": "35cbd595b9ae8dd212dd4761d48efe97aa05dc032d153d88cf5357c1fea8edf6",
+  "version": "0.0.7",
+  "node": "v24.24.0",
+  "vitestVersion": "4.1.12",
+  "typescript": "5.9.3",
+  "seed": 42,
+  "files": 86,
+  "outside": [
+    "packages/bug-search/tests/oracle/bench-fetch.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/bench-key.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/bench-live.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/bench-manifest.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/bench-seal.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/bench-snapshot-concurrent.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/bench-snapshot.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/bench-trees.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/cli-cache.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/cli.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/judge-concurrent.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/judge-cut.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/judge.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/prefix-judge.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/prefix-plan.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/prefix-run.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/prefix-runner.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/prefix-score.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/proc.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/repro.oracle.property.test.ts",
+    "packages/bug-search/tests/oracle/verify.oracle.property.test.ts",
+    "packages/eslint-plugin-oracles/tests/config-file-scope.test.js",
+    "packages/eslint-plugin-oracles/tests/consumer-typescript.test.js",
+    "packages/eslint-plugin-oracles/tests/fixed-seed-oracle.property.test.js",
+    "packages/eslint-plugin-oracles/tests/no-disabled.test.js",
+    "packages/eslint-plugin-oracles/tests/no-oracle-disable-oracle.property.test.js",
+    "packages/eslint-plugin-oracles/tests/no-unit-test.test.js",
+    "packages/eslint-plugin-oracles/tests/oracle-property-only-oracle.property.test.js",
+    "packages/eslint-plugin-oracles/tests/package-specifiers.test.js",
+    "packages/eslint-plugin-oracles/tests/probe-form-oracle.property.test.js",
+    "packages/eslint-plugin-oracles/tests/registration-only-oracle.property.test.js",
+    "packages/eslint-plugin-oracles/tests/replay-observation-oracle.test.js",
+    "packages/eslint-plugin-oracles/tests/seed-and-purity.test.js",
+    "packages/eslint-plugin-oracles/tests/shipped-citations.test.js",
+    "packages/eslint-plugin-oracles/tests/test-source-recognition-oracle.property.test.js",
+    "packages/eslint-plugin-oracles/tests/typed-lint-isolation.test.js",
+    "scripts/release-workflows.test.mjs"
+  ],
+  "types": [
+    "tests/property-inference.test-d.ts"
+  ],
+  "runtime": 48,
+  "collected": 37000,
+  "counts": {
+    "oracle-gaps/gap-report-analysis-termination-oracle.property.test.mjs": 21,
+    "oracle-gaps/gap-report-capture-oracle.property.test.mjs": 73,
+    "oracle-gaps/gap-report-capture-records-oracle.property.test.mjs": 133,
+    "oracle-gaps/gap-report-classify-oracle.property.test.mjs": 313,
+    "oracle-gaps/gap-report-mutant-validity-oracle.property.test.mjs": 33395,
+    "oracle-gaps/gap-report-mutant-validity-scope-oracle.property.test.mjs": 18,
+    "oracle-gaps/gap-report-native-preload-oracle.property.test.mjs": 54,
+    "oracle-gaps/gap-report-native-telemetry-oracle.property.test.mjs": 213,
+    "oracle-gaps/gap-report-oracle.property.test.mjs": 733,
+    "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": 81,
+    "oracle-gaps/gap-report-path-spelling-oracle.property.test.mjs": 31,
+    "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": 48,
+    "oracle-gaps/gap-report-runtime-source-oracle.property.test.mjs": 91,
+    "oracle-gaps/gap-report-session-oracle.property.test.mjs": 138,
+    "oracle-gaps/gap-report-static-oracle-dispatch.property.test.mjs": 32,
+    "oracle-gaps/gap-report-static-oracle.property.test.mjs": 218,
+    "oracle-gaps/gap-report-subprocess-oracle.property.test.mjs": 170,
+    "oracle-gaps/gap-report-transport-oracle.property.test.mjs": 42,
+    "oracle-gaps/gap-report-typecheck-oracle.property.test.mjs": 27,
+    "tests/config-oracle.property.test.ts": 33,
+    "tests/config.test.ts": 17,
+    "tests/gap-eval-worker-prologue.test.ts": 1,
+    "tests/gap-inputs-large-file.test.ts": 2,
+    "tests/gap-inputs-numeric-flag.test.ts": 1,
+    "tests/gap-inputs-stat-content.test.ts": 6,
+    "tests/gap-report-history-fingerprint.test.ts": 5,
+    "tests/gap-report-history-take-back.test.ts": 4,
+    "tests/gap-report-spin-order.test.ts": 6,
+    "tests/oracle-gaps-analysis-memo.test.ts": 2,
+    "tests/oracle-gaps-analysis-thread.test.ts": 16,
+    "tests/oracle-gaps-anchor.test.ts": 3,
+    "tests/oracle-gaps-audit-reuse.test.ts": 3,
+    "tests/oracle-gaps-child-schemata.test.ts": 9,
+    "tests/oracle-gaps-code-key.test.ts": 6,
+    "tests/oracle-gaps-cold-store.test.ts": 13,
+    "tests/oracle-gaps-count-file.test.ts": 10,
+    "tests/oracle-gaps-evidence-store.test.ts": 36,
+    "tests/oracle-gaps-owns-through-calls.test.ts": 5,
+    "tests/oracle-gaps-selection.test.ts": 6,
+    "tests/oracle-gaps-stream-relay.test.ts": 1,
+    "tests/oracle-gaps-typecheck.test.ts": 8,
+    "tests/oracle-property-scheduler-oracle.property.test.ts": 16,
+    "tests/oracle-property-self-oracle.test.ts": 877,
+    "tests/oracle-replay-command.test.ts": 25,
+    "tests/pack-shards-from-ci.test.ts": 11,
+    "tests/package.test.ts": 6,
+    "tests/route-oracle.property.test.ts": 28,
+    "tests/within-turns-oracle.property.test.ts": 13
+  },
+  "tanstack": {
+    "results": {
+      "tests/config.test.ts": {
+        "planned": 17,
+        "passed": 17,
+        "failed": [],
+        "missing": 0
+      },
+      "tests/config-oracle.property.test.ts": {
+        "planned": 33,
+        "passed": 33,
+        "failed": [],
+        "missing": 0
+      },
+      "tests/route-oracle.property.test.ts": {
+        "planned": 28,
+        "passed": 28,
+        "failed": [],
+        "missing": 0
+      },
+      "tests/within-turns-oracle.property.test.ts": {
+        "planned": 13,
+        "passed": 13,
+        "failed": [],
+        "missing": 0
+      },
+      "tests/oracle-property-scheduler-oracle.property.test.ts": {
+        "planned": 16,
+        "passed": 16,
+        "failed": [],
+        "missing": 0
+      },
+      "tests/package.test.ts": {
+        "planned": 3,
+        "passed": 3,
+        "failed": [],
+        "missing": 0
+      }
+    },
+    "diagnostics": []
+  },
+  "tenkei": {
+    "results": {
+      "tests/config.test.ts": {
+        "planned": 17,
+        "passed": 17,
+        "failed": [],
+        "missing": 0
+      },
+      "tests/config-oracle.property.test.ts": {
+        "planned": 33,
+        "passed": 0,
+        "failed": [],
+        "missing": 33,
+        "error": "No test suite found in file <upstream>/packages/oracles/tests/tenkei-config-oracle.property.test.ts"
+      },
+      "tests/route-oracle.property.test.ts": {
+        "planned": 28,
+        "passed": 0,
+        "failed": [],
+        "missing": 28,
+        "error": "No test suite found in file <upstream>/packages/oracles/tests/tenkei-route-oracle.property.test.ts"
+      },
+      "tests/within-turns-oracle.property.test.ts": {
+        "planned": 13,
+        "passed": 0,
+        "failed": [],
+        "missing": 13,
+        "error": "No test suite found in file <upstream>/packages/oracles/tests/tenkei-within-turns-oracle.property.test.ts"
+      },
+      "tests/oracle-property-scheduler-oracle.property.test.ts": {
+        "planned": 16,
+        "passed": 0,
+        "failed": [],
+        "missing": 16,
+        "error": "No test suite found in file <upstream>/packages/oracles/tests/tenkei-oracle-property-scheduler-oracle.property.test.ts"
+      },
+      "tests/package.test.ts": {
+        "planned": 3,
+        "passed": 1,
+        "failed": [
+          "@tanstack/oracles exports the framework's parts, configuration, failure fidelity, and replay witness",
+          "@tanstack/oracles offers the main entry as ES modules only"
+        ],
+        "missing": 0
+      }
+    },
+    "diagnostics": [
+      {
+        "line": 62,
+        "column": 5,
+        "code": "TS2322"
+      },
+      {
+        "line": 122,
+        "column": 43,
+        "code": "TS2344"
+      },
+      {
+        "line": 126,
+        "column": 40,
+        "code": "TS2344"
+      },
+      {
+        "line": 133,
+        "column": 40,
+        "code": "TS2344"
+      },
+      {
+        "line": 134,
+        "column": 20,
+        "code": "TS18046"
+      },
+      {
+        "line": 137,
+        "column": 20,
+        "code": "TS18046"
+      },
+      {
+        "line": 140,
+        "column": 20,
+        "code": "TS18046"
+      },
+      {
+        "line": 141,
+        "column": 26,
+        "code": "TS18046"
+      },
+      {
+        "line": 144,
+        "column": 40,
+        "code": "TS2344"
+      },
+      {
+        "line": 148,
+        "column": 40,
+        "code": "TS2344"
+      },
+      {
+        "line": 149,
+        "column": 20,
+        "code": "TS18046"
+      },
+      {
+        "line": 152,
+        "column": 20,
+        "code": "TS18046"
+      },
+      {
+        "line": 155,
+        "column": 20,
+        "code": "TS18046"
+      },
+      {
+        "line": 159,
+        "column": 40,
+        "code": "TS2344"
+      },
+      {
+        "line": 160,
+        "column": 47,
+        "code": "TS2367"
+      },
+      {
+        "line": 167,
+        "column": 44,
+        "code": "TS2344"
+      },
+      {
+        "line": 175,
+        "column": 44,
+        "code": "TS2344"
+      },
+      {
+        "line": 188,
+        "column": 5,
+        "code": "TS2322"
+      },
+      {
+        "line": 197,
+        "column": 13,
+        "code": "TS2367"
+      },
+      {
+        "line": 209,
+        "column": 5,
+        "code": "TS2322"
+      },
+      {
+        "line": 210,
+        "column": 43,
+        "code": "TS2344"
+      },
+      {
+        "line": 211,
+        "column": 13,
+        "code": "TS2322"
+      },
+      {
+        "line": 212,
+        "column": 9,
+        "code": "TS2367"
+      },
+      {
+        "line": 212,
+        "column": 44,
+        "code": "TS2339"
+      },
+      {
+        "line": 219,
+        "column": 40,
+        "code": "TS2344"
+      },
+      {
+        "line": 223,
+        "column": 19,
+        "code": "TS2339"
+      },
+      {
+        "line": 223,
+        "column": 36,
+        "code": "TS2339"
+      },
+      {
+        "line": 226,
+        "column": 25,
+        "code": "TS2339"
+      },
+      {
+        "line": 227,
+        "column": 44,
+        "code": "TS2344"
+      },
+      {
+        "line": 228,
+        "column": 20,
+        "code": "TS2339"
+      },
+      {
+        "line": 231,
+        "column": 25,
+        "code": "TS2339"
+      },
+      {
+        "line": 232,
+        "column": 28,
+        "code": "TS2339"
+      },
+      {
+        "line": 235,
+        "column": 25,
+        "code": "TS2339"
+      },
+      {
+        "line": 236,
+        "column": 44,
+        "code": "TS2344"
+      },
+      {
+        "line": 240,
+        "column": 25,
+        "code": "TS2339"
+      },
+      {
+        "line": 241,
+        "column": 25,
+        "code": "TS2339"
+      },
+      {
+        "line": 248,
+        "column": 29,
+        "code": "TS2339"
+      },
+      {
+        "line": 256,
+        "column": 29,
+        "code": "TS2339"
+      },
+      {
+        "line": 257,
+        "column": 34,
+        "code": "TS2339"
+      },
+      {
+        "line": 293,
+        "column": 5,
+        "code": "TS2322"
+      },
+      {
+        "line": 334,
+        "column": 13,
+        "code": "TS18046"
+      },
+      {
+        "line": 335,
+        "column": 19,
+        "code": "TS2698"
+      },
+      {
+        "line": 340,
+        "column": 22,
+        "code": "TS18046"
+      },
+      {
+        "line": 358,
+        "column": 13,
+        "code": "TS18046"
+      },
+      {
+        "line": 358,
+        "column": 35,
+        "code": "TS2698"
+      },
+      {
+        "line": 362,
+        "column": 22,
+        "code": "TS18046"
+      },
+      {
+        "line": 428,
+        "column": 5,
+        "code": "TS2322"
+      },
+      {
+        "line": 455,
+        "column": 5,
+        "code": "TS2322"
+      },
+      {
+        "line": 468,
+        "column": 5,
+        "code": "TS2322"
+      },
+      {
+        "line": 543,
+        "column": 5,
+        "code": "TS2322"
+      },
+      {
+        "line": 672,
+        "column": 5,
+        "code": "TS2322"
+      },
+      {
+        "line": 684,
+        "column": 41,
+        "code": "TS2339"
+      }
+    ]
+  },
+  "vitest": {
+    "results": {
+      "tests/config-oracle.property.test.ts": {
+        "planned": 1,
+        "passed": 1,
+        "failed": [],
+        "missing": 0
+      },
+      "tests/route-oracle.property.test.ts": {
+        "planned": 1,
+        "passed": 1,
+        "failed": [],
+        "missing": 0
+      },
+      "tests/within-turns-oracle.property.test.ts": {
+        "planned": 1,
+        "passed": 1,
+        "failed": [],
+        "missing": 0
+      },
+      "tests/oracle-property-scheduler-oracle.property.test.ts": {
+        "planned": 1,
+        "passed": 1,
+        "failed": [],
+        "missing": 0
+      }
+    }
+  }
+}
