@@ -54,9 +54,19 @@ export function compareSelf({ pkg, vitest, env, self, revision, out, useTenkeiFi
       const active = tests.filter(t => t.status === "passed" || t.status === "failed");
       assert.deepEqual(active.map(t => t.fullName).sort(), [...batch].sort());
       assert.equal(run.status, Number(active.some(t => t.status === "failed")));
-      results[engine] = new Map(active.map(t => [t.fullName, t.status]));
+      results[engine] = new Map(active.map(t => [t.fullName, t]));
     }
-    for (const name of batch) rows.push({ name, tanstack: results.tanstack.get(name), tenkei: results.tenkei.get(name) });
+    for (const name of batch) {
+      const tenkei = results.tenkei.get(name);
+      const tanstack = results.tanstack.get(name);
+      const row = { name, tanstack: tanstack.status, tenkei: tenkei.status };
+      if (/^self-oracle\.framework (fixed seed|random seed)/.test(name)) {
+        row.durationMs = { tanstack: Math.round(tanstack.duration), tenkei: Math.round(tenkei.duration) };
+      }
+      const replay = /\{ seed: (-?\d+), path: "([0-9:]+)"/.exec(tenkei.failureMessages[0]);
+      if (replay) row.parentReplay = { seed: Number(replay[1]), path: replay[2] };
+      rows.push(row);
+    }
     writeFileSync(out, JSON.stringify({ revision, seed: 42, collected: names.length, selected: selected.length, rows }, null, 2) + "\n");
   }
 }
