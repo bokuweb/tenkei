@@ -32,6 +32,8 @@ function inventory() {
   const types = inside.filter(name => name.endsWith(".test-d.ts"));
   const runtime = inside.filter(name => !types.includes(name));
   symlinkSync(deps, join(pkg, "node_modules"), "dir");
+  // The capture suite links the workspace root's dependencies into its nested Vitest projects.
+  symlinkSync(deps, join(tmp, "node_modules"), "dir");
   const compiler = join(tmp, "packages/node_modules/typescript-for-tanstack-oracles");
   mkdirSync(compiler, { recursive: true });
   symlinkSync(join(repo, "node_modules/typescript/lib"), join(compiler, "lib"), "dir");
@@ -108,9 +110,12 @@ function compare(engine, counts) {
 }
 
 function gapCampaigns(counts) {
-  const files = ["path-operations-oracle", "probe-form-oracle", "static-oracle-dispatch", "mutant-validity-oracle"]
-    .map(name => "oracle-gaps/gap-report-" + name + ".property.test.mjs");
-  const options = { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 1200000 };
+  const files = [
+    "path-operations-oracle", "probe-form-oracle", "static-oracle-dispatch", "mutant-validity-oracle",
+    "capture-oracle", "classify-oracle", "mutant-validity-scope-oracle", "path-spelling-oracle",
+    "capture-records-oracle", "static-oracle",
+  ].map(name => "oracle-gaps/gap-report-" + name + ".property.test.mjs");
+  const options = { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 3600000, stdio: ["ignore", "ignore", "inherit"] };
   execFileSync(process.execPath, [vitest, "run", ...files, "--config", "inventory.mjs",
     "--reporter=json", "--outputFile=gap.json"], options);
   const suites = json(join(pkg, "gap.json")).testResults;
@@ -194,6 +199,15 @@ function childSuites(producer, runner, counts) {
     writeFileSync(fixture, child.replaceAll("../src/index.js", entry));
   }
   const originCases = [
+    "review equal fixed input origins",
+    "review fixed private slots without resolve",
+    "review fixed plain identity metadata",
+    "review fixed identity and private slots",
+    "review enumerated identity metadata",
+    "bound constructed drivers rebuild seeded plans",
+    "selected clean driver errors cannot search for another history",
+    "round2 selected (fixed|constructed|enumerated) difference never searches",
+    "bound (right|no-op|wrong-law|inapplicable|throws) requires the designated rejection",
     "round2 bound calibrations keep stdout quiet",
     "bound calibrations use only their selected histories",
     "a failed selected clean run cannot search for another",
@@ -258,22 +272,17 @@ function childSuites(producer, runner, counts) {
     const report = join(pkg, "child-" + producer + "-" + runner + "-" + file.slice(6) + ".json");
     const run = spawnSync(process.execPath, [vitest, "run", file, "--config", "inventory.mjs",
       "--reporter=json", "--outputFile=" + report, ...pattern],
-      { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, encoding: "utf8", timeout: 900000 });
+      { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, encoding: "utf8", timeout: 2100000 });
     assert.ok([0, 1].includes(run.status), run.error?.message ?? run.stderr);
     const suites = json(report).testResults;
     assert.equal(suites.length, 1);
     const tests = suites[0].assertionResults;
     assert.equal(tests.length, counts[file]);
     const active = tests.filter(t => t.status === "passed" || t.status === "failed");
-    assert.equal(active.length, file === self ? 144 : counts[file], suites[0].message);
+    assert.equal(active.length, file === self ? 174 : counts[file], suites[0].message);
     const failed = active.filter(t => t.status === "failed").map(t => t.fullName);
     assert.equal(run.status, Number(failed.length > 0));
-    const known = local && file === self
-      ? originCases.map(name => "self-oracle.framework fixed history: " + name) : [];
-    assert.deepEqual(failed, known, suites[0].message || active.find(t => t.status === "failed")?.failureMessages[0]);
-    for (const t of active.filter(t => t.status === "failed")) {
-      assert.match(t.failureMessages[0], /selected calibration did not run its full authored input and origin/);
-    }
+    assert.deepEqual(failed, [], suites[0].message || active.find(t => t.status === "failed")?.failureMessages[0]);
     if (file === cli) writeFileSync(command, source);
     results[file] = { passed: active.length - failed.length, failed, selected: active.map(t => t.fullName) };
   }
