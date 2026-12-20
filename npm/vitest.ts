@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { prefix, runConfig, oraclePropertyOptions } from "./law-config.ts";
+import { prefix, runConfig, oraclePropertyOptions, oracleRandomParameters, oracleRuns } from "./law-config.ts";
 import fc from "fast-check";
 import { describe, test } from "vitest";
 import {
@@ -60,17 +60,23 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
           : id + ": " + prefix() + '_UNIT names "' + selection.unit + '"');
       }
       let seed: number | undefined;
-      const campaignSeed = (runs: number) => seed ??= oraclePropertyOptions(runs, id).seed;
+      const campaignSeed = (runs: number) => seed ??= selection.seed === null
+        ? oracleRandomParameters(oracleRuns(runs), Math.floor(Math.random() * 2 ** 32) - 2 ** 31, id).seed
+        : oraclePropertyOptions(runs, id).seed;
       const shared = options.calibrations?.length || options.probeHistories || process.env.TENKEI_VERIFICATION ||
         process.env.TENKEI_REGRESSION || probes;
       if ("arbitrary" in source) {
-        if (shared || source.fixed?.length || source.drawnBases || source.constructed?.some(c => c.drawnBases)) return unit();
+        if (shared || source.drawnBases || source.constructed?.some(c => c.drawnBases)) return unit();
         const names = [...(source.constructed ?? []).map(c => c.name), "generated"];
         describe(id, () => {
           for (const seed of source.fixedSeeds ?? []) {
             for (const name of names) unit("fixed seed " + seed + ": " + name, { kind: "fixed", seed, name });
           }
           for (const name of names) unit("random seed: " + name, { kind: "random", name });
+          for (const { name } of source.fixed ?? []) {
+            unit("fixed history: " + name, { kind: "history", name });
+            unit("determinism: fixed history: " + name, { kind: "determinism", fixed: name });
+          }
           for (const c of source.constructed ?? []) {
             unit("determinism: constructed history: " + c.name, { kind: "determinism", name: c.name, index: 0 });
           }

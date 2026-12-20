@@ -454,26 +454,26 @@
   "vitest": {
     "results": {
       "tests/config-oracle.property.test.ts": {
-        "planned": 1,
-        "passed": 1,
+        "planned": 33,
+        "passed": 33,
         "failed": [],
         "missing": 0
       },
       "tests/route-oracle.property.test.ts": {
-        "planned": 1,
-        "passed": 1,
+        "planned": 28,
+        "passed": 28,
         "failed": [],
         "missing": 0
       },
       "tests/within-turns-oracle.property.test.ts": {
-        "planned": 1,
-        "passed": 1,
+        "planned": 13,
+        "passed": 13,
         "failed": [],
         "missing": 0
       },
       "tests/oracle-property-scheduler-oracle.property.test.ts": {
-        "planned": 1,
-        "passed": 1,
+        "planned": 16,
+        "passed": 16,
         "failed": [],
         "missing": 0
       }
@@ -483,12 +483,19 @@
   "children": {
     "tanstack": {
       "tests/oracle-property-self-oracle.test.ts": {
-        "passed": 68,
+        "passed": 96,
         "failed": [],
         "selected": [
+          "self-oracle.framework fixed history: round2 generated fixed history rejects undeclared reach",
+          "self-oracle.framework fixed history: a replayed campaign failure reproduces its path",
+          "self-oracle.framework fixed history: the determinism test also samples generated histories",
+          "self-oracle.framework fixed history: a required state needs a constructed history",
           "self-oracle.framework fixed history: an unregistered enumerated property fails to load",
           "self-oracle.framework fixed history: a calibration that requires the empty text fails to load",
           "self-oracle.framework fixed history: a calibration that requires a pattern matching the empty string fails to load",
+          "self-oracle.framework fixed history: a law violation outranks a constructed history that misses its state",
+          "self-oracle.framework fixed history: a constructed history must enter the states it names",
+          "self-oracle.framework fixed history: a fixed history must enter the states it names",
           "self-oracle.framework fixed history: a fixed history outside the language fails to load",
           "self-oracle.framework fixed history: a constructed history outside the language fails to load",
           "self-oracle.framework fixed history: the first fixed history the arbitrary cannot take back fails the load before a constructed one",
@@ -509,9 +516,16 @@
           "self-oracle.framework fixed history: an enumerated source with a probe-bound state fails to load",
           "self-oracle.framework fixed history: a label that names the reach test fails to load",
           "self-oracle.framework fixed history: a label that names the determinism test fails to load",
+          "self-oracle.framework fixed history: an ordinary run's random campaign runs under random seed",
+          "self-oracle.framework fixed history: each unit decides its own first failure",
+          "self-oracle.framework fixed history: a generated unit's replay runs only that unit",
           "self-oracle.framework fixed history: a constructed history named generated fails to load",
           "self-oracle.framework fixed history: two constructed histories of one name fail to load",
           "self-oracle.framework fixed history: two fixed histories of one name fail to load",
+          "self-oracle.framework fixed history: a unit's rerun runs it beside a unit whose name extends its name",
+          "self-oracle.framework fixed history: a second fixed seed, whose text extends the first, runs its own units",
+          "self-oracle.framework fixed history: an ordinary run's random units run the one seed they logged",
+          "self-oracle.framework fixed history: a replay command under a custom prefix names its variables",
           "self-oracle.framework fixed history: UNIT without PROPERTY fails every load",
           "self-oracle.framework fixed history: UNIT alone fails every load under a custom prefix",
           "self-oracle.framework fixed history: PATH requires SEED before UNIT requires PROPERTY",
@@ -520,9 +534,16 @@
           "self-oracle.framework fixed history: a UNIT that names no random unit fails its load",
           "self-oracle.framework fixed history: a UNIT on an enumerated property fails its load",
           "self-oracle.framework fixed history: a UNIT that names a random unit runs only that unit",
+          "self-oracle.framework determinism: fixed history: round2 generated fixed history rejects undeclared reach",
+          "self-oracle.framework determinism: fixed history: a replayed campaign failure reproduces its path",
+          "self-oracle.framework determinism: fixed history: the determinism test also samples generated histories",
+          "self-oracle.framework determinism: fixed history: a required state needs a constructed history",
           "self-oracle.framework determinism: fixed history: an unregistered enumerated property fails to load",
           "self-oracle.framework determinism: fixed history: a calibration that requires the empty text fails to load",
           "self-oracle.framework determinism: fixed history: a calibration that requires a pattern matching the empty string fails to load",
+          "self-oracle.framework determinism: fixed history: a law violation outranks a constructed history that misses its state",
+          "self-oracle.framework determinism: fixed history: a constructed history must enter the states it names",
+          "self-oracle.framework determinism: fixed history: a fixed history must enter the states it names",
           "self-oracle.framework determinism: fixed history: a fixed history outside the language fails to load",
           "self-oracle.framework determinism: fixed history: a constructed history outside the language fails to load",
           "self-oracle.framework determinism: fixed history: the first fixed history the arbitrary cannot take back fails the load before a constructed one",
@@ -543,9 +564,16 @@
           "self-oracle.framework determinism: fixed history: an enumerated source with a probe-bound state fails to load",
           "self-oracle.framework determinism: fixed history: a label that names the reach test fails to load",
           "self-oracle.framework determinism: fixed history: a label that names the determinism test fails to load",
+          "self-oracle.framework determinism: fixed history: an ordinary run's random campaign runs under random seed",
+          "self-oracle.framework determinism: fixed history: each unit decides its own first failure",
+          "self-oracle.framework determinism: fixed history: a generated unit's replay runs only that unit",
           "self-oracle.framework determinism: fixed history: a constructed history named generated fails to load",
           "self-oracle.framework determinism: fixed history: two constructed histories of one name fail to load",
           "self-oracle.framework determinism: fixed history: two fixed histories of one name fail to load",
+          "self-oracle.framework determinism: fixed history: a unit's rerun runs it beside a unit whose name extends its name",
+          "self-oracle.framework determinism: fixed history: a second fixed seed, whose text extends the first, runs its own units",
+          "self-oracle.framework determinism: fixed history: an ordinary run's random units run the one seed they logged",
+          "self-oracle.framework determinism: fixed history: a replay command under a custom prefix names its variables",
           "self-oracle.framework determinism: fixed history: UNIT without PROPERTY fails every load",
           "self-oracle.framework determinism: fixed history: UNIT alone fails every load under a custom prefix",
           "self-oracle.framework determinism: fixed history: PATH requires SEED before UNIT requires PROPERTY",
@@ -590,12 +618,19 @@
     },
     "tenkei": {
       "tests/oracle-property-self-oracle.test.ts": {
-        "passed": 68,
+        "passed": 96,
         "failed": [],
         "selected": [
+          "self-oracle.framework fixed history: round2 generated fixed history rejects undeclared reach",
+          "self-oracle.framework fixed history: a replayed campaign failure reproduces its path",
+          "self-oracle.framework fixed history: the determinism test also samples generated histories",
+          "self-oracle.framework fixed history: a required state needs a constructed history",
           "self-oracle.framework fixed history: an unregistered enumerated property fails to load",
           "self-oracle.framework fixed history: a calibration that requires the empty text fails to load",
           "self-oracle.framework fixed history: a calibration that requires a pattern matching the empty string fails to load",
+          "self-oracle.framework fixed history: a law violation outranks a constructed history that misses its state",
+          "self-oracle.framework fixed history: a constructed history must enter the states it names",
+          "self-oracle.framework fixed history: a fixed history must enter the states it names",
           "self-oracle.framework fixed history: a fixed history outside the language fails to load",
           "self-oracle.framework fixed history: a constructed history outside the language fails to load",
           "self-oracle.framework fixed history: the first fixed history the arbitrary cannot take back fails the load before a constructed one",
@@ -616,9 +651,16 @@
           "self-oracle.framework fixed history: an enumerated source with a probe-bound state fails to load",
           "self-oracle.framework fixed history: a label that names the reach test fails to load",
           "self-oracle.framework fixed history: a label that names the determinism test fails to load",
+          "self-oracle.framework fixed history: an ordinary run's random campaign runs under random seed",
+          "self-oracle.framework fixed history: each unit decides its own first failure",
+          "self-oracle.framework fixed history: a generated unit's replay runs only that unit",
           "self-oracle.framework fixed history: a constructed history named generated fails to load",
           "self-oracle.framework fixed history: two constructed histories of one name fail to load",
           "self-oracle.framework fixed history: two fixed histories of one name fail to load",
+          "self-oracle.framework fixed history: a unit's rerun runs it beside a unit whose name extends its name",
+          "self-oracle.framework fixed history: a second fixed seed, whose text extends the first, runs its own units",
+          "self-oracle.framework fixed history: an ordinary run's random units run the one seed they logged",
+          "self-oracle.framework fixed history: a replay command under a custom prefix names its variables",
           "self-oracle.framework fixed history: UNIT without PROPERTY fails every load",
           "self-oracle.framework fixed history: UNIT alone fails every load under a custom prefix",
           "self-oracle.framework fixed history: PATH requires SEED before UNIT requires PROPERTY",
@@ -627,9 +669,16 @@
           "self-oracle.framework fixed history: a UNIT that names no random unit fails its load",
           "self-oracle.framework fixed history: a UNIT on an enumerated property fails its load",
           "self-oracle.framework fixed history: a UNIT that names a random unit runs only that unit",
+          "self-oracle.framework determinism: fixed history: round2 generated fixed history rejects undeclared reach",
+          "self-oracle.framework determinism: fixed history: a replayed campaign failure reproduces its path",
+          "self-oracle.framework determinism: fixed history: the determinism test also samples generated histories",
+          "self-oracle.framework determinism: fixed history: a required state needs a constructed history",
           "self-oracle.framework determinism: fixed history: an unregistered enumerated property fails to load",
           "self-oracle.framework determinism: fixed history: a calibration that requires the empty text fails to load",
           "self-oracle.framework determinism: fixed history: a calibration that requires a pattern matching the empty string fails to load",
+          "self-oracle.framework determinism: fixed history: a law violation outranks a constructed history that misses its state",
+          "self-oracle.framework determinism: fixed history: a constructed history must enter the states it names",
+          "self-oracle.framework determinism: fixed history: a fixed history must enter the states it names",
           "self-oracle.framework determinism: fixed history: a fixed history outside the language fails to load",
           "self-oracle.framework determinism: fixed history: a constructed history outside the language fails to load",
           "self-oracle.framework determinism: fixed history: the first fixed history the arbitrary cannot take back fails the load before a constructed one",
@@ -650,9 +699,16 @@
           "self-oracle.framework determinism: fixed history: an enumerated source with a probe-bound state fails to load",
           "self-oracle.framework determinism: fixed history: a label that names the reach test fails to load",
           "self-oracle.framework determinism: fixed history: a label that names the determinism test fails to load",
+          "self-oracle.framework determinism: fixed history: an ordinary run's random campaign runs under random seed",
+          "self-oracle.framework determinism: fixed history: each unit decides its own first failure",
+          "self-oracle.framework determinism: fixed history: a generated unit's replay runs only that unit",
           "self-oracle.framework determinism: fixed history: a constructed history named generated fails to load",
           "self-oracle.framework determinism: fixed history: two constructed histories of one name fail to load",
           "self-oracle.framework determinism: fixed history: two fixed histories of one name fail to load",
+          "self-oracle.framework determinism: fixed history: a unit's rerun runs it beside a unit whose name extends its name",
+          "self-oracle.framework determinism: fixed history: a second fixed seed, whose text extends the first, runs its own units",
+          "self-oracle.framework determinism: fixed history: an ordinary run's random units run the one seed they logged",
+          "self-oracle.framework determinism: fixed history: a replay command under a custom prefix names its variables",
           "self-oracle.framework determinism: fixed history: UNIT without PROPERTY fails every load",
           "self-oracle.framework determinism: fixed history: UNIT alone fails every load under a custom prefix",
           "self-oracle.framework determinism: fixed history: PATH requires SEED before UNIT requires PROPERTY",
@@ -855,14 +911,138 @@
       "oracle-gaps.report-typecheck"
     ]
   },
+  "units": {
+    "tests/config-oracle.property.test.ts": {
+      "upstream": 33,
+      "vitest": 33,
+      "matched": 33
+    },
+    "tests/route-oracle.property.test.ts": {
+      "upstream": 28,
+      "vitest": 28,
+      "matched": 28
+    },
+    "tests/within-turns-oracle.property.test.ts": {
+      "upstream": 13,
+      "vitest": 13,
+      "matched": 13
+    },
+    "tests/oracle-property-scheduler-oracle.property.test.ts": {
+      "upstream": 16,
+      "vitest": 16,
+      "matched": 16
+    },
+    "tests/oracle-property-self-oracle.test.ts": {
+      "upstream": 877,
+      "vitest": 1,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-analysis-termination-oracle.property.test.mjs": {
+      "upstream": 21,
+      "vitest": 1,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-capture-oracle.property.test.mjs": {
+      "upstream": 73,
+      "vitest": 2,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-capture-records-oracle.property.test.mjs": {
+      "upstream": 133,
+      "vitest": 3,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-classify-oracle.property.test.mjs": {
+      "upstream": 313,
+      "vitest": 1,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-mutant-validity-oracle.property.test.mjs": {
+      "upstream": 33395,
+      "vitest": 1,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-mutant-validity-scope-oracle.property.test.mjs": {
+      "upstream": 18,
+      "vitest": 1,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-native-preload-oracle.property.test.mjs": {
+      "upstream": 54,
+      "vitest": 2,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-native-telemetry-oracle.property.test.mjs": {
+      "upstream": 213,
+      "vitest": 4,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-oracle.property.test.mjs": {
+      "upstream": 733,
+      "vitest": 1,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": {
+      "upstream": 81,
+      "vitest": 3,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-path-spelling-oracle.property.test.mjs": {
+      "upstream": 31,
+      "vitest": 1,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": {
+      "upstream": 48,
+      "vitest": 1,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-runtime-source-oracle.property.test.mjs": {
+      "upstream": 91,
+      "vitest": 3,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-session-oracle.property.test.mjs": {
+      "upstream": 138,
+      "vitest": 5,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-static-oracle-dispatch.property.test.mjs": {
+      "upstream": 32,
+      "vitest": 32,
+      "matched": 32
+    },
+    "oracle-gaps/gap-report-static-oracle.property.test.mjs": {
+      "upstream": 218,
+      "vitest": 2,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-subprocess-oracle.property.test.mjs": {
+      "upstream": 170,
+      "vitest": 3,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-transport-oracle.property.test.mjs": {
+      "upstream": 42,
+      "vitest": 2,
+      "matched": 0
+    },
+    "oracle-gaps/gap-report-typecheck-oracle.property.test.mjs": {
+      "upstream": 27,
+      "vitest": 1,
+      "matched": 0
+    }
+  },
   "gaps": {
     "upstream": {
       "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": 81,
-      "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": 48
+      "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": 48,
+      "oracle-gaps/gap-report-static-oracle-dispatch.property.test.mjs": 32
     },
     "vitest": {
       "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": 3,
-      "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": 1
+      "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": 1,
+      "oracle-gaps/gap-report-static-oracle-dispatch.property.test.mjs": 32
     }
   }
 }

@@ -319,7 +319,8 @@ type Register = (name: string, body: () => Promise<void>, timeout: number) => un
 type CampaignTest = {
   campaignSeed: (runs: number) => number;
   select?: { kind: "fixed"; seed: number; name: string } | { kind: "case"; index: number }
-    | { kind: "random"; name: string } | { kind: "determinism"; name?: string; index?: number };
+    | { kind: "random"; name: string } | { kind: "history"; name: string }
+    | { kind: "determinism"; name?: string; index?: number; fixed?: string };
   command: (variables?: Record<string, string>) => string;
 };
 type CampaignRunner = {
@@ -442,7 +443,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   let seed = config.selection.seed ?? 0;
   if ("arbitrary" in source) {
     if (select?.kind === "fixed") seed = select.seed;
-    else if (select?.kind === "determinism") seed = source.fixedSeeds?.[0] ?? 0;
+    else if (select?.kind === "determinism" || select?.kind === "history") seed = source.fixedSeeds?.[0] ?? 0;
     else seed = test ? test.campaignSeed(source.runs) : oraclePropertyOptions(source.runs, id).seed;
   }
   const states = [...source.states ?? [], ...source.measured ?? []];
@@ -477,7 +478,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       try {
         await driver(copyPlan(), observe);
       } catch (cause) {
-        if (cause instanceof OracleDataError || cause instanceof OracleModelError) throw cause;
+        if (select?.kind === "determinism" || cause instanceof OracleDataError || cause instanceof OracleModelError) throw cause;
         const { law, checkpoint } = cause instanceof OracleClockLimitError || cause instanceof OracleCheckpointFailure
           ? cause : { law: id, checkpoint: "driver" };
         driverFailure = { kind: "violation", checkpoint, difference: String(cause), law, cause };
@@ -653,8 +654,10 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   if (select?.kind === "case" && "enumerated" in source) {
     source = { ...source, enumerated: [source.enumerated[select.index]] };
   }
-  for (const example of examples(source, config.selection, seed, siblings, onNext, select?.kind === "fixed",
-      select && "name" in select ? select.name : undefined)) {
+  const fixedName = select?.kind === "history" ? select.name : select?.kind === "determinism" ? select.fixed : undefined;
+  const selectedUnit = fixedName !== undefined ? "fixed history: " + fixedName
+    : select && "name" in select && select.name !== undefined ? "random seed: " + select.name : undefined;
+  for (const example of examples(source, config.selection, seed, siblings, onNext, select?.kind === "fixed", selectedUnit)) {
     if (select?.kind === "determinism") {
       if (select.index !== undefined && example.path !== String(select.index)) continue;
       if ("enumerated" in source && Number(example.path) % Math.ceil(source.enumerated.length / 8)) continue;
@@ -668,14 +671,40 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     const result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
     if (!result) throw new OracleModelError("No driver trace for " + id);
     if (select?.kind === "determinism") {
-      checkRepeat(id, example, result, await evaluate(example));
+      const second = await evaluate(example);
+      try {
+        checkRepeat(id, example, result, second);
+      } catch (cause) {
+        throw new Error(id + ": two runs of " + (example.unit ?? "case " + example.path) + " differed. " + String(cause), { cause });
+      }
       if ("enumerated" in source) continue;
       break;
+    }
+    if (select && (source.states || source.measured)) {
+      for (const state of result.reached) {
+        if (!names.includes(state)) throw new Error(id + ': a history entered "' + state + '", which the property does not declare.');
+      }
     }
     if (result.failure) {
       evidence?.recordQuint(example, result);
       evidence?.conformance();
       await fail(example, result.failure);
+    }
+    if (select && example.enters) {
+      const missing = example.enters.filter(name => !result.reached.has(name));
+      if (missing.length && "name" in select) {
+        const kind = select.kind === "history" ? "fixed" : "constructed";
+        const detail = id + ": " + kind + ' history "' + select.name + '" did not enter ' + missing.join(", ");
+        recordReplayResult(true);
+        if (select.kind === "history") throw new Error(detail + "\n" + replayCommand(example));
+        throw new Error([
+          "Property failed at " + detail,
+          `seed: ${example.seed}, path: "${example.path}"`,
+          "Counterexample: " + inspect(example.history, { depth: null }),
+          ...(test && select.kind === "fixed" ? [test.command()] : []),
+          replayCommand(example),
+        ].join("\n"));
+      }
     }
     try {
       if (counts) for (const name of result.reached) counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -722,7 +751,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   if (counts && (select?.kind === "fixed" || select?.kind === "random")) {
     const label = select.kind === "fixed" ? "fixed seed " + seed : "random seed";
     process.stdout.write(id + " " + label + ": " + select.name + " reach " + JSON.stringify(Object.fromEntries(counts)) + "\n");
-  } else if (select?.kind !== "determinism") coverage.finish(id);
+  } else if (!select || select.kind === "case") coverage.finish(id);
   evidence?.finish();
   event("passed");
 }
