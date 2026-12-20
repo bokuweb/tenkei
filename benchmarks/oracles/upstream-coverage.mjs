@@ -11,7 +11,7 @@ const archive = process.argv[3] && process.argv[3] !== "-" ? readFileSync(proces
   ["-fsSL", "--retry", "3", "https://codeload.github.com/TanStack/oracles/tar.gz/" + revision],
   { maxBuffer: 8 * 1024 * 1024 });
 assert.equal(createHash("sha256").update(archive).digest("hex"), digest);
-const deps = join(import.meta.dirname, "node_modules");
+const deps = join(import.meta.dirname, process.argv[4] === "--tail" ? "upstream-deps" : ".", "node_modules");
 const repo = resolve(import.meta.dirname, "../..");
 const vitest = join(deps, "vitest/vitest.mjs");
 const read = path => readFileSync(path, "utf8");
@@ -31,9 +31,8 @@ function prepare() {
   // The capture suite links the workspace root's dependencies into its nested Vitest projects.
   symlinkSync(deps, join(tmp, "node_modules"), "dir");
   const compiler = join(tmp, "packages/node_modules/typescript-for-tanstack-oracles");
-  mkdirSync(compiler, { recursive: true });
-  symlinkSync(join(repo, "node_modules/typescript/lib"), join(compiler, "lib"), "dir");
-  writeFileSync(join(compiler, "package.json"), JSON.stringify({ main: "./lib/typescript.js" }));
+  mkdirSync(resolve(compiler, ".."), { recursive: true });
+  symlinkSync(join(repo, "node_modules/typescript"), compiler, "dir");
   writeFileSync(join(pkg, "inventory.mjs"), 'export default {test:{include:["tests/**/*.test.ts","oracle-gaps/**/*.test.mjs"],maxWorkers:3,server:{deps:{inline:[/@tanstack\\/oracles/]}}}}');
   return files;
 }
@@ -320,7 +319,15 @@ function fullComparison() {
 }
 
 try {
-  if (process.argv[4] === "--self") {
+  if (process.argv[4] === "--tail") {
+    assert.notEqual(out, join(import.meta.dirname, "upstream-results.json"));
+    const prior = json(join(import.meta.dirname, "upstream-results.json"));
+    const current = inventory();
+    assert.equal(current.revision, prior.revision);
+    assert.deepEqual(current.counts, prior.counts);
+    const { compareTail } = await import("./upstream-tail.mjs");
+    compareTail({ prior, pkg, vitest, env, repo, out, json, self, cli, deps });
+  } else if (process.argv[4] === "--self") {
     assert.notEqual(out, join(import.meta.dirname, "upstream-results.json"), "supply a separate output path");
     prepare();
     mkdirSync(join(tmp, ".git"));
