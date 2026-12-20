@@ -39,17 +39,22 @@ add(selfFile, self.rows.length);
 assert.equal(names.size, prior.counts[selfFile]);
 
 const inputs = process.argv.slice(2);
+let environment;
 const seen = new Set();
 const groups = {};
 for (const input of inputs.length ? inputs : [join(import.meta.dirname, "upstream-tail-results.json")]) {
   const report = read(input);
+  const { files, ...metadata } = report;
+  environment ??= metadata;
+  assert.deepEqual(metadata, environment, "incompatible comparison environments");
   assert.equal(report.revision, prior.revision);
   assert.equal(report.seed, prior.seed);
-  for (const [file, data] of Object.entries(report.files)) {
+  for (const [file, data] of Object.entries(files)) {
     assert.ok(!seen.has(file), "duplicate file " + file);
     seen.add(file);
     const key = file.startsWith("oracle-gaps/") ? "tenkei" : file === "tests/package.test.ts" ? "ported" : "sharedTools";
-    const group = groups[key] ??= { compared: 0, upstreamFailures: 0, localFailures: 0 };
+    const group = groups[key] ??= { compared: 0, upstreamFailures: 0, localFailures: 0, bothFailed: 0 };
+    if (file === "oracle-gaps/gap-report-oracle.property.test.mjs") assert.ok(Array.isArray(data.batches));
     const titles = new Set();
     for (const batch of data.batches ?? [data]) {
       if (!batch.upstream || !batch[key]) continue;
@@ -64,12 +69,14 @@ for (const input of inputs.length ? inputs : [join(import.meta.dirname, "upstrea
       }
       for (const result of [batch.upstream, batch[key]]) {
         assert.ok(result.failed.length <= n);
+        assert.equal(new Set(result.failed).size, result.failed.length);
         if (data.batches) assert.ok(result.failed.every(name => batch.selected.includes(name)));
       }
       add(file, n);
       group.compared += n;
       group.upstreamFailures += batch.upstream.failed.length;
       group.localFailures += batch[key].failed.length;
+      group.bothFailed += batch[key].failed.filter(name => batch.upstream.failed.includes(name)).length;
     }
   }
 }
