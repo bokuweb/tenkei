@@ -40,6 +40,8 @@ jobs:
           name: quota-z3
           path: |
             ${{ steps.replay.outputs.results }}/orders.json
+            ${{ steps.replay.outputs.results }}/sqlite.jsonl
+            ${{ steps.replay.outputs.results }}/http-shift.jsonl
             ${{ steps.replay.outputs.results }}/z3.jsonl
             ${{ steps.replay.outputs.results }}/allocations.jsonl
             ${{ steps.replay.outputs.results }}/dynamo.jsonl
