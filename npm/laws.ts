@@ -316,6 +316,14 @@ declare global {
 }
 
 type Register = (name: string, body: () => Promise<void>, timeout: number) => unknown;
+type CampaignTest = {
+  select?: { kind: "fixed"; seed: number } | { kind: "case"; index: number } | { kind: "random" } | { kind: "determinism" };
+  command: (variables?: Record<string, string>) => string;
+};
+type CampaignRunner = {
+  register(file: string, timeout: number, run: (test: CampaignTest) => Promise<void>): void;
+};
+
 let register: Register = (name, body, timeout) => test(name, { timeout }, body);
 export function setOracleTest(runner: Register) {
   register = runner;
@@ -346,7 +354,7 @@ type Evidence = { nextPath?: string; replayRuns?: number; caseChecked?: boolean;
 type Event = (kind: "registered" | "failed" | "passed" | "replay", evidence?: Evidence) => void;
 
 const registrations = new Map<string, Set<string>>();
-export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions<H, E, P>, registerTest: Register = register) {
+export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions<H, E, P>, registerTest: Register | CampaignRunner = register) {
   const { id, owns = [], work, law, histories } = options;
   if (options.repeatFirst !== undefined && (!Number.isSafeInteger(options.repeatFirst) || options.repeatFirst < 1)) {
     throw new Error(id + " repeatFirst must be a positive safe integer");
@@ -392,11 +400,15 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
   if (!oracleReplaySkips(id)) {
     const timeout = channel && process.env.TENKEI_ORACLE_TEST_TIMEOUT
       ? Number(process.env.TENKEI_ORACLE_TEST_TIMEOUT) : options.timeout ?? 120_000;
-    registerTest(id, () => campaign(options, source, event, file, saved), timeout);
+    if (typeof registerTest === "function") {
+      registerTest(id, () => campaign(options, source, event, file, saved), timeout);
+    } else {
+      registerTest.register(file, timeout, test => campaign(options, source, event, file, saved, test));
+    }
   }
 }
 
-async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source: Source<H>, event: Event, file: string, saved?: Regression) {
+async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source: Source<H>, event: Event, file: string, saved?: Regression, test?: CampaignTest) {
   const { id, calibrations = [], work } = options;
   const config = runConfig();
   const replay = config.selection.kind === "replay";
@@ -503,13 +515,17 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   }
 
   type Result = NonNullable<Awaited<ReturnType<typeof evaluate>>>;
-  function replayCommand({ seed, path, unit }: Example<H>, calibration?: string) {
+  function replayCommand({ seed, path, unit, route }: Example<H>, calibration?: string) {
     const env = prefix();
-    const args = [env + "_PROPERTY=" + shellValue(id), env + "_SEED=" + seed, env + "_PATH=" + path];
-    if (unit) args.push(env + "_UNIT=" + shellValue(unit));
-    if (config.multiplier !== 1) args.push(env + "_RUNS_MULTIPLIER=" + config.multiplier);
-    if (calibration) args.push(env + "_CALIBRATION=" + shellValue(calibration));
-    return "Replay: " + args.join(" ");
+    if (test && route !== "random seed" && !replay) return test.command();
+    const variables: Record<string, string> = {
+      [env + "_PROPERTY"]: id, [env + "_SEED"]: String(seed), [env + "_PATH"]: path,
+    };
+    if (unit) variables[env + "_UNIT"] = unit;
+    if (config.multiplier !== 1) variables[env + "_RUNS_MULTIPLIER"] = String(config.multiplier);
+    if (calibration) variables[env + "_CALIBRATION"] = calibration;
+    if (test) return test.command(variables);
+    return "Replay: " + Object.entries(variables).map(([key, value]) => key + "=" + shellValue(value)).join(" ");
   }
 
   async function fail(example: Example<H>, initial: Difference): Promise<never> {
@@ -558,6 +574,8 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       ...(values ? [inspect(values, { depth: null })] : []),
       ...(artifact ? ["Saved " + artifact] : []),
       ...(saving && !artifact ? ["Case not saved because JSON cannot preserve shared references or accessors."] : []),
+      ...(test && (current.route === "random seed" || replay)
+        ? [`seed: ${seed}, path: "${path}"`, "Counterexample: " + inspect(current.history, { depth: null })] : []),
       ...(saved ? [] : [replayCommand(current)]),
     ].join("\n"), { cause });
     if (values) Object.assign(error, values, { showDiff: true });
@@ -614,7 +632,14 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   let repeatsLeft = options.repeatFirst ?? 1;
   let nextPath: string | undefined;
   const onNext = process.env.TENKEI_ORACLE_EVENTS ? (path: string) => { nextPath = path; } : undefined;
-  for (const example of examples(source, config.selection, seed, siblings, onNext)) {
+  const select = test?.select;
+  if (select && "arbitrary" in source) {
+    source = { ...source, fixedSeeds: select.kind === "fixed" ? [select.seed] : [] };
+  }
+  if (select?.kind === "case" && "enumerated" in source) {
+    source = { ...source, enumerated: [source.enumerated[select.index]] };
+  }
+  for (const example of examples(source, config.selection, seed, siblings, onNext, select?.kind === "fixed")) {
     if (replay) replayRuns++;
     if (expectedCase && (hasSharedReferenceOrAccessor(example.history) || !isDeepStrictEqual(example.history, expectedCase.reduced))) {
       throw new OracleModelError(`Replay input mismatch for ${id}, seed ${seed}, path ${example.path}. Check the generator or use tenkei replay-case.`);
@@ -622,6 +647,10 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     oracleRoute(example.route);
     const result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
     if (!result) throw new OracleModelError("No driver trace for " + id);
+    if (select?.kind === "determinism") {
+      checkRepeat(id, example, result, await evaluate(example));
+      break;
+    }
     if (result.failure) {
       evidence?.recordQuint(example, result);
       evidence?.conformance();

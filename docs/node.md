@@ -191,7 +191,7 @@ Each row reports the backend, subject, status and detail. A direct proof keeps t
 
 ### Register checks in a Node test
 
-Use Node’s built-in test runner and put Quint on PATH for this example. For an existing Vitest suite, [set the registration function](../examples/oracles/compat.test.ts) with `setOracleTest((name, body, timeout) => test(name, body, timeout))` before registering laws. The CLI runs Node test files. Keep a literal `owns` list for mutation analysis. Reset state for every history and omit `proof` to run without Anneal.
+Use Node’s built-in test runner and put Quint on PATH for this example. For an existing Vitest suite, [set the registration function](../examples/oracles/compat.test.ts) with `setOracleTest((name, body, timeout) => test(name, body, timeout))` before registering laws. Use `tenkei oracle-replay` for Node test files and `oracle-replay` for the Vitest entry below. Keep a literal `owns` list for mutation analysis. Reset state for every history and omit `proof` to run without Anneal.
 
 ```ts
 import { oracleProperty, quintChecks } from "tenkei/oracles";
@@ -243,7 +243,21 @@ oracleProperty({
 });
 ```
 
-Vitest registers one test per law. Select it with `-t double`. Fixed and constructed histories each need unique names within their group. The constructed name `generated` is reserved. [Replay compatibility](../benchmarks/oracles/upstream-coverage.md) describes which upstream CLI options work.
+Select the whole law with `-t double`. For a simple generated source, Vitest registers separate tests for each fixed seed, the random seed and a determinism check. Simple enumerated histories have individual tests. Laws with shared state coverage, fixed histories, constructed histories or calibrations run as a single campaign. Fixed and constructed histories each need unique names within their group. The constructed name `generated` is reserved.
+
+### Replay a Vitest failure
+
+Copy the `Replay` line printed for a failing random history. It includes the property, unit, seed, shrink path, file and test pattern. The command uses the invoking package manager. For example, the following npm command replays the first generated input in the preceding test.
+
+```sh
+ORACLE_PROPERTY=double ORACLE_SEED=42 ORACLE_PATH=0 ORACLE_UNIT='random seed: generated' npx --no -- oracle-replay double.test.ts -t '^double(?: | > )random seed: generated$'
+```
+
+A `Rerun` line selects a fixed seed or case by test name. For grouped campaigns it reruns the law. Keep the test file and the generator version with the command. A changed generator can interpret the same path differently.
+
+Tenkei searches for a Vitest config that includes the requested file, starting in its directory. Pass `--config` to select it explicitly. Use `--env-prefix` if more than one prefix has replay variables. The runner checks that the named file recorded a matching property, seed and path with a positive run count. An unselected test cannot pass a replay.
+
+Both Tenkei and TanStack Oracles publish an `oracle-replay` binary. If both packages are installed, use `npx --no -- tenkei oracle-replay --vitest` in place of `npx --no -- oracle-replay` to select Tenkei. See the [CLI comparison](../benchmarks/oracles/upstream-coverage.md) for tested combinations.
 
 ### Record a failing Quint history
 
