@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
@@ -65,4 +65,52 @@ test("replay the packed Vitest command and distinguish a repair from an unselect
   const absent = run("/bin/sh", ["-c", replay]);
   assert.notEqual(absent.status, 0);
   assert.match(absent.output, /oracle-replay: never ran:/);
+
+  writeFileSync(join(cwd, file), String.raw`
+    import { appendFileSync } from "node:fs";
+    import fc from "fast-check";
+    import { expect } from "vitest";
+    import { oracleProperty, pass } from "tenkei/oracles/vitest";
+    for (const id of ["stock.count", "stock.other"]) oracleProperty({
+      id,
+      law: { statement: "Counts are nonnegative", authority: "catalog", limits: "0 through 100" },
+      histories: {
+        arbitrary: fc.integer({ min: 0, max: 100 }), runs: 2, fixedSeeds: [7],
+        constructed: [{ name: "empty", enters: ["zero"], build: () => 0 }],
+        states: ["zero"]
+      },
+      model: n => n,
+      driver(n) { appendFileSync("calls", JSON.stringify([expect.getState().currentTestName, n]) + "\n"); },
+      reached: n => n === 0 ? ["zero"] : [],
+      check: () => pass
+    });
+  `);
+  const args = [join(root, "node_modules/vitest/vitest.mjs"), "run", file];
+  const target = { ORACLE_SEED: "42", ORACLE_PATH: "0", ORACLE_PROPERTY: "stock.count" };
+  for (const [extra, message] of [
+    [target, /ORACLE_PATH of a generated source requires ORACLE_UNIT/],
+    [{ ...target, ORACLE_UNIT: "random seed: absent" }, /ORACLE_UNIT names "random seed: absent"/],
+    [{ ORACLE_UNIT: "random seed: empty" }, /ORACLE_UNIT requires ORACLE_PROPERTY/],
+  ]) {
+    const rejected = run(process.execPath, args, extra);
+    assert.equal(rejected.status, 1, rejected.output);
+    assert.match(rejected.output, message);
+  }
+  const selected = run(process.execPath, args, { ...target, ORACLE_UNIT: "random seed: empty" });
+  assert.equal(selected.status, 0, selected.output);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, "calls"), "utf8")), ["stock.count > random seed: empty", 0]);
+
+  writeFileSync(join(cwd, file), `
+    import { oracleProperty, pass } from "tenkei/oracles/vitest";
+    oracleProperty({
+      id: "stock.count",
+      law: { statement: "The count is nonnegative", authority: "catalog", limits: "one item" },
+      histories: [1, 2], model: n => n, driver() {},
+      reached: () => ["stock"], check: () => pass
+    });
+  `);
+  for (const extra of [{}, target]) {
+    const enumerated = run(process.execPath, args, extra);
+    assert.equal(enumerated.status, 0, enumerated.output);
+  }
 });

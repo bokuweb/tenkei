@@ -317,7 +317,9 @@ declare global {
 
 type Register = (name: string, body: () => Promise<void>, timeout: number) => unknown;
 type CampaignTest = {
-  select?: { kind: "fixed"; seed: number } | { kind: "case"; index: number } | { kind: "random" } | { kind: "determinism" };
+  campaignSeed: (runs: number) => number;
+  select?: { kind: "fixed"; seed: number; name: string } | { kind: "case"; index: number }
+    | { kind: "random"; name: string } | { kind: "determinism"; name?: string; index?: number };
   command: (variables?: Record<string, string>) => string;
 };
 type CampaignRunner = {
@@ -397,7 +399,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
   const saved = input ? readCase(input) : undefined;
   if (saved && (id !== saved.property || saved.file !== projectPath(file))) return;
   logEvidence({ kind: "registered", id, file: projectPath(file) });
-  if (!oracleReplaySkips(id)) {
+  if (typeof registerTest !== "function" || !oracleReplaySkips(id)) {
     const timeout = channel && process.env.TENKEI_ORACLE_TEST_TIMEOUT
       ? Number(process.env.TENKEI_ORACLE_TEST_TIMEOUT) : options.timeout ?? 120_000;
     if (typeof registerTest === "function") {
@@ -436,7 +438,13 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       throw new OracleModelError(`Replay target mismatch for ${id} in ${projectPath(file)}`);
     }
   }
-  const seed = "arbitrary" in source ? oraclePropertyOptions(source.runs, id).seed : config.selection.seed ?? 0;
+  const select = test?.select;
+  let seed = config.selection.seed ?? 0;
+  if ("arbitrary" in source) {
+    if (select?.kind === "fixed") seed = select.seed;
+    else if (select?.kind === "determinism") seed = source.fixedSeeds?.[0] ?? 0;
+    else seed = test ? test.campaignSeed(source.runs) : oraclePropertyOptions(source.runs, id).seed;
+  }
   const states = [...source.states ?? [], ...source.measured ?? []];
   const names = states.map(state => typeof state === "string" ? state : state.name);
   const probes = states.filter(state => typeof state !== "string");
@@ -517,7 +525,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   type Result = NonNullable<Awaited<ReturnType<typeof evaluate>>>;
   function replayCommand({ seed, path, unit, route }: Example<H>, calibration?: string) {
     const env = prefix();
-    if (test && route !== "random seed" && !replay) return test.command();
+    if (test && route !== "random seed" && select?.kind !== "fixed" && !replay) return test.command();
     const variables: Record<string, string> = {
       [env + "_PROPERTY"]: id, [env + "_SEED"]: String(seed), [env + "_PATH"]: path,
     };
@@ -565,8 +573,11 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     globalThis.__oracleVerdict?.({ property: id, checkpoint, law });
     event("failed", { seed, path, unit, checkpoint, difference, law });
     recordReplayResult(true);
+    const seeded = test && (select?.kind === "fixed" || current.route === "random seed" || replay);
     const error = new OracleViolation([
-      law + " at " + checkpoint + ": " + difference,
+      ...(seeded ? ["Property failed after " + (replay ? replayRuns : Number(example.path.split(":")[0]) + 1) + " tests"] : []),
+      test ? id + " violated at checkpoint " + JSON.stringify(checkpoint) + " (law: " + law + ").\nDifference: " + difference
+        : law + " at " + checkpoint + ": " + difference,
       options.law.statement,
       "Original: " + inspect(example.history),
       "Reduced: " + inspect(current.history),
@@ -574,8 +585,9 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       ...(values ? [inspect(values, { depth: null })] : []),
       ...(artifact ? ["Saved " + artifact] : []),
       ...(saving && !artifact ? ["Case not saved because JSON cannot preserve shared references or accessors."] : []),
-      ...(test && (current.route === "random seed" || replay)
+      ...(seeded
         ? [`seed: ${seed}, path: "${path}"`, "Counterexample: " + inspect(current.history, { depth: null })] : []),
+      ...(test && select?.kind === "fixed" ? [test.command()] : []),
       ...(saved ? [] : [replayCommand(current)]),
     ].join("\n"), { cause });
     if (values) Object.assign(error, values, { showDiff: true });
@@ -629,26 +641,35 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     return;
   }
   const evidence = process.env.TENKEI_VERIFICATION ? lawEvidence(options, source, file, wasm) : undefined;
-  let repeatsLeft = options.repeatFirst ?? 1;
+  let repeatsLeft = options.repeatFirst ?? (select ? 0 : 1);
   let nextPath: string | undefined;
   const onNext = process.env.TENKEI_ORACLE_EVENTS ? (path: string) => { nextPath = path; } : undefined;
-  const select = test?.select;
+  const counts = select?.kind === "fixed" || select?.kind === "random"
+    ? new Map(names.slice().sort().map(name => [name, 0])) : undefined;
   if (select && "arbitrary" in source) {
-    source = { ...source, fixedSeeds: select.kind === "fixed" ? [select.seed] : [] };
+    source = { ...source, fixedSeeds: select.kind === "fixed" ? [select.seed] : [],
+      runs: select.kind === "determinism" ? 3 : source.runs };
   }
   if (select?.kind === "case" && "enumerated" in source) {
     source = { ...source, enumerated: [source.enumerated[select.index]] };
   }
-  for (const example of examples(source, config.selection, seed, siblings, onNext, select?.kind === "fixed")) {
+  for (const example of examples(source, config.selection, seed, siblings, onNext, select?.kind === "fixed",
+      select && "name" in select ? select.name : undefined)) {
+    if (select?.kind === "determinism") {
+      if (select.index !== undefined && example.path !== String(select.index)) continue;
+      if ("enumerated" in source && Number(example.path) % Math.ceil(source.enumerated.length / 8)) continue;
+    }
     if (replay) replayRuns++;
     if (expectedCase && (hasSharedReferenceOrAccessor(example.history) || !isDeepStrictEqual(example.history, expectedCase.reduced))) {
       throw new OracleModelError(`Replay input mismatch for ${id}, seed ${seed}, path ${example.path}. Check the generator or use tenkei replay-case.`);
     }
-    oracleRoute(example.route);
+    oracleRoute(select?.kind === "determinism" ? "calibration"
+      : !replay && select?.kind === "random" && config.selection.seed !== null ? "fixed seed" : example.route);
     const result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
     if (!result) throw new OracleModelError("No driver trace for " + id);
     if (select?.kind === "determinism") {
       checkRepeat(id, example, result, await evaluate(example));
+      if ("enumerated" in source) continue;
       break;
     }
     if (result.failure) {
@@ -657,7 +678,10 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       await fail(example, result.failure);
     }
     try {
-      coverage.observe([...result.reached], [...example.enters ?? []]);
+      if (counts) for (const name of result.reached) counts.set(name, (counts.get(name) ?? 0) + 1);
+      if (!test || "arbitrary" in source || source.states || source.measured) {
+        coverage.observe([...result.reached], [...example.enters ?? []]);
+      }
     } catch (cause) {
       recordReplayResult(true);
       const reason = cause instanceof Error ? cause.message : String(cause);
@@ -695,7 +719,10 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       throw new OracleModelError("Missing probe calibration history for " + name);
     }
   }
-  coverage.finish(id);
+  if (counts && (select?.kind === "fixed" || select?.kind === "random")) {
+    const label = select.kind === "fixed" ? "fixed seed " + seed : "random seed";
+    process.stdout.write(id + " " + label + ": " + select.name + " reach " + JSON.stringify(Object.fromEntries(counts)) + "\n");
+  } else if (select?.kind !== "determinism") coverage.finish(id);
   evidence?.finish();
   event("passed");
 }

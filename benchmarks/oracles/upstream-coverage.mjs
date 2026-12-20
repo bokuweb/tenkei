@@ -190,6 +190,9 @@ function childSuites(producer, runner, counts) {
     "an unregistered enumerated",
     "UNIT without PROPERTY",
     "UNIT alone fails",
+    "PATH requires SEED before UNIT",
+    "a retired variable's message names UNIT",
+    "a UNIT that names a random unit",
     "a path replay of a generated",
     "a UNIT that names no",
     "a UNIT on an enumerated",
@@ -207,14 +210,10 @@ function childSuites(producer, runner, counts) {
     const tests = suites[0].assertionResults;
     assert.equal(tests.length, counts[file]);
     const active = tests.filter(t => t.status === "passed" || t.status === "failed");
-    assert.equal(active.length, file === self ? 62 : counts[file], suites[0].message);
+    assert.equal(active.length, file === self ? 68 : counts[file], suites[0].message);
     const failed = active.filter(t => t.status === "failed").map(t => t.fullName);
     assert.equal(run.status, Number(failed.length > 0));
-    if (!local || file === cli) assert.deepEqual(failed, [], suites[0].message);
-    else {
-      assert.ok(failed.length <= 5);
-      assert.deepEqual(failed.filter(name => !name.includes("fixed history:") || !name.includes("UNIT") || name.includes("determinism:")), []);
-    }
+    assert.deepEqual(failed, [], suites[0].message || active.find(t => t.status === "failed")?.failureMessages[0]);
     if (file === cli) writeFileSync(command, source);
     results[file] = { passed: active.length - failed.length, failed, selected: active.map(t => t.fullName) };
   }

@@ -25,6 +25,7 @@ pub fn read_oracle_config(source: &str) -> Result<String, JsError> {
         .as_ref()
         .map(|ids| ids.iter().map(String::as_str).collect::<Vec<_>>());
     let retired: Vec<_> = input.retired.iter().map(String::as_str).collect();
+    let prefix = input.prefix.as_deref().unwrap_or("ORACLE");
     let message = |error: ConfigError| {
         if !input.oracle_messages {
             return JsError::from(error);
@@ -38,18 +39,14 @@ pub fn read_oracle_config(source: &str) -> Result<String, JsError> {
                 JsError::new(&format!("unknown oracle property: {id}"))
             }
             ConfigError::RetiredVariables(names) => JsError::new(&format!(
-                "Retired oracle replay variables are set: {}.",
+                "Retired oracle replay variables are set: {}. Use {prefix}_SEED, {prefix}_PATH, \
+                 {prefix}_PROPERTY, and {prefix}_UNIT to select a replay, and {prefix}_RUNS_MULTIPLIER to scale run counts.",
                 names.join(", ")
             )),
             other => JsError::from(other),
         }
     };
-    let settings = Settings::new(
-        input.prefix.as_deref().unwrap_or("ORACLE"),
-        registry.as_deref(),
-        &retired,
-    )
-    .map_err(message)?;
+    let settings = Settings::new(prefix, registry.as_deref(), &retired).map_err(message)?;
     let config = settings
         .read(|name| input.environment.get(name).cloned())
         .map_err(message)?;

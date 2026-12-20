@@ -225,7 +225,7 @@ function replayAt<H>(example: Example<H>, path: readonly number[]) {
 }
 
 export function* examples<H>(
-  source: Source<H>, selection: OracleSelection, seed: number, siblings = 0, onNext?: (path: string) => void, fixedSeedOnly = false,
+  source: Source<H>, selection: OracleSelection, seed: number, siblings = 0, onNext?: (path: string) => void, fixedSeedOnly = false, unitName?: string,
 ): Generator<Example<H>> {
   if (siblings && (selection.kind !== "replay" || selection.unit !== "random seed: generated" ||
       !selection.path.includes(":") || !("arbitrary" in source) || !("samples" in source.arbitrary))) {
@@ -253,6 +253,7 @@ export function* examples<H>(
   try {
     for (let json; (json = plan.nextBatch()) !== undefined;) {
       const batch: Batch = JSON.parse(json);
+      if (unitName && batch.unit !== "random seed: " + unitName) continue;
       if (fixedSeedOnly && batch.route !== "fixed seed") break;
       if ("enumerated" in source) {
         for (let i = batch.start; i < batch.end; i++) {
