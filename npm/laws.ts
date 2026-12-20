@@ -333,9 +333,11 @@ function shellValue(value: string) {
   return /^[\w.:-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
+const entryFiles = new Set([import.meta.url, new URL("./vitest.js", import.meta.url).href]
+  .flatMap(url => [url, fileURLToPath(url)]));
+
 function sourceFile() {
-  const caller = getCallSites().find(site => site.scriptName && site.scriptName !== import.meta.url &&
-    site.scriptName !== fileURLToPath(import.meta.url) && !site.scriptName.startsWith("node:"));
+  const caller = getCallSites().find(({ scriptName }) => scriptName && !entryFiles.has(scriptName) && !scriptName.startsWith("node:"));
   if (!caller) throw new Error("Unable to identify the oracle test file");
   return caller.scriptName.startsWith("file:") ? fileURLToPath(caller.scriptName) : caller.scriptName;
 }
@@ -358,7 +360,15 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
   if (![law.statement, law.authority, law.limits].every(value => value?.trim())) {
     throw new Error(id + " requires a statement, authority and limits");
   }
-  if (work && (!Number.isFinite(work.ratio) || work.ratio < 1)) throw new Error("Invalid work ratio");
+  if (options.owns !== undefined && (!Array.isArray(owns) || !owns.length || !owns.every(item => typeof item === "string"))) {
+    throw new Error(id + ": `owns` must be a non-empty literal list of strings");
+  }
+  if (work !== undefined && (!Number.isFinite(work?.ratio) || work.ratio < 1)) {
+    throw new Error(id + ": `work.ratio` must be a finite number of at least 1");
+  }
+  if (options.predict !== undefined && !("arbitrary" in histories)) {
+    throw new Error(id + ": `predict` needs probe-bound states, which only a generated source declares.");
+  }
   if (law.modelCheck && (!law.authority.endsWith(".qnt") || !law.invariants?.length ||
       !Number.isSafeInteger(law.modelCheck.maxSteps) || law.modelCheck.maxSteps < 0 || !law.modelCheck.step)) {
     throw new Error(id + " requires a Quint authority, invariant, step and nonnegative bound");

@@ -6,7 +6,7 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 ## 公開テストと実プロジェクトでの比較
 
-[上流全体の調査](../benchmarks/oracles/upstream-coverage.md)では本体の実行時テスト 37,000 件を収集した。import 先を差し替えて比較した 110 件のうち、TanStack は 110 件成功、Tenkei は 18 件成功、2 件不一致、90 件未登録。未登録の 4 ファイルはアダプター経由で 4 キャンペーンとして成功した。以下の 107 件は上流ランナーを共用した対象実装の比較である。
+[上流全体の調査](../benchmarks/oracles/upstream-coverage.md)では本体の実行時テスト 37,000 件を収集した。import 先を差し替えて比較した 110 件のうち、TanStack は 110 件成功、Tenkei は 18 件成功、2 件不一致、90 件未登録。未登録の 4 ファイルは `tenkei/oracles/vitest` で 4 キャンペーンとして成功した。上流の型推論テストはこの入口で診断 0 件。法則を宣言した全 24 ファイルで 43 個の法則 ID が一致した。登録名の一致から個々の実行結果は判断できない。別途、子プロセスで登録時の検査と決定性 22/22 件、再生 CLI 2/25 件に成功した。以下の 107 件は上流ランナーを共用した対象実装の比較である。
 
 [date-fns の旧版と修正版](../benchmarks/oracles/history-dates.md)では入力の共有方法によって検出結果が変わった。[シードと縮小パスの相互再生](../benchmarks/oracles/seed-replay.md)では反例に加えて再生記録の一致も検査した。
 
@@ -111,7 +111,7 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 ## 新規プロジェクト
 
-[npm 版の手順](npm.md#tenkei-と-quint-を組み合わせる)で `tenkei init orders` を実行する。依存パッケージは Tenkei のみ。既存のプロジェクトでは `tenkei/oracles` から関数を読み込み、入力生成には `arbitrary` を使う。古い生成器のシードと縮小パスは別の入力を指すことがある。移行前に反例を固定履歴に保存する。Vitest のテスト登録には [アダプターの例](../examples/oracles/compat.test.ts) を参照。CLI の再生と変異検査には Node.js のテストファイルを指定する。
+[npm 版の手順](npm.md#tenkei-と-quint-を組み合わせる)で `tenkei init orders` を実行する。依存パッケージは Tenkei のみ。既存のプロジェクトでは `tenkei/oracles` から関数を読み込み、入力生成には `arbitrary` を使う。古い生成器のシードと縮小パスは別の入力を指すことがある。移行前に反例を固定履歴に保存する。Vitest と fast-check を使う場合は [専用の入口](node.md#register-a-vitest-campaign) を参照。CLI の再生と変異検査には Node.js のテストファイルを指定する。
 
 ## Todo の検査を再現する
 

@@ -54,7 +54,7 @@ run("node_modules/.bin/tsc", [
   "--noEmit", "--target", "ES2022", "--lib", "ES2022,ES2024.SharedMemory,DOM", "--module", "NodeNext",
   "--allowImportingTsExtensions", "--strict", "--skipLibCheck", "--types", "node", owner, compatibility, ...tests,
 ]);
-run("node_modules/.bin/vitest", ["run", compatibility]);
+run("node_modules/.bin/vitest", ["run", "--exclude", "target/**", compatibility]);
 run(process.execPath, ["--test", ...tests]);
 run(process.execPath, ["--test", owner], { ORACLE_SEED: seed });
 run(process.execPath, [cli, "oracle-replay", owner], {

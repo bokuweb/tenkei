@@ -5,7 +5,8 @@ import type { OracleRoute } from "./route.ts";
 import type { OracleSelection } from "../ts/config.ts";
 
 export type DeclaredState = string | { name: string; probe: string };
-export type ReadonlyHistory<T> = T extends object ? { readonly [K in keyof T]: ReadonlyHistory<T[K]> } : T;
+export type ReadonlyHistory<T> = T extends (...args: never[]) => unknown ? T
+  : T extends object ? { readonly [K in keyof T]: ReadonlyHistory<T[K]> } : T;
 export type ConstructedHistory<H> = {
   name: string; enters: readonly string[]; build: (history: H) => H | ReadonlyHistory<H>; drawnBases?: number;
 };
@@ -67,6 +68,16 @@ export function validateCampaign<H>(id: string, source: Source<H>) {
       if (extra.length) {
         throw new Error(`${id}: constructed history "${item.name}" names undeclared states ${extra.join(", ")}`);
       }
+    }
+  }
+  if (source.constructed?.some(item => item.name === "generated")) {
+    throw new Error(`${id}: constructed history "generated" has the name of a campaign's generated unit`);
+  }
+  for (const kind of ["constructed", "fixed"] as const) {
+    const names = new Set<string>();
+    for (const { name } of source[kind] ?? []) {
+      if (names.has(name)) throw new Error(`${id}: two ${kind} histories are named "${name}"`);
+      names.add(name);
     }
   }
   const { samples, constructed: shrinker } = source.arbitrary;

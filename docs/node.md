@@ -1,6 +1,6 @@
 # Tenkei for Node.js and browsers
 
-The npm package runs Tenkei's Rust engine through WebAssembly. Use Node.js 24 or later. The starter uses the Node test runner and has no runtime or peer dependencies. For native Cargo projects see the [Rust quickstart](../README.md#start-a-rust-project).
+The npm package runs Tenkei's Rust engine through WebAssembly. Use Node.js 24 or later. The starter uses the Node test runner and needs no extra packages. For native Cargo projects see the [Rust quickstart](../README.md#start-a-rust-project).
 
 If Node.js runs out of work before a CLI command finishes, Tenkei exits with code 2. For example, a driver can return a promise that never resolves without scheduling any work. An unfinished capture discards its own incomplete file. Check the exit code before consuming a recording or a report. Use a separate timeout for a driver that keeps the event loop busy.
 
@@ -218,6 +218,32 @@ oracleProperty({
 ```
 
 Use the native executable path in `proof.tenkei`. Set `wholeCrate: true` to require crate scope. Tenkei runs a fresh verification, checks the receipt through Anneal and rejects tainted results. The inspector admits the `capture_alpha` Rust capture backend and the alpha semantics `mir_ast`, `mir_semantics` and `refinement`. It requires OS containment. Use trusted source and proof inputs. The native CLI returns 0 for success, 1 for a failed proof and 2 for setup, scope or receipt errors.
+
+### Register a Vitest campaign
+
+Install the two optional peers in your test project.
+
+```sh
+npm install -D vitest@4.1.12 fast-check@4.10.2
+```
+
+Save this as `double.test.ts` and run `ORACLE_SEED=42 npx vitest run double.test.ts`.
+
+```ts
+import fc from "fast-check";
+import { differs, oracleProperty, pass } from "tenkei/oracles/vitest";
+
+oracleProperty({
+  id: "double",
+  law: { statement: "Addition doubles the input", authority: "arithmetic", limits: "0 to 100" },
+  histories: { arbitrary: fc.integer({ min: 0, max: 100 }), runs: 20 },
+  model: n => n * 2,
+  driver(n, observe) { observe("result", n + n); },
+  check: (_, trace, expected) => differs("result", "double", trace[0].value, expected) ?? pass,
+});
+```
+
+Vitest registers one test per law. Select it with `-t double`. Fixed and constructed histories each need unique names within their group. The constructed name `generated` is reserved. [Replay compatibility](../benchmarks/oracles/upstream-coverage.md) describes which upstream CLI options work.
 
 ### Record a failing Quint history
 
