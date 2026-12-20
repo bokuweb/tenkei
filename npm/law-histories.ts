@@ -130,7 +130,9 @@ function* constructedBatch<H>(
 function* campaignBatch<H>(
   arbitrary: FastCheckCampaign<H>, batch: Batch, siblings: number, onNext?: (path: string) => void,
 ): Generator<Example<H>> {
-  const { seed, route, unit, start, end, shrink } = batch;
+  const { route, unit, start, end, shrink } = batch;
+  // fast-check reports the signed 32-bit sample seed. Guarded replays match it exactly.
+  const seed = route === "random seed" ? batch.sample! : batch.seed;
   const from = (history: H, path: string): Example<H> => ({
     history, seed, route, unit: unit!, path,
     candidates: () => children(path, 0, Infinity),

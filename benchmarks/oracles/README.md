@@ -1,5 +1,7 @@
 # TanStack Oracles と Tenkei の比較
 
+[公開テスト全体の収集と互換性](upstream-coverage.md)、[date-fns の既知の不具合と実行時間](history-dates.md)、[シードと縮小パスの相互再生](seed-replay.md)に個別の再実行手順と実測値を掲載した。
+
 Node.js 24、Rust、wasm-bindgen、curl を用意し、リポジトリのルートで実行する。
 
 ```sh

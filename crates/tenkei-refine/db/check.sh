@@ -38,6 +38,7 @@ if (( $# )); then
     cargo run --quiet --locked --example quota_schedules > "$work/orders.json"
     python3 -m unittest test_db_replay test_shift
     python3 sqlite_shift.py < "$work/orders.json" > "$work/sqlite.jsonl"
+    python3 sqlite_aba.py < "$work/orders.json" > "$work/sqlite-aba.jsonl"
     python3 check_shift.py < "$work/sqlite.jsonl" > "$work/http-shift.jsonl"
     python3 check_shift.py --replay < "$work/http-shift.jsonl" | cmp "$work/http-shift.jsonl" -
     if [[ $1 == --sqlite ]]; then
