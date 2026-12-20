@@ -1,0 +1,3862 @@
+{
+  "revision": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
+  "version": "0.0.7",
+  "seed": 42,
+  "node": "v24.24.0",
+  "vitestVersion": "4.1.12",
+  "collected": 877,
+  "previouslyCompared": 174,
+  "baseline": "920fdb8",
+  "recheck": "f3cbcf3",
+  "rows": [
+    {
+      "name": "self-oracle.framework fixed history: timeout every receiving cut",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: timeout isolated construction",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: timeout bound construction",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: timeout continuation presentation",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: timeout presentation of a slow spec that fails to load",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round11 outer wrapper wrapper",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round11 outer wrapper reason",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round11 outer wrapper combined",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round10 opaque reason but the check passed it",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round10 opaque reason but the check reported law",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round10 opaque callback reason",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round10 opaque reason contains identity words",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round9 incoming positive whitespace",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round9 incoming bracketed context",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round9 incoming mixed separators",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round8 callback presentation freedom",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round7 callback diagnostics corrupt-throws",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round7 callback diagnostics judge-throws",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round7 callback diagnostics judge-driver-throws",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: custom prefix preserves every receiving cut",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework fixed history: inferred control with 0 distinct entering constructions",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: inferred control with 2 distinct entering constructions",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: fixture preserves outer host RNG 0.25",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: fixture preserves outer host RNG 0.75",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: fixture preserves forwarded outer host RNG 1",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: fixture preserves forwarded outer host RNG 2",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: fixture preserves forwarded outer host RNG alternate",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 every actual receiving cut",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round5 warning-order equivalence",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round4 successful campaign budgets and failing neighbor",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round4 successful campaign budget without constructions",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round4 larger successful fixed and seedless budgets",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 replayed clock failure retains driver cause",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 named reach count key order neighbor",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 fully bound warning phases stay silent",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 plain fixed declaration metadata neighbor",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 own fixed metadata authored receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 own fixed metadata forced-entered receiver",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 own fixed metadata forced-not-entered receiver",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 inherited fixed metadata authored receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 inherited fixed metadata forced-entered receiver",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 inherited fixed metadata forced-not-entered receiver",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 distinct fixed and unbound authored selectors",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 distinct constructed and unbound authored selectors",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 driver-spin after recorded violation bound receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 driver-spin after recorded violation legacy receiver",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 driver-spin-throws after recorded violation bound receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round3 driver-spin-throws after recorded violation legacy receiver",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review auxiliary late errors preserve counts",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review shell enumerated selector exact",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review shell enumerated selector missing",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review default enumerated selector exact",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review default enumerated selector missing",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review duplicate selected inferred names",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review duplicate selected explicit names",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review fixed entered selector",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review constructed absent selector",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 ranked throws bound and legacy",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 ranked clock bound and legacy",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: selector own keys plain neighbor",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: selector own keys with inherited constructed",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: selector own keys with inherited enumerated",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 forced premise origins",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 varied calibration seeds",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 astral calibration seeds",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 undeclared clean source reach",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 declared enumerated clean source reach",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 context corrupt-throws",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 context judge-throws",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 context judge-driver-throws",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 context clean invalid observation",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 invalid null-entered",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 invalid null-binding",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 invalid false-binding",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 invalid zero-binding",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases null-binding with empty text",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases false-binding with empty text",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases zero-binding with empty text",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases no-absence with empty text",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases inferred with empty text",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases null-entered with empty text",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases explicit with empty text",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases null-binding with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases false-binding with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases zero-binding with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases no-absence with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases inferred with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases null-entered with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: registration phases explicit with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: round2 warning repeat and manifest phases",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review combined controls isolated=false",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review combined controls isolated=true",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review entered control full reach",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review absence control full reach",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review empty binding table saw-0",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review empty binding table toString",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review empty binding table constructor",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review empty binding table __proto__",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review own binding table toString",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review own binding table constructor",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review own binding table __proto__",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: review enumerated alpha naming and invalid data precedence",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: duplicate enumerated labels fail before execution",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: bound forced controls use inferred entered history",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: bound forced controls use explicit entered history",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: probe inference rejects ambiguous and missing constructions",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a bound probe control needs an absent history",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: fixed and constructed duplicate selectors fail before execution",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a clock that never goes quiet fails its history under bounded clock",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a violation recorded before the clock spins still decides",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a driver error after the clock spins does not decide",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict"
+    },
+    {
+      "name": "self-oracle.framework fixed history: shrinking keeps the first failure's law",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a campaign whose shrinking would outlast its timeout reports its law in time",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a campaign without a timeout shrinks without a budget",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink budget"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a campaign with a negative timeout shrinks without a budget",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink budget"
+    },
+    {
+      "name": "self-oracle.framework fixed history: shrinking keeps a setup error a setup error",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: the determinism test rejects a nondeterministic driver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a calibration skips a candidate whose clock spins",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a mutant driver passes at a later candidate whose difference holds",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: histories through a .map with an unmapper load and run",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: an arbitrary through a .map without an unmapper loads without fixed or constructed histories",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: reach the driver records counts like reach the property names",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: an agreeing state probe passes and its forced calibrations apply",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a probe entered without the prediction violates reach agreement",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a predicted state reached with a false condition violates reach agreement",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a predicted state whose probe is never reached violates reach agreement",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a probe reached with a false condition is not entered",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a law violation outranks a probe that disagrees",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: only agreement counts a probe-bound state as reached",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a literal owns list loads",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a work bound is registered beside each route that judges production",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "route"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a predict error on an enumerated source outranks a history that is not data",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: the determinism test compares the probes a driver records",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "determinism"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a probe called after its history ended is an error",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework fixed history: a violation in a history holding a bigint fails under its law",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an unlabelled enumerated property names Map histories apart",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an enumerated source counts the histories that entered each declared state",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an enumerated source fails when no history enters a required state",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an enumerated history that enters an undeclared state fails before its violation",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "reach",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: the reach test does not run again a history whose test timed out",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an unlabelled enumerated property of bigint histories loads and fails",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an unlabelled enumerated property names -0 and 0 apart",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a driver error right after a spin is kept as the spin's cause",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a model that throws on a trace a driver error cut right after a spin is a model error",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a model error quotes a thrown value that has no string form",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a model that throws on an uncut trace with a spin is a setup error",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: unlabelled histories of Errors that differ only in their data are named apart",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an enumerated history holding a class instance fails to load, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a labelled enumerated history holding a class instance fails to load",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an enumerated history holding an accessor fails to load, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: the determinism test tells an Error's data apart",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "determinism",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an unlabelled history holding an Error is named without its stack",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: the determinism test tells key orders apart",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "determinism",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: data of every kind the domain holds is observed and repeats",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: data past the framework's encoding depth fails as a framework limit",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: the determinism test compares what each observe call saw",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a live value that later holds a Date was data when observed",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: the check judges what was observed, not a later change",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: differs on data past the encoding limit reports the limit",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: differs takes data from another realm for the same data",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a model error quotes a thrown DOMException without its stack",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a large shared observation is checked without printing it",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      },
+      "intermediate": {
+        "tenkei": "failed",
+        "failureLaw": "timeout"
+      },
+      "isolatedRetry": "passed"
+    },
+    {
+      "name": "self-oracle.framework fixed history: an Error without a message and one with '' are the same data",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a violation prints a generated history that is not data",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed cycle fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed sparse fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed accessor fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed symbol-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed class fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed function fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed symbol fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed dom-exception fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed typed-array fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed date fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed array-holes-and-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed array-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed array-accessor fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed array-hidden fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed map-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed set-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed error-name-getter fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed error-message-getter fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed proxy fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed custom-prototype fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed anonymous-class fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed dotted-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed proxy-prototype-error fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed proxy-object-prototype fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed old-error fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: an observed proxy-constructor fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "data",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: the determinism test tells -0 from 0",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a rerun command survives a shell",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a rerun command finds a property inside another suite",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a model that throws on a trace a spin cut short is a model error",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "determinism",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a model that throws on a trace a driver error cut short is a model error",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "verdict",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a campaign reports and replays a model error",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "replay",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a probe called after a throwing driver's history ended is an error",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a slow random campaign runs under random seed in an ordinary run",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed history: a property timeout limits every test it registers",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "reach",
+      "recheck": {
+        "tenkei": "failed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout run input work",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout binding-reordered input work",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout seedless input work",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout environment input work",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout input resolution",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout input construction",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout input changed input",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout input changed build",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout input determinism calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout input calibration calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout input missing relation",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout input selected origin",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout continuation missing late",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout continuation excess late",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout continuation status",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout continuation timeout",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout continuation registration",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout continuation exit",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout continuation unhandled",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject timeout continuation presentation",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback run lost context",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback run lost selected name",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback run lost cause",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback binding-reordered lost context",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback binding-reordered lost selected name",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback binding-reordered lost cause",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback seedless lost context",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback seedless lost selected name",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback seedless lost cause",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback environment lost context",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback environment lost selected name",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject callback environment lost cause",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject wrong host RNG draw",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject wrong host RNG host use",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject wrong host RNG forwarding",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject wrong host RNG malformed",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject wrong host RNG child seed",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject unrelated child warning property",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject unrelated run warning property",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject unrelated phase warning property",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject suffix actual warning identity",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject replacement actual warning identity",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject malformed actual warning identity",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject suffixed ordinary warning summary identity",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject suffixed registration phase summary identity",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject lost warning permutation equivalence",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject omit run registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject duplicate run registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject omit seedless registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject duplicate seedless registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject omit replay registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject duplicate replay registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject omit rerun registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject duplicate rerun registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject omit reach-alone registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject duplicate reach-alone registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject omit binding-reordered registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject duplicate binding-reordered registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject omit registration-warnings registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject duplicate registration-warnings registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject omit environment registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject duplicate environment registration warning",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject omit unbound warning name",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject duplicate unbound warning name",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject warning from all-bound registration",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject warning from collect-only registration",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too few successful run fixed generated unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too many successful run fixed generated unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too few successful run fixed constructed unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too many successful run fixed constructed unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too few successful run random generated unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too many successful run random generated unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too few successful run random constructed unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too many successful run random constructed unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too few successful seedless fixed generated unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too many successful seedless fixed generated unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too few successful seedless fixed constructed unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too many successful seedless fixed constructed unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too few successful seedless random generated unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too many successful seedless random generated unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too few successful seedless random constructed unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject too many successful seedless random constructed unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject redistributed successful run fixed unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject redistributed successful run random unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject redistributed successful seedless fixed unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject redistributed successful seedless random unit calls",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject replay summary cause loss",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject rerun wrong cause ordinal",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject replay concrete cause loss",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "shrink"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject omit auxiliary registration",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject duplicate auxiliary registration",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject seedless first primary error",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject rerun recorder cause loss",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject rerun probe cause loss",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject changed reach-only count",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject missing child observation",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject abnormal child exit",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "calibration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject secondary auxiliary test errors",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject auxiliary teardown errors",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject auxiliary late error duplicates",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject extra registration diagnostics",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject lost authored repeated registration",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject lost forced repeated registration",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "failureLaw": "registration"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject unexpected child error",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject equal-data origin substitution",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: timeout every receiving cut",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: timeout isolated construction",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: timeout bound construction",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: timeout continuation presentation",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: timeout presentation of a slow spec that fails to load",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round11 outer wrapper wrapper",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round11 outer wrapper reason",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round11 outer wrapper combined",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round10 opaque reason but the check passed it",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round10 opaque reason but the check reported law",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round10 opaque callback reason",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round10 opaque reason contains identity words",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round9 incoming positive whitespace",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round9 incoming bracketed context",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round9 incoming mixed separators",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round8 callback presentation freedom",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round7 callback diagnostics corrupt-throws",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round7 callback diagnostics judge-throws",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round7 callback diagnostics judge-driver-throws",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: custom prefix preserves every receiving cut",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: inferred control with 0 distinct entering constructions",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: inferred control with 2 distinct entering constructions",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: fixture preserves outer host RNG 0.25",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: fixture preserves outer host RNG 0.75",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: fixture preserves forwarded outer host RNG 1",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: fixture preserves forwarded outer host RNG 2",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: fixture preserves forwarded outer host RNG alternate",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 every actual receiving cut",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round5 warning-order equivalence",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round4 successful campaign budgets and failing neighbor",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round4 successful campaign budget without constructions",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round4 larger successful fixed and seedless budgets",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 replayed clock failure retains driver cause",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 named reach count key order neighbor",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 fully bound warning phases stay silent",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 plain fixed declaration metadata neighbor",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 own fixed metadata authored receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 own fixed metadata forced-entered receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 own fixed metadata forced-not-entered receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 inherited fixed metadata authored receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 inherited fixed metadata forced-entered receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 inherited fixed metadata forced-not-entered receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 distinct fixed and unbound authored selectors",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 distinct constructed and unbound authored selectors",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 driver-spin after recorded violation bound receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 driver-spin after recorded violation legacy receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 driver-spin-throws after recorded violation bound receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round3 driver-spin-throws after recorded violation legacy receiver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review auxiliary late errors preserve counts",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review shell enumerated selector exact",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review shell enumerated selector missing",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review default enumerated selector exact",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review default enumerated selector missing",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review duplicate selected inferred names",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review duplicate selected explicit names",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review fixed entered selector",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review constructed absent selector",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 ranked throws bound and legacy",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 ranked clock bound and legacy",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: selector own keys plain neighbor",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: selector own keys with inherited constructed",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: selector own keys with inherited enumerated",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 forced premise origins",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 varied calibration seeds",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 astral calibration seeds",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 undeclared clean source reach",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 declared enumerated clean source reach",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 context corrupt-throws",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 context judge-throws",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 context judge-driver-throws",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 context clean invalid observation",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 invalid null-entered",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 invalid null-binding",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 invalid false-binding",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 invalid zero-binding",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases null-binding with empty text",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases false-binding with empty text",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases zero-binding with empty text",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases no-absence with empty text",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases inferred with empty text",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases null-entered with empty text",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases explicit with empty text",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases null-binding with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases false-binding with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases zero-binding with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases no-absence with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases inferred with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases null-entered with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: registration phases explicit with empty pattern",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: round2 warning repeat and manifest phases",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review combined controls isolated=false",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review combined controls isolated=true",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review entered control full reach",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review absence control full reach",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review empty binding table saw-0",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review empty binding table toString",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review empty binding table constructor",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review empty binding table __proto__",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review own binding table toString",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review own binding table constructor",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review own binding table __proto__",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: review enumerated alpha naming and invalid data precedence",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: duplicate enumerated labels fail before execution",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: bound forced controls use inferred entered history",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: bound forced controls use explicit entered history",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: probe inference rejects ambiguous and missing constructions",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a bound probe control needs an absent history",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: fixed and constructed duplicate selectors fail before execution",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a clock that never goes quiet fails its history under bounded clock",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a violation recorded before the clock spins still decides",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a driver error after the clock spins does not decide",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: shrinking keeps the first failure's law",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a campaign whose shrinking would outlast its timeout reports its law in time",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a campaign without a timeout shrinks without a budget",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a campaign with a negative timeout shrinks without a budget",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: shrinking keeps a setup error a setup error",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: the determinism test rejects a nondeterministic driver",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a calibration skips a candidate whose clock spins",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a mutant driver passes at a later candidate whose difference holds",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: histories through a .map with an unmapper load and run",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an arbitrary through a .map without an unmapper loads without fixed or constructed histories",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: reach the driver records counts like reach the property names",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an agreeing state probe passes and its forced calibrations apply",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a probe entered without the prediction violates reach agreement",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a predicted state reached with a false condition violates reach agreement",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a predicted state whose probe is never reached violates reach agreement",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a probe reached with a false condition is not entered",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a law violation outranks a probe that disagrees",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: only agreement counts a probe-bound state as reached",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a literal owns list loads",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a work bound is registered beside each route that judges production",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a predict error on an enumerated source outranks a history that is not data",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: the determinism test compares the probes a driver records",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a probe called after its history ended is an error",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a violation in a history holding a bigint fails under its law",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an unlabelled enumerated property names Map histories apart",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an enumerated source counts the histories that entered each declared state",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an enumerated source fails when no history enters a required state",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an enumerated history that enters an undeclared state fails before its violation",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: the reach test does not run again a history whose test timed out",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an unlabelled enumerated property of bigint histories loads and fails",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an unlabelled enumerated property names -0 and 0 apart",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a driver error right after a spin is kept as the spin's cause",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a model that throws on a trace a driver error cut right after a spin is a model error",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a model error quotes a thrown value that has no string form",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a model that throws on an uncut trace with a spin is a setup error",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: unlabelled histories of Errors that differ only in their data are named apart",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an enumerated history holding a class instance fails to load, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a labelled enumerated history holding a class instance fails to load",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an enumerated history holding an accessor fails to load, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: the determinism test tells an Error's data apart",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an unlabelled history holding an Error is named without its stack",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: the determinism test tells key orders apart",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: data of every kind the domain holds is observed and repeats",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: data past the framework's encoding depth fails as a framework limit",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: the determinism test compares what each observe call saw",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a live value that later holds a Date was data when observed",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: the check judges what was observed, not a later change",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: differs on data past the encoding limit reports the limit",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: differs takes data from another realm for the same data",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a model error quotes a thrown DOMException without its stack",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a large shared observation is checked without printing it",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      },
+      "isolatedRetry": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an Error without a message and one with '' are the same data",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a violation prints a generated history that is not data",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed cycle fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed sparse fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed accessor fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed symbol-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed class fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed function fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed symbol fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed dom-exception fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed typed-array fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed date fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed array-holes-and-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed array-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed array-accessor fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed array-hidden fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed map-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed set-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed error-name-getter fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed error-message-getter fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed proxy fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed custom-prototype fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed anonymous-class fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed dotted-key fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed proxy-prototype-error fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed proxy-object-prototype fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed old-error fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: an observed proxy-constructor fails the history, naming its path",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: the determinism test tells -0 from 0",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a rerun command survives a shell",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a rerun command finds a property inside another suite",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a model that throws on a trace a spin cut short is a model error",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a model that throws on a trace a driver error cut short is a model error",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a campaign reports and replays a model error",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a probe called after a throwing driver's history ended is an error",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a slow random campaign runs under random seed in an ordinary run",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: a property timeout limits every test it registers",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "recheck": {
+        "tenkei": "passed",
+        "tanstack": "passed"
+      }
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: timeout every receiving cut",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: timeout isolated construction",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: timeout bound construction",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: timeout continuation presentation",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: generated UNIT split, named rerun, and custom-prefix replay",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: generated UNIT history-name gate",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: generated UNITs share their drawn property seed",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: generated UNIT requires its replay property",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round8 callback presentation freedom",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round11 outer callback wrapper",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round10 opaque callback reason",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round9 incoming callback context",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round7 callback diagnostics corrupt-throws",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round7 callback diagnostics judge-throws",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round7 callback diagnostics judge-driver-throws",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: inferred control with 0 distinct entering constructions",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: inferred control with 2 distinct entering constructions",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: fixture preserves outer host RNG",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 every actual receiving cut",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round4 successful campaign budgets and failing neighbor",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 replayed clock failure retains driver cause",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 named reach counts permit key reorder",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 own fixed metadata authored",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 own fixed metadata forced-entered",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 own fixed metadata forced-not-entered",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 inherited fixed metadata authored",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 inherited fixed metadata forced-entered",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 inherited fixed metadata forced-not-entered",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 independently selected authored calibrations",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 recorded violation before mutant clock spin",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: review auxiliary late errors",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: review enumerated selector labels",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round3 rejected named enumeration selector",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: review fixed entered control",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: review constructed absent control",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: review inferred ambiguous control",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: review explicit ambiguous control",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: review equal fixed originals",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round2 ranked mutant verdicts",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round2 independent forced premises",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round2 named seed variation",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round2 declared clean reach",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round2 contextual callback errors",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round2 invalid explicit probe selectors",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round2 registration warning phases",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: round2 selected difference criterion",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: selected fixed preserves identity",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: selected enumerated preserves identity",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: authored bindings coexist with automatic controls",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: empty tables leave arbitrary probe names unbound",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: automatic controls require all selected states",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: bound constructed drivers rebuild seeded plans",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: bound calibrations bypass unrelated histories",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: invalid bindings fail before execution",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: bound forced controls retain both clean premises",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: selector own keys with inherited constructed",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: selector own keys with inherited enumerated",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: appended constructed history after none",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: appended constructed history after a drawn list",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: constructed histories run default bases",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: constructed histories run declared bases",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: constructed histories run drawn bases",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: two unseeded runs draw other bases",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: a constructed history declares its own drawn bases",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: constructed history: a drawn base fails and replays with the run's seed",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: generated 0",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: generated 1",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    {
+      "name": "self-oracle.framework determinism: generated 2",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    }
+  ]
+}
