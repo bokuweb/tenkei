@@ -331,4 +331,22 @@ test("replay the packed Vitest command and distinguish a repair from an unselect
   assert.equal(repeatedInvalid.status, 1, repeatedInvalid.output);
   assert.match(repeatedInvalid.output, diagnostic);
   assert.match(repeatedInvalid.output, /oracle-replay: property failed: stock\.invalid/);
+
+  // Upstream's child-schemata JS fixture supplies no limits at runtime.
+  for (const missing of [true, false]) {
+    writeFileSync(join(cwd, file), `
+      import { oracleProperty, pass } from "tenkei/oracles/vitest";
+      oracleProperty({
+        id: "child-only",
+        law: { statement: "A child runs", authority: "fixture" ${missing ? "" : ', limits: ""'} },
+        histories: [false, true],
+        model: () => 0,
+        driver(_, observe) { observe("count", 0); },
+        check: () => pass
+      });
+    `);
+    const limits = run(process.execPath, args, { ORACLE_SEED: "42" });
+    assert.equal(limits.status, missing ? 0 : 1, limits.output);
+    if (!missing) assert.match(limits.output, /requires a statement, authority and limits/);
+  }
 });

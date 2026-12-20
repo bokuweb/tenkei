@@ -27,7 +27,12 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
     ...histories,
     arbitrary: fastCheckCampaign(params => fc.sample(histories.arbitrary, params), histories.arbitrary),
   } : histories;
-  const campaign = { ...options, histories: source };
+  // The upstream JavaScript gap fixtures omit limits. Keep the TypeScript
+  // contract and reject explicit blank limits, but identify missing metadata.
+  const law = options.law.limits === undefined
+    ? { ...options.law, limits: "Not specified" }
+    : options.law;
+  const campaign = { ...options, law, histories: source };
   register(campaign, {
     register(file, timeout, run) {
       const { id } = options;
