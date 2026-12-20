@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { runConfig } from "./law-config.ts";
+import { prefix, runConfig, oraclePropertyOptions } from "./law-config.ts";
 import fc from "fast-check";
-import { test } from "vitest";
+import { describe, test } from "vitest";
 import {
   fastCheckCampaign, oracleProperty as register,
   type EnumeratedHistories, type GeneratedHistories as Campaign, type OraclePropertyOptions as Options,
@@ -27,10 +27,13 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
     register(file, timeout, run) {
       const { id } = options;
       function unit(name?: string, select?: Parameters<typeof run>[0]["select"]) {
-        const title = name ? id + " " + name : id;
-        test(title, () => run({
+        const title = name ?? id;
+        const skipped = selection.kind === "replay" &&
+          (selection.property !== id || (name !== undefined && name !== selection.unit));
+        test.skipIf(skipped)(title, () => run({
           select,
-          command: variables => replayLine(file, id, name, variables),
+          campaignSeed,
+          command: variables => replayLine(file, id, variables && select?.kind === "fixed" ? "random seed: " + select.name : name, variables),
         }), timeout);
       }
       const selection = runConfig().selection;
@@ -48,20 +51,33 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
           throw new Error(id + ': calibration "' + name + '" requires difference to exclude the empty string');
         }
       }
-      if (selection.kind === "replay") {
+      if (selection.kind === "replay" && selection.property === id) {
         const valid = "arbitrary" in source
           ? selection.unit === "random seed: generated" || source.constructed?.some(h => selection.unit === "random seed: " + h.name)
           : selection.unit === null;
-        if (!valid) throw new Error(id + ": invalid replay unit " + selection.unit);
+        if (!valid) throw new Error(selection.unit === null
+          ? id + ": " + prefix() + "_PATH of a generated source requires " + prefix() + "_UNIT"
+          : id + ": " + prefix() + '_UNIT names "' + selection.unit + '"');
       }
+      let seed: number | undefined;
+      const campaignSeed = (runs: number) => seed ??= oraclePropertyOptions(runs, id).seed;
       const shared = options.calibrations?.length || options.probeHistories || process.env.TENKEI_VERIFICATION ||
-        process.env.TENKEI_REGRESSION || states.length;
+        process.env.TENKEI_REGRESSION || probes;
       if ("arbitrary" in source) {
-        if (shared || source.fixed?.length || source.constructed?.length) return unit();
-        if (selection.kind !== "replay") {
-          for (const seed of source.fixedSeeds ?? []) unit("fixed seed " + seed + ": generated", { kind: "fixed", seed });
-        }
-        unit("random seed: generated", { kind: "random" });
+        if (shared || source.fixed?.length || source.drawnBases || source.constructed?.some(c => c.drawnBases)) return unit();
+        const names = [...(source.constructed ?? []).map(c => c.name), "generated"];
+        describe(id, () => {
+          for (const seed of source.fixedSeeds ?? []) {
+            for (const name of names) unit("fixed seed " + seed + ": " + name, { kind: "fixed", seed, name });
+          }
+          for (const name of names) unit("random seed: " + name, { kind: "random", name });
+          for (const c of source.constructed ?? []) {
+            unit("determinism: constructed history: " + c.name, { kind: "determinism", name: c.name, index: 0 });
+          }
+          for (let index = 0; index < 3; index++) {
+            unit("determinism: generated " + index, { kind: "determinism", name: "generated", index });
+          }
+        });
       } else {
         const cases = "enumerated" in source ? source.enumerated : source;
         const labels = cases.map((value, index) => {
@@ -69,11 +85,13 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
           if (label === "reach" || label === "determinism") throw new Error(id + ': label "' + label + '" names a framework test');
           return label;
         });
-        if (shared || !cases.length || selection.kind === "replay") return unit();
+        if (shared || states.length || !cases.length || selection.kind === "replay") return unit();
         if (labels.includes("") || new Set(labels).size !== labels.length) throw new Error(id + ": empty or duplicate case label");
-        labels.forEach((label, index) => unit(label, { kind: "case", index }));
+        describe(id, () => {
+          labels.forEach((label, index) => unit(label, { kind: "case", index }));
+          unit("determinism", { kind: "determinism" });
+        });
       }
-      if (selection.kind !== "replay") unit("determinism", { kind: "determinism" });
     },
   });
 }

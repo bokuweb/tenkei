@@ -483,7 +483,7 @@
   "children": {
     "tanstack": {
       "tests/oracle-property-self-oracle.test.ts": {
-        "passed": 62,
+        "passed": 68,
         "failed": [],
         "selected": [
           "self-oracle.framework fixed history: an unregistered enumerated property fails to load",
@@ -514,9 +514,12 @@
           "self-oracle.framework fixed history: two fixed histories of one name fail to load",
           "self-oracle.framework fixed history: UNIT without PROPERTY fails every load",
           "self-oracle.framework fixed history: UNIT alone fails every load under a custom prefix",
+          "self-oracle.framework fixed history: PATH requires SEED before UNIT requires PROPERTY",
+          "self-oracle.framework fixed history: a retired variable's message names UNIT",
           "self-oracle.framework fixed history: a path replay of a generated source without UNIT fails its load",
           "self-oracle.framework fixed history: a UNIT that names no random unit fails its load",
           "self-oracle.framework fixed history: a UNIT on an enumerated property fails its load",
+          "self-oracle.framework fixed history: a UNIT that names a random unit runs only that unit",
           "self-oracle.framework determinism: fixed history: an unregistered enumerated property fails to load",
           "self-oracle.framework determinism: fixed history: a calibration that requires the empty text fails to load",
           "self-oracle.framework determinism: fixed history: a calibration that requires a pattern matching the empty string fails to load",
@@ -545,9 +548,12 @@
           "self-oracle.framework determinism: fixed history: two fixed histories of one name fail to load",
           "self-oracle.framework determinism: fixed history: UNIT without PROPERTY fails every load",
           "self-oracle.framework determinism: fixed history: UNIT alone fails every load under a custom prefix",
+          "self-oracle.framework determinism: fixed history: PATH requires SEED before UNIT requires PROPERTY",
+          "self-oracle.framework determinism: fixed history: a retired variable's message names UNIT",
           "self-oracle.framework determinism: fixed history: a path replay of a generated source without UNIT fails its load",
           "self-oracle.framework determinism: fixed history: a UNIT that names no random unit fails its load",
-          "self-oracle.framework determinism: fixed history: a UNIT on an enumerated property fails its load"
+          "self-oracle.framework determinism: fixed history: a UNIT on an enumerated property fails its load",
+          "self-oracle.framework determinism: fixed history: a UNIT that names a random unit runs only that unit"
         ]
       },
       "tests/oracle-replay-command.test.ts": {
@@ -584,14 +590,8 @@
     },
     "tenkei": {
       "tests/oracle-property-self-oracle.test.ts": {
-        "passed": 57,
-        "failed": [
-          "self-oracle.framework fixed history: UNIT without PROPERTY fails every load",
-          "self-oracle.framework fixed history: UNIT alone fails every load under a custom prefix",
-          "self-oracle.framework fixed history: a path replay of a generated source without UNIT fails its load",
-          "self-oracle.framework fixed history: a UNIT that names no random unit fails its load",
-          "self-oracle.framework fixed history: a UNIT on an enumerated property fails its load"
-        ],
+        "passed": 68,
+        "failed": [],
         "selected": [
           "self-oracle.framework fixed history: an unregistered enumerated property fails to load",
           "self-oracle.framework fixed history: a calibration that requires the empty text fails to load",
@@ -621,9 +621,12 @@
           "self-oracle.framework fixed history: two fixed histories of one name fail to load",
           "self-oracle.framework fixed history: UNIT without PROPERTY fails every load",
           "self-oracle.framework fixed history: UNIT alone fails every load under a custom prefix",
+          "self-oracle.framework fixed history: PATH requires SEED before UNIT requires PROPERTY",
+          "self-oracle.framework fixed history: a retired variable's message names UNIT",
           "self-oracle.framework fixed history: a path replay of a generated source without UNIT fails its load",
           "self-oracle.framework fixed history: a UNIT that names no random unit fails its load",
           "self-oracle.framework fixed history: a UNIT on an enumerated property fails its load",
+          "self-oracle.framework fixed history: a UNIT that names a random unit runs only that unit",
           "self-oracle.framework determinism: fixed history: an unregistered enumerated property fails to load",
           "self-oracle.framework determinism: fixed history: a calibration that requires the empty text fails to load",
           "self-oracle.framework determinism: fixed history: a calibration that requires a pattern matching the empty string fails to load",
@@ -652,9 +655,12 @@
           "self-oracle.framework determinism: fixed history: two fixed histories of one name fail to load",
           "self-oracle.framework determinism: fixed history: UNIT without PROPERTY fails every load",
           "self-oracle.framework determinism: fixed history: UNIT alone fails every load under a custom prefix",
+          "self-oracle.framework determinism: fixed history: PATH requires SEED before UNIT requires PROPERTY",
+          "self-oracle.framework determinism: fixed history: a retired variable's message names UNIT",
           "self-oracle.framework determinism: fixed history: a path replay of a generated source without UNIT fails its load",
           "self-oracle.framework determinism: fixed history: a UNIT that names no random unit fails its load",
-          "self-oracle.framework determinism: fixed history: a UNIT on an enumerated property fails its load"
+          "self-oracle.framework determinism: fixed history: a UNIT on an enumerated property fails its load",
+          "self-oracle.framework determinism: fixed history: a UNIT that names a random unit runs only that unit"
         ]
       },
       "tests/oracle-replay-command.test.ts": {
