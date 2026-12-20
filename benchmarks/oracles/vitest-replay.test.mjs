@@ -307,4 +307,28 @@ test("replay the packed Vitest command and distinguish a repair from an unselect
   const noDraws = run(process.execPath, [...args, "-t", "fixed seed 7: only fixed$"], { ORACLE_SEED: "42" });
   assert.equal(noDraws.status, 0, noDraws.output);
   assert.equal(readFileSync(draws, "utf8").trim().split(" ").length, 1);
+
+  writeFileSync(join(cwd, file), `
+    import fc from "fast-check";
+    import { oracleProperty, pass } from "tenkei/oracles/vitest";
+    oracleProperty({
+      id: "stock.invalid",
+      law: { statement: "Observe a count", authority: "catalog", limits: "zero" },
+      histories: { arbitrary: fc.constant(0), fixedSeeds: [7], runs: 1 },
+      model: () => 0,
+      driver(_, observe) { observe("odd", { reason: Symbol() }); },
+      check: () => pass
+    });
+  `);
+  const invalid = run(process.execPath, [...args, "-t", "fixed seed 7: generated$"],
+    { ORACLE_SEED: "42", npm_config_user_agent: "npm/11" });
+  assert.equal(invalid.status, 1, invalid.output);
+  const diagnostic = /observation 0 \("odd"\) \.reason: a symbol is not observation data/;
+  assert.match(invalid.output, diagnostic);
+  const replayInvalid = /^Replay: (.+)$/m.exec(invalid.output)?.[1];
+  assert.ok(replayInvalid, invalid.output);
+  const repeatedInvalid = run("/bin/sh", ["-c", replayInvalid]);
+  assert.equal(repeatedInvalid.status, 1, repeatedInvalid.output);
+  assert.match(repeatedInvalid.output, diagnostic);
+  assert.match(repeatedInvalid.output, /oracle-replay: property failed: stock\.invalid/);
 });

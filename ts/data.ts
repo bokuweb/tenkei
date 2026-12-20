@@ -49,22 +49,12 @@ function keyPath(path: string, key: string): string {
   return /^[A-Za-z_$][\w$]*$/.test(key) ? path + "." + key : path + "[" + JSON.stringify(key) + "]";
 }
 
-function fail(path: string, reason: string): never {
-  throw new OracleDataError(path + ": " + reason);
-}
-
-function propertyValue(property: PropertyDescriptor, path: string, allowHidden = false): unknown {
-  if (!("value" in property)) fail(path, "accessor properties are outside the oracle data domain");
-  if (!property.enumerable && !allowHidden) fail(path, "hidden properties are outside the oracle data domain");
-  return property.value;
-}
-
-function inheritedValue(value: object, key: string, path: string): unknown {
-  for (let holder: object | null = value; holder !== null; holder = prototypeOf(holder)) {
-    const property = descriptor(holder, key);
-    if (property !== undefined) return propertyValue(property, path, true);
-  }
-  return undefined;
+function instanceKind(prototype: object | null): string {
+  const ctor: unknown = prototype && descriptor(prototype, "constructor")?.value;
+  if (typeof ctor !== "function") return "an object with a custom prototype";
+  if (isProxy(ctor)) return "an instance of a proxied class";
+  const name: unknown = descriptor(ctor, "name")?.value;
+  return typeof name === "string" && name ? name : "an instance of an anonymous class";
 }
 
 /**
@@ -80,7 +70,66 @@ export function encodeOracleComparison(value: unknown): EncodedOracleData {
   return snapshot(value, false);
 }
 
-function snapshot(value: unknown, ordered: boolean): EncodedOracleData {
+export function validateObservation(value: unknown, index: number, checkpoint: string): void {
+  snapshot(value, true, { index, checkpoint });
+}
+
+export function enumeratedHistoryName(value: unknown, index: number, labelled: boolean): string {
+  const data = snapshot(value, true, { index });
+  if (labelled) return "";
+  const quote = (value: Text) => JSON.stringify(typeof value === "string" ? value :
+    value[1].map(unit => String.fromCharCode(unit)).join(""));
+  const fields = (entries: Fields): string =>
+    entries.map(([key, item]) => quote(key) + ":" + render(item)).join(",");
+  const memo = new Map<EncodedOracleData, string>();
+  function render(item: EncodedOracleData): string {
+    const cached = memo.get(item);
+    if (cached !== undefined) return cached;
+    let result: string;
+    switch (item[0]) {
+      case "null": case "undefined": return item[0];
+      case "boolean": case "number": return String(item[1]);
+      case "bigint": return item[1] + "n";
+      case "string": return quote(item[1]);
+      case "array": result = "[" + item[1].map(render).join(",") + "]"; break;
+      case "object": result = "{" + fields(item[1]) + "}"; break;
+      case "set": result = "Set{" + item[1].map(render).join(",") + "}"; break;
+      case "map": result = "Map{" + item[1].map(([k, v]) => render(k) + "=>" + render(v)).join(",") + "}"; break;
+      case "error": result = "Error(" + render(item[1]) + "," + render(item[2]) + "){" + fields(item[3]) + "}"; break;
+    }
+    memo.set(item, result);
+    return result;
+  }
+  return render(data);
+}
+
+function snapshot(value: unknown, ordered: boolean, observation?: { index: number; checkpoint?: string }): EncodedOracleData {
+  function fail(path: string, reason: string, kind: string): never {
+    if (!observation) throw new OracleDataError(path + ": " + reason);
+    const history = observation.checkpoint === undefined;
+    const where = history ? "history " + observation.index : "observation " + observation.index + " (" + JSON.stringify(observation.checkpoint) + ")";
+    throw new OracleDataError(where + (path ? " " + path.trimStart() : "") + ": " + kind + (history ? " is not history data" : " is not observation data"));
+  }
+
+  function extraKey(path: string, key: PropertyKey, container: string, reason: string): never {
+    if (!observation || typeof key !== "string") fail(path, reason, "a symbol key");
+    return fail(keyPath(path, key), reason, "a property on " + container);
+  }
+
+  function propertyValue(property: PropertyDescriptor, path: string, allowHidden = false): unknown {
+    if (!("value" in property)) fail(path, "accessor properties are outside the oracle data domain", "an accessor");
+    if (!property.enumerable && !allowHidden) fail(path, "hidden properties are outside the oracle data domain", "a hidden property");
+    return property.value;
+  }
+
+  function inheritedValue(value: object, key: string, path: string): unknown {
+    for (let holder: object | null = value; holder !== null; holder = prototypeOf(holder)) {
+      const property = descriptor(holder, key);
+      if (property !== undefined) return propertyValue(property, path, true);
+    }
+    return undefined;
+  }
+
   function members<T>(items: T[]): T[] {
     if (ordered || items.length < 2) return items;
     return items.map(item => ({ item, key: JSON.stringify(item) }))
@@ -94,7 +143,7 @@ function snapshot(value: unknown, ordered: boolean): EncodedOracleData {
   function fields(value: object, path: string, errorFields = false): Fields {
     const result: Fields = [];
     for (const key of ownKeys(value)) {
-      if (typeof key !== "string") fail(path, "symbol keys are outside the oracle data domain");
+      if (typeof key !== "string") fail(path, "symbol keys are outside the oracle data domain", "a symbol key");
       if (errorFields && (key === "stack" || key === "name" || key === "message")) continue;
       const place = keyPath(path, key);
       const property = descriptor(value, key)!;
@@ -105,31 +154,32 @@ function snapshot(value: unknown, ordered: boolean): EncodedOracleData {
   }
 
   function container(value: object, path: string): EncodedOracleData {
-    if (isProxy(value)) fail(path, "proxies are outside the oracle data domain");
+    if (isProxy(value)) fail(path, "proxies are outside the oracle data domain", "a proxy");
     const prototype = prototypeOf(value);
     for (let holder = prototype; holder !== null; holder = prototypeOf(holder)) {
-      if (isProxy(holder)) fail(path, "proxy prototypes are outside the oracle data domain");
-      if (holder === domExceptionPrototype) fail(path, "DOMException is outside the oracle data domain");
+      if (isProxy(holder)) fail(path, "proxy prototypes are outside the oracle data domain", "an object with a proxy prototype");
+      if (holder === domExceptionPrototype) fail(path, "DOMException is outside the oracle data domain", "DOMException");
     }
     if (arrayIsArray(value)) {
-      if (!intrinsicPrototype(prototype, "Array")) fail(path, "expected an intrinsic Array");
+      if (!intrinsicPrototype(prototype, "Array")) fail(path, "expected an intrinsic Array", instanceKind(prototype));
       const length: number = descriptor(value, "length")!.value;
       const keys = ownKeys(value);
-      if (keys.length < length + 1) fail(path, "sparse arrays are outside the oracle data domain");
-      if (keys.length > length + 1) fail(path, "extra array properties are outside the oracle data domain");
+      if (keys.length < length + 1) fail(path, "sparse arrays are outside the oracle data domain", "a sparse array");
+      if (keys.length > length + 1) extraKey(path, keys[length + 1], "an array", "extra array properties are outside the oracle data domain");
       const items: EncodedOracleData[] = [];
       for (let index = 0; index < length; index += 1) {
         const place = path + "[" + index + "]";
         const property = descriptor(value, stringify(index));
-        if (property === undefined) fail(place, "missing array element");
+        if (property === undefined) fail(observation ? path : place, "missing array element", "a sparse array");
         items.push(encode(propertyValue(property, place), place));
       }
       return ["array", items];
     }
     if (isMap(value)) {
-      if (!intrinsicPrototype(prototype, "Map") || ownKeys(value).length !== 0) {
-        fail(path, "expected an intrinsic Map without own properties");
-      }
+      const reason = "expected an intrinsic Map without own properties";
+      if (!intrinsicPrototype(prototype, "Map")) fail(path, reason, instanceKind(prototype));
+      const key = ownKeys(value)[0];
+      if (key !== undefined) extraKey(path, key, "a Map", reason);
       const entries: [EncodedOracleData, EncodedOracleData][] = [];
       apply(mapForEach, value, [(item: unknown, key: unknown) => {
         const index = entries.length;
@@ -141,9 +191,10 @@ function snapshot(value: unknown, ordered: boolean): EncodedOracleData {
       return ["map", members(entries)];
     }
     if (isSet(value)) {
-      if (!intrinsicPrototype(prototype, "Set") || ownKeys(value).length !== 0) {
-        fail(path, "expected an intrinsic Set without own properties");
-      }
+      const reason = "expected an intrinsic Set without own properties";
+      if (!intrinsicPrototype(prototype, "Set")) fail(path, reason, instanceKind(prototype));
+      const key = ownKeys(value)[0];
+      if (key !== undefined) extraKey(path, key, "a Set", reason);
       const items: EncodedOracleData[] = [];
       apply(setForEach, value, [(item: unknown) => {
         items.push(encode(item, path + " set item " + items.length));
@@ -161,7 +212,8 @@ function snapshot(value: unknown, ordered: boolean): EncodedOracleData {
       ];
     }
     if (prototype !== null && !intrinsicPrototype(prototype, "Object")) {
-      fail(path, "expected a plain object");
+      fail(path, "expected a plain object", observation && value instanceof Error
+        ? "an old-style Error without the native brand" : instanceKind(prototype));
     }
     return ["object", fields(value, path)];
   }
@@ -175,7 +227,7 @@ function snapshot(value: unknown, ordered: boolean): EncodedOracleData {
       case "bigint": return ["bigint", stringify(value)];
       case "string": return ["string", text(value)];
       case "object": {
-        if (active.has(value)) fail(path, "cyclic references are outside the oracle data domain");
+        if (active.has(value)) fail(path, "cyclic references are outside the oracle data domain", "a cycle");
         const previous = encoded.get(value);
         if (previous !== undefined) return previous;
         active.add(value);
@@ -184,12 +236,12 @@ function snapshot(value: unknown, ordered: boolean): EncodedOracleData {
         encoded.set(value, result);
         return result;
       }
-      default: return fail(path, typeof value + " values are outside the oracle data domain");
+      default: return fail(path, typeof value + " values are outside the oracle data domain", "a " + typeof value);
     }
   }
 
   try {
-    return encode(value, "$");
+    return encode(value, observation ? "" : "$");
   } catch (cause) {
     if (cause instanceof RangeError) {
       throw new OracleDataError("Observation exceeds the encoding limit", { cause });
