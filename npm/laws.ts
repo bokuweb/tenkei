@@ -316,9 +316,13 @@ declare global {
 }
 
 type Register = (name: string, body: () => Promise<void>, timeout: number) => unknown;
+type ReachEntries = Map<number, ReadonlySet<string>>;
 type CampaignTest = {
+  signal: AbortSignal;
   campaignSeed: (runs: number) => number;
-  select?: { kind: "fixed"; seed: number; name: string } | { kind: "case"; index: number }
+  select?: { kind: "fixed"; seed: number; name: string }
+    | { kind: "case"; index: number; entries: ReachEntries } | { kind: "reach"; entries: ReachEntries }
+    | { kind: "calibration"; index: number; history?: CalibrationHistory }
     | { kind: "random"; name: string } | { kind: "history"; name: string }
     | { kind: "determinism"; name?: string; index?: number; fixed?: string };
   command: (variables?: Record<string, string>) => string;
@@ -412,9 +416,16 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
 }
 
 async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source: Source<H>, event: Event, file: string, saved?: Regression, test?: CampaignTest) {
-  const { id, calibrations = [], work } = options;
+  const { id, work } = options;
+  const select = test?.select;
+  const fault = select?.kind === "calibration"
+    ? { ...options.calibrations![select.index], history: select.history } : undefined;
   const config = runConfig();
   const replay = config.selection.kind === "replay";
+  const calibrations = fault ? [fault] : !select || replay ? options.calibrations ?? [] : [];
+  const ref = fault?.history;
+  const judgePrefix = select?.kind === "case" || select?.kind === "reach" ||
+    select?.kind === "history" || select?.kind === "calibration";
   const limit = process.env.TENKEI_REPLAY_SIBLINGS;
   const siblings = limit === undefined ? 0 : Number(limit);
   if (limit !== undefined) {
@@ -439,12 +450,20 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       throw new OracleModelError(`Replay target mismatch for ${id} in ${projectPath(file)}`);
     }
   }
-  const select = test?.select;
   let seed = config.selection.seed ?? 0;
   if ("arbitrary" in source) {
-    if (select?.kind === "fixed") seed = select.seed;
-    else if (select?.kind === "determinism" || select?.kind === "history") seed = source.fixedSeeds?.[0] ?? 0;
+    if (select?.kind === "fixed") {
+      const construction = source.constructed?.find(c => c.name === select.name);
+      seed = construction && (construction.drawnBases ?? source.drawnBases)
+        ? test!.campaignSeed(source.runs) : select.seed;
+    } else if (fault || select?.kind === "determinism" || select?.kind === "history") seed = source.fixedSeeds?.[0] ?? 0;
     else seed = test ? test.campaignSeed(source.runs) : oraclePropertyOptions(source.runs, id).seed;
+  }
+  if (fault?.history && "constructed" in fault.history && "arbitrary" in source) {
+    const name = fault.history.constructed;
+    source = { ...source, constructed: source.constructed?.filter(c => c.name === name) };
+    seed = 2166136261;
+    for (const char of id + "\0" + fault.name) seed = Math.imul(seed ^ char.codePointAt(0)!, 16777619);
   }
   const states = [...source.states ?? [], ...source.measured ?? []];
   const names = states.map(state => typeof state === "string" ? state : state.name);
@@ -458,13 +477,13 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   if (work) globalThis.__oracleWorkBound?.(work.ratio);
 
   const brands: RecordBrands = {};
-  async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl) {
+  async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl, clean?: readonly Observation[]) {
     const prepared = options.resolve ? undefined : historyCopier(example.history, brands);
     const history = prepared ? prepared.history : structuredClone(example.history);
     const plan = options.resolve ? options.resolve(history) : history as unknown as P;
     const copyPlan = prepared ? () => prepared.copy() as unknown as P : () => structuredClone(plan);
     const driver = calibration && "driver" in calibration ? calibration.driver : options.driver;
-    const trace: Observation[] = [];
+    const trace: Observation[] = clean ? [...clean] : [];
     const recorder = createProbes(wasm, control);
     const previous = globalThis.__oracleProbe;
     const observe = (checkpoint: string, value: unknown) => {
@@ -476,8 +495,9 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       globalThis.__oracleProbe = (name, condition) => recorder.record(name, Boolean(condition));
       let driverFailure: Difference | undefined;
       try {
-        await driver(copyPlan(), observe);
+        if (!clean) await driver(copyPlan(), observe);
       } catch (cause) {
+        if (fault && !ref && !calibration) return;
         if (select?.kind === "determinism" || cause instanceof OracleDataError || cause instanceof OracleModelError) throw cause;
         const { law, checkpoint } = cause instanceof OracleClockLimitError || cause instanceof OracleCheckpointFailure
           ? cause : { law: id, checkpoint: "driver" };
@@ -493,12 +513,18 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       let verdict: Verdict;
       try {
         expected = options.model(copyPlan(), copyTrace(trace));
-        verdict = driverFailure ?? options.check(copyPlan(),
+        verdict = driverFailure && !judgePrefix ? driverFailure : options.check(copyPlan(),
           observations === trace ? copyTrace(trace) : structuredClone(observations), expected);
       } catch (cause) {
         const error = new OracleModelError(id + " model or check failed: " + String(cause), { cause });
         if (driverFailure) error.driverError = driverFailure.cause;
         throw error;
+      }
+      if (judgePrefix && driverFailure) {
+        if (verdict?.kind !== "violation") throw driverFailure.cause;
+        const { checkpoint } = verdict;
+        if (!trace.some(o => o.checkpoint === checkpoint)) throw driverFailure.cause;
+        verdict = { ...verdict, cause: driverFailure.cause };
       }
       if (verdict?.kind !== "pass" && verdict?.kind !== "violation") throw new OracleModelError(id + " returned an invalid verdict");
       const reached = new Set(options.reached?.(plan, observations, expected) ??
@@ -526,7 +552,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   type Result = NonNullable<Awaited<ReturnType<typeof evaluate>>>;
   function replayCommand({ seed, path, unit, route }: Example<H>, calibration?: string) {
     const env = prefix();
-    if (test && route !== "random seed" && select?.kind !== "fixed" && !replay) return test.command();
+    if (test && (fault || (route !== "random seed" && select?.kind !== "fixed" && !replay))) return test.command();
     const variables: Record<string, string> = {
       [env + "_PROPERTY"]: id, [env + "_SEED"]: String(seed), [env + "_PATH"]: path,
     };
@@ -575,6 +601,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     event("failed", { seed, path, unit, checkpoint, difference, law });
     recordReplayResult(true);
     const seeded = test && (select?.kind === "fixed" || current.route === "random seed" || replay);
+    const drawn = select?.kind === "fixed" && example.route === "random seed";
     const error = new OracleViolation([
       ...(seeded ? ["Property failed after " + (replay ? replayRuns : Number(example.path.split(":")[0]) + 1) + " tests"] : []),
       test ? id + " violated at checkpoint " + JSON.stringify(checkpoint) + " (law: " + law + ").\nDifference: " + difference
@@ -588,6 +615,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       ...(saving && !artifact ? ["Case not saved because JSON cannot preserve shared references or accessors."] : []),
       ...(seeded
         ? [`seed: ${seed}, path: "${path}"`, "Counterexample: " + inspect(current.history, { depth: null })] : []),
+      ...(drawn ? [`Drawn base: example ${example.path} is base ${example.path} of constructed history "${select.name}" drawn from the run's random seed ${seed}. Replay with that seed.`] : []),
       ...(test && select?.kind === "fixed" ? [test.command()] : []),
       ...(saved ? [] : [replayCommand(current)]),
     ].join("\n"), { cause });
@@ -600,11 +628,32 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       if (replay && config.calibration !== fault.name) continue;
       if (!coverage.pending(fault.name) || !matches(fault.history, example, options.label?.(example.history))) continue;
       oracleRoute("calibration");
-      const changed = await evaluate(example, fault);
+      const changed = await evaluate(example, fault, undefined,
+        select?.kind === "calibration" && "corrupt" in fault ? result.observations : undefined);
       if (!changed && !fault.history) continue;
       const failure = changed?.failure;
       const difference = fault.difference;
-      if (!failure || (failure.law ?? id) !== fault.law || failure.cause ||
+      if (select?.kind === "calibration") {
+        const context = id + ': calibration "' + fault.name + '"';
+        const reject = (message: string): never => {
+          throw new Error(context + " " + message + "\n" + replayCommand(example, fault.name));
+        };
+        const search = !fault.history && "driver" in fault;
+        if (!changed) reject("selected corruption did not apply");
+        if (!failure && search) continue;
+        if (!failure) return reject("ran the mutant, but the check passed it");
+        const law = failure.law ?? id;
+        if (law !== fault.law && search) continue;
+        if (law !== fault.law) reject('expected law "' + fault.law + '", but the check reported law "' + law + '"');
+        if (failure.cause) throw failure.cause;
+        if (difference !== undefined) {
+          if (typeof failure.difference !== "string") reject("received a difference that is not text");
+          const matched = typeof difference === "string" ? failure.difference.includes(difference)
+            : failure.difference.search(difference) !== -1;
+          if (!matched && search) continue;
+          if (!matched) reject("expected " + String(difference) + ", but the check reported difference " + JSON.stringify(failure.difference));
+        }
+      } else if (!failure || (failure.law ?? id) !== fault.law || failure.cause ||
           (difference instanceof RegExp ? !difference.test(failure.difference) :
             difference !== undefined && difference !== failure.difference)) {
         throw new OracleModelError(id + " failed calibration " + fault.name + "\n" + replayCommand(example, fault.name));
@@ -647,28 +696,63 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   const onNext = process.env.TENKEI_ORACLE_EVENTS ? (path: string) => { nextPath = path; } : undefined;
   const counts = select?.kind === "fixed" || select?.kind === "random"
     ? new Map(names.slice().sort().map(name => [name, 0])) : undefined;
+  if (select?.kind === "reach" && "enumerated" in source) {
+    oracleRoute("calibration");
+    const totals = new Map(names.slice().sort().map(name => [name, 0]));
+    for (const [index, history] of source.enumerated.entries()) {
+      let reached = select.entries.get(index);
+      if (!reached) {
+        const example: Example<H> = { history, seed, route: "calibration", path: String(index) };
+        try {
+          reached = (await evaluate(example))!.reached;
+        } catch {
+          // A history that failed before judgment contributes no reach. Its own case reports the error.
+          continue;
+        }
+      }
+      for (const name of reached) {
+        if (!totals.has(name)) throw new Error(id + ': a history entered "' + name + '", which the property does not declare.');
+        totals.set(name, totals.get(name)! + 1);
+      }
+    }
+    const missed = names.slice(0, required).filter(name => !totals.get(name));
+    if (missed.length) throw new Error(id + ": no enumerated history entered " + missed.join(", "));
+    process.stdout.write(id + " enumerated reach " + JSON.stringify(Object.fromEntries(totals)) + "\n");
+    return;
+  }
   if (select && "arbitrary" in source) {
     source = { ...source, fixedSeeds: select.kind === "fixed" ? [select.seed] : [],
-      runs: select.kind === "determinism" ? 3 : source.runs };
+      bases: fault ? 1 : source.bases,
+      ...(fault || select.kind === "determinism" ? {
+        drawnBases: 0, constructed: source.constructed?.map(c => ({ ...c, drawnBases: 0 })),
+      } : {}),
+      runs: fault ? 100 : select.kind === "determinism" ? 3 : source.runs };
   }
   if (select?.kind === "case" && "enumerated" in source) {
+    select.entries.set(select.index, new Set());
     source = { ...source, enumerated: [source.enumerated[select.index]] };
   }
   const fixedName = select?.kind === "history" ? select.name : select?.kind === "determinism" ? select.fixed : undefined;
-  const selectedUnit = fixedName !== undefined ? "fixed history: " + fixedName
+  const selectedUnit = ref && "fixed" in ref ? "fixed history: " + ref.fixed
+    : ref && "constructed" in ref ? "random seed: " + ref.constructed
+    : fixedName !== undefined ? "fixed history: " + fixedName
     : select && "name" in select && select.name !== undefined ? "random seed: " + select.name : undefined;
-  for (const example of examples(source, config.selection, seed, siblings, onNext, select?.kind === "fixed", selectedUnit)) {
+  const filter = { fixedSeedOnly: select?.kind === "fixed", unit: selectedUnit,
+    unscaled: select?.kind === "calibration" || select?.kind === "determinism" };
+  for (const example of examples(source, config.selection, seed, siblings, onNext, filter)) {
     if (select?.kind === "determinism") {
       if (select.index !== undefined && example.path !== String(select.index)) continue;
       if ("enumerated" in source && Number(example.path) % Math.ceil(source.enumerated.length / 8)) continue;
     }
+    if (fault && !matches(ref, example, options.label?.(example.history))) continue;
     if (replay) replayRuns++;
     if (expectedCase && (hasSharedReferenceOrAccessor(example.history) || !isDeepStrictEqual(example.history, expectedCase.reduced))) {
       throw new OracleModelError(`Replay input mismatch for ${id}, seed ${seed}, path ${example.path}. Check the generator or use tenkei replay-case.`);
     }
-    oracleRoute(select?.kind === "determinism" ? "calibration"
-      : !replay && select?.kind === "random" && config.selection.seed !== null ? "fixed seed" : example.route);
+    oracleRoute(fault || select?.kind === "determinism" ? "calibration"
+      : select?.kind === "fixed" || (!replay && select?.kind === "random" && config.selection.seed !== null) ? "fixed seed" : example.route);
     const result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
+    if (!result && fault && !ref) continue;
     if (!result) throw new OracleModelError("No driver trace for " + id);
     if (select?.kind === "determinism") {
       const second = await evaluate(example);
@@ -680,10 +764,21 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       if ("enumerated" in source) continue;
       break;
     }
+    if (select?.kind === "case" && !test?.signal.aborted) select.entries.set(select.index, result.reached);
+    if (fault && result.failure && !ref) continue;
     if (select && (source.states || source.measured)) {
       for (const state of result.reached) {
         if (!names.includes(state)) throw new Error(id + ': a history entered "' + state + '", which the property does not declare.');
       }
+    }
+    if (fault) {
+      if (result.failure) throw new Error(id + ": calibration " + fault.name + " selected clean run failed");
+      if (ref && example.enters?.some(state => !result.reached.has(state))) {
+        throw new Error(id + ": calibration " + fault.name + " selected history did not enter its states");
+      }
+      await calibrate(example, result);
+      if (!coverage.pending(fault.name)) break;
+      continue;
     }
     if (result.failure) {
       evidence?.recordQuint(example, result);
@@ -749,9 +844,10 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     }
   }
   if (counts && (select?.kind === "fixed" || select?.kind === "random")) {
-    const label = select.kind === "fixed" ? "fixed seed " + seed : "random seed";
+    const label = select.kind === "fixed" ? "fixed seed " + select.seed : "random seed";
     process.stdout.write(id + " " + label + ": " + select.name + " reach " + JSON.stringify(Object.fromEntries(counts)) + "\n");
-  } else if (!select || select.kind === "case") coverage.finish(id);
+  } else if (!select) coverage.finish(id);
+  if (fault && coverage.pending(fault.name)) throw new Error(id + ": calibration " + fault.name + " found no history");
   evidence?.finish();
   event("passed");
 }

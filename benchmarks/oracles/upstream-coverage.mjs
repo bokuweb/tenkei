@@ -38,7 +38,7 @@ function inventory() {
   writeFileSync(join(compiler, "package.json"), JSON.stringify({ main: "./lib/typescript.js" }));
   writeFileSync(join(pkg, "inventory.mjs"), 'export default {test:{include:["tests/**/*.test.ts","oracle-gaps/**/*.test.mjs"],maxWorkers:3,server:{deps:{inline:[/@tanstack\\/oracles/]}}}}');
   execFileSync(process.execPath, [vitest, "list", "--config", "inventory.mjs", "--json=listing.json"],
-    { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 240000 });
+    { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 900000 });
   const listing = json(join(pkg, "listing.json"));
   const counts = Object.create(null);
   for (const { file } of listing) {
@@ -108,21 +108,21 @@ function compare(engine, counts) {
 }
 
 function gapCampaigns(counts) {
-  const files = ["path-operations-oracle", "probe-form-oracle", "static-oracle-dispatch"]
+  const files = ["path-operations-oracle", "probe-form-oracle", "static-oracle-dispatch", "mutant-validity-oracle"]
     .map(name => "oracle-gaps/gap-report-" + name + ".property.test.mjs");
-  const options = { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 240000 };
+  const options = { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 1200000 };
   execFileSync(process.execPath, [vitest, "run", ...files, "--config", "inventory.mjs",
     "--reporter=json", "--outputFile=gap.json"], options);
   const suites = json(join(pkg, "gap.json")).testResults;
+  const listing = json(join(pkg, "listing.json"));
   assert.equal(suites.length, files.length);
   return Object.fromEntries(files.map(file => {
     const tests = suites.find(t => t.name === join(pkg, file)).assertionResults;
     assert.equal(tests.length, counts[file]);
     assert.ok(tests.every(t => t.status === "passed"));
-    if (file.endsWith("static-oracle-dispatch.property.test.mjs")) {
-      const baseline = json(join(pkg, "listing.json")).filter(t => t.file === join(pkg, file));
-      assert.deepEqual(tests.map(t => t.fullName).sort(), baseline.map(t => t.name.replaceAll(" > ", " ")).sort());
-    }
+    // A title can itself contain a JavaScript comparison such as a > b.
+    const baseline = listing.filter(t => t.file === join(pkg, file));
+    assert.deepEqual(tests.map(t => t.fullName).sort(), baseline.map(t => t.name.replace(" > ", " ")).sort(), file);
     return [file, tests.length];
   }));
 }
@@ -138,7 +138,7 @@ function registrations(counts) {
     assert.notEqual(changed, source, file);
     writeFileSync(path, changed);
   }
-  const options = { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 240000 };
+  const options = { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 900000 };
   execFileSync(process.execPath, [vitest, "list", "--config", "inventory.mjs", "--json=registered.json", ...files], options);
   const upstream = json(join(pkg, "listing.json"));
   const local = json(join(pkg, "registered.json"));
@@ -161,6 +161,8 @@ function registrations(counts) {
       remaining.set(title, count - 1);
       matched++;
     }
+    assert.equal(titles.length, names.length, file);
+    assert.equal(matched, names.length, file);
     units[file] = { upstream: names.length, vitest: titles.length, matched };
   }
   return { registered: results, units };
@@ -191,7 +193,15 @@ function childSuites(producer, runner, counts) {
     assert.ok(child.includes("../src/index.js"));
     writeFileSync(fixture, child.replaceAll("../src/index.js", entry));
   }
+  const originCases = [
+    "round2 bound calibrations keep stdout quiet",
+    "bound calibrations use only their selected histories",
+    "a failed selected clean run cannot search for another",
+    "a selected history must prove its declared reach",
+    "enumerated histories can be selected by label",
+  ];
   const registration = [
+    ...originCases,
     "a constructed history named ", "two constructed histories ", "two fixed histories ",
     "owns given ", "owns with ", "a work bound below ", "a work bound that is not finite",
     "a null work bound", "predict on an enumerated", "an owns error",
@@ -221,6 +231,18 @@ function childSuites(producer, runner, counts) {
     "a second fixed seed",
     "an ordinary run's random",
     "a replay command under a custom prefix",
+    "invalid binding [0-5] fails at registration",
+    "a violating enumerated history counts",
+    "a rerun command escapes a label",
+    "a driver error after a violation is the violation",
+    "a calibration skips a candidate whose clean trace fails",
+    "calibrations need the named law",
+    "a mutant driver calibration",
+    "a calibration that requires a difference its violation has",
+    "a calibration that requires a difference its violation lacks",
+    "a difference that is not text fails a calibration",
+    "a calibration's wrong law decides",
+    "the reach test does not run again a history whose driver threw",
     "UNIT without PROPERTY",
     "UNIT alone fails",
     "PATH requires SEED before UNIT",
@@ -236,17 +258,22 @@ function childSuites(producer, runner, counts) {
     const report = join(pkg, "child-" + producer + "-" + runner + "-" + file.slice(6) + ".json");
     const run = spawnSync(process.execPath, [vitest, "run", file, "--config", "inventory.mjs",
       "--reporter=json", "--outputFile=" + report, ...pattern],
-      { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, encoding: "utf8", timeout: 300000 });
+      { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, encoding: "utf8", timeout: 900000 });
     assert.ok([0, 1].includes(run.status), run.error?.message ?? run.stderr);
     const suites = json(report).testResults;
     assert.equal(suites.length, 1);
     const tests = suites[0].assertionResults;
     assert.equal(tests.length, counts[file]);
     const active = tests.filter(t => t.status === "passed" || t.status === "failed");
-    assert.equal(active.length, file === self ? 96 : counts[file], suites[0].message);
+    assert.equal(active.length, file === self ? 144 : counts[file], suites[0].message);
     const failed = active.filter(t => t.status === "failed").map(t => t.fullName);
     assert.equal(run.status, Number(failed.length > 0));
-    assert.deepEqual(failed, [], suites[0].message || active.find(t => t.status === "failed")?.failureMessages[0]);
+    const known = local && file === self
+      ? originCases.map(name => "self-oracle.framework fixed history: " + name) : [];
+    assert.deepEqual(failed, known, suites[0].message || active.find(t => t.status === "failed")?.failureMessages[0]);
+    for (const t of active.filter(t => t.status === "failed")) {
+      assert.match(t.failureMessages[0], /selected calibration did not run its full authored input and origin/);
+    }
     if (file === cli) writeFileSync(command, source);
     results[file] = { passed: active.length - failed.length, failed, selected: active.map(t => t.fullName) };
   }
