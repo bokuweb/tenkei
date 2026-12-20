@@ -55,6 +55,11 @@ export type Example<H> = {
   candidates?: () => Iterable<Example<H>>;
 };
 
+const membershipHint = "`.map` needs an unmapper (its second argument). " +
+  "`fc.constant`/`fc.constantFrom` take back only primitives or the same object reference, " +
+  "so build objects with `fc.record`/`fc.tuple` over primitive leaves. " +
+  "`.chain`, `fc.func`, and `fc.commands` cannot take a value back.";
+
 export function validateCampaign<H>(id: string, source: Source<H>) {
   if (!("arbitrary" in source) || !("samples" in source.arbitrary)) return;
   if (source.states || source.measured) {
@@ -87,7 +92,7 @@ export function validateCampaign<H>(id: string, source: Source<H>) {
   }
   for (const [index, fixed] of (source.fixed ?? []).entries()) {
     if (!shrinker.canShrinkWithoutContext(fixed.history)) {
-      throw new Error(`${id}: fixed history ${index} ("${fixed.name}") cannot shrink because canShrinkWithoutContext returned false`);
+      throw new Error(`${id}: fixed history ${index} ("${fixed.name}") cannot shrink because canShrinkWithoutContext returned false. ${membershipHint}`);
     }
   }
   if (!source.constructed?.length) return;
@@ -100,10 +105,11 @@ export function validateCampaign<H>(id: string, source: Source<H>) {
       if (bases.length !== 1) throw new Error("Incomplete fast-check construction bases");
       history = construct.build(bases[0]);
     } catch (cause) {
-      throw new Error(label + " threw while it was built for registration: " + String(cause), { cause });
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new Error("oracleProperty " + label + " threw while it was built for registration: " + reason, { cause });
     }
     if (!shrinker.canShrinkWithoutContext(history)) {
-      throw new Error(label + " cannot shrink because canShrinkWithoutContext returned false");
+      throw new Error(label + " cannot shrink because canShrinkWithoutContext returned false. " + membershipHint);
     }
   }
 }
@@ -219,7 +225,7 @@ function replayAt<H>(example: Example<H>, path: readonly number[]) {
 }
 
 export function* examples<H>(
-  source: Source<H>, selection: OracleSelection, seed: number, siblings = 0, onNext?: (path: string) => void,
+  source: Source<H>, selection: OracleSelection, seed: number, siblings = 0, onNext?: (path: string) => void, fixedSeedOnly = false,
 ): Generator<Example<H>> {
   if (siblings && (selection.kind !== "replay" || selection.unit !== "random seed: generated" ||
       !selection.path.includes(":") || !("arbitrary" in source) || !("samples" in source.arbitrary))) {
@@ -247,6 +253,7 @@ export function* examples<H>(
   try {
     for (let json; (json = plan.nextBatch()) !== undefined;) {
       const batch: Batch = JSON.parse(json);
+      if (fixedSeedOnly && batch.route !== "fixed seed") break;
       if ("enumerated" in source) {
         for (let i = batch.start; i < batch.end; i++) {
           yield { history: source.enumerated[i], route: batch.route, seed: batch.seed, path: String(i), ref: { enumerated: i } };

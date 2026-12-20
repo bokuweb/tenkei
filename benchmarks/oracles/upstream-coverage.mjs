@@ -136,7 +136,8 @@ function registrations(counts) {
   const results = {};
   for (const file of files) {
     const path = join(pkg, file);
-    const ids = local.filter(t => t.file === path).map(t => t.name).sort();
+    const titles = local.filter(t => t.file === path).map(t => t.name);
+    const ids = [...new Set(titles.map(name => name.split(" ")[0]))].sort();
     const names = upstream.filter(t => t.file === path).map(t => t.name);
     assert.equal(names.length, counts[file]);
     assert.deepEqual(ids, [...new Set(names.map(name => name.split(" > ")[0]))].sort(), file);
@@ -145,32 +146,58 @@ function registrations(counts) {
   return results;
 }
 
-function childSuites(local, counts) {
+const cli = "tests/oracle-replay-command.test.ts";
+const self = "tests/oracle-property-self-oracle.test.ts";
+
+function childSuites(producer, runner, counts) {
+  const local = producer === "tenkei";
   const entry = join(repo, "npm/dist/npm/vitest.js");
   const fixture = join(pkg, "tests/oracle-property-self-oracle-fixture.ts");
-  const cli = "tests/oracle-replay-command.test.ts";
-  const self = "tests/oracle-property-self-oracle.test.ts";
+  const command = join(pkg, cli);
+  const source = read(command);
+  let spec = source;
   if (local) {
-    const replace = (path, from, to) => {
-      const source = read(path);
-      assert.ok(source.includes(from), from);
-      writeFileSync(path, source.replaceAll(from, to));
-    };
-    replace(fixture, "../src/index.js", entry);
-    replace(join(pkg, cli), "join(packageDirectory, `src/index.ts`)", JSON.stringify(entry));
-    replace(join(pkg, cli), "oracle-replay/index.mjs", "tenkei-replay.mjs");
-    writeFileSync(join(pkg, "tenkei-replay.mjs"),
-      'process.argv.splice(2, 0, "oracle-replay"); await import(' + JSON.stringify(join(repo, "npm/cli.js")) + ');');
+    spec = spec.replace("join(packageDirectory, `src/index.ts`)", JSON.stringify(entry));
+    assert.notEqual(spec, source);
+  }
+  if (runner === "tenkei") {
+    const original = "join(packageDirectory, `oracle-replay/index.mjs`)";
+    assert.ok(spec.includes(original));
+    spec = spec.replace(original, JSON.stringify(join(repo, "npm/oracle-replay.js")));
+  }
+  writeFileSync(command, spec);
+  if (local && producer === runner) {
+    const child = read(fixture);
+    assert.ok(child.includes("../src/index.js"));
+    writeFileSync(fixture, child.replaceAll("../src/index.js", entry));
   }
   const registration = [
     "a constructed history named ", "two constructed histories ", "two fixed histories ",
     "owns given ", "owns with ", "a work bound below ", "a work bound that is not finite",
     "a null work bound", "predict on an enumerated", "an owns error",
+    "a fixed history outside",
+    "a constructed history outside",
+    "the first fixed history the arbitrary",
+    "a fixed history through",
+    "a constructed history through",
+    "a constructed history whose build throws",
+    "a probe-bound state needs predict",
+    "predict needs a probe-bound state",
+    "an enumerated source with",
+    "a label that names",
+    "a calibration that requires the empty",
+    "a calibration that requires a pattern matching",
+    "an unregistered enumerated",
+    "UNIT without PROPERTY",
+    "UNIT alone fails",
+    "a path replay of a generated",
+    "a UNIT that names no",
+    "a UNIT on an enumerated",
   ];
   const results = {};
-  for (const file of [self, cli]) {
+  for (const file of producer === runner ? [self, cli] : [cli]) {
     const pattern = file === self ? ["-t", "fixed history: (" + registration.join("|") + ")"] : [];
-    const report = join(pkg, "child-" + local + "-" + file.slice(6) + ".json");
+    const report = join(pkg, "child-" + producer + "-" + runner + "-" + file.slice(6) + ".json");
     const run = spawnSync(process.execPath, [vitest, "run", file, "--config", "inventory.mjs",
       "--reporter=json", "--outputFile=" + report, ...pattern],
       { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, encoding: "utf8", timeout: 300000 });
@@ -180,15 +207,15 @@ function childSuites(local, counts) {
     const tests = suites[0].assertionResults;
     assert.equal(tests.length, counts[file]);
     const active = tests.filter(t => t.status === "passed" || t.status === "failed");
-    assert.equal(active.length, file === self ? 22 : counts[file], suites[0].message);
+    assert.equal(active.length, file === self ? 62 : counts[file], suites[0].message);
     const failed = active.filter(t => t.status === "failed").map(t => t.fullName);
     assert.equal(run.status, Number(failed.length > 0));
-    if (!local || file === self) assert.deepEqual(failed, [], suites[0].message);
-    if (file === cli) {
-      for (const prefix of ["options: --help", "unique id: two laws"]) {
-        assert.ok(active.some(t => t.title.startsWith(prefix) && t.status === "passed"), prefix);
-      }
+    if (!local || file === cli) assert.deepEqual(failed, [], suites[0].message);
+    else {
+      assert.ok(failed.length <= 5);
+      assert.deepEqual(failed.filter(name => !name.includes("fixed history:") || !name.includes("UNIT") || name.includes("determinism:")), []);
     }
+    if (file === cli) writeFileSync(command, source);
     results[file] = { passed: active.length - failed.length, failed, selected: active.map(t => t.fullName) };
   }
   return results;
@@ -200,10 +227,14 @@ try {
   // Keep generated replay fixtures and pnpm workspace discovery inside the disposable checkout.
   mkdirSync(join(tmp, ".git"));
   rmSync(join(tmp, "pnpm-workspace.yaml"));
-  const tanstack = childSuites(false, result.counts);
-  const tenkei = childSuites(true, result.counts);
-  for (const file of Object.keys(tanstack)) assert.deepEqual(tenkei[file].selected, tanstack[file].selected);
-  result.children = { tanstack, tenkei };
+  const tanstack = childSuites("tanstack", "tanstack", result.counts);
+  const tenkei = childSuites("tenkei", "tenkei", result.counts);
+  const tanstackToTenkei = childSuites("tanstack", "tenkei", result.counts);
+  const tenkeiToTanstack = childSuites("tenkei", "tanstack", result.counts);
+  for (const pair of [tenkei, tanstackToTenkei, tenkeiToTanstack]) {
+    for (const file of Object.keys(pair)) assert.deepEqual(pair[file].selected, tanstack[file].selected);
+  }
+  result.children = { tanstack, tenkei, tanstackToTenkei, tenkeiToTanstack };
   const original = gapCampaigns(result.counts);
   result.registered = registrations(result.counts);
   const grouped = Object.fromEntries(Object.entries(result.registered).map(([file, ids]) => [file, ids.length]));

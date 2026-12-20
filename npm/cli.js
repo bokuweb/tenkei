@@ -73,7 +73,7 @@ async function init(directory) {
   console.log(`Created ${directory}. Install Tenkei and run npm run verify:oracles.`);
 }
 
-function replayPrefix() {
+function replayPrefix(fallback = "ORACLE") {
   const candidates = Object.keys(process.env)
     .filter(key => key.endsWith("_PROPERTY") && key !== "_PROPERTY")
     .map(key => key.slice(0, -"_PROPERTY".length))
@@ -81,7 +81,7 @@ function replayPrefix() {
   if (candidates.length > 1) {
     throw new Error(`Multiple replay prefixes (${candidates.join(", ")}). Select one with --env-prefix`);
   }
-  return candidates[0] ?? "ORACLE";
+  return candidates[0] ?? fallback;
 }
 
 async function replayProperty(file, prefix = replayPrefix(), { expectedCase, siblings, root } = {}) {
@@ -180,9 +180,17 @@ async function main([command, ...args]) {
     return command === "lint" ? runLint(args) : runGaps(args);
   }
   if (command === "oracle-replay") {
+    const vitest = args[0] === "--vitest";
+    if (vitest) args.shift();
     if (args.length === 1 && args[0] === "--help") {
-      console.log("Usage: " + replayUsage);
+      console.log("Usage: " + (vitest
+        ? "oracle-replay [--env-prefix <name>] [--config <path>] <test-file> [-t <pattern>] [Vitest options]"
+        : replayUsage));
       return;
+    }
+    if (vitest || args.some(arg => arg === "-t" || arg === "--testNamePattern" || arg.startsWith("--testNamePattern="))) {
+      const { replayVitest } = await import("./vitest-replay.js");
+      return replayVitest(args, replayPrefix);
     }
     let prefix, mode;
     while (args[0]?.startsWith("--")) {

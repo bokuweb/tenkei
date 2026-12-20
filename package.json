@@ -13,6 +13,8 @@
   "files": [
     "npm/dist",
     "npm/cli.js",
+    "npm/oracle-replay.js",
+    "npm/vitest-replay.js",
     "npm/verification.schema.json",
     "npm/template",
     "examples/anneal/lib.rs",
@@ -25,7 +27,8 @@
     "GUIDE.ja.md"
   ],
   "bin": {
-    "tenkei": "npm/cli.js"
+    "tenkei": "npm/cli.js",
+    "oracle-replay": "npm/oracle-replay.js"
   },
   "types": "./npm/dist/npm/node.d.ts",
   "exports": {
