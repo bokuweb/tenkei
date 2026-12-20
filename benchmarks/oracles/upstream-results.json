@@ -477,6 +477,258 @@
         "failed": [],
         "missing": 0
       }
+    },
+    "diagnostics": []
+  },
+  "children": {
+    "tanstack": {
+      "tests/oracle-property-self-oracle.test.ts": {
+        "passed": 22,
+        "failed": [],
+        "selected": [
+          "self-oracle.framework fixed history: owns given as an empty list fails to load",
+          "self-oracle.framework fixed history: owns given as a string fails to load",
+          "self-oracle.framework fixed history: owns with a non-string entry fails to load",
+          "self-oracle.framework fixed history: a work bound below 1 fails to load",
+          "self-oracle.framework fixed history: a work bound that is not finite fails to load",
+          "self-oracle.framework fixed history: a null work bound fails to load",
+          "self-oracle.framework fixed history: predict on an enumerated source fails to load",
+          "self-oracle.framework fixed history: an owns error outranks a predict error on an enumerated source",
+          "self-oracle.framework fixed history: a constructed history named generated fails to load",
+          "self-oracle.framework fixed history: two constructed histories of one name fail to load",
+          "self-oracle.framework fixed history: two fixed histories of one name fail to load",
+          "self-oracle.framework determinism: fixed history: owns given as an empty list fails to load",
+          "self-oracle.framework determinism: fixed history: owns given as a string fails to load",
+          "self-oracle.framework determinism: fixed history: owns with a non-string entry fails to load",
+          "self-oracle.framework determinism: fixed history: a work bound below 1 fails to load",
+          "self-oracle.framework determinism: fixed history: a work bound that is not finite fails to load",
+          "self-oracle.framework determinism: fixed history: a null work bound fails to load",
+          "self-oracle.framework determinism: fixed history: predict on an enumerated source fails to load",
+          "self-oracle.framework determinism: fixed history: an owns error outranks a predict error on an enumerated source",
+          "self-oracle.framework determinism: fixed history: a constructed history named generated fails to load",
+          "self-oracle.framework determinism: fixed history: two constructed histories of one name fail to load",
+          "self-oracle.framework determinism: fixed history: two fixed histories of one name fail to load"
+        ]
+      },
+      "tests/oracle-replay-command.test.ts": {
+        "passed": 25,
+        "failed": [],
+        "selected": [
+          "oracle-replay address: the line sets the failure's seed, path, property and unit, and names pnpm exec oracle-replay, the file and the pattern",
+          "oracle-replay address: under npm, the line runs npx --no -- oracle-replay, which reproduces as printed",
+          "oracle-replay reproduce: run as printed, it fails with the same counterexample",
+          "oracle-replay reproduce: the line runs the same from other directories of the repository",
+          "oracle-replay witness: a replay of the fixed law passes, and the file's plain failing test does not run",
+          "oracle-replay witness: a pattern that also runs the plain failing test fails the replay",
+          "oracle-replay witness: witnesses that differ in one field, or name no file, never ran, though Vitest passed",
+          "oracle-replay witness: an id the file does not register never ran, though another matched file runs it",
+          "oracle-replay witness: a mistyped id, with the line's pattern kept, never ran",
+          "oracle-replay prefix: a second prefix with replay variables is refused, and --env-prefix selects one",
+          "oracle-replay options: a Vitest option with its value before the file passes through",
+          "oracle-replay options: an option's value that names another test file is not the file",
+          "oracle-replay options: a boolean option before the file takes nothing",
+          "oracle-replay options: --dir applies to the config search",
+          "oracle-replay path: a file whose path from the repository's root starts with - is printed as ./-…, and runs",
+          "oracle-replay options: --config names the config and skips the search",
+          "oracle-replay options: --help prints the usage",
+          "oracle-replay options: a file that no config includes is refused, naming --config",
+          "oracle-replay unique id: two laws of one id in one file fail its load, naming the id, with isolation on or off",
+          "oracle-replay unique id: one id in two files loads in both, with isolation on or off",
+          "oracle-replay address: a fixed-seed unit's rerun line has the same form, without replay variables",
+          "oracle-replay rerun: an enumerated history's failure prints a rerun line, which fails as printed and passes once fixed",
+          "oracle-replay rerun: a test that only another matched file holds never ran",
+          "oracle-replay rerun: a pattern that selects no test of the file never ran",
+          "oracle-replay cleanup: a replay stopped by SIGTERM leaves no scratch directory"
+        ]
+      }
+    },
+    "tenkei": {
+      "tests/oracle-property-self-oracle.test.ts": {
+        "passed": 22,
+        "failed": [],
+        "selected": [
+          "self-oracle.framework fixed history: owns given as an empty list fails to load",
+          "self-oracle.framework fixed history: owns given as a string fails to load",
+          "self-oracle.framework fixed history: owns with a non-string entry fails to load",
+          "self-oracle.framework fixed history: a work bound below 1 fails to load",
+          "self-oracle.framework fixed history: a work bound that is not finite fails to load",
+          "self-oracle.framework fixed history: a null work bound fails to load",
+          "self-oracle.framework fixed history: predict on an enumerated source fails to load",
+          "self-oracle.framework fixed history: an owns error outranks a predict error on an enumerated source",
+          "self-oracle.framework fixed history: a constructed history named generated fails to load",
+          "self-oracle.framework fixed history: two constructed histories of one name fail to load",
+          "self-oracle.framework fixed history: two fixed histories of one name fail to load",
+          "self-oracle.framework determinism: fixed history: owns given as an empty list fails to load",
+          "self-oracle.framework determinism: fixed history: owns given as a string fails to load",
+          "self-oracle.framework determinism: fixed history: owns with a non-string entry fails to load",
+          "self-oracle.framework determinism: fixed history: a work bound below 1 fails to load",
+          "self-oracle.framework determinism: fixed history: a work bound that is not finite fails to load",
+          "self-oracle.framework determinism: fixed history: a null work bound fails to load",
+          "self-oracle.framework determinism: fixed history: predict on an enumerated source fails to load",
+          "self-oracle.framework determinism: fixed history: an owns error outranks a predict error on an enumerated source",
+          "self-oracle.framework determinism: fixed history: a constructed history named generated fails to load",
+          "self-oracle.framework determinism: fixed history: two constructed histories of one name fail to load",
+          "self-oracle.framework determinism: fixed history: two fixed histories of one name fail to load"
+        ]
+      },
+      "tests/oracle-replay-command.test.ts": {
+        "passed": 2,
+        "failed": [
+          "oracle-replay address: the line sets the failure's seed, path, property and unit, and names pnpm exec oracle-replay, the file and the pattern",
+          "oracle-replay address: under npm, the line runs npx --no -- oracle-replay, which reproduces as printed",
+          "oracle-replay reproduce: run as printed, it fails with the same counterexample",
+          "oracle-replay reproduce: the line runs the same from other directories of the repository",
+          "oracle-replay witness: a replay of the fixed law passes, and the file's plain failing test does not run",
+          "oracle-replay witness: a pattern that also runs the plain failing test fails the replay",
+          "oracle-replay witness: witnesses that differ in one field, or name no file, never ran, though Vitest passed",
+          "oracle-replay witness: an id the file does not register never ran, though another matched file runs it",
+          "oracle-replay witness: a mistyped id, with the line's pattern kept, never ran",
+          "oracle-replay prefix: a second prefix with replay variables is refused, and --env-prefix selects one",
+          "oracle-replay options: a Vitest option with its value before the file passes through",
+          "oracle-replay options: an option's value that names another test file is not the file",
+          "oracle-replay options: a boolean option before the file takes nothing",
+          "oracle-replay options: --dir applies to the config search",
+          "oracle-replay path: a file whose path from the repository's root starts with - is printed as ./-…, and runs",
+          "oracle-replay options: --config names the config and skips the search",
+          "oracle-replay options: a file that no config includes is refused, naming --config",
+          "oracle-replay unique id: one id in two files loads in both, with isolation on or off",
+          "oracle-replay address: a fixed-seed unit's rerun line has the same form, without replay variables",
+          "oracle-replay rerun: an enumerated history's failure prints a rerun line, which fails as printed and passes once fixed",
+          "oracle-replay rerun: a test that only another matched file holds never ran",
+          "oracle-replay rerun: a pattern that selects no test of the file never ran",
+          "oracle-replay cleanup: a replay stopped by SIGTERM leaves no scratch directory"
+        ],
+        "selected": [
+          "oracle-replay address: the line sets the failure's seed, path, property and unit, and names pnpm exec oracle-replay, the file and the pattern",
+          "oracle-replay address: under npm, the line runs npx --no -- oracle-replay, which reproduces as printed",
+          "oracle-replay reproduce: run as printed, it fails with the same counterexample",
+          "oracle-replay reproduce: the line runs the same from other directories of the repository",
+          "oracle-replay witness: a replay of the fixed law passes, and the file's plain failing test does not run",
+          "oracle-replay witness: a pattern that also runs the plain failing test fails the replay",
+          "oracle-replay witness: witnesses that differ in one field, or name no file, never ran, though Vitest passed",
+          "oracle-replay witness: an id the file does not register never ran, though another matched file runs it",
+          "oracle-replay witness: a mistyped id, with the line's pattern kept, never ran",
+          "oracle-replay prefix: a second prefix with replay variables is refused, and --env-prefix selects one",
+          "oracle-replay options: a Vitest option with its value before the file passes through",
+          "oracle-replay options: an option's value that names another test file is not the file",
+          "oracle-replay options: a boolean option before the file takes nothing",
+          "oracle-replay options: --dir applies to the config search",
+          "oracle-replay path: a file whose path from the repository's root starts with - is printed as ./-…, and runs",
+          "oracle-replay options: --config names the config and skips the search",
+          "oracle-replay options: --help prints the usage",
+          "oracle-replay options: a file that no config includes is refused, naming --config",
+          "oracle-replay unique id: two laws of one id in one file fail its load, naming the id, with isolation on or off",
+          "oracle-replay unique id: one id in two files loads in both, with isolation on or off",
+          "oracle-replay address: a fixed-seed unit's rerun line has the same form, without replay variables",
+          "oracle-replay rerun: an enumerated history's failure prints a rerun line, which fails as printed and passes once fixed",
+          "oracle-replay rerun: a test that only another matched file holds never ran",
+          "oracle-replay rerun: a pattern that selects no test of the file never ran",
+          "oracle-replay cleanup: a replay stopped by SIGTERM leaves no scratch directory"
+        ]
+      }
+    }
+  },
+  "registered": {
+    "tests/config-oracle.property.test.ts": [
+      "self-oracle.configuration"
+    ],
+    "tests/route-oracle.property.test.ts": [
+      "self-oracle.route"
+    ],
+    "tests/within-turns-oracle.property.test.ts": [
+      "self-oracle.within-turns"
+    ],
+    "tests/oracle-property-scheduler-oracle.property.test.ts": [
+      "self-oracle.scheduler"
+    ],
+    "tests/oracle-property-self-oracle.test.ts": [
+      "self-oracle.framework"
+    ],
+    "oracle-gaps/gap-report-analysis-termination-oracle.property.test.mjs": [
+      "oracle-gaps.analysis-termination"
+    ],
+    "oracle-gaps/gap-report-capture-oracle.property.test.mjs": [
+      "oracle-gaps.capture-bound",
+      "oracle-gaps.capture-records"
+    ],
+    "oracle-gaps/gap-report-capture-records-oracle.property.test.mjs": [
+      "oracle-gaps.capture-child-ownership",
+      "oracle-gaps.capture-hash-relations",
+      "oracle-gaps.capture-test-records"
+    ],
+    "oracle-gaps/gap-report-classify-oracle.property.test.mjs": [
+      "oracle-gaps.report-classify"
+    ],
+    "oracle-gaps/gap-report-mutant-validity-oracle.property.test.mjs": [
+      "oracle-gaps.report-mutant-validity"
+    ],
+    "oracle-gaps/gap-report-mutant-validity-scope-oracle.property.test.mjs": [
+      "oracle-gaps.optional-call-scope"
+    ],
+    "oracle-gaps/gap-report-native-preload-oracle.property.test.mjs": [
+      "oracle-gaps.native-preload-context",
+      "oracle-gaps.native-preload-work"
+    ],
+    "oracle-gaps/gap-report-native-telemetry-oracle.property.test.mjs": [
+      "oracle-gaps.native-launch-overloads",
+      "oracle-gaps.native-telemetry",
+      "oracle-gaps.native-worker-environment",
+      "oracle-gaps.native-worker-ownership"
+    ],
+    "oracle-gaps/gap-report-oracle.property.test.mjs": [
+      "oracle-gaps.report"
+    ],
+    "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": [
+      "oracle-gaps.path-imports",
+      "oracle-gaps.path-publication",
+      "oracle-gaps.path-relations"
+    ],
+    "oracle-gaps/gap-report-path-spelling-oracle.property.test.mjs": [
+      "oracle-gaps.report-path-spelling"
+    ],
+    "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": [
+      "oracle-gaps.report-probe-form"
+    ],
+    "oracle-gaps/gap-report-runtime-source-oracle.property.test.mjs": [
+      "oracle-gaps.runtime-source-binding",
+      "oracle-gaps.runtime-source-copy",
+      "oracle-gaps.runtime-source-scope"
+    ],
+    "oracle-gaps/gap-report-session-oracle.property.test.mjs": [
+      "oracle-gaps.session-cleanup",
+      "oracle-gaps.session-host",
+      "oracle-gaps.session-liveness",
+      "oracle-gaps.session-metadata-work",
+      "oracle-gaps.session-name"
+    ],
+    "oracle-gaps/gap-report-static-oracle-dispatch.property.test.mjs": [
+      "oracle-gaps.report-static-dispatch"
+    ],
+    "oracle-gaps/gap-report-static-oracle.property.test.mjs": [
+      "oracle-gaps.report-anchor-scope",
+      "oracle-gaps.report-static"
+    ],
+    "oracle-gaps/gap-report-subprocess-oracle.property.test.mjs": [
+      "oracle-gaps.native-resolution",
+      "oracle-gaps.subprocess-loader",
+      "oracle-gaps.subprocess-switch"
+    ],
+    "oracle-gaps/gap-report-transport-oracle.property.test.mjs": [
+      "oracle-gaps.native-cache-inputs",
+      "oracle-gaps.native-transport-certainty"
+    ],
+    "oracle-gaps/gap-report-typecheck-oracle.property.test.mjs": [
+      "oracle-gaps.report-typecheck"
+    ]
+  },
+  "gaps": {
+    "upstream": {
+      "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": 81,
+      "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": 48
+    },
+    "vitest": {
+      "oracle-gaps/gap-report-path-operations-oracle.property.test.mjs": 3,
+      "oracle-gaps/gap-report-probe-form-oracle.property.test.mjs": 1
     }
   }
 }

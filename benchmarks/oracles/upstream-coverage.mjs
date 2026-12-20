@@ -56,7 +56,7 @@ function compare(engine, counts) {
   const local = engine !== "tanstack";
   const adapted = engine === "vitest";
   const dist = local ? join(repo, "npm/dist/npm") : join(deps, "@tanstack/oracles/dist/esm");
-  const entry = adapted ? join(import.meta.dirname, "vitest-adapter.mjs") : join(dist, local ? "oracles.js" : "index.js");
+  const entry = adapted ? join(dist, "vitest.js") : join(dist, local ? "oracles.js" : "index.js");
   const subject = name => local ? entry : join(dist, name + ".js");
   const results = {};
   for (const file of adapted ? framework.slice(1) : [...framework, "package.test.ts"]) {
@@ -86,11 +86,10 @@ function compare(engine, counts) {
     const missing = planned - passed - failed.length;
     assert.ok(missing >= 0);
     assert.equal(run.status, Number(passed !== planned));
-    if (!local) assert.equal(passed, planned, suite.message || run.stderr);
+    if (!local || adapted) assert.equal(passed, planned, suite.message || run.stderr);
     results[name] = { planned, passed, failed, missing,
       error: suite.message?.split("\n")[0].replaceAll(tmp, "<upstream>").replaceAll(repo, "<repo>") || undefined };
   }
-  if (adapted) return { results };
   const typeFile = "tests/" + engine + "-inference.ts";
   writeFileSync(join(pkg, typeFile), read(join(pkg, "tests/property-inference.test-d.ts")).replaceAll("../src/index.js", entry));
   const compile = spawnSync(process.execPath, [join(repo, "node_modules/typescript/bin/tsc"), "--strict", "--noEmit",
@@ -100,13 +99,115 @@ function compare(engine, counts) {
     .map(([, line, column, code]) => ({ line: Number(line), column: Number(column), code }));
   assert.equal(diagnostics.length, (compile.stdout.match(/error TS/g) ?? []).length, compile.stdout);
   assert.equal(compile.status, diagnostics.length ? 2 : 0, compile.stderr);
-  if (!local) assert.equal(diagnostics.length, 0);
+  if (!local || adapted) assert.equal(diagnostics.length, 0);
   return { results, diagnostics };
+}
+
+function gapCampaigns(counts) {
+  const files = ["path-operations", "probe-form"].map(name => "oracle-gaps/gap-report-" + name + "-oracle.property.test.mjs");
+  const options = { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 240000 };
+  execFileSync(process.execPath, [vitest, "run", ...files, "--config", "inventory.mjs",
+    "--reporter=json", "--outputFile=gap.json"], options);
+  const suites = json(join(pkg, "gap.json")).testResults;
+  assert.equal(suites.length, files.length);
+  return Object.fromEntries(files.map(file => {
+    const tests = suites.find(t => t.name === join(pkg, file)).assertionResults;
+    assert.equal(tests.length, counts[file]);
+    assert.ok(tests.every(t => t.status === "passed"));
+    return [file, tests.length];
+  }));
+}
+
+function registrations(counts) {
+  const files = [...framework.slice(1).map(f => "tests/" + f), "tests/oracle-property-self-oracle.test.ts",
+    ...Object.keys(counts).filter(f => f.startsWith("oracle-gaps/"))];
+  const entry = join(repo, "npm/dist/npm/vitest.js");
+  for (const file of files) {
+    const path = join(pkg, file);
+    const source = read(path);
+    const changed = source.replaceAll(/'\.\.\/src\/(index\.js|oracle-property(?:\.ts)?)'/g, () => JSON.stringify(entry));
+    assert.notEqual(changed, source, file);
+    writeFileSync(path, changed);
+  }
+  const options = { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 240000 };
+  execFileSync(process.execPath, [vitest, "list", "--config", "inventory.mjs", "--json=registered.json", ...files], options);
+  const upstream = json(join(pkg, "listing.json"));
+  const local = json(join(pkg, "registered.json"));
+  const results = {};
+  for (const file of files) {
+    const path = join(pkg, file);
+    const ids = local.filter(t => t.file === path).map(t => t.name).sort();
+    const names = upstream.filter(t => t.file === path).map(t => t.name);
+    assert.equal(names.length, counts[file]);
+    assert.deepEqual(ids, [...new Set(names.map(name => name.split(" > ")[0]))].sort(), file);
+    results[file] = ids;
+  }
+  return results;
+}
+
+function childSuites(local, counts) {
+  const entry = join(repo, "npm/dist/npm/vitest.js");
+  const fixture = join(pkg, "tests/oracle-property-self-oracle-fixture.ts");
+  const cli = "tests/oracle-replay-command.test.ts";
+  const self = "tests/oracle-property-self-oracle.test.ts";
+  if (local) {
+    const replace = (path, from, to) => {
+      const source = read(path);
+      assert.ok(source.includes(from), from);
+      writeFileSync(path, source.replaceAll(from, to));
+    };
+    replace(fixture, "../src/index.js", entry);
+    replace(join(pkg, cli), "join(packageDirectory, `src/index.ts`)", JSON.stringify(entry));
+    replace(join(pkg, cli), "oracle-replay/index.mjs", "tenkei-replay.mjs");
+    writeFileSync(join(pkg, "tenkei-replay.mjs"),
+      'process.argv.splice(2, 0, "oracle-replay"); await import(' + JSON.stringify(join(repo, "npm/cli.js")) + ');');
+  }
+  const registration = [
+    "a constructed history named ", "two constructed histories ", "two fixed histories ",
+    "owns given ", "owns with ", "a work bound below ", "a work bound that is not finite",
+    "a null work bound", "predict on an enumerated", "an owns error",
+  ];
+  const results = {};
+  for (const file of [self, cli]) {
+    const pattern = file === self ? ["-t", "fixed history: (" + registration.join("|") + ")"] : [];
+    const report = join(pkg, "child-" + local + "-" + file.slice(6) + ".json");
+    const run = spawnSync(process.execPath, [vitest, "run", file, "--config", "inventory.mjs",
+      "--reporter=json", "--outputFile=" + report, ...pattern],
+      { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, encoding: "utf8", timeout: 300000 });
+    assert.ok([0, 1].includes(run.status), run.error?.message ?? run.stderr);
+    const suites = json(report).testResults;
+    assert.equal(suites.length, 1);
+    const tests = suites[0].assertionResults;
+    assert.equal(tests.length, counts[file]);
+    const active = tests.filter(t => t.status === "passed" || t.status === "failed");
+    assert.equal(active.length, file === self ? 22 : counts[file], suites[0].message);
+    const failed = active.filter(t => t.status === "failed").map(t => t.fullName);
+    assert.equal(run.status, Number(failed.length > 0));
+    if (!local || file === self) assert.deepEqual(failed, [], suites[0].message);
+    if (file === cli) {
+      for (const prefix of ["options: --help", "unique id: two laws"]) {
+        assert.ok(active.some(t => t.title.startsWith(prefix) && t.status === "passed"), prefix);
+      }
+    }
+    results[file] = { passed: active.length - failed.length, failed, selected: active.map(t => t.fullName) };
+  }
+  return results;
 }
 
 try {
   const result = inventory();
   for (const engine of ["tanstack", "tenkei", "vitest"]) result[engine] = compare(engine, result.counts);
+  // Keep generated replay fixtures and pnpm workspace discovery inside the disposable checkout.
+  mkdirSync(join(tmp, ".git"));
+  rmSync(join(tmp, "pnpm-workspace.yaml"));
+  const tanstack = childSuites(false, result.counts);
+  const tenkei = childSuites(true, result.counts);
+  for (const file of Object.keys(tanstack)) assert.deepEqual(tenkei[file].selected, tanstack[file].selected);
+  result.children = { tanstack, tenkei };
+  const original = gapCampaigns(result.counts);
+  result.registered = registrations(result.counts);
+  const grouped = Object.fromEntries(Object.entries(result.registered).map(([file, ids]) => [file, ids.length]));
+  result.gaps = { upstream: original, vitest: gapCampaigns(grouped) };
   mkdirSync(resolve(out, ".."), { recursive: true });
   writeFileSync(out, JSON.stringify(result, null, 2) + "\n");
 } finally {

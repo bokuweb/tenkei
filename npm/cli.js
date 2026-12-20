@@ -12,6 +12,7 @@ import { defaultSettleTimeoutMs, describeException, recordingReplay, runHistory 
 import { readOracleConfig } from "./dist/ts/config.js";
 import { generateQuintTraces } from "./dist/ts/quint.js";
 
+const replayUsage = "tenkei oracle-replay [--env-prefix <name>] [--expect-case <case.json> | --siblings <count> | --root] <test-file>";
 const usage = `Usage: tenkei init <new-directory>
        tenkei verify-laws [--test file] [--manifest laws.json] [--strict] [--gaps] [--full] [--require check] [--json] [--report file] [--previous file]
        tenkei verify-laws --update [--test file]
@@ -23,7 +24,7 @@ const usage = `Usage: tenkei init <new-directory>
        tenkei promote <case.json>
        tenkei lint <file>...
        tenkei oracle-gaps [options]
-       tenkei oracle-replay [--env-prefix <name>] [--expect-case <case.json> | --siblings <count> | --root] <test-file>
+       ${replayUsage}
        tenkei verify <spec.qnt> --invariant <name> --max-steps <n> [native verify options] (requires TENKEI_NATIVE)
        tenkei replay-counterexample [--unit-path <pointer>] <law> <verification.json> <driver.js>
        tenkei replay <law> <trace.itf.json> <driver.js>
@@ -179,6 +180,10 @@ async function main([command, ...args]) {
     return command === "lint" ? runLint(args) : runGaps(args);
   }
   if (command === "oracle-replay") {
+    if (args.length === 1 && args[0] === "--help") {
+      console.log("Usage: " + replayUsage);
+      return;
+    }
     let prefix, mode;
     while (args[0]?.startsWith("--")) {
       const flag = args.shift();

@@ -248,7 +248,7 @@ The harness checks every pair of 32-bit unsigned counts and both values of the d
 
 ## TypeScript and WebAssembly
 
-The [Node.js and browser guide](docs/node.md) covers setup with Node.js 24+, the Wasm API and the generated TypeScript-compatible test project. The npm package has no runtime or peer dependencies.
+The [Node.js and browser guide](docs/node.md) covers setup with Node.js 24+, the Wasm API and the generated TypeScript-compatible test project. The default runner uses Node's built-in test API. [Vitest with fast-check](docs/node.md#register-a-vitest-campaign) is optional.
 
 - [Create a project](docs/node.md#start-a-tenkei-project) and [protect reviewed laws in CI](docs/node.md#protect-the-reviewed-laws-in-ci).
 - [Compare observable states and transitions](docs/node.md#compare-observable-states-and-transitions) or [replay a model counterexample](docs/node.md#check-the-model-and-replay-a-counterexample).
