@@ -1,0 +1,382 @@
+{
+  "tenkeiBuild": "019fb12aaadf1b3ea38f7bd22b22daa29bf015ea2b40acc0ff81feba4a8ebda7",
+  "revision": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
+  "seed": 42,
+  "e2eShrinks": 0,
+  "node": "v24.24.0",
+  "vite": "7.3.7",
+  "vitest": "4.1.12",
+  "files": {},
+  "retries": {
+    "oracle-gaps.report fixed seed 20261105: a stop after the run's ending is answered, before it is written": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "oracle-gaps.report fixed seed 20261105: a later owner's test listed first beside an earlier owner's hang": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "oracle-gaps.report fixed seed 20261105: a test that reads a file its child process wrote, rechecked through the daemon": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: a test that reads a file its child process wrote, rechecked through the daemon"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: a test that reads a file its child process wrote, rechecked through the daemon"
+        ]
+      }
+    },
+    "oracle-gaps.report fixed seed 20261105: an edit to a file that a test child process reads": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an edit to a file that a test child process reads"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an edit to a file that a test child process reads"
+        ]
+      }
+    },
+    "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker thread": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker thread"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker thread"
+        ]
+      }
+    },
+    "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker started by a worker": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker started by a worker"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker started by a worker"
+        ]
+      }
+    },
+    "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads in a worker with strict mode": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads in a worker with strict mode"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads in a worker with strict mode"
+        ]
+      }
+    },
+    "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it"
+        ]
+      }
+    },
+    "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes"
+        ]
+      }
+    },
+    "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes"
+        ]
+      }
+    },
+    "oracle-gaps.report random seed: a test that reads a file its child process wrote, rechecked through the daemon": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: a test that reads a file its child process wrote, rechecked through the daemon"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: a test that reads a file its child process wrote, rechecked through the daemon"
+        ]
+      }
+    },
+    "oracle-gaps.report random seed: an edit to a file that a test child process reads": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an edit to a file that a test child process reads"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an edit to a file that a test child process reads"
+        ]
+      }
+    },
+    "oracle-gaps.report random seed: an edit to a file a test reads inside a worker thread": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an edit to a file a test reads inside a worker thread"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an edit to a file a test reads inside a worker thread"
+        ]
+      }
+    },
+    "oracle-gaps.report random seed: an edit to a file a test reads inside a worker started by a worker": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an edit to a file a test reads inside a worker started by a worker"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an edit to a file a test reads inside a worker started by a worker"
+        ]
+      }
+    },
+    "oracle-gaps.report random seed: an edit to a file a test reads in a worker with strict mode": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an edit to a file a test reads in a worker with strict mode"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an edit to a file a test reads in a worker with strict mode"
+        ]
+      }
+    },
+    "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it"
+        ]
+      }
+    },
+    "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes"
+        ]
+      }
+    },
+    "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes"
+        ]
+      }
+    },
+    "oracle-gaps.report calibration: a refused run is reported as complete": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report calibration: a refused run is reported as complete"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report calibration: a refused run is reported as complete"
+        ]
+      }
+    },
+    "oracle-gaps.report calibration: a stdout gap line names another cause": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report calibration: a stdout gap line names another cause"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report calibration: a stdout gap line names another cause"
+        ]
+      }
+    },
+    "oracle-gaps.report calibration: a stopped run ends without its done line": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "oracle-gaps.report determinism: fixed history: a module array mutant judged past nondeterministic plan tests under a daemon pause": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "oracle-gaps.report determinism: constructed history: every outcome class": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "oracle-gaps.report determinism: constructed history: a second daemon check of the budget witness": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "oracle-gaps.report determinism: constructed history: an edit sequence through the daemon": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report determinism: constructed history: an edit sequence through the daemon"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report determinism: constructed history: an edit sequence through the daemon"
+        ]
+      }
+    },
+    "oracle-gaps.report determinism: constructed history: a declaration fault: apiLessTypescript": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "oracle-gaps.report determinism: constructed history: an edit to data a test reads through fs (sync)": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "oracle-gaps.report determinism: constructed history: a hand edit of a file the config's plugin writes": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "oracle-gaps.report determinism: constructed history: daemon and store-backed cold checks interleave on one store": {
+      "upstream": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report determinism: constructed history: daemon and store-backed cold checks interleave on one store"
+        ]
+      },
+      "tenkei": {
+        "executed": 1,
+        "failed": [
+          "oracle-gaps.report determinism: constructed history: daemon and store-backed cold checks interleave on one store"
+        ]
+      }
+    }
+  }
+}

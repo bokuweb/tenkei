@@ -39,3 +39,20 @@ test("coverage includes failures but excludes one-sided runs, retries and duplic
   writeFileSync(copy, JSON.stringify(data));
   assert.equal(run(copy).status, 1);
 });
+
+test("individual retries cover the union of failures without replacing the first run", () => {
+  const first = JSON.parse(readFileSync(report, "utf8"));
+  const retry = JSON.parse(readFileSync(join(import.meta.dirname, "upstream-tail-retries.json"), "utf8"));
+  for (const field of ["revision", "node", "seed", "vite", "vitest", "e2eShrinks"]) {
+    assert.equal(retry[field], first[field]);
+  }
+  const cli = first.files["oracle-gaps/gap-report-oracle.property.test.mjs"];
+  const failed = new Set(cli.batches.flatMap(b => [...b.upstream.failed, ...b.tenkei.failed]));
+  assert.deepEqual(new Set(Object.keys(retry.retries)), failed);
+  for (const [name, pair] of Object.entries(retry.retries)) {
+    for (const result of [pair.upstream, pair.tenkei]) {
+      assert.equal(result.executed, 1);
+      assert.deepEqual(result.failed, result.failed.length ? [name] : []);
+    }
+  }
+});
