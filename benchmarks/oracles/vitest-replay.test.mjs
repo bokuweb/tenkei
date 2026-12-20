@@ -224,6 +224,54 @@ test("replay the packed Vitest command and distinguish a repair from an unselect
     import { appendFileSync } from "node:fs";
     import fc from "fast-check";
     import { oracleProperty, differs, pass } from "tenkei/oracles/vitest";
+    const fixed = ["first", "second"].map(name => ({ name, history: { count: 1 } }));
+    const origins = new WeakMap(fixed.map(({ name, history }) => [history, name]));
+    let resolutions = 0;
+    class Plan {
+      #origin;
+      constructor(history) { this.#origin = origins.get(history) + "-" + ++resolutions; }
+      origin() { return this.#origin; }
+    }
+    for (const id of ["stock.direct", "stock.resolved"]) {
+      const origin = plan => id === "stock.direct" ? origins.get(plan) : plan.origin();
+      const driver = count => (plan, observe) => {
+        appendFileSync(id, origin(plan) + " ");
+        observe("count", count);
+      };
+      oracleProperty({
+        id,
+        law: { statement: "One item is in stock", authority: "catalog", limits: "one item" },
+        histories: { arbitrary: fc.record({ count: fc.constant(1) }), fixed, runs: 1 },
+        resolve: id === "stock.resolved" ? history => new Plan(history) : undefined,
+        model: () => 1,
+        driver: driver(1),
+        check: (_, trace, expected) => differs("count", id, trace[0].value, expected) ?? pass,
+        calibrations: [
+          { name: "missing stock", history: { fixed: "second" }, law: id, driver: driver(0) },
+          {
+            name: "incorrect trace", history: { fixed: "second" }, law: id,
+            corrupt(trace, plan) {
+              appendFileSync("corruption", origin(plan));
+              return [{ ...trace[0], value: 0 }];
+            }
+          }
+        ]
+      });
+    }
+  `);
+  const origins = run(process.execPath, [...args, "-t", "calibration: missing stock$"]);
+  assert.equal(origins.status, 0, origins.output);
+  assert.equal(readFileSync(join(cwd, "stock.direct"), "utf8"), "second second ");
+  assert.equal(readFileSync(join(cwd, "stock.resolved"), "utf8"), "second-1 second-2 ");
+  const corrupted = run(process.execPath, [...args, "-t", "stock.resolved.*calibration: incorrect trace$"]);
+  assert.equal(corrupted.status, 0, corrupted.output);
+  assert.equal(readFileSync(join(cwd, "corruption"), "utf8"), "second-1");
+  assert.equal(readFileSync(join(cwd, "stock.resolved"), "utf8"), "second-1 second-2 second-1 ");
+
+  writeFileSync(join(cwd, file), `
+    import { appendFileSync } from "node:fs";
+    import fc from "fast-check";
+    import { oracleProperty, differs, pass } from "tenkei/oracles/vitest";
     oracleProperty({
       id: "stock.count",
       law: { statement: "Stock matches the input", authority: "catalog", limits: "0 through 100" },
