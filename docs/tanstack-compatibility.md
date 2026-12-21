@@ -18,6 +18,27 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [p-queue の追加比較](../benchmarks/oracles/history-output.md)では、モデルが開始順をその場でソートすると Tenkei だけが旧版の順序違反を検出した。モデルがコピーを使うと双方で検出した。キャンセルの判定では Tenkei が観測した `Error.code` を失っていた。コピー処理を修正すると、旧版で再試行の誤りを 0/5 回から 5/5 回検出し、修正版でのエラーコードの誤検出は 5/5 回から 0/5 回に減った。いずれも同じ入力の反復である。[タイムアウト 0 の検証](../benchmarks/oracles/history-queue.md#タイムアウト-0-の追加比較)では、入力を消費する条件で Tenkei だけが旧版でのジョブ開始を検出した。
 
+### 入力を変更せずに時間枠の遅れを検出する
+
+[p-queue の固定時間枠](../benchmarks/oracles/history-immutable.md)をまたぐ 3 ジョブを使った。開始時刻を照合する同じ判定では、旧版の遅れを両者とも通常の生成で 1/5 seed、境界直後に最後のジョブを置くと 4/5 seed で検出した。件数だけなら両者とも 0/5。入力・観測値を変更しない共通の法則では片方だけが検出した例はなかった。
+
+Tenkei では開始時刻を判定に書かずに、[仮想時計に期限を指定](../benchmarks/oracles/window-deadline.test.mjs)できる。100 ms ごとに 2 件まで開始できるキューに 0、99、101 ms で登録すると、9.3.0 は最後のジョブを 199 ms に、9.3.5 は 101 ms に開始する。
+
+```ts
+import { windowBoundarySchedule, withOracleClock } from "tenkei/clock";
+
+const times = windowBoundarySchedule(100, [0, 99]); // [0, 99, 101]
+await withOracleClock(() => submitJobs(times), {
+  now: 1000, maxElapsedMs: 101, maxTimers: 20, maxIdleTurns: 5
+});
+```
+
+`submitJobs` は各相対時刻にジョブを登録し、すべての完了を待つアプリ側の関数。Rust の [window_boundary_schedule](../src/runtime/window.rs) は最初の到着を起点に、指定した幅と符号付きの差分（既定 +1 ms）を加えた時刻を末尾に追加する。順序を変える入力や最初の時間枠から外れた入力は拒否する。
+
+`maxElapsedMs` は開始時点からの仮想時間。期限ちょうどのタイマーを許し、処理が未完了で次のタイマーが期限を超えると、そのコールバックの実行前に `OracleClockDeadlineError` を返す。実時間、同期処理、タイマーがない待機には別の制限が必要になる。保留中の外部処理をキャンセルする機能はない。
+
+2 件目の時刻 1〜99 ms をすべて試した。コールバック数の上限だけなら両者とも全件完了した。Tenkei の期限を有効にすると旧版 98/99 で遅いジョブを開始前に止め、修正版では 0/99。Oracles でも開始時刻を明示して判定すると同じ 98 件を検出できた。差は期限検査を時計に任せられる点にある。
+
 ## 公開 API・型・CLI の照合
 
 [上流 0.0.7 との照合結果](../benchmarks/oracles/upstream-surface.json)は上流の配布宣言を TypeScript 5.9.3 で読み、同名の値・型を入口別に探した。クラスは値にも型にも数える。値は実際にロードし、上流の名前と JavaScript の `typeof` が一致するか確認した。
@@ -63,6 +84,16 @@ npm ci --prefix benchmarks/oracles --ignore-scripts
 ./scripts/build-npm.sh
 node benchmarks/oracles/upstream-coverage.mjs target/keys.json - --keys
 node --test benchmarks/oracles/generated-keys.test.mjs benchmarks/oracles/gaps-execution.test.mjs
+```
+
+[JSX と計算プロパティの比較](../benchmarks/oracles/jsx-keys.test.mjs)では、Rust が OXC のトークン位置からメソッド名の角括弧を復元する。計算名の中の式と本体の式は別々に扱う。コメントを含む `?.`、繰り返し現れるイベントハンドラー、JSX 属性と子要素も照合する。両 CLI で TSX の `Price["total"]` の子要素内を変異させると同じキーで killed になった。小さな JSX ファクトリーを使い、ブラウザー描画は検査していない。
+
+[OSS 4 件の変異実行](../benchmarks/oracles/oss-mutations.md)では 561 件すべての位置、戻り値、例外名、コールバック履歴が両者で一致した。検出は双方 243 件。残り 318 件中 153 件は元の入力が変異箇所に到達しなかった。上流の変異スイッチと Tenkei の置換結果を VM で比較した数字で、CLI 全体の実行時間や過去のバグ検出率は表さない。
+
+```sh
+node --test benchmarks/oracles/jsx-keys.test.mjs
+node benchmarks/oracles/oss-mutations.mjs --check
+(cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run window-deadline.test.mjs)
 ```
 
 Vitest の `--sample` は [Rust の OracleSurvey](../src/mutation/oracle.rs) で自動生成した変異だけを抽出する。複数ファイルを指定した順に乱数列を引き継ぎ、法則の seed は選択に使わない。同じ候補列で上流と照合した。各ツールが作る候補列が異なれば選択結果も異なる。Node ランナーと明示的な `--sample-seed` は従来の選択方式を維持する。
