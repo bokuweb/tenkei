@@ -8,6 +8,7 @@ import * as replay from "./law-config.ts";
 import { describe, expect, test } from "vitest";
 import {
   fastCheckCampaign, oracleProperty as register,
+  type OracleReplayConfig, type Verdict,
   type EnumeratedHistories, type GeneratedHistories as Campaign, type OraclePropertyOptions as Options,
 } from "./oracles.ts";
 
@@ -33,6 +34,43 @@ type PropertyInput<H, E, P> = Omit<Options<H, E, P>, "histories"> & {
 };
 export type OraclePropertyOptions<H, E, P = H> = Omit<Options<H, E, P>, "histories"> & {
   histories: readonly H[] | EnumeratedHistories<H> | GeneratedHistories<H>;
+};
+
+type PortableParameters = {
+  numRuns: number;
+  seed?: number;
+  path?: string;
+} & ReturnType<typeof oracleReplayReporter>;
+
+/** Use as a parameter type for suites shared with @tanstack/oracles.
+ * Direct imports retain Tenkei's more precise verdicts and clock controls.
+ */
+export type PortableOracleApi = Pick<typeof import("./oracles.ts"),
+  | "OracleCheckpointFailure" | "OracleDataError" | "OracleFailureReport" | "OracleModelError" | "OracleViolation"
+  | "assertRegisteredOracleProperty" | "atOracleCheckpoint" | "configureOracles" | "createOracleFailureFidelity"
+  | "forwardCut" | "oracleCalibrationTest" | "oracleReplayRequested" | "oracleReplaySkips" | "oracleReplayTest"
+  | "oracleRoute" | "oracleRouteOf" | "oracleRuns" | "readOracleRunConfig" | "recordOracleFiniteReplay"
+  | "scheduleFrom" | "validateOraclePropertyRegistry" | "withOracleFixedHistories"
+> & {
+  recordOracleReplay: typeof recordOracleReplay;
+  oracleReplayReporter: typeof oracleReplayReporter;
+  pass: Verdict;
+  violation: (...args: Parameters<typeof import("./oracles.ts").violation>) => Verdict;
+  differs: (...args: Parameters<typeof import("./oracles.ts").differs>) => Verdict | undefined;
+  withinTurns: (promise: Promise<unknown>, turns: number) => Promise<boolean>;
+  useOracleClock: (options?: { maxTimers?: number }) => { release: () => void };
+  oracleProperty: <const H, E, P = H>(options: OraclePropertyOptions<H, E, P>) => void;
+  // Each package uses a private symbol for the route marker.
+  oracleFixedSeed: <T extends object = object>(seed: number, parameters?: T) => T & { seed: number };
+  oracleRandomParameters: {
+    <T>(runs: number, replay: OracleReplayConfig | number | undefined, property: string | undefined,
+      examples: readonly T[]): PortableParameters & { examples: T[] };
+    (runs: number, replay: OracleReplayConfig | number | undefined, property?: string): PortableParameters;
+  };
+  oraclePropertyOptions: {
+    <T>(runs: number, property: string | undefined, options: { examples: readonly T[] }): PortableParameters & { examples: T[] };
+    (runs: number, property?: string): PortableParameters;
+  };
 };
 
 const warned = new Set<string>();
