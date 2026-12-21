@@ -20,6 +20,17 @@ pub fn forward_cut_by(
     Ok(None)
 }
 
+#[wasm_bindgen(js_name = windowBoundarySchedule)]
+pub fn window_boundary_schedule(
+    interval: u64,
+    arrivals: &[u64],
+    offset: i64,
+) -> Result<Vec<u64>, JsError> {
+    let interval = std::num::NonZeroU64::new(interval)
+        .ok_or_else(|| JsError::new("Expected a positive interval"))?;
+    crate::runtime::window_boundary_schedule(interval, arrivals, offset).map_err(JsError::new)
+}
+
 type Deadline = (u64, u64);
 
 struct Timer {
