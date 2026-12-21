@@ -1,9 +1,10 @@
 import { analyzeInDaemon, stopDaemon } from "./gap-daemon.ts";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { projectCheck } from "./gap-project.ts";
 import { createGapStore } from "./gap-store.ts";
@@ -19,6 +20,7 @@ type LawEvent = {
 };
 type Judgment = { outcome: string; laws: string[] };
 type Settings = {
+  vitest?: string[];
   ordinary: boolean; pkg: string; seed: string; timeout: number; testTimeout: number; prefix: string;
 };
 
@@ -41,15 +43,30 @@ export async function runLint(args: string[]) {
   console.log(`Checked ${args.length} files.`);
 }
 
+function discoverVitest(settings: Settings, args: string[]): string[] {
+  const dir = mkdtempSync(join(tmpdir(), "tenkei-tests-"));
+  const list = join(dir, "files.json");
+  try {
+    execFileSync(process.execPath, args, {
+      cwd: settings.pkg, timeout: settings.timeout,
+      env: { ...process.env, TENKEI_TEST_LIST: list, TENKEI_ORACLE_TEST_TIMEOUT: String(settings.testTimeout) },
+    });
+    return JSON.parse(read(list));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function execute(settings: Settings, file: string, patch?: Patch, count = false) {
   const dir = mkdtempSync(join(tmpdir(), "tenkei-gap-"));
   const eventLog = join(dir, "events.jsonl");
   const patchFile = join(dir, "patch.json");
   try {
     const ordinary = settings.ordinary && !file.includes(".oracle.test.");
-    const args = ["--test", "--test-isolation=none", "--test-timeout=" + settings.testTimeout, "--test-reporter=" + (ordinary ? reporter.href : "tap"), resolve(settings.pkg, file)];
+    const args = settings.vitest ? [...settings.vitest, resolve(settings.pkg, file)] : ["--test", "--test-isolation=none", "--test-timeout=" + settings.testTimeout, "--test-reporter=" + (ordinary ? reporter.href : "tap"), resolve(settings.pkg, file)];
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
+    delete env.TENKEI_PATCH;
     for (const key of Object.keys(env)) {
       if (key.startsWith(settings.prefix + "_") || key.startsWith("ORACLE_")) delete env[key];
     }
@@ -61,7 +78,7 @@ async function execute(settings: Settings, file: string, patch?: Patch, count = 
     writeFileSync(eventLog, "");
     if (patch) {
       writeFileSync(patchFile, JSON.stringify(patch));
-      args.unshift("--import", hook.href);
+      if (!settings.vitest) args.unshift("--import", hook.href);
       env.TENKEI_PATCH = patchFile;
     }
     const run = await new Promise<{ passed: boolean; timeout: boolean; output: string }>((done, reject) => {
@@ -69,7 +86,7 @@ async function execute(settings: Settings, file: string, patch?: Patch, count = 
         cwd: settings.pkg, env, timeout: settings.timeout, killSignal: "SIGKILL", maxBuffer: 8 << 20,
       }, (error, stdout, stderr) => {
         if (typeof error?.code === "string") return reject(error);
-        const timeout = !!error?.killed || /failureType: 'testTimeoutFailure'/.test(stdout);
+        const timeout = !!error?.killed || existsSync(eventLog + ".timeout") || /failureType: 'testTimeoutFailure'/.test(stdout);
         done({ passed: !error, timeout, output: stdout + stderr });
       });
     });
@@ -117,7 +134,7 @@ async function collectOwners(settings: Settings, baselines: Baseline[], source: 
     const laws = test.ordinary ? test.registrations : test.registrations.filter(law => law.owns?.some(file => local(settings.pkg, file) === source));
     if (!laws.length) continue;
     const owner: Owner = { file: test.file, ids: new Set(laws.map(law => law.id)), work: [] };
-    if (laws.some(law => law.work)) {
+    if (!settings.vitest && laws.some(law => law.work)) {
       const patch = { file: join(settings.pkg, source), body };
       const first = await execute(settings, test.file, patch, true);
       const second = await execute(settings, test.file, patch, true);
@@ -163,16 +180,25 @@ function positive(value: string, option: string) {
 }
 
 export async function runGaps(args: string[]) {
-  if (args.includes("--help")) return console.log(`Usage: tenkei oracle-gaps [--package <dir>] [--test <test-file>] [--source <path,...>]
+  if (args.includes("--help")) return console.log(`Usage: tenkei oracle-gaps [--help] [--package <dir>] [--test <test-file>] [--source <path,...>]
   [--out <dir>] [--seed <number>] [--env-prefix <name>] [--contexts <count>] [--ordinary] [--no-store | --store | --audit-reuse <fraction>] [--input <file>]
   [--only <id,...>] [--mutants <dir|file>] [--gaps-of <dir|results.json>] [--diff-base <revision>]
-  [--project <tsconfig.json>] [--daemon | --stop-daemon] [--sample <count>] [--sample-seed <seed>] [--test-timeout <ms>] [--hang-limit <ms>]
+  [--config <vitest.config.ts>] [--pool threads|forks]
+  [--project <tsconfig.json> | --tsconfig <file>] [--daemon | --stop-daemon] [--sample <count>] [--sample-seed <seed>] [--test-timeout <ms>] [--hang-limit <ms>]
 
-Use --project to exclude mutations with TypeScript errors in the project before runtime trials.
+Use --config or --pool for Vitest *.oracle.test.* and *.oracle.property.test.* files.
+Use --test for other names. Vitest mode checks verdicts without work counting.
+Retired flags --first-limit and --mutant-limit accept positive milliseconds and have no effect.
+Use --project or --tsconfig to exclude mutations with TypeScript errors in the project before runtime trials.
 Sources and tests resolve from the package. Without --test, Tenkei runs *.oracle.test.* files.
 Use --ordinary to include Node tests, and --store for reuse with known inputs. Fresh runs are the default. A completed report may contain gaps.`);
   const { values: options } = parseArgs({ args, options: {
     project: { type: "string" },
+    config: { type: "string" },
+    pool: { type: "string" },
+    tsconfig: { type: "string" },
+    "first-limit": { type: "string" },
+    "mutant-limit": { type: "string" },
     package: { type: "string", default: "." },
     source: { type: "string", multiple: true },
     test: { type: "string", multiple: true },
@@ -196,6 +222,15 @@ Use --ordinary to include Node tests, and --store for reuse with known inputs. F
     sample: { type: "string" },
     "sample-seed": { type: "string" },
   } });
+  for (const key of ["first-limit", "mutant-limit"] as const) {
+    const value = options[key];
+    if (value === undefined) continue;
+    if (!/^[1-9]\d*$/.test(value)) throw new Error("Invalid --" + key);
+    console.warn("oracle-gaps: --" + key + " is retired and has no effect");
+  }
+  if (options.project !== undefined && options.tsconfig !== undefined) throw new Error("Use either --project or --tsconfig");
+  const config = options.project ?? options.tsconfig;
+  if (config === "") throw new Error("Expected a TypeScript configuration file");
   const pkg = realpathSync(options.package);
   if (options["stop-daemon"]) {
     console.log(await stopDaemon(pkg) ? "Stopped gap daemon" : "Gap daemon was not running");
@@ -207,16 +242,22 @@ Use --ordinary to include Node tests, and --store for reuse with known inputs. F
   const out = options.out ? resolve(options.out) : join(pkg, "gaps");
   const seed = options.seed ?? String(randomInt(0, 2147483648));
   const contexts = positive(options.contexts, "--contexts");
-  const settings = {
+  if (options.pool !== undefined && !["threads", "forks"].includes(options.pool)) throw new Error("Invalid --pool");
+  const useVitest = options.config !== undefined || options.pool !== undefined;
+  if (useVitest && options.ordinary) throw new Error("Vitest mutation checks require oracle registrations. Remove --ordinary.");
+  const settings: Settings = {
+    vitest: useVitest ? [fileURLToPath(new URL("./gap-vitest.js", import.meta.url)),
+      options.config === undefined ? "" : join(pkg, local(pkg, options.config)), options.pool ?? ""] : undefined,
     ordinary: options.ordinary, pkg, seed, timeout: positive(options["hang-limit"], "--hang-limit"),
     testTimeout: positive(options["test-timeout"], "--test-timeout"), prefix: options["env-prefix"],
   };
   const wasm = await loadTenkei();
-  const tests = options.test ?? globSync(options.ordinary ? "**/*.test.{js,ts,mjs,mts,cjs,cts}" : "**/*.oracle.test.{js,ts,mjs,mts,cjs,cts}", {
+  const pattern = options.ordinary ? "**/*.test.{js,ts,mjs,mts,cjs,cts}" : "**/*.oracle.test.{js,ts,mjs,mts,cjs,cts}";
+  const tests = options.test ?? (settings.vitest ? discoverVitest(settings, settings.vitest) : globSync(pattern, {
     cwd: pkg, exclude: ["**/node_modules/**", "**/target/**", "**/dist/**"],
-  });
+  }));
   if (!tests.length) throw new Error("No oracle tests found. Specify --test <file>.");
-  const project = options.project && local(pkg, options.project);
+  const project = config && local(pkg, config);
   const typecheck = project ? projectCheck(join(pkg, project)) : undefined;
   const excluded: (Candidate & { diagnostic: string })[] = [];
   const baselines: Baseline[] = [];
