@@ -47,6 +47,7 @@
     "./clock": "./npm/dist/ts/clock.js",
     "./oracles": "./npm/dist/npm/oracles.js",
     "./oracles/vitest": "./npm/dist/npm/vitest.js",
+    "./oracles/compat": "./npm/dist/npm/compat.js",
     "./oracles/core": "./npm/dist/npm/oracle-core.js",
     "./oracles/route": {
       "import": "./npm/dist/npm/route.js",

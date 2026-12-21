@@ -4,6 +4,7 @@ import { join, relative, resolve } from "node:path";
 import ts from "typescript";
 
 export function compareTypes(pkg, deps, tenkei = resolve(import.meta.dirname, "../../npm/dist/npm/vitest.d.ts")) {
+  const compat = resolve(tenkei, "../compat.d.ts");
   const file = "tests/property-inference.test-d.ts";
   const source = readFileSync(join(pkg, file), "utf8");
   const subject = '"../../npm/dist/npm/vitest.js"';
@@ -16,11 +17,13 @@ export function compareTypes(pkg, deps, tenkei = resolve(import.meta.dirname, ".
     writeFileSync(test, source.replaceAll(imports, JSON.stringify(path)));
     const contracts = ["upstream-types-contract.ts"];
     if (entry === tenkei) contracts.push("portable-types-contract.ts");
+    if (entry === compat) contracts.push("compat-types-contract.ts");
     const probes = contracts.map(name => {
       const contract = readFileSync(new URL(name, import.meta.url), "utf8");
-      assert.equal(contract.split(subject).length, 2);
+      const specifier = name === "compat-types-contract.ts" ? subject.replace("vitest", "compat") : subject;
+      assert.equal(contract.split(specifier).length, 2);
       const probe = join(tmp, name);
-      writeFileSync(probe, contract.replace(subject, JSON.stringify(path)));
+      writeFileSync(probe, contract.replace(specifier, JSON.stringify(path)));
       return probe;
     });
     const program = ts.createProgram([test, ...probes], {
@@ -37,7 +40,7 @@ export function compareTypes(pkg, deps, tenkei = resolve(import.meta.dirname, ".
     return { diagnostics: diagnostics.length - contractDiagnostics, contractDiagnostics };
   }
   try {
-    return { file, tanstack: check(join(deps, "@tanstack/oracles/dist/esm/index.d.ts")), tenkei: check(tenkei) };
+    return { file, tanstack: check(join(deps, "@tanstack/oracles/dist/esm/index.d.ts")), tenkei: check(tenkei), compat: check(compat) };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

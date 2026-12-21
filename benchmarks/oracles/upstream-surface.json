@@ -142,6 +142,10 @@
     "tenkei": {
       "diagnostics": 0,
       "contractDiagnostics": 0
+    },
+    "compat": {
+      "diagnostics": 0,
+      "contractDiagnostics": 0
     }
   }
 }

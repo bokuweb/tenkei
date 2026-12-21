@@ -1,3 +1,4 @@
+import { anchorScanner } from "./gap-catalog.ts";
 import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, statSync, unlinkSync } from "node:fs";
@@ -5,7 +6,7 @@ import { createConnection, createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { loadTenkei } from "./node.ts";
 
-type Request = { op: "analyze"; file: string; source: string } | { op: "stop" };
+type Request = { op: "analyze"; vitest: boolean; file: string; source: string } | { op: "stop" };
 const entry = fileURLToPath(import.meta.url);
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 const maxRequest = 16 << 20;
@@ -27,6 +28,7 @@ function address(pkg: string) {
 async function serve(pkg: string) {
   const path = address(pkg);
   const wasm = await loadTenkei();
+  let normalize: ReturnType<typeof anchorScanner>;
   const cache = new Map<string, string>();
   let bytes = 0;
   const idle = setTimeout(() => server.close(), 60_000);
@@ -53,7 +55,7 @@ async function serve(pkg: string) {
         const key = digest(body);
         let result = cache.get(key);
         if (result === undefined) {
-          result = wasm.analyzeOracleSource(request.file, request.source);
+          result = wasm.analyzeOracleSource(request.file, request.source, request.vitest ? (normalize ??= anchorScanner(pkg)) : undefined);
           bytes += Buffer.byteLength(result);
           cache.set(key, result);
           for (const [oldest, value] of cache) {
@@ -105,9 +107,9 @@ async function exchange(path: string, request: Request): Promise<string | undefi
   }
 }
 
-export async function analyzeInDaemon(pkg: string, file: string, source: string): Promise<string> {
+export async function analyzeInDaemon(pkg: string, file: string, source: string, vitest = false): Promise<string> {
   const path = address(pkg);
-  const request: Request = { op: "analyze", file, source };
+  const request: Request = { op: "analyze", file, source, vitest };
   const result = await exchange(path, request);
   if (result !== undefined) return result;
   await new Promise<void>((resolve, reject) => {

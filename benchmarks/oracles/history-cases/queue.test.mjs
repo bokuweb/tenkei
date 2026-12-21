@@ -1,4 +1,5 @@
-import { cases, observe, subjects } from "../subjects.mjs";
+import { queueCases as cases } from "../queue-cases.mjs";
+import { observe, subjects } from "../subjects.mjs";
 import { writeFileSync } from "node:fs";
 import { afterAll, test } from "vitest";
 import fc from "fast-check";

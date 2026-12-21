@@ -1,0 +1,138 @@
+{
+  "revision": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
+  "oracles": "0.0.7",
+  "typescript": "5.9.3",
+  "files": {
+    "src/index.ts": {
+      "upstream": 0,
+      "tenkei": 0,
+      "unexpected": 0,
+      "missing": 0,
+      "misplaced": 0,
+      "matched": 0,
+      "invalidSyntax": 0
+    },
+    "src/oracle-config.ts": {
+      "upstream": 116,
+      "tenkei": 172,
+      "unexpected": 0,
+      "missing": 0,
+      "misplaced": 0,
+      "matched": 116,
+      "invalidSyntax": 0
+    },
+    "src/oracle-environment.ts": {
+      "upstream": 136,
+      "tenkei": 182,
+      "unexpected": 0,
+      "missing": 0,
+      "misplaced": 0,
+      "matched": 136,
+      "invalidSyntax": 0
+    },
+    "src/oracle-failure-fidelity.ts": {
+      "upstream": 43,
+      "tenkei": 72,
+      "unexpected": 0,
+      "missing": 0,
+      "misplaced": 0,
+      "matched": 43,
+      "invalidSyntax": 0
+    },
+    "src/oracle-property.ts": {
+      "upstream": 1534,
+      "tenkei": 2279,
+      "unexpected": 0,
+      "missing": 0,
+      "misplaced": 0,
+      "matched": 1534,
+      "invalidSyntax": 0
+    },
+    "src/oracle-replay-witness.ts": {
+      "upstream": 66,
+      "tenkei": 86,
+      "unexpected": 0,
+      "missing": 0,
+      "misplaced": 0,
+      "matched": 66,
+      "invalidSyntax": 0
+    },
+    "src/oracle-route.ts": {
+      "upstream": 15,
+      "tenkei": 25,
+      "unexpected": 0,
+      "missing": 0,
+      "misplaced": 0,
+      "matched": 15,
+      "invalidSyntax": 0
+    },
+    "src/oracle-test-file.ts": {
+      "upstream": 2,
+      "tenkei": 4,
+      "unexpected": 0,
+      "missing": 0,
+      "misplaced": 0,
+      "matched": 2,
+      "invalidSyntax": 0
+    },
+    "src/route.ts": {
+      "upstream": 0,
+      "tenkei": 0,
+      "unexpected": 0,
+      "missing": 0,
+      "misplaced": 0,
+      "matched": 0,
+      "invalidSyntax": 0
+    }
+  },
+  "operators": {
+    "if-true": {
+      "upstream": 171,
+      "matched": 171
+    },
+    "if-false": {
+      "upstream": 171,
+      "matched": 171
+    },
+    "drop-not": {
+      "upstream": 52,
+      "matched": 52
+    },
+    "value-undefined": {
+      "upstream": 584,
+      "matched": 584
+    },
+    "field-drop": {
+      "upstream": 220,
+      "matched": 220
+    },
+    "binary-swap": {
+      "upstream": 413,
+      "matched": 413
+    },
+    "delete-call": {
+      "upstream": 78,
+      "matched": 78
+    },
+    "return-undefined": {
+      "upstream": 156,
+      "matched": 156
+    },
+    "arithmetic-swap": {
+      "upstream": 4,
+      "matched": 4
+    },
+    "bool-flip": {
+      "upstream": 37,
+      "matched": 37
+    },
+    "loop-false": {
+      "upstream": 8,
+      "matched": 8
+    },
+    "optional-chain": {
+      "upstream": 18,
+      "matched": 18
+    }
+  }
+}

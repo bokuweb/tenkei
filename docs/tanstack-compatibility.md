@@ -16,6 +16,8 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [p-limit の未処理の拒否](../benchmarks/oracles/history-limit.md)では、先頭を交換する条件を未使用の seed で再検査しても両者とも 6/10 のままだった。別の 10 seed でジョブ数を変えずに失敗の組を含めると、両者とも 3/10 から 9/10 へ改善した。分母は既知の 1 件に対する seed 数。
 
+[p-queue の追加比較](../benchmarks/oracles/history-output.md)では、モデルが開始順をその場でソートすると Tenkei だけが旧版の順序違反を検出した。モデルがコピーを使うと双方で検出した。キャンセルの判定では Tenkei が観測した `Error.code` を失っていた。コピー処理を修正すると、旧版で再試行の誤りを 0/5 回から 5/5 回検出し、修正版でのエラーコードの誤検出は 5/5 回から 0/5 回に減った。いずれも同じ入力の反復である。[タイムアウト 0 の検証](../benchmarks/oracles/history-queue.md#タイムアウト-0-の追加比較)では、入力を消費する条件で Tenkei だけが旧版でのジョブ開始を検出した。
+
 ## 公開 API・型・CLI の照合
 
 [上流 0.0.7 との照合結果](../benchmarks/oracles/upstream-surface.json)は上流の配布宣言を TypeScript 5.9.3 で読み、同名の値・型を入口別に探した。クラスは値にも型にも数える。値は実際にロードし、上流の名前と JavaScript の `typeof` が一致するか確認した。
@@ -27,7 +29,9 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 `tenkei/package.json` から配布情報を参照できる。固定シードの印を両パッケージの ESM と CommonJS で読み書きできるようにした。元のシードをコピーすると固定、値を変更するとランダム、パスを加えると固定履歴になる。旧 Tenkei の印も受け付ける。
 
-上流の `property-inference.test-d.ts` は両者とも変更前から診断 0 件。[追加の型検査](../benchmarks/oracles/upstream-types-contract.ts)では、Tenkei の診断が 8 件から 0 件に減った。主入口の型 23 件を代表的な型引数で双方向に代入した。値の代入は固定シード関数を除く 32 件が Tenkei から上流へ通る。逆方向は Vitest で fast-check の RunDetails を公開し、OracleFailureReport の name をコンストラクターで設定したことで 21/32 から 24/32 に改善した。残る 8 件は pass、violation、differs、withinTurns、oracleProperty、useOracleClock、oracleRandomParameters、oraclePropertyOptions。Tenkei 固有の戻り値や広い入力範囲を上流の型で代用できない。`oracleFixedSeed` の非公開 unique symbol はパッケージ間で TypeScript 上の同一性を持たないため、呼び出しと経路判定を個別に確認した。すべての型引数・引数の組み合わせを網羅していない。
+上流の `property-inference.test-d.ts` は両者とも変更前から診断 0 件。[追加の型検査](../benchmarks/oracles/upstream-types-contract.ts)では、Tenkei の診断が 8 件から 0 件に減った。主入口の型 23 件を代表的な型引数で双方向に代入した。値の代入は固定シード関数を除く 32 件が Tenkei から上流へ通る。逆方向は Vitest で fast-check の RunDetails を公開し、OracleFailureReport の name をコンストラクターで設定したことで 21/32 から 24/32 に改善した。拡張入口 `tenkei/oracles/vitest` で差が残る 8 件は pass、violation、differs、withinTurns、oracleProperty、useOracleClock、oracleRandomParameters、oraclePropertyOptions。Tenkei 固有の戻り値や広い入力範囲を上流の型で代用できない。`oracleFixedSeed` の非公開 unique symbol はパッケージ間で TypeScript 上の同一性を持たないため、呼び出しと経路判定を個別に確認した。すべての型引数・引数の組み合わせを網羅していない。
+
+上流と同じ型でテストを書く場合は `import { oracleProperty, pass } from "tenkei/oracles/compat"` を使う。この入口は上記 8 件と固定シード関数の公開型を共通範囲に絞り、Vitest 入口と同じ関数を使う。[型契約](../benchmarks/oracles/compat-types-contract.ts)は上流から互換入口へ 33/33、互換入口から上流へ固定シード関数を除く 32/32 が通った。非公開の印を含む固定シードは[実行時に両方向から経路を確認](../benchmarks/oracles/compat.test.ts)した。上流の private symbol の型そのものは再現していない。
 
 両ライブラリで同じテストを使うときは、[PortableOracleApi](../benchmarks/oracles/portable-types-contract.ts) を引数に指定できる。上流の公開値 33 件を含み、両モジュールを代入できる。この型では seed が省略される場合を扱い、時計は両方にある release だけを使う。Tenkei の直接インポートでは advanceBy などの拡張を使える。
 
@@ -48,7 +52,18 @@ export function fixedRoute(api: PortableOracleApi) {
 
 npm 配布物は `oracle-gaps` と `oracle-replay` を提供する。ヘルプに現れる長いオプション名は上流の 24/24 と 2/2 に対応する。[引数の比較](../benchmarks/oracles/gaps-options.test.mjs)では有効な package と source を共通に指定し、24 オプションから 2 個を選ぶ 276 組と 3 個を選ぶ 2,024 組で受理・拒否が一致した。必須引数による重複を除くと 1,794 通り。daemon と no-store の併用は拒否する。追加の不正値 15 件も双方で拒否した。パスの存在確認や 4 個以上の全組み合わせはこの検査の対象外。
 
-[CLI 実行比較](../benchmarks/oracles/gaps-execution.test.mjs)では同じ価格計算に対し、両 CLI が threads と forks の両方で終了コード 0、誤った計算は killed、等価な書き換えは survived を返した。同じ手書き変異に対して上流のレポートを Tenkei の `--gaps-of` に渡すと、見逃した 1 件だけを実行する。`--only` と `--sample 1` も併用すると明示した 1 件を加えた 2 件を実行する。別パッケージのレポートは拒否する。自動生成した変異はキーの形式が異なる。出力形式全体や oracle-replay の転送オプションの一致は確認していない。
+[CLI 実行比較](../benchmarks/oracles/gaps-execution.test.mjs)では同じ価格計算に対し、両 CLI が threads と forks の両方で終了コード 0、誤った計算は killed、等価な書き換えは survived を返した。同じ手書き変異に対して上流のレポートを Tenkei の `--gaps-of` に渡すと、見逃した 1 件だけを実行する。`--only` と `--sample 1` も併用すると明示した 1 件を加えた 2 件を実行する。別パッケージのレポートは拒否する。出力形式全体や oracle-replay の転送オプションの一致は確認していない。
+
+Vitest で対象パッケージから TypeScript を解決できる場合、[Rust の構文解析](../src/wasm/gaps/keys.rs)と TypeScript のスキャナーで自動変異のキーを作る。ファイル、関数、変異の種類、文のトークン列が同じ箇所には選択前に出現順で `~2` 以降の番号を付ける。既存の Tenkei ハッシュも `--only` と `--gaps-of` で使える。Node 実行や TypeScript がない場合は従来のハッシュを使う。キーが文のトークンを含むので、レポートの共有時にはソースと同様に扱う。
+
+[照合結果](../benchmarks/oracles/generated-keys.json)は Oracles 0.0.7、TypeScript 5.9.3、固定リビジョンの `packages/oracles/src/*.ts` 全 9 ファイル。上流 12 種類の 1,912 件でキーと位置が一致した。比較は置換対象の開始位置を使い、二項演算では演算子を含む式の開始・終了位置を使った。1,912 件を個別に置換し、TypeScript の構文診断は 0 件。Tenkei の全 2,820 候補には上流キーのない 908 件も含む。従来の置換を残したため、同じ位置に複数の候補がある。[副作用のテスト](../benchmarks/oracles/generated-keys.test.mjs)では 12 種類を含む関数に 2 入力を渡し、上流の変異を有効にした結果と戻り値・例外名・イベント列を照合した。分岐を強制しても条件式を一度評価し、戻り値を捨てても呼び出しの効果を残す。全変異の実行結果や他の構文への一致は未確認。実 CLI では上流の `--gaps-of` と明示キーで合計 2 件を選び、コメント追加後にも加減算の変異が survived、戻り値の変異が killed になった。
+
+```sh
+npm ci --prefix benchmarks/oracles --ignore-scripts
+./scripts/build-npm.sh
+node benchmarks/oracles/upstream-coverage.mjs target/keys.json - --keys
+node --test benchmarks/oracles/generated-keys.test.mjs benchmarks/oracles/gaps-execution.test.mjs
+```
 
 Vitest の `--sample` は [Rust の OracleSurvey](../src/mutation/oracle.rs) で自動生成した変異だけを抽出する。複数ファイルを指定した順に乱数列を引き継ぎ、法則の seed は選択に使わない。同じ候補列で上流と照合した。各ツールが作る候補列が異なれば選択結果も異なる。Node ランナーと明示的な `--sample-seed` は従来の選択方式を維持する。
 

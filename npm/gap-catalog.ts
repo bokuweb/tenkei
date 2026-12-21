@@ -1,15 +1,35 @@
+import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
+// Use the project's scanner for the exact spelling of templates, regexes and >=.
+export function anchorScanner(pkg: string) {
+  const require = createRequire(join(pkg, "package.json"));
+  let compiler: string;
+  try { compiler = require.resolve("typescript"); }
+  catch { return undefined; }
+  const ts: typeof import("typescript") = require(compiler);
+  return (text: string) => {
+    const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, text);
+    const tokens: string[] = [];
+    while (scanner.scan() !== ts.SyntaxKind.EndOfFileToken) {
+      if (scanner.getToken() === ts.SyntaxKind.GreaterThanToken) scanner.reScanGreaterToken();
+      tokens.push(scanner.getTokenText());
+    }
+    return tokens.join(" ");
+  };
+}
+
 export type Edit = {
+  oracleKey?: string;
   start: number; end: number; line: number; original: string; replacement: string; operator: string;
 };
 
 export type Candidate = Edit & {
   source: string; key: string; id: string; number?: number; endLine: number;
-  author?: string; intent?: string;
+  legacyKey?: string; author?: string; intent?: string;
 };
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -23,13 +43,18 @@ export function local(pkg: string, name: string) {
 
 export function candidates(source: string, edits: Edit[]) {
   const duplicates = new Map<string, number>();
-  return edits.map((edit, index): Candidate => {
+  return edits.map(({ oracleKey, ...edit }, index): Candidate => {
     const number = index + 1;
     const digest = hash(JSON.stringify([source, edit.operator, edit.original, edit.replacement]));
     const ordinal = duplicates.get(digest) ?? 0;
     duplicates.set(digest, ordinal + 1);
-    const key = `${source}#${digest}:${ordinal}`;
-    return { ...edit, id: source + ":M" + number, number, key, source, endLine: edit.line + edit.original.split("\n").length - 1 };
+    const legacyKey = `${source}#${digest}:${ordinal}`;
+    const key = oracleKey ?? legacyKey;
+    return {
+      ...edit, id: source + ":M" + number, number, key, source,
+      legacyKey: key === legacyKey ? undefined : legacyKey,
+      endLine: edit.line + edit.original.split("\n").length - 1,
+    };
   });
 }
 
@@ -93,6 +118,6 @@ export function changedLines(pkg: string, base: string, source: string) {
 }
 
 export function sample(candidates: Candidate[], seed: string, count: number) {
-  const rank = (candidate: Candidate) => hash(seed + candidate.key);
+  const rank = (candidate: Candidate) => hash(seed + (candidate.legacyKey ?? candidate.key));
   return candidates.sort((a, b) => rank(a).localeCompare(rank(b))).slice(0, count);
 }

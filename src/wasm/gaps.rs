@@ -1,3 +1,5 @@
+mod keys;
+
 use oxc_allocator::Allocator;
 use oxc_ast::{
     AstKind,
@@ -17,11 +19,16 @@ struct Edit<'s> {
     operator: &'static str,
     original: &'s str,
     replacement: String,
+    #[serde(rename = "oracleKey", skip_serializing_if = "Option::is_none")]
+    oracle_key: Option<String>,
 }
 
 #[derive(Serialize)]
 struct Analysis<'s> {
+    #[serde(skip)]
+    keys: keys::Keys<'s>,
     edits: Vec<Edit<'s>>,
+    extra: Vec<Edit<'s>>,
     issues: Vec<String>,
     #[serde(skip)]
     source: &'s str,
@@ -33,23 +40,77 @@ struct Analysis<'s> {
     probes: Vec<Span>,
 }
 
-impl Analysis<'_> {
+fn call_key(expr: &Expression<'_>) -> Option<&'static str> {
+    let call = match expr {
+        Expression::CallExpression(call) => !call.callee.is_super(),
+        Expression::ChainExpression(chain) => {
+            matches!(chain.expression, ChainElement::CallExpression(_))
+        }
+        _ => false,
+    };
+    call.then_some("value-undefined")
+}
+
+impl<'s> Analysis<'s> {
     fn line(&self, span: Span) -> usize {
         self.lines.partition_point(|&pos| pos < span.start as usize) + 1
     }
 
     fn edit(&mut self, span: Span, operator: &'static str, replacement: impl Into<String>) {
+        self.emit(span, operator, replacement, None);
+    }
+
+    fn emit(
+        &mut self,
+        span: Span,
+        operator: &'static str,
+        replacement: impl Into<String>,
+        key: Option<&str>,
+    ) {
+        if let Some(edit) = self.make_edit(span, operator, replacement.into(), key) {
+            self.edits.push(edit);
+        }
+    }
+
+    // Keep the original edit sequence intact for saved Tenkei ids and hashes.
+    fn extra(&mut self, span: Span, op: &'static str, replacement: impl Into<String>) {
+        if self.keys.normalize.is_some()
+            && let Some(edit) = self.make_edit(span, op, replacement.into(), Some(op))
+            && edit.oracle_key.is_some()
+        {
+            self.extra.push(edit);
+        }
+    }
+
+    fn make_edit(
+        &mut self,
+        span: Span,
+        operator: &'static str,
+        replacement: String,
+        key: Option<&str>,
+    ) -> Option<Edit<'s>> {
         let original = span.source_text(self.source);
-        let replacement = replacement.into();
-        if original != replacement {
-            self.edits.push(Edit {
-                start: span.start,
-                end: span.end,
-                line: self.line(span),
-                operator,
-                original,
-                replacement,
-            });
+        if original == replacement {
+            return None;
+        }
+        let oracle_key = key.and_then(|op| self.keys.key(self.source, op));
+        Some(Edit {
+            start: span.start,
+            end: span.end,
+            line: self.line(span),
+            operator,
+            original,
+            replacement,
+            oracle_key,
+        })
+    }
+
+    fn chain(&mut self, span: Span, object: Span, computed: bool) {
+        let text = span.source_text(self.source);
+        let (head, tail) = text.split_at((object.end - span.start) as usize);
+        if let Some(rest) = tail.trim_start().strip_prefix("?.") {
+            let dot = if computed { "" } else { "." };
+            self.extra(span, "optional-chain", format!("{head}{dot}{rest}"));
         }
     }
 
@@ -76,29 +137,75 @@ impl Analysis<'_> {
             "%" => &["*"],
             _ => return,
         };
-        for change in changes {
+        let shared = match (op, self.keys.path.last()) {
+            ("===" | "!==" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "??", _) => {
+                Some("binary-swap")
+            }
+            ("+" | "-", Some(AstKind::BinaryExpression(node)))
+                if matches!(node.left, Expression::NumericLiteral(_))
+                    || matches!(node.right, Expression::NumericLiteral(_)) =>
+            {
+                Some("arithmetic-swap")
+            }
+            _ => None,
+        };
+        for (index, change) in changes.iter().enumerate() {
             let a = left.source_text(self.source);
             let b = right.source_text(self.source);
-            self.edit(span, "binary", format!("(({a}) {change} ({b}))"));
+            self.emit(
+                span,
+                "binary",
+                format!("(({a}) {change} ({b}))"),
+                if index == 0 { shared } else { None },
+            );
         }
     }
 
     fn condition(&mut self, test: &Expression<'_>) {
+        let span = test.span();
         if !matches!(test, Expression::BooleanLiteral(_)) {
-            self.edit(test.span(), "condition", "true");
-            self.edit(test.span(), "condition", "false");
+            self.edit(span, "condition", "true");
+            self.edit(span, "condition", "false");
+        }
+        if self.keys.normalize.is_some()
+            && matches!(self.keys.path.last(), Some(AstKind::IfStatement(_)))
+        {
+            // Oracles forces the branch after evaluating the condition once.
+            let expr = span.source_text(self.source);
+            self.extra(span, "if-true", format!("(void ({expr}), true)"));
+            self.extra(span, "if-false", format!("(void ({expr}), false)"));
         }
     }
 }
 
-impl<'a> VisitJs<'a> for Analysis<'_> {
+impl<'a> VisitJs<'a> for Analysis<'a> {
     fn enter_node(&mut self, kind: AstKind<'a>) {
+        self.keys.path.push(kind);
         match kind {
+            AstKind::MethodDefinition(method) => self.keys.guard_constructor(method),
+            AstKind::ForStatement(node) => {
+                if let Some(test) = &node.test {
+                    self.extra(test.span(), "loop-false", "(false)");
+                }
+            }
+            AstKind::WhileStatement(node) => self.extra(node.test.span(), "loop-false", "(false)"),
+            AstKind::DoWhileStatement(node) => {
+                self.extra(node.test.span(), "loop-false", "(false)")
+            }
+            AstKind::ComputedMemberExpression(node) if node.optional => {
+                self.chain(node.span, node.object.span(), true)
+            }
+            AstKind::StaticMemberExpression(node) if node.optional => {
+                self.chain(node.span, node.object.span(), false)
+            }
             AstKind::IfStatement(node) => self.condition(&node.test),
             AstKind::ConditionalExpression(node) => self.condition(&node.test),
-            AstKind::BooleanLiteral(node) => {
-                self.edit(node.span, "boolean", (!node.value).to_string())
-            }
+            AstKind::BooleanLiteral(node) => self.emit(
+                node.span,
+                "boolean",
+                (!node.value).to_string(),
+                Some("bool-flip"),
+            ),
             AstKind::BinaryExpression(node) => self.binary(
                 node.span,
                 node.left.span(),
@@ -123,10 +230,11 @@ impl<'a> VisitJs<'a> for Analysis<'_> {
                 node.right.span(),
             ),
             AstKind::UnaryExpression(node) if node.operator.as_str() == "!" => {
-                self.edit(
+                self.emit(
                     node.span,
                     "negation",
                     format!("({})", node.argument.span().source_text(self.source)),
+                    Some("drop-not"),
                 );
             }
             AstKind::UpdateExpression(node) => {
@@ -148,12 +256,36 @@ impl<'a> VisitJs<'a> for Analysis<'_> {
             }
             AstKind::ReturnStatement(node) => {
                 if let Some(expr) = &node.argument {
-                    self.edit(expr.span(), "return-undefined", "undefined");
+                    // The old edit drops all effects. Preserve its id and give
+                    // effectful returns a separate site that evaluates the value.
+                    let literal = expr.is_literal();
+                    self.emit(
+                        expr.span(),
+                        "return-undefined",
+                        "undefined",
+                        if literal {
+                            Some("return-undefined")
+                        } else {
+                            call_key(expr)
+                        },
+                    );
+                    let inner = expr.get_inner_expression();
+                    if self.keys.normalize.is_some()
+                        && !literal
+                        && !inner.is_undefined()
+                        && !matches!(inner, Expression::UnaryExpression(u) if u.operator.as_str() == "void")
+                    {
+                        self.extra(
+                            expr.span(),
+                            "return-undefined",
+                            format!("void ({})", expr.span().source_text(self.source)),
+                        );
+                    }
                 }
             }
             AstKind::ArrowFunctionExpression(node) => {
                 if let Some(expr) = node.get_expression() {
-                    self.edit(expr.span(), "return-undefined", "undefined");
+                    self.emit(expr.span(), "return-undefined", "undefined", call_key(expr));
                 }
             }
             AstKind::ObjectMethodProperty(node) => {
@@ -165,21 +297,23 @@ impl<'a> VisitJs<'a> for Analysis<'_> {
                 }
             }
             AstKind::ExpressionStatement(node) => {
-                let call = match &node.expression {
-                    Expression::CallExpression(call) => {
-                        !matches!(call.callee, Expression::Super(_))
-                    }
-                    Expression::ChainExpression(chain) => {
-                        matches!(chain.expression, ChainElement::CallExpression(_))
-                    }
-                    _ => false,
-                };
-                if call {
-                    self.edit(node.span, "delete-call", ";");
+                if call_key(&node.expression).is_some() {
+                    self.emit(node.span, "delete-call", ";", Some("delete-call"));
                 }
             }
             AstKind::ObjectProperty(node) => {
-                self.edit(node.span, "field-drop", "...{}");
+                self.emit(
+                    node.span,
+                    "field-drop",
+                    "...{}",
+                    (node
+                        .key
+                        .static_name()
+                        .as_ref()
+                        .and_then(|name| name.as_str())
+                        != Some("__proto__"))
+                    .then_some("field-drop"),
+                );
                 let value = node.value.span().source_text(self.source);
                 match node.key.static_name().as_ref().and_then(|key| key.as_str()) {
                     Some("seed") if value == "undefined" => {
@@ -210,7 +344,19 @@ impl<'a> VisitJs<'a> for Analysis<'_> {
                                 || edit.end == node.span.end && edit.replacement == "undefined")
                     })
                 {
-                    self.edit(node.span, "value-undefined", "undefined");
+                    let parent = self.keys.path.iter().rev().nth(1);
+                    let receiver = match parent {
+                        Some(AstKind::CallExpression(p)) => p.callee.span() == node.span,
+                        Some(AstKind::StaticMemberExpression(p)) => p.object.span() == node.span,
+                        Some(AstKind::ComputedMemberExpression(p)) => p.object.span() == node.span,
+                        _ => false,
+                    };
+                    self.emit(
+                        node.span,
+                        "value-undefined",
+                        "undefined",
+                        (!receiver).then_some("value-undefined"),
+                    );
                 }
                 let callee = node.callee.span().source_text(self.source);
                 match callee {
@@ -310,6 +456,7 @@ impl<'a> VisitJs<'a> for Analysis<'_> {
     }
 
     fn leave_node(&mut self, kind: AstKind<'a>) {
+        self.keys.path.pop();
         if matches!(
             kind,
             AstKind::ObjectProperty(_)
@@ -323,18 +470,31 @@ impl<'a> VisitJs<'a> for Analysis<'_> {
 }
 
 #[wasm_bindgen(js_name = analyzeOracleSource)]
-pub fn analyze_oracle_source(file: &str, source: &str) -> Result<String, JsError> {
+pub fn analyze_oracle_source(
+    file: &str,
+    source: &str,
+    normalize: Option<js_sys::Function>,
+) -> Result<String, JsError> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::from_path(file)?).parse();
     if let Some(error) = parsed.diagnostics.first() {
         return Err(JsError::new(&format!("{file}: {error}")));
     }
     let mut analysis = Analysis {
+        keys: keys::Keys {
+            path: Vec::new(),
+            file,
+            normalize,
+            super_until: 0,
+            anchors: Default::default(),
+            index: Default::default(),
+        },
         source,
         lines: source.match_indices('\n').map(|(i, _)| i).collect(),
         models: Vec::new(),
         probes: Vec::new(),
         edits: Vec::new(),
+        extra: Vec::new(),
         issues: Vec::new(),
     };
     for comment in &parsed.program.comments {

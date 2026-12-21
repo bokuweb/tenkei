@@ -1,11 +1,14 @@
-import { cases } from "./subjects.mjs";
+import { queueCases as cases } from "./queue-cases.mjs";
 import assert from "node:assert/strict";
 import { runHistory } from "./history-vitest.mjs";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const output = resolve(process.argv[2] ?? join(import.meta.dirname, "history-queue.json"));
+const timeout = process.argv[2] === "--timeout";
+const ids = timeout ? ["timeout"] : ["marker", "filter", "reentrant", "drained", "aborted"];
+const output = resolve(process.argv[timeout ? 3 : 2] ??
+  join(import.meta.dirname, timeout ? "history-timeout.json" : "history-queue.json"));
 process.chdir(import.meta.dirname);
 const dir = mkdtempSync(join(tmpdir(), "history-queue-"));
 const json = path => JSON.parse(readFileSync(path));
@@ -25,6 +28,7 @@ function replay(id, mode, version, engine) {
   assert.deepEqual(data.input, [id]);
   assert.equal(data.actual.length, 1);
   if (version === "after") assert.deepEqual(data.actual, correct);
+  else if (id === "timeout") assert.deepEqual(data.actual, [{ rejected: false, started: ["invalid", "valid"] }]);
   else assert.notDeepEqual(data.actual, correct);
   const consumed = mode === "shallow" && engine === "tanstack";
   assert.deepEqual(data.expected, consumed ? [] : correct);
@@ -34,7 +38,7 @@ function replay(id, mode, version, engine) {
 }
 
 try {
-  for (const id of ["marker", "filter", "reentrant", "drained", "aborted"]) {
+  for (const id of ids) {
     for (const mode of ["read", "shallow", "count"]) {
       for (const version of ["before", "after"]) {
         const engines = ["tanstack", "tenkei"];
