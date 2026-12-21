@@ -13,6 +13,7 @@ import {
   RuntimeCallCut,
   calibrateRuntimeCallBudgets,
   matchRuntimeCallCut,
+  planMutationReplays,
   classifyRuntimeEvidence,
   createAggregateWork,
   createMutationSwitch,
@@ -318,4 +319,28 @@ test("Wasm aggregate work crosses strictly and retains the first crossing in big
   } finally {
     wide.free();
   }
+});
+
+test("replay plans preserve missed, asymmetric and shared detections separately", () => {
+  const targets = [1, 2, 3, 4];
+  const first = { site: 1, detectedBy: ["a", "b"] };
+  const empty = { site: 2, detectedBy: [] };
+  const histories = [
+    { id: "first", outcomes: [first, empty] },
+    { id: "redundant", outcomes: [empty] },
+    { id: "later", outcomes: [{ site: 1, detectedBy: ["a"] }] },
+  ];
+  const plan = planMutationReplays(wasm, { targets, histories });
+  assert.deepEqual(plan, { selected: [{ id: "first", sites: [1, 2] }, { id: "later", sites: [1] }], unreached: [3, 4] });
+  assert.deepEqual(planMutationReplays(wasm, {
+    targets, histories: histories.filter(h => plan.selected.some(r => r.id === h.id)),
+  }), plan);
+  for (const invalid of [
+    { targets: [1, 1], histories: [] },
+    { targets: [1], histories },
+    { targets, histories: [...histories, histories[0]] },
+    { targets, histories: [{ id: "x", outcomes: [first, first] }] },
+    { targets, histories: [{ id: "x", outcomes: [{ site: 1, detectedBy: [" "] }] }] },
+    ...[0, -1, 1.5, 2 ** 32].map(site => ({ targets: [site], histories: [] })),
+  ]) assert.throws(() => planMutationReplays(wasm, invalid));
 });
