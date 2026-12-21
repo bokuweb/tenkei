@@ -38,3 +38,15 @@ test("a periodic timer stops at the limit and the next clock starts clean", asyn
     next.release();
   }
 });
+
+test("a large pending queue reports the clock limit before Vitest's loop guard", async () => {
+  const clock = useOracleClock({ maxTimers: 1 });
+  let calls = 0;
+  try {
+    for (let i = 0; i < 8; i++) setTimeout(() => ++calls, i);
+    await expect(clock.runAll()).rejects.toMatchObject({ name: "OracleClockLimitError", maxTimers: 1 });
+    expect(calls).toBe(1);
+  } finally {
+    expect(() => clock.release()).toThrow(/bounded clock/);
+  }
+});

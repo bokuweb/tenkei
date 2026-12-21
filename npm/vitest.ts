@@ -13,16 +13,22 @@ import {
 export * from "./oracles.ts";
 export { useOracleClock } from "./vitest-clock.ts";
 
-export interface GeneratedHistories<H> extends Omit<Campaign<H>, "arbitrary"> {
+interface CampaignInput<H> extends Omit<Campaign<H>, "arbitrary"> {
   arbitrary: fc.Arbitrary<H>;
 }
+export interface GeneratedHistories<H> extends CampaignInput<H> {
+  fixedSeeds: readonly number[];
+}
+type PropertyInput<H, E, P> = Omit<Options<H, E, P>, "histories"> & {
+  histories: readonly H[] | EnumeratedHistories<H> | CampaignInput<H>;
+};
 export type OraclePropertyOptions<H, E, P = H> = Omit<Options<H, E, P>, "histories"> & {
   histories: readonly H[] | EnumeratedHistories<H> | GeneratedHistories<H>;
 };
 
 const warned = new Set<string>();
 
-export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions<H, E, P>) {
+export function oracleProperty<const H, E, P = H>(options: PropertyInput<H, E, P>) {
   const { histories } = options;
   const source = "arbitrary" in histories ? {
     ...histories,

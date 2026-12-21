@@ -78,13 +78,13 @@ export function assertRegisteredOracleProperty(id: string) {
 }
 
 export type OracleReplayConfig = {
-  campaignSeed?: number;
-  replayPath?: string;
-  replayProperty?: string;
-  replayUnit?: string;
+  campaignSeed: number | undefined;
+  replayPath: string | undefined;
+  replayProperty: string | undefined;
+  replayUnit?: string | undefined;
 };
 
-const fixed = new WeakSet<OracleReplayConfig>();
+const fixed = new WeakSet<Partial<OracleReplayConfig>>();
 export function readOracleRunConfig(environment?: Environment): Readonly<OracleReplayConfig & { multiplier: number }> {
   const { selection, multiplier } = environment ? read(environment, settings()) : runConfig();
   const replay = selection.kind === "replay" ? selection : undefined;
@@ -122,10 +122,11 @@ export function oracleRuns(base: number) {
 }
 
 export type OracleReplayWitness = {
-  property: string; seed: number; path?: string; numRuns: number; failed: boolean; file?: string;
+  property: string; seed: number; path: string | undefined; numRuns: number; failed: boolean; file?: string;
 };
 
-type RunDetails = {
+type RunDetails<T = unknown> = {
+  counterexample?: T | null;
   seed: number; runConfiguration: { path?: string }; numRuns: number; failed: boolean; errorInstance?: unknown;
 };
 
@@ -147,7 +148,7 @@ function record(witness: OracleReplayWitness) {
   }
 }
 
-export function recordOracleReplay(property: string, result: RunDetails) {
+export function recordOracleReplay<T>(property: string, result: RunDetails<T>) {
   record({ property, seed: result.seed, path: result.runConfiguration.path, numRuns: result.numRuns, failed: result.failed });
 }
 
@@ -156,8 +157,8 @@ export function recordOracleFiniteReplay(property: string, evidence: { seed: num
 }
 
 export function oracleReplayReporter(property: string, seed: number, path: string): {
-  reporter?: (result: RunDetails) => void;
-  asyncReporter?: (result: RunDetails) => Promise<void>;
+  reporter?: <T>(result: RunDetails<T>) => void;
+  asyncReporter?: <T>(result: RunDetails<T>) => Promise<void>;
 } {
   const { selection, witness, witness_mode } = runConfig();
   if (!witness || selection.kind !== "replay" || selection.seed !== seed ||
@@ -174,7 +175,7 @@ export function withOracleFixedHistories<T extends { numRuns: number; path?: str
 }
 
 type Parameters = { numRuns: number; seed: number; path?: string } & ReturnType<typeof oracleReplayReporter>;
-type Selection = OracleReplayConfig | number | undefined;
+type Selection = Partial<OracleReplayConfig> | number | undefined;
 export function oracleRandomParameters<T>(numRuns: number, replay: Selection, property: string | undefined, examples: readonly T[]): Parameters & { examples: T[] };
 export function oracleRandomParameters(numRuns: number, replay: Selection, property?: string): Parameters;
 export function oracleRandomParameters<T>(numRuns: number, replay: Selection, property?: string, examples?: readonly T[]) {
