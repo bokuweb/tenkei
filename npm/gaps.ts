@@ -264,6 +264,8 @@ export async function runGaps(args: string[]) {
 
 Use --config or --pool for Vitest *.oracle.test.* and *.oracle.property.test.* files.
 Use --test for other names. Vitest checks work bounds for instrumented laws.
+Vitest --sample shuffles operator edits in source order, keeping all authored mutants.
+--sample-seed opts into Tenkei's seeded selection instead.
 Retired flags --first-limit and --mutant-limit accept positive milliseconds and have no effect.
 Use --project or --tsconfig to exclude mutations with TypeScript errors in the project before runtime trials.
 Sources and tests resolve from the package. Without --test, Tenkei runs *.oracle.test.* files.
@@ -289,6 +291,9 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
     ordinary: options.ordinary, pkg, seed, timeout: positive(options["hang-limit"], "--hang-limit"),
     testTimeout: positive(options["test-timeout"], "--test-timeout"), prefix: options["env-prefix"],
   };
+  const only = new Set(options.only?.flatMap(value => value.includes("#") ? [value] : value.split(",")));
+  if (options["gaps-of"]) for (const key of failedKeys(options["gaps-of"], pkg)) only.add(key);
+  if (!only.size && options["gaps-of"]) throw new Error("The supplied report contains no gaps");
   const wasm = await loadTenkei();
   const pattern = options.ordinary ? "**/*.test.{js,ts,mjs,mts,cjs,cts}" : "**/*.oracle.test.{js,ts,mjs,mts,cjs,cts}";
   const requested = options.test?.map(file => local(pkg, file));
@@ -311,10 +316,10 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   const owned = baselines.flatMap(test => test.registrations.flatMap(law => law.owns ?? []));
   const catalog = options.mutants ? authored(pkg, options.mutants) : [];
   const names = options.source?.flatMap(value => value.split(",")) ?? [...owned, ...catalog.map(entry => entry.source)];
-  const sources = [...new Set(names.map(file => local(pkg, file)))].sort();
-  const only = new Set(options.only?.flatMap(value => value.includes("#") ? [value] : value.split(",")));
-  if (options["gaps-of"]) for (const key of failedKeys(options["gaps-of"])) only.add(key);
-  if (!only.size && options["gaps-of"]) throw new Error("The supplied report contains no gaps");
+  const sources = [...new Set(names.map(file => local(pkg, file)))];
+  using survey = useVitest && options.sample && options["sample-seed"] === undefined
+    ? new wasm.OracleSurvey() : undefined;
+  if (!survey) sources.sort();
   function apply(body: Buffer, { source, start, end, replacement }: Candidate): Patch {
     return { file: join(pkg, source), body: body.subarray(0, start).toString() + replacement + body.subarray(end).toString() };
   }
@@ -326,10 +331,16 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
       ? await analyzeInDaemon(pkg, source, body.toString())
       : wasm.analyzeOracleSource(source, body.toString()));
     let edits = candidates(source, analysis.edits);
-    edits.push(...catalog.filter(entry => entry.source === source));
-    if (only.size) edits = edits.filter(edit => only.has(edit.key) || only.has(edit.id) || only.has(edit.operator));
+    const matches = (edit: Candidate) => !only.size || only.has(edit.key) || only.has(edit.id) || only.has(edit.operator);
+    edits = edits.filter(matches);
+    if (survey) {
+      const order = Uint32Array.from(edits, (_, index) => index);
+      survey.shuffle(order);
+      edits = Array.from(order.subarray(0, Number(options.sample)), index => edits[index]);
+    }
+    edits.push(...catalog.filter(entry => entry.source === source && matches(entry)));
     if (options["diff-base"]) edits = edits.filter(changedLines(pkg, options["diff-base"], source));
-    if (options.sample) edits = sample(edits, options["sample-seed"] ?? seed, positive(options.sample, "--sample"));
+    if (options.sample && !survey) edits = sample(edits, options["sample-seed"] ?? seed, positive(options.sample, "--sample"));
     if (typecheck) edits = edits.filter(edit => {
       if (!edit.line) return true;
       const diagnostic = typecheck(apply(body, edit));

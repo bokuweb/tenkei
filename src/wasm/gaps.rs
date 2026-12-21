@@ -353,3 +353,19 @@ pub fn analyze_oracle_source(file: &str, source: &str) -> Result<String, JsError
 pub fn judge_oracle_mutation(runs: &str) -> Result<String, JsError> {
     Ok(crate::mutation::judge_oracle_runs(runs)?)
 }
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct OracleSurvey(crate::mutation::OracleSurvey);
+
+#[wasm_bindgen]
+impl OracleSurvey {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn shuffle(&mut self, indices: &mut [u32]) {
+        self.0.shuffle(indices);
+    }
+}

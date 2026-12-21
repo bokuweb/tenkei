@@ -35,13 +35,20 @@ test("actual CLI verdicts for the same authored failures and controls", t => {
     for (const pool of ["threads", "forks"]) {
       const out = engine + "-" + pool;
       const args = ["--package", ".", "--source", "price.ts", "--seed", "42", "--config", "vitest.config.mjs",
-        "--pool", pool, "--contexts", "1", "--no-store", "--mutants", "mutants", "--out", out,
-        "--only", "authored:wrong", "--only", "authored:same"];
-      const child = spawnSync(process.execPath, [resolve(base, bin), ...args], { cwd, encoding: "utf8", timeout: 120000 });
-      assert.ifError(child.error);
-      assert.equal(child.status, 0, child.stdout + child.stderr);
-      const rows = JSON.parse(readFileSync(join(cwd, out, "results.json"))).results;
-      assert.deepEqual(rows.map(r => [r.id, r.outcome]).sort(), [["authored:same", "survived"], ["authored:wrong", "killed"]], JSON.stringify(rows).slice(0,1400));
+        "--pool", pool, "--contexts", "1", "--no-store", "--mutants", "mutants"];
+      const run = (name, ...select) => {
+        const child = spawnSync(process.execPath, [resolve(base, bin), ...args, "--out", name, ...select],
+          { cwd, encoding: "utf8", timeout: 120000 });
+        assert.ifError(child.error);
+        assert.equal(child.status, 0, child.stdout + child.stderr);
+        const rows = JSON.parse(readFileSync(join(cwd, name, "results.json"))).results;
+        return rows.map(r => [r.id, r.outcome]).sort();
+      };
+      const all = [["authored:same", "survived"], ["authored:wrong", "killed"]];
+      assert.deepEqual(run(out, "--only", "authored:wrong", "--only", "authored:same"), all);
+      const report = engine === "tenkei" ? "tanstack-" + pool : out;
+      assert.deepEqual(run(out + "-gaps", "--gaps-of", report), [all[0]]);
+      assert.deepEqual(run(out + "-union", "--gaps-of", report, "--only", "authored:wrong", "--sample", "1"), all);
     }
   }
 });

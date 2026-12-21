@@ -29,7 +29,7 @@ pub use classification::{
     RuntimeWorkDiagnostic, RuntimeWorkPolicy, classify_runtime, index_runtime_evidence,
 };
 pub use descendant::{DescendantCounts, DescendantMergeError};
-pub use oracle::judge_oracle_runs;
+pub use oracle::{OracleSurvey, judge_oracle_runs};
 pub use progress::{
     NO_PROGRESS_IDLE_MS, PROGRESS_CUT_ENV, PROGRESS_CUT_EXIT_CODE, PROGRESS_PLAN_ENV,
     ProcessProgressCut, ProgressCut, ProgressPlan, progress_routes, validates_progress_cut,

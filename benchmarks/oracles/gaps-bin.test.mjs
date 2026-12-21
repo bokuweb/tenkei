@@ -54,6 +54,15 @@ test("packed oracle-gaps runs a typed source and validates legacy arguments", { 
     });
   `);
   assert.match(run(["--pool", "bad"], 2), /Invalid --pool/);
+  const prior = { provisional: false, options: { pkg: root }, results: [
+    { key: "price.ts#authored:wrong", outcome: "survived", probeGuard: true },
+    { key: "price.ts#authored:same", outcome: "unowned" },
+  ] };
+  writeFileSync(join(cwd, "prior.json"), JSON.stringify(prior));
+  assert.match(run(["--gaps-of", "prior.json"], 2), /different package/);
+  prior.options.pkg = cwd;
+  writeFileSync(join(cwd, "prior.json"), JSON.stringify(prior));
+  assert.match(run(["--gaps-of", "prior.json"], 2), /contains no gaps/);
   for (const pool of ["threads", "forks"]) {
     run(["--config", "vitest.price.config.mjs", "--source", "price.ts", "--pool", pool,
       "--sample", "1", "--out", pool, "--no-store", "--seed", "42"], 0);

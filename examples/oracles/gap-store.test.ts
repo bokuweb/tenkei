@@ -120,3 +120,22 @@ test("explicit inputs invalidate evidence outside the package and in build direc
   assert.equal((await run(keys)).ran, 1);
   await assert.rejects(run({ inputs: ["missing"] }), /ENOENT/);
 });
+
+test("reuse and audit preserve ordinary failures independently of law verdicts", async t => {
+  const { options } = fixture(t);
+  async function check(project: string, auditReuse?: string) {
+    const store = createGapStore({ ...options, auditReuse });
+    const row = await store.check(candidate, async entry => ({
+      ...entry, outcome: "survived", laws: [], evidence: [], ordinary_evidence: [{ project, law: "retail" }],
+    }));
+    store.finish();
+    return { row, stats: store.stats };
+  }
+  const first = await check("east");
+  const cached = await check("west");
+  assert.equal(cached.stats.reused, 1);
+  assert.deepEqual(cached.row, first.row);
+  const audit = await check("west", "1");
+  assert.deepEqual(audit.stats.mismatches, [candidate.id]);
+  assert.deepEqual((await check("east")).row, audit.row);
+});

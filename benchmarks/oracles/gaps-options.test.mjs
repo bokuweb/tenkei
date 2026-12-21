@@ -5,7 +5,7 @@ import test from "node:test";
 import { parseArgs } from "./node_modules/@tanstack/oracles/oracle-gaps/args.mjs";
 import { parseGapOptions } from "../../npm/dist/npm/gaps.js";
 
-test("oracle-gaps parser accepts or refuses every public flag pair like 0.0.7", t => {
+test("oracle-gaps parser accepts or refuses every public flag pair and triple like 0.0.7", t => {
   const pkg = mkdtempSync(join(import.meta.dirname, "args-"));
   t.after(() => rmSync(pkg, { recursive: true, force: true }));
   for (const name of ["package.json", "vitest.mjs", "tsconfig.json", "item.ts"]) writeFileSync(join(pkg, name), "{}");
@@ -35,17 +35,52 @@ test("oracle-gaps parser accepts or refuses every public flag pair like 0.0.7", 
   for (const parse of [parseArgs, parseGapOptions]) {
     assert.equal(parse(["--package", pkg, "--source", "item.ts", "--seed", "-42"]).seed, "-42");
   }
+  // package and source are always required. Count the distinct invocations too.
+  const seen = new Set();
+  function compare(selected) {
+    const flags = Object.fromEntries(selected.map(name => [name, values[name]]));
+    const key = JSON.stringify({ package: pkg, source: "item.ts", ...flags });
+    if (seen.has(key)) return;
+    seen.add(key);
+    check(flags, !(selected.includes("daemon") && selected.includes("no-store")));
+  }
   let pairs = 0;
-  for (const [i, name] of names.entries()) {
-    for (const other of names.slice(i + 1)) {
-      check({ [name]: values[name], [other]: values[other] }, !(name === "daemon" && other === "no-store"));
+  let triples = 0;
+  for (let i = 0; i < names.length; i++) {
+    for (let j = i + 1; j < names.length; j++) {
+      compare([names[i], names[j]]);
       pairs++;
+      for (const third of names.slice(j + 1)) {
+        compare([names[i], names[j], third]);
+        triples++;
+      }
     }
   }
-  assert.equal(pairs, 276);
+  assert.deepEqual([pairs, triples, seen.size], [276, 2024, 1794]);
   for (const [name, bad] of Object.entries({
     seed: ["", "1.5", "9007199254740992"], "env-prefix": ["4bad", "a-b"], pool: ["invalid"],
     "audit-reuse": ["0", "1.01", "1e-1"], sample: ["0"], contexts: ["0"], "test-timeout": ["-1"],
     "hang-limit": ["0"], "first-limit": ["0"], "mutant-limit": ["0"],
   })) for (const value of bad) check({ [name]: value }, false);
+});
+
+test("Rust reproduces the pinned survey across several sources", async () => {
+  const { keyAndSelect } = await import("./node_modules/@tanstack/oracles/oracle-gaps/report.mjs");
+  const { loadTenkei } = await import("../../npm/dist/npm/node.js");
+  const wasm = await loadTenkei();
+  for (const sample of [1, 3, 100]) {
+    using survey = new wasm.OracleSurvey();
+    const sources = ["z", "b", "a", "empty", "c"];
+    const mutants = [];
+    const selected = [];
+    for (const [i, length] of [15, 1, 8, 0, 64].entries()) {
+      const source = sources[i];
+      const edits = Array.from({ length }, (_, id) => ({ source, id }));
+      mutants.push(...edits);
+      const order = Uint32Array.from(edits, (_, index) => index);
+      survey.shuffle(order);
+      selected.push(...Array.from(order.subarray(0, sample), index => edits[index]));
+    }
+    assert.deepEqual(selected, keyAndSelect(mutants, { sources, sample }));
+  }
 });
