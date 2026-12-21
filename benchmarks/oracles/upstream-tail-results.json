@@ -1,0 +1,2963 @@
+{
+  "revision": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
+  "seed": 42,
+  "e2eShrinks": 0,
+  "node": "v24.24.0",
+  "vite": "7.3.7",
+  "vitest": "4.1.12",
+  "files": {
+    "tests/gap-eval-worker-prologue.test.ts": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "tests/gap-inputs-large-file.test.ts": {
+      "upstream": {
+        "executed": 2,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 2,
+        "failed": []
+      }
+    },
+    "tests/gap-inputs-numeric-flag.test.ts": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "tests/gap-inputs-stat-content.test.ts": {
+      "upstream": {
+        "executed": 6,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 6,
+        "failed": []
+      }
+    },
+    "tests/gap-report-history-fingerprint.test.ts": {
+      "upstream": {
+        "executed": 5,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 5,
+        "failed": []
+      }
+    },
+    "tests/gap-report-history-take-back.test.ts": {
+      "upstream": {
+        "executed": 4,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 4,
+        "failed": []
+      }
+    },
+    "tests/gap-report-spin-order.test.ts": {
+      "upstream": {
+        "executed": 6,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 6,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-analysis-memo.test.ts": {
+      "upstream": {
+        "executed": 2,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 2,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-analysis-thread.test.ts": {
+      "upstream": {
+        "executed": 16,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 16,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-anchor.test.ts": {
+      "upstream": {
+        "executed": 3,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 3,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-audit-reuse.test.ts": {
+      "upstream": {
+        "executed": 3,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 3,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-child-schemata.test.ts": {
+      "upstream": {
+        "executed": 9,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 9,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-code-key.test.ts": {
+      "upstream": {
+        "executed": 6,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 6,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-cold-store.test.ts": {
+      "upstream": {
+        "executed": 13,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 13,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-count-file.test.ts": {
+      "upstream": {
+        "executed": 10,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 10,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-evidence-store.test.ts": {
+      "upstream": {
+        "executed": 36,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 36,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-owns-through-calls.test.ts": {
+      "upstream": {
+        "executed": 5,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 5,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-selection.test.ts": {
+      "upstream": {
+        "executed": 6,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 6,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-stream-relay.test.ts": {
+      "upstream": {
+        "executed": 1,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 1,
+        "failed": []
+      }
+    },
+    "tests/oracle-gaps-typecheck.test.ts": {
+      "upstream": {
+        "executed": 8,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 8,
+        "failed": []
+      }
+    },
+    "tests/pack-shards-from-ci.test.ts": {
+      "upstream": {
+        "executed": 11,
+        "failed": []
+      },
+      "sharedTools": {
+        "executed": 11,
+        "failed": []
+      }
+    },
+    "tests/package.test.ts": {
+      "upstream": {
+        "executed": 3,
+        "failed": []
+      },
+      "ported": {
+        "executed": 3,
+        "failed": []
+      }
+    },
+    "oracle-gaps/gap-report-analysis-termination-oracle.property.test.mjs": {
+      "upstream": {
+        "executed": 21,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 21,
+        "failed": []
+      }
+    },
+    "oracle-gaps/gap-report-native-preload-oracle.property.test.mjs": {
+      "upstream": {
+        "executed": 54,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 54,
+        "failed": []
+      }
+    },
+    "oracle-gaps/gap-report-native-telemetry-oracle.property.test.mjs": {
+      "upstream": {
+        "executed": 213,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 213,
+        "failed": []
+      }
+    },
+    "oracle-gaps/gap-report-runtime-source-oracle.property.test.mjs": {
+      "upstream": {
+        "executed": 91,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 91,
+        "failed": []
+      }
+    },
+    "oracle-gaps/gap-report-session-oracle.property.test.mjs": {
+      "upstream": {
+        "executed": 138,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 138,
+        "failed": []
+      }
+    },
+    "oracle-gaps/gap-report-subprocess-oracle.property.test.mjs": {
+      "upstream": {
+        "executed": 170,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 170,
+        "failed": []
+      }
+    },
+    "oracle-gaps/gap-report-transport-oracle.property.test.mjs": {
+      "upstream": {
+        "executed": 42,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 42,
+        "failed": []
+      }
+    },
+    "oracle-gaps/gap-report-typecheck-oracle.property.test.mjs": {
+      "upstream": {
+        "executed": 27,
+        "failed": []
+      },
+      "tenkei": {
+        "executed": 27,
+        "failed": []
+      }
+    },
+    "oracle-gaps/gap-report-oracle.property.test.mjs": {
+      "batches": [
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: every outcome class",
+            "oracle-gaps.report fixed seed 20261105: a second daemon check of the budget witness",
+            "oracle-gaps.report fixed seed 20261105: a load failure beside a hang",
+            "oracle-gaps.report fixed seed 20261105: a stale authored mutant and a reformat",
+            "oracle-gaps.report fixed seed 20261105: an ambiguous authored mutant"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an edit sequence through the daemon",
+            "oracle-gaps.report fixed seed 20261105: two authored mutants",
+            "oracle-gaps.report fixed seed 20261105: ordinary tests left out by default",
+            "oracle-gaps.report fixed seed 20261105: a config that --config names",
+            "oracle-gaps.report fixed seed 20261105: a package with no config"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an awaiting config in a package with no module type",
+            "oracle-gaps.report fixed seed 20261105: a .cjs config that calls require",
+            "oracle-gaps.report fixed seed 20261105: a .ts config in a package with no module type that calls require",
+            "oracle-gaps.report fixed seed 20261105: a run with eleven contexts",
+            "oracle-gaps.report fixed seed 20261105: a package whose parent directory has its config"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a failing owner under its parent's config",
+            "oracle-gaps.report fixed seed 20261105: test.projects in a parent's config",
+            "oracle-gaps.report fixed seed 20261105: a failing owner under a config that --config names",
+            "oracle-gaps.report fixed seed 20261105: a config fault in a run that owns nothing",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: badEntry"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: missingSource",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: nonLiteral",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: brokenOwner",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: projects",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: outsideSource"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: brokenVitest",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: configThrows",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: configNoDefault",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: configNull",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: configSyntax"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: setupThrows",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: noTypescript",
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: apiLessTypescript",
+            "oracle-gaps.report fixed seed 20261105: an edit sequence over the witness module, the first half",
+            "oracle-gaps.report fixed seed 20261105: an edit that changed the cold result after a hang replaced the only context"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an edit during a check through the daemon",
+            "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon under a config's pre plugin",
+            "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test reads a source through fs",
+            "oracle-gaps.report fixed seed 20261105: a test edits the helper it read, during a check through the daemon",
+            "oracle-gaps.report fixed seed 20261105: a test edits the data it read, during a check through the daemon"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an edit to data a test reads through fs (sync)",
+            "oracle-gaps.report fixed seed 20261105: an edit to data a test reads through fs (promise)",
+            "oracle-gaps.report fixed seed 20261105: an edit to data a test reads through fs (callback)",
+            "oracle-gaps.report fixed seed 20261105: an edit to data a test reads through fs (statDir)",
+            "oracle-gaps.report fixed seed 20261105: an edit to a module that only mutated runs load"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a lazy module loaded before a hang in the same batch",
+            "oracle-gaps.report fixed seed 20261105: a capture row read while the worker wrote it",
+            "oracle-gaps.report fixed seed 20261105: two batches each read a capture row while its worker wrote it",
+            "oracle-gaps.report fixed seed 20261105: a daemon pause that cannot engage",
+            "oracle-gaps.report fixed seed 20261105: a reset check after its warm daemon was replaced"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a config whose test root is a subdirectory that holds the tests",
+            "oracle-gaps.report fixed seed 20261105: a config whose test root is above the package",
+            "oracle-gaps.report fixed seed 20261105: a config whose test root holds no test file",
+            "oracle-gaps.report fixed seed 20261105: a config whose test root is a symbolic link",
+            "oracle-gaps.report fixed seed 20261105: a config whose plugin loads test files with a sync read"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a batch whose run rejects",
+            "oracle-gaps.report fixed seed 20261105: a probe branch under a generated test's work bound",
+            "oracle-gaps.report fixed seed 20261105: a stop with the default output directory",
+            "oracle-gaps.report fixed seed 20261105: a daemon check with the default output directory",
+            "oracle-gaps.report fixed seed 20261105: a stop as the CLI starts"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a stream log that cannot be written",
+            "oracle-gaps.report fixed seed 20261105: two runs on one output directory",
+            "oracle-gaps.report fixed seed 20261105: two starts race for a stale claim",
+            "oracle-gaps.report fixed seed 20261105: a start refuses a stale claim",
+            "oracle-gaps.report fixed seed 20261105: a start refuses an empty claim"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a stream log lost after its note, then stopped",
+            "oracle-gaps.report fixed seed 20261105: a stream log lost after its note, then completed",
+            "oracle-gaps.report fixed seed 20261105: a start refuses an unreadable claim",
+            "oracle-gaps.report fixed seed 20261105: a supervised child exits when its supervisor is killed",
+            "oracle-gaps.report fixed seed 20261105: a daemon check with the default output directory, unsupervised"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a stop before the CLI starts",
+            "oracle-gaps.report fixed seed 20261105: a stop by SIGTERM as the CLI starts",
+            "oracle-gaps.report fixed seed 20261105: an unsupervised run stopped after its note",
+            "oracle-gaps.report fixed seed 20261105: a start refuses a dangling claim",
+            "oracle-gaps.report fixed seed 20261105: a supervised check with no ps on its PATH"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: every outcome class, the warm stop",
+            "oracle-gaps.report fixed seed 20261105: every outcome class, the abort stop",
+            "oracle-gaps.report fixed seed 20261105: a check whose daemon stops answering",
+            "oracle-gaps.report fixed seed 20261105: an edit to data that only a spun copy reads",
+            "oracle-gaps.report fixed seed 20261105: a refused run beside the CLI's directory, under a name that extends it"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an edit to data that only a copy spun alone reads",
+            "oracle-gaps.report fixed seed 20261105: a slow but healthy warm-up",
+            "oracle-gaps.report fixed seed 20261105: a check through the daemon that works past the bound",
+            "oracle-gaps.report fixed seed 20261105: a daemon start slower than the bound",
+            "oracle-gaps.report fixed seed 20261105: a check abandoned while a context warms in place of a cut one"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an edit sequence over the witness module, the second half",
+            "oracle-gaps.report fixed seed 20261105: a value change at a ?. read and at a return",
+            "oracle-gaps.report fixed seed 20261105: a ?. read of an object absent only at load",
+            "oracle-gaps.report fixed seed 20261105: a stop before the CLI starts, after a stopped check",
+            "oracle-gaps.report fixed seed 20261105: a run after a killed CLI"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a declaration fault: setupThrows, then the abort stop",
+            "oracle-gaps.report fixed seed 20261105: a module data mutant judged past nondeterministic plan tests",
+            "oracle-gaps.report fixed seed 20261105: a module data mutant whose owner file holds no plan test",
+            "oracle-gaps.report fixed seed 20261105: a failing law beside its file's passing laws",
+            "oracle-gaps.report fixed seed 20261105: a heavy failing law at the start of its file, beside a passing law"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a failing beforeAll around a law",
+            "oracle-gaps.report fixed seed 20261105: a failing afterAll around a law that calls production",
+            "oracle-gaps.report fixed seed 20261105: a failing law that spins under a mutant before a passing law",
+            "oracle-gaps.report fixed seed 20261105: module data that only the failing owner's passing pair judges",
+            "oracle-gaps.report fixed seed 20261105: a stop that reaches the config's service before the run"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a stop after the config's service refused the run",
+            "oracle-gaps.report fixed seed 20261105: a child killed while its ending awaits its answer",
+            "oracle-gaps.report fixed seed 20261105: a supervisor killed while its child awaits its answer",
+            "oracle-gaps.report fixed seed 20261105: an internal error while the run's ending awaits its answer",
+            "oracle-gaps.report fixed seed 20261105: a stop after the run's ending is answered, before it is written"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: a stop after the run's ending is answered, before it is written"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a stop after the run's ending is written, while its exit is held",
+            "oracle-gaps.report fixed seed 20261105: an internal error after the run's ending is answered",
+            "oracle-gaps.report fixed seed 20261105: a supervisor killed while its child, with no process left, awaits its answer",
+            "oracle-gaps.report fixed seed 20261105: an internal error after the run's ending is written, before the supervisor has it",
+            "oracle-gaps.report fixed seed 20261105: a check with --diff-base on changed and unchanged lines"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a check with --diff-base and an untracked source",
+            "oracle-gaps.report fixed seed 20261105: a check with --diff-base on changed and unchanged lines of one function",
+            "oracle-gaps.report fixed seed 20261105: a check with --diff-base and an authored mutant that does not apply",
+            "oracle-gaps.report fixed seed 20261105: a check with --diff-base and an authored mutant on a changed line",
+            "oracle-gaps.report fixed seed 20261105: a check with --diff-base and a multi-line authored mutant whose later line changed"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a check with --diff-base through the daemon",
+            "oracle-gaps.report fixed seed 20261105: a check with --diff-base and --only",
+            "oracle-gaps.report fixed seed 20261105: a slow owner's kill and another owner's kill",
+            "oracle-gaps.report fixed seed 20261105: a backstop cut ends the copies ahead of a later kill",
+            "oracle-gaps.report fixed seed 20261105: a kill past the work budget in a later owner"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a slow kill after a 16 s wait",
+            "oracle-gaps.report fixed seed 20261105: a copy waiting on a timer",
+            "oracle-gaps.report fixed seed 20261105: a copy waiting on an unref'd timer",
+            "oracle-gaps.report fixed seed 20261105: a copy waiting on a pipe it opened",
+            "oracle-gaps.report fixed seed 20261105: a copy beside the runner's pending write"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a copy beside the runner's pending timer",
+            "oracle-gaps.report fixed seed 20261105: a clocked copy that spins",
+            "oracle-gaps.report fixed seed 20261105: an authored mutant whose owner hangs",
+            "oracle-gaps.report fixed seed 20261105: a stream log lost after its note, then stopped, unsupervised",
+            "oracle-gaps.report fixed seed 20261105: a heavy test that reads the clock after its work"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a heavy test that reads the clock first",
+            "oracle-gaps.report fixed seed 20261105: a hang in a file whose test does a short read",
+            "oracle-gaps.report fixed seed 20261105: a clocked owner beside a counted one under the work budget",
+            "oracle-gaps.report fixed seed 20261105: a spin after a short async read",
+            "oracle-gaps.report fixed seed 20261105: an authored mutant whose owner spins"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a later owner's test listed first beside an earlier owner's hang",
+            "oracle-gaps.report fixed seed 20261105: a flaky owner's loop calls under the call budget",
+            "oracle-gaps.report fixed seed 20261105: a property test's later run spins into bounded work",
+            "oracle-gaps.report fixed seed 20261105: a property test's count cut lands in its first part after a run with no positive n",
+            "oracle-gaps.report fixed seed 20261105: a slow kill after a 22 s wait, past the old backstop"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: a later owner's test listed first beside an earlier owner's hang"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a later owner's kill joined before an earlier owner's hang under four contexts",
+            "oracle-gaps.report fixed seed 20261105: a failing law's spin beside a clocked spin in another file is blocked",
+            "oracle-gaps.report fixed seed 20261105: a flaky test's verdict before a no-progress cut kills nothing",
+            "oracle-gaps.report fixed seed 20261105: a judging test's verdict before a backstop cut kills",
+            "oracle-gaps.report fixed seed 20261105: a judging test's verdict before a clocked count cut kills"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a non-judging property test's later run spins into bounded work",
+            "oracle-gaps.report fixed seed 20261105: a failing law in a file that owns no function prints no replay",
+            "oracle-gaps.report fixed seed 20261105: a failing afterAll in a file that owns no function prints no replay",
+            "oracle-gaps.report fixed seed 20261105: a failing law's spin in one owner file blocks a passing kill in another",
+            "oracle-gaps.report fixed seed 20261105: a flaky test's no-progress cut ends its copy as a gap"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a flaky test's loop spins past the call budget as a gap",
+            "oracle-gaps.report fixed seed 20261105: an excluded owner's calls are not charged to the work budget",
+            "oracle-gaps.report fixed seed 20261105: a verdict after a clocked count cut's budget throw does not kill",
+            "oracle-gaps.report fixed seed 20261105: a copy at 99% of its call budget finishes, not a backstop gap",
+            "oracle-gaps.report fixed seed 20261105: a failing law's no-progress cut blocks the mutant"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a spinning copy's loop passes the call budget before its spinThrows timer",
+            "oracle-gaps.report fixed seed 20261105: a spinThrows timer before a spinning copy's cut keeps the cut indeterminate",
+            "oracle-gaps.report fixed seed 20261105: a copy at 99% of its call budget in a file of 1,000 to 100,000 sites finishes, not a backstop gap",
+            "oracle-gaps.report fixed seed 20261105: an authored mutant's failing-law no-progress cut blocks it",
+            "oracle-gaps.report fixed seed 20261105: an authored mutant's failing-law spin cut blocks it"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a behavioral kill decides before a later owner's copy passes the work budget",
+            "oracle-gaps.report fixed seed 20261105: an unregistered soft verdict before a later calibration spin survives the cut",
+            "oracle-gaps.report fixed seed 20261105: a test edits the helper it read twice, during checks through the daemon",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file in the package that keeps its size and modification time",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file outside the package that a test reads"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an edit to a file under node_modules that a test reads",
+            "oracle-gaps.report fixed seed 20261105: an edit to an environment variable that a test reads",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file the config's plugin reads when the config resolves",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file the config's plugin reads when it transforms a test",
+            "oracle-gaps.report fixed seed 20261105: an edit to a directory listing that a test reads"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an edit to a directory a test reads through opendir",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads through a stream",
+            "oracle-gaps.report fixed seed 20261105: an edit to the tsconfig that Vite's own plugin reads",
+            "oracle-gaps.report fixed seed 20261105: an edit to a directory the config lists when it loads",
+            "oracle-gaps.report fixed seed 20261105: a hand edit of a file the config's plugin writes"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a test that reads a file its child process wrote, rechecked through the daemon",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file the test stats for its size, by statSync",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file the test stats for its size, by fs/promises stat",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file the test stats for its size, by the callback stat",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file a test appends to, then reads"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: a test that reads a file its child process wrote, rechecked through the daemon"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: a test that reads a file its child process wrote, rechecked through the daemon"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an edit to a file a test appends to with flag a, then reads",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file a test requires as JSON",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file that a test child process reads",
+            "oracle-gaps.report fixed seed 20261105: a test that writes to the console, rechecked through the daemon",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker thread"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: an edit to a file that a test child process reads",
+              "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker thread"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: an edit to a file that a test child process reads",
+              "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker thread"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an edit to the package.json main that a test requires",
+            "oracle-gaps.report fixed seed 20261105: an edit to the package.json type that a test requires",
+            "oracle-gaps.report fixed seed 20261105: an edit to a gate that a test reads, during a check through the daemon",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker started by a worker",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file a test tries to create exclusively, then reads"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker started by a worker"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker started by a worker"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: an edit to a file a test opens for update, then reads",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file that a child process reads when its own log fails",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads through a link and dot-dot",
+            "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads in a worker with strict mode",
+            "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a config's plugin writes, stats and removes a scratch file"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads in a worker with strict mode"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads in a worker with strict mode"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a check through the daemon of a config whose plugin object is frozen",
+            "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it",
+            "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+            "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a directory it lists before it writes a file into it",
+            "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it",
+              "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+              "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it",
+              "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+              "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: repeated cold runs through an edit sequence",
+            "oracle-gaps.report fixed seed 20261105: daemon and store-backed cold checks interleave on one store",
+            "oracle-gaps.report fixed seed 20261105: a check through the daemon whose analysis outlasts the bound",
+            "oracle-gaps.report fixed seed 20261105: a check through the daemon whose analysis is stuck past the bound",
+            "oracle-gaps.report fixed seed 20261105: a recheck after every file was written again with its own text"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a gate a test judges by its modification time, edited to a text of the same size",
+            "oracle-gaps.report fixed seed 20261105: a partial run that names its mutants by their keys",
+            "oracle-gaps.report fixed seed 20261105: a partial run that names each mutant in an --only of its own",
+            "oracle-gaps.report fixed seed 20261105: a run of the gaps of an earlier run (--gaps-of)",
+            "oracle-gaps.report fixed seed 20261105: a recheck after a comment-only edit of every source and oracle file"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a flaky test's later part spins past the call budget",
+            "oracle-gaps.report fixed seed 20261105: a daemon check that audits its reuse",
+            "oracle-gaps.report fixed seed 20261105: a daemon check whose reuse audit finds stale stored runs",
+            "oracle-gaps.report fixed seed 20261105: a file-level hook that fails beside another owner",
+            "oracle-gaps.report fixed seed 20261105: an all-skipped file whose failing hook does not run"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed seed 20261105: a file-level hook that fails beside a failing law in another owner",
+            "oracle-gaps.report fixed seed 20261105: a file-level hook that fails beside its own file's failing law",
+            "oracle-gaps.report fixed seed 20261105: generated",
+            "oracle-gaps.report random seed: every outcome class",
+            "oracle-gaps.report random seed: a second daemon check of the budget witness"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a load failure beside a hang",
+            "oracle-gaps.report random seed: a stale authored mutant and a reformat",
+            "oracle-gaps.report random seed: an ambiguous authored mutant",
+            "oracle-gaps.report random seed: an edit sequence through the daemon",
+            "oracle-gaps.report random seed: two authored mutants"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: ordinary tests left out by default",
+            "oracle-gaps.report random seed: a config that --config names",
+            "oracle-gaps.report random seed: a package with no config",
+            "oracle-gaps.report random seed: an awaiting config in a package with no module type",
+            "oracle-gaps.report random seed: a .cjs config that calls require"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a .ts config in a package with no module type that calls require",
+            "oracle-gaps.report random seed: a run with eleven contexts",
+            "oracle-gaps.report random seed: a package whose parent directory has its config",
+            "oracle-gaps.report random seed: a failing owner under its parent's config",
+            "oracle-gaps.report random seed: test.projects in a parent's config"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a failing owner under a config that --config names",
+            "oracle-gaps.report random seed: a config fault in a run that owns nothing",
+            "oracle-gaps.report random seed: a declaration fault: badEntry",
+            "oracle-gaps.report random seed: a declaration fault: missingSource",
+            "oracle-gaps.report random seed: a declaration fault: nonLiteral"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a declaration fault: brokenOwner",
+            "oracle-gaps.report random seed: a declaration fault: projects",
+            "oracle-gaps.report random seed: a declaration fault: outsideSource",
+            "oracle-gaps.report random seed: a declaration fault: brokenVitest",
+            "oracle-gaps.report random seed: a declaration fault: configThrows"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a declaration fault: configNoDefault",
+            "oracle-gaps.report random seed: a declaration fault: configNull",
+            "oracle-gaps.report random seed: a declaration fault: configSyntax",
+            "oracle-gaps.report random seed: a declaration fault: setupThrows",
+            "oracle-gaps.report random seed: a declaration fault: noTypescript"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a declaration fault: apiLessTypescript",
+            "oracle-gaps.report random seed: an edit sequence over the witness module, the first half",
+            "oracle-gaps.report random seed: an edit that changed the cold result after a hang replaced the only context",
+            "oracle-gaps.report random seed: an edit during a check through the daemon",
+            "oracle-gaps.report random seed: an unchanged check through the daemon under a config's pre plugin"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an unchanged check through the daemon while a test reads a source through fs",
+            "oracle-gaps.report random seed: a test edits the helper it read, during a check through the daemon",
+            "oracle-gaps.report random seed: a test edits the data it read, during a check through the daemon",
+            "oracle-gaps.report random seed: an edit to data a test reads through fs (sync)",
+            "oracle-gaps.report random seed: an edit to data a test reads through fs (promise)"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an edit to data a test reads through fs (callback)",
+            "oracle-gaps.report random seed: an edit to data a test reads through fs (statDir)",
+            "oracle-gaps.report random seed: an edit to a module that only mutated runs load",
+            "oracle-gaps.report random seed: a lazy module loaded before a hang in the same batch",
+            "oracle-gaps.report random seed: a capture row read while the worker wrote it"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: two batches each read a capture row while its worker wrote it",
+            "oracle-gaps.report random seed: a daemon pause that cannot engage",
+            "oracle-gaps.report random seed: a reset check after its warm daemon was replaced",
+            "oracle-gaps.report random seed: a config whose test root is a subdirectory that holds the tests",
+            "oracle-gaps.report random seed: a config whose test root is above the package"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a config whose test root holds no test file",
+            "oracle-gaps.report random seed: a config whose test root is a symbolic link",
+            "oracle-gaps.report random seed: a config whose plugin loads test files with a sync read",
+            "oracle-gaps.report random seed: a batch whose run rejects",
+            "oracle-gaps.report random seed: a probe branch under a generated test's work bound"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a stop with the default output directory",
+            "oracle-gaps.report random seed: a daemon check with the default output directory",
+            "oracle-gaps.report random seed: a stop as the CLI starts",
+            "oracle-gaps.report random seed: a stream log that cannot be written",
+            "oracle-gaps.report random seed: two runs on one output directory"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: two starts race for a stale claim",
+            "oracle-gaps.report random seed: a start refuses a stale claim",
+            "oracle-gaps.report random seed: a start refuses an empty claim",
+            "oracle-gaps.report random seed: a stream log lost after its note, then stopped",
+            "oracle-gaps.report random seed: a stream log lost after its note, then completed"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a start refuses an unreadable claim",
+            "oracle-gaps.report random seed: a supervised child exits when its supervisor is killed",
+            "oracle-gaps.report random seed: a daemon check with the default output directory, unsupervised",
+            "oracle-gaps.report random seed: a stop before the CLI starts",
+            "oracle-gaps.report random seed: a stop by SIGTERM as the CLI starts"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an unsupervised run stopped after its note",
+            "oracle-gaps.report random seed: a start refuses a dangling claim",
+            "oracle-gaps.report random seed: a supervised check with no ps on its PATH",
+            "oracle-gaps.report random seed: every outcome class, the warm stop",
+            "oracle-gaps.report random seed: every outcome class, the abort stop"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a check whose daemon stops answering",
+            "oracle-gaps.report random seed: an edit to data that only a spun copy reads",
+            "oracle-gaps.report random seed: a refused run beside the CLI's directory, under a name that extends it",
+            "oracle-gaps.report random seed: an edit to data that only a copy spun alone reads",
+            "oracle-gaps.report random seed: a slow but healthy warm-up"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a check through the daemon that works past the bound",
+            "oracle-gaps.report random seed: a daemon start slower than the bound",
+            "oracle-gaps.report random seed: a check abandoned while a context warms in place of a cut one",
+            "oracle-gaps.report random seed: an edit sequence over the witness module, the second half",
+            "oracle-gaps.report random seed: a value change at a ?. read and at a return"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a ?. read of an object absent only at load",
+            "oracle-gaps.report random seed: a stop before the CLI starts, after a stopped check",
+            "oracle-gaps.report random seed: a run after a killed CLI",
+            "oracle-gaps.report random seed: a declaration fault: setupThrows, then the abort stop",
+            "oracle-gaps.report random seed: a module data mutant judged past nondeterministic plan tests"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a module data mutant whose owner file holds no plan test",
+            "oracle-gaps.report random seed: a failing law beside its file's passing laws",
+            "oracle-gaps.report random seed: a heavy failing law at the start of its file, beside a passing law",
+            "oracle-gaps.report random seed: a failing beforeAll around a law",
+            "oracle-gaps.report random seed: a failing afterAll around a law that calls production"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a failing law that spins under a mutant before a passing law",
+            "oracle-gaps.report random seed: module data that only the failing owner's passing pair judges",
+            "oracle-gaps.report random seed: a stop that reaches the config's service before the run",
+            "oracle-gaps.report random seed: a stop after the config's service refused the run",
+            "oracle-gaps.report random seed: a child killed while its ending awaits its answer"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a supervisor killed while its child awaits its answer",
+            "oracle-gaps.report random seed: an internal error while the run's ending awaits its answer",
+            "oracle-gaps.report random seed: a stop after the run's ending is answered, before it is written",
+            "oracle-gaps.report random seed: a stop after the run's ending is written, while its exit is held",
+            "oracle-gaps.report random seed: an internal error after the run's ending is answered"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a supervisor killed while its child, with no process left, awaits its answer",
+            "oracle-gaps.report random seed: an internal error after the run's ending is written, before the supervisor has it",
+            "oracle-gaps.report random seed: a check with --diff-base on changed and unchanged lines",
+            "oracle-gaps.report random seed: a check with --diff-base and an untracked source",
+            "oracle-gaps.report random seed: a check with --diff-base on changed and unchanged lines of one function"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a check with --diff-base and an authored mutant that does not apply",
+            "oracle-gaps.report random seed: a check with --diff-base and an authored mutant on a changed line",
+            "oracle-gaps.report random seed: a check with --diff-base and a multi-line authored mutant whose later line changed",
+            "oracle-gaps.report random seed: a check with --diff-base through the daemon",
+            "oracle-gaps.report random seed: a check with --diff-base and --only"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a slow owner's kill and another owner's kill",
+            "oracle-gaps.report random seed: a backstop cut ends the copies ahead of a later kill",
+            "oracle-gaps.report random seed: a kill past the work budget in a later owner",
+            "oracle-gaps.report random seed: a slow kill after a 16 s wait",
+            "oracle-gaps.report random seed: a copy waiting on a timer"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a copy waiting on an unref'd timer",
+            "oracle-gaps.report random seed: a copy waiting on a pipe it opened",
+            "oracle-gaps.report random seed: a copy beside the runner's pending write",
+            "oracle-gaps.report random seed: a copy beside the runner's pending timer",
+            "oracle-gaps.report random seed: a clocked copy that spins"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an authored mutant whose owner hangs",
+            "oracle-gaps.report random seed: a stream log lost after its note, then stopped, unsupervised",
+            "oracle-gaps.report random seed: a heavy test that reads the clock after its work",
+            "oracle-gaps.report random seed: a heavy test that reads the clock first",
+            "oracle-gaps.report random seed: a hang in a file whose test does a short read"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a clocked owner beside a counted one under the work budget",
+            "oracle-gaps.report random seed: a spin after a short async read",
+            "oracle-gaps.report random seed: an authored mutant whose owner spins",
+            "oracle-gaps.report random seed: a later owner's test listed first beside an earlier owner's hang",
+            "oracle-gaps.report random seed: a flaky owner's loop calls under the call budget"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a property test's later run spins into bounded work",
+            "oracle-gaps.report random seed: a property test's count cut lands in its first part after a run with no positive n",
+            "oracle-gaps.report random seed: a slow kill after a 22 s wait, past the old backstop",
+            "oracle-gaps.report random seed: a later owner's kill joined before an earlier owner's hang under four contexts",
+            "oracle-gaps.report random seed: a failing law's spin beside a clocked spin in another file is blocked"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a flaky test's verdict before a no-progress cut kills nothing",
+            "oracle-gaps.report random seed: a judging test's verdict before a backstop cut kills",
+            "oracle-gaps.report random seed: a judging test's verdict before a clocked count cut kills",
+            "oracle-gaps.report random seed: a non-judging property test's later run spins into bounded work",
+            "oracle-gaps.report random seed: a failing law in a file that owns no function prints no replay"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a failing afterAll in a file that owns no function prints no replay",
+            "oracle-gaps.report random seed: a failing law's spin in one owner file blocks a passing kill in another",
+            "oracle-gaps.report random seed: a flaky test's no-progress cut ends its copy as a gap",
+            "oracle-gaps.report random seed: a flaky test's loop spins past the call budget as a gap",
+            "oracle-gaps.report random seed: an excluded owner's calls are not charged to the work budget"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a verdict after a clocked count cut's budget throw does not kill",
+            "oracle-gaps.report random seed: a copy at 99% of its call budget finishes, not a backstop gap",
+            "oracle-gaps.report random seed: a failing law's no-progress cut blocks the mutant",
+            "oracle-gaps.report random seed: a spinning copy's loop passes the call budget before its spinThrows timer",
+            "oracle-gaps.report random seed: a spinThrows timer before a spinning copy's cut keeps the cut indeterminate"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a copy at 99% of its call budget in a file of 1,000 to 100,000 sites finishes, not a backstop gap",
+            "oracle-gaps.report random seed: an authored mutant's failing-law no-progress cut blocks it",
+            "oracle-gaps.report random seed: an authored mutant's failing-law spin cut blocks it",
+            "oracle-gaps.report random seed: a behavioral kill decides before a later owner's copy passes the work budget",
+            "oracle-gaps.report random seed: an unregistered soft verdict before a later calibration spin survives the cut"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a test edits the helper it read twice, during checks through the daemon",
+            "oracle-gaps.report random seed: an edit to a file in the package that keeps its size and modification time",
+            "oracle-gaps.report random seed: an edit to a file outside the package that a test reads",
+            "oracle-gaps.report random seed: an edit to a file under node_modules that a test reads",
+            "oracle-gaps.report random seed: an edit to an environment variable that a test reads"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an edit to a file the config's plugin reads when the config resolves",
+            "oracle-gaps.report random seed: an edit to a file the config's plugin reads when it transforms a test",
+            "oracle-gaps.report random seed: an edit to a directory listing that a test reads",
+            "oracle-gaps.report random seed: an edit to a directory a test reads through opendir",
+            "oracle-gaps.report random seed: an edit to a file a test reads through a stream"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an edit to the tsconfig that Vite's own plugin reads",
+            "oracle-gaps.report random seed: an edit to a directory the config lists when it loads",
+            "oracle-gaps.report random seed: a hand edit of a file the config's plugin writes",
+            "oracle-gaps.report random seed: a test that reads a file its child process wrote, rechecked through the daemon",
+            "oracle-gaps.report random seed: an edit to a file the test stats for its size, by statSync"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report random seed: a test that reads a file its child process wrote, rechecked through the daemon"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report random seed: a test that reads a file its child process wrote, rechecked through the daemon"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an edit to a file the test stats for its size, by fs/promises stat",
+            "oracle-gaps.report random seed: an edit to a file the test stats for its size, by the callback stat",
+            "oracle-gaps.report random seed: an edit to a file a test appends to, then reads",
+            "oracle-gaps.report random seed: an edit to a file a test appends to with flag a, then reads",
+            "oracle-gaps.report random seed: an edit to a file a test requires as JSON"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an edit to a file that a test child process reads",
+            "oracle-gaps.report random seed: a test that writes to the console, rechecked through the daemon",
+            "oracle-gaps.report random seed: an edit to a file a test reads inside a worker thread",
+            "oracle-gaps.report random seed: an edit to the package.json main that a test requires",
+            "oracle-gaps.report random seed: an edit to the package.json type that a test requires"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report random seed: an edit to a file that a test child process reads",
+              "oracle-gaps.report random seed: an edit to a file a test reads inside a worker thread"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report random seed: an edit to a file that a test child process reads",
+              "oracle-gaps.report random seed: an edit to a file a test reads inside a worker thread"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an edit to a gate that a test reads, during a check through the daemon",
+            "oracle-gaps.report random seed: an edit to a file a test reads inside a worker started by a worker",
+            "oracle-gaps.report random seed: an edit to a file a test tries to create exclusively, then reads",
+            "oracle-gaps.report random seed: an edit to a file a test opens for update, then reads",
+            "oracle-gaps.report random seed: an edit to a file that a child process reads when its own log fails"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report random seed: an edit to a file a test reads inside a worker started by a worker"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report random seed: an edit to a file a test reads inside a worker started by a worker"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an edit to a file a test reads through a link and dot-dot",
+            "oracle-gaps.report random seed: an edit to a file a test reads in a worker with strict mode",
+            "oracle-gaps.report random seed: an unchanged check through the daemon while a config's plugin writes, stats and removes a scratch file",
+            "oracle-gaps.report random seed: a check through the daemon of a config whose plugin object is frozen",
+            "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report random seed: an edit to a file a test reads in a worker with strict mode",
+              "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report random seed: an edit to a file a test reads in a worker with strict mode",
+              "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+            "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a directory it lists before it writes a file into it",
+            "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes",
+            "oracle-gaps.report random seed: repeated cold runs through an edit sequence",
+            "oracle-gaps.report random seed: daemon and store-backed cold checks interleave on one store"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+              "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+              "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a check through the daemon whose analysis outlasts the bound",
+            "oracle-gaps.report random seed: a check through the daemon whose analysis is stuck past the bound",
+            "oracle-gaps.report random seed: a recheck after every file was written again with its own text",
+            "oracle-gaps.report random seed: a gate a test judges by its modification time, edited to a text of the same size",
+            "oracle-gaps.report random seed: a partial run that names its mutants by their keys"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a partial run that names each mutant in an --only of its own",
+            "oracle-gaps.report random seed: a run of the gaps of an earlier run (--gaps-of)",
+            "oracle-gaps.report random seed: a recheck after a comment-only edit of every source and oracle file",
+            "oracle-gaps.report random seed: a flaky test's later part spins past the call budget",
+            "oracle-gaps.report random seed: a daemon check that audits its reuse"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: a daemon check whose reuse audit finds stale stored runs",
+            "oracle-gaps.report random seed: a file-level hook that fails beside another owner",
+            "oracle-gaps.report random seed: an all-skipped file whose failing hook does not run",
+            "oracle-gaps.report random seed: a file-level hook that fails beside a failing law in another owner",
+            "oracle-gaps.report random seed: a file-level hook that fails beside its own file's failing law"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report random seed: generated",
+            "oracle-gaps.report fixed history: a filed base whose owner reads an absent object through ?.",
+            "oracle-gaps.report fixed history: a module array mutant judged past nondeterministic plan tests under a daemon pause",
+            "oracle-gaps.report fixed history: a module object field-drop judged past a console test",
+            "oracle-gaps.report fixed history: a module boolean flip judged past a console test"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report fixed history: a filed mid-run edit after a reset check whose warm daemon was replaced",
+            "oracle-gaps.report calibration: a refused run is reported as complete",
+            "oracle-gaps.report calibration: a mutant is dropped from the enumeration",
+            "oracle-gaps.report calibration: production code is reported as probe code",
+            "oracle-gaps.report calibration: a crash is reported as a kill"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report calibration: a refused run is reported as complete"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report calibration: a refused run is reported as complete"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: a kill is reported as a crash, and names the error",
+            "oracle-gaps.report calibration: an owned mutant is reported as unowned",
+            "oracle-gaps.report calibration: a key drops its statement text",
+            "oracle-gaps.report calibration: the summary omits a gap",
+            "oracle-gaps.report calibration: an edit moves a key"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: the baseline omits the whole-file replay of a file whose hook failed",
+            "oracle-gaps.report calibration: the baseline names the failing law of a file whose hook failed",
+            "oracle-gaps.report calibration: the daemon reports another outcome than the cold run",
+            "oracle-gaps.report calibration: the store-backed cold run reports another outcome than the --no-store run",
+            "oracle-gaps.report calibration: a run with --diff-base writes its note after the baseline"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: a run with --diff-base judges a multi-line authored mutant by its first line",
+            "oracle-gaps.report calibration: a run with --diff-base drops a does-not-apply mutant",
+            "oracle-gaps.report calibration: a run with --diff-base drops an authored mutant on a changed line",
+            "oracle-gaps.report calibration: a run with --diff-base unmarks an authored mutant on a changed line",
+            "oracle-gaps.report calibration: a run with --diff-base marks an unchanged line of a function with a changed one"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: a run with --diff-base marks a mutant of an untracked source unchanged",
+            "oracle-gaps.report calibration: a run with --diff-base judges a mutant on an unchanged line",
+            "oracle-gaps.report calibration: a run with --diff-base runs the baseline of fewer test files",
+            "oracle-gaps.report calibration: a run with --diff-base does not note what it judges",
+            "oracle-gaps.report calibration: a run with --diff-base's summary.md does not say what it judges"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: a run with --diff-base is not marked partial",
+            "oracle-gaps.report calibration: a run with --diff-base judges a mutant otherwise than the run without it",
+            "oracle-gaps.report calibration: the check that a changed plugin input reached kept the daemon of the check before it",
+            "oracle-gaps.report calibration: the check that an environment change reached kept the daemon of the check before it",
+            "oracle-gaps.report calibration: the check a mid-run edit did not reach reports a mutant of the editing file as neither cold run did"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: the check a mid-run edit reached reports another file's mutant as neither cold run did",
+            "oracle-gaps.report calibration: the check a mid-run edit reached reports another file's authored mutant as neither cold run did",
+            "oracle-gaps.report calibration: a daemon is left after --stop-daemon",
+            "oracle-gaps.report calibration: a stopped run leaves a process it started running",
+            "oracle-gaps.report calibration: a stopped run had written a copy beside the tests"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: a stopped run leaves its own session directory",
+            "oracle-gaps.report calibration: a stopped run keeps a killed run's session directory",
+            "oracle-gaps.report calibration: a heartbeat names a file that does not run its mutant",
+            "oracle-gaps.report calibration: a heartbeat names a mutant whose gap line came first",
+            "oracle-gaps.report calibration: a heartbeat names no mutant of its run"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: a streamed line has no prefix",
+            "oracle-gaps.report calibration: the decisive baseline line comes after a mutant's line",
+            "oracle-gaps.report calibration: a completed run ends without its done line",
+            "oracle-gaps.report calibration: a raw line reaches the stdout",
+            "oracle-gaps.report calibration: a run ends with two done lines"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: the stdout prints one gap twice and drops another",
+            "oracle-gaps.report calibration: a stdout gap line gives another line than results.json",
+            "oracle-gaps.report calibration: the stdout drops a gap line",
+            "oracle-gaps.report calibration: a stdout gap line shows another change",
+            "oracle-gaps.report calibration: a stdout gap line names another kind"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: a stdout gap line names another cause",
+            "oracle-gaps.report calibration: a stdout gap line does not read as a gap",
+            "oracle-gaps.report calibration: the stdout has a gap line for a mutant that is not a gap",
+            "oracle-gaps.report calibration: a check through the daemon drops a gap line",
+            "oracle-gaps.report calibration: a check through the daemon names another check's report"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report calibration: a stdout gap line names another cause"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report calibration: a stdout gap line names another cause"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: a refusal through the daemon drops the cold run's notes",
+            "oracle-gaps.report calibration: a run names a test-output log it never captured",
+            "oracle-gaps.report calibration: the stream log misses a line",
+            "oracle-gaps.report calibration: the line that names the stream log comes after another line",
+            "oracle-gaps.report calibration: a stopped run ends without its done line"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report calibration: a stopped run ends without its done line"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: a V8 fatal block beside our own line with no prefix",
+            "oracle-gaps.report calibration: a traced warning's frames beside our own line with no prefix",
+            "oracle-gaps.report calibration: a win32 abort's native backtrace beside our own line with no prefix",
+            "oracle-gaps.report calibration: an esbuild block beside our own line with no prefix",
+            "oracle-gaps.report calibration: our own indented line with no prefix"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report calibration: a win32 abort's native backtrace with a line that is no frame",
+            "oracle-gaps.report calibration: a win32 abort's native backtrace with a frame-shaped line of ours",
+            "oracle-gaps.report calibration: a win32 abort's native frames without their CRLF lead are strays",
+            "oracle-gaps.report determinism: fixed history: a filed base whose owner reads an absent object through ?.",
+            "oracle-gaps.report determinism: fixed history: a module array mutant judged past nondeterministic plan tests under a daemon pause"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: fixed history: a module array mutant judged past nondeterministic plan tests under a daemon pause"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: fixed history: a module array mutant judged past nondeterministic plan tests under a daemon pause"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: fixed history: a module object field-drop judged past a console test",
+            "oracle-gaps.report determinism: fixed history: a module boolean flip judged past a console test",
+            "oracle-gaps.report determinism: fixed history: a filed mid-run edit after a reset check whose warm daemon was replaced",
+            "oracle-gaps.report determinism: constructed history: every outcome class",
+            "oracle-gaps.report determinism: constructed history: a second daemon check of the budget witness"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: constructed history: every outcome class",
+              "oracle-gaps.report determinism: constructed history: a second daemon check of the budget witness"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: constructed history: every outcome class",
+              "oracle-gaps.report determinism: constructed history: a second daemon check of the budget witness"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a load failure beside a hang",
+            "oracle-gaps.report determinism: constructed history: a stale authored mutant and a reformat",
+            "oracle-gaps.report determinism: constructed history: an ambiguous authored mutant",
+            "oracle-gaps.report determinism: constructed history: an edit sequence through the daemon",
+            "oracle-gaps.report determinism: constructed history: two authored mutants"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: constructed history: an edit sequence through the daemon"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: constructed history: an edit sequence through the daemon"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: ordinary tests left out by default",
+            "oracle-gaps.report determinism: constructed history: a config that --config names",
+            "oracle-gaps.report determinism: constructed history: a package with no config",
+            "oracle-gaps.report determinism: constructed history: an awaiting config in a package with no module type",
+            "oracle-gaps.report determinism: constructed history: a .cjs config that calls require"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a .ts config in a package with no module type that calls require",
+            "oracle-gaps.report determinism: constructed history: a run with eleven contexts",
+            "oracle-gaps.report determinism: constructed history: a package whose parent directory has its config",
+            "oracle-gaps.report determinism: constructed history: a failing owner under its parent's config",
+            "oracle-gaps.report determinism: constructed history: test.projects in a parent's config"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a failing owner under a config that --config names",
+            "oracle-gaps.report determinism: constructed history: a config fault in a run that owns nothing",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: badEntry",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: missingSource",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: nonLiteral"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a declaration fault: brokenOwner",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: projects",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: outsideSource",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: brokenVitest",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: configThrows"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a declaration fault: configNoDefault",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: configNull",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: configSyntax",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: setupThrows",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: noTypescript"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a declaration fault: apiLessTypescript",
+            "oracle-gaps.report determinism: constructed history: an edit sequence over the witness module, the first half",
+            "oracle-gaps.report determinism: constructed history: an edit that changed the cold result after a hang replaced the only context",
+            "oracle-gaps.report determinism: constructed history: an edit during a check through the daemon",
+            "oracle-gaps.report determinism: constructed history: an unchanged check through the daemon under a config's pre plugin"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: constructed history: a declaration fault: apiLessTypescript"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: constructed history: a declaration fault: apiLessTypescript"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an unchanged check through the daemon while a test reads a source through fs",
+            "oracle-gaps.report determinism: constructed history: a test edits the helper it read, during a check through the daemon",
+            "oracle-gaps.report determinism: constructed history: a test edits the data it read, during a check through the daemon",
+            "oracle-gaps.report determinism: constructed history: an edit to data a test reads through fs (sync)",
+            "oracle-gaps.report determinism: constructed history: an edit to data a test reads through fs (promise)"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: constructed history: an edit to data a test reads through fs (sync)"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an edit to data a test reads through fs (callback)",
+            "oracle-gaps.report determinism: constructed history: an edit to data a test reads through fs (statDir)",
+            "oracle-gaps.report determinism: constructed history: an edit to a module that only mutated runs load",
+            "oracle-gaps.report determinism: constructed history: a lazy module loaded before a hang in the same batch",
+            "oracle-gaps.report determinism: constructed history: a capture row read while the worker wrote it"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: two batches each read a capture row while its worker wrote it",
+            "oracle-gaps.report determinism: constructed history: a daemon pause that cannot engage",
+            "oracle-gaps.report determinism: constructed history: a reset check after its warm daemon was replaced",
+            "oracle-gaps.report determinism: constructed history: a config whose test root is a subdirectory that holds the tests",
+            "oracle-gaps.report determinism: constructed history: a config whose test root is above the package"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a config whose test root holds no test file",
+            "oracle-gaps.report determinism: constructed history: a config whose test root is a symbolic link",
+            "oracle-gaps.report determinism: constructed history: a config whose plugin loads test files with a sync read",
+            "oracle-gaps.report determinism: constructed history: a batch whose run rejects",
+            "oracle-gaps.report determinism: constructed history: a probe branch under a generated test's work bound"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a stop with the default output directory",
+            "oracle-gaps.report determinism: constructed history: a daemon check with the default output directory",
+            "oracle-gaps.report determinism: constructed history: a stop as the CLI starts",
+            "oracle-gaps.report determinism: constructed history: a stream log that cannot be written",
+            "oracle-gaps.report determinism: constructed history: two runs on one output directory"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: two starts race for a stale claim",
+            "oracle-gaps.report determinism: constructed history: a start refuses a stale claim",
+            "oracle-gaps.report determinism: constructed history: a start refuses an empty claim",
+            "oracle-gaps.report determinism: constructed history: a stream log lost after its note, then stopped",
+            "oracle-gaps.report determinism: constructed history: a stream log lost after its note, then completed"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a start refuses an unreadable claim",
+            "oracle-gaps.report determinism: constructed history: a supervised child exits when its supervisor is killed",
+            "oracle-gaps.report determinism: constructed history: a daemon check with the default output directory, unsupervised",
+            "oracle-gaps.report determinism: constructed history: a stop before the CLI starts",
+            "oracle-gaps.report determinism: constructed history: a stop by SIGTERM as the CLI starts"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an unsupervised run stopped after its note",
+            "oracle-gaps.report determinism: constructed history: a start refuses a dangling claim",
+            "oracle-gaps.report determinism: constructed history: a supervised check with no ps on its PATH",
+            "oracle-gaps.report determinism: constructed history: every outcome class, the warm stop",
+            "oracle-gaps.report determinism: constructed history: every outcome class, the abort stop"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a check whose daemon stops answering",
+            "oracle-gaps.report determinism: constructed history: an edit to data that only a spun copy reads",
+            "oracle-gaps.report determinism: constructed history: a refused run beside the CLI's directory, under a name that extends it",
+            "oracle-gaps.report determinism: constructed history: an edit to data that only a copy spun alone reads",
+            "oracle-gaps.report determinism: constructed history: a slow but healthy warm-up"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a check through the daemon that works past the bound",
+            "oracle-gaps.report determinism: constructed history: a daemon start slower than the bound",
+            "oracle-gaps.report determinism: constructed history: a check abandoned while a context warms in place of a cut one",
+            "oracle-gaps.report determinism: constructed history: an edit sequence over the witness module, the second half",
+            "oracle-gaps.report determinism: constructed history: a value change at a ?. read and at a return"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a ?. read of an object absent only at load",
+            "oracle-gaps.report determinism: constructed history: a stop before the CLI starts, after a stopped check",
+            "oracle-gaps.report determinism: constructed history: a run after a killed CLI",
+            "oracle-gaps.report determinism: constructed history: a declaration fault: setupThrows, then the abort stop",
+            "oracle-gaps.report determinism: constructed history: a module data mutant judged past nondeterministic plan tests"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a module data mutant whose owner file holds no plan test",
+            "oracle-gaps.report determinism: constructed history: a failing law beside its file's passing laws",
+            "oracle-gaps.report determinism: constructed history: a heavy failing law at the start of its file, beside a passing law",
+            "oracle-gaps.report determinism: constructed history: a failing beforeAll around a law",
+            "oracle-gaps.report determinism: constructed history: a failing afterAll around a law that calls production"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a failing law that spins under a mutant before a passing law",
+            "oracle-gaps.report determinism: constructed history: module data that only the failing owner's passing pair judges",
+            "oracle-gaps.report determinism: constructed history: a stop that reaches the config's service before the run",
+            "oracle-gaps.report determinism: constructed history: a stop after the config's service refused the run",
+            "oracle-gaps.report determinism: constructed history: a child killed while its ending awaits its answer"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a supervisor killed while its child awaits its answer",
+            "oracle-gaps.report determinism: constructed history: an internal error while the run's ending awaits its answer",
+            "oracle-gaps.report determinism: constructed history: a stop after the run's ending is answered, before it is written",
+            "oracle-gaps.report determinism: constructed history: a stop after the run's ending is written, while its exit is held",
+            "oracle-gaps.report determinism: constructed history: an internal error after the run's ending is answered"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a supervisor killed while its child, with no process left, awaits its answer",
+            "oracle-gaps.report determinism: constructed history: an internal error after the run's ending is written, before the supervisor has it",
+            "oracle-gaps.report determinism: constructed history: a check with --diff-base on changed and unchanged lines",
+            "oracle-gaps.report determinism: constructed history: a check with --diff-base and an untracked source",
+            "oracle-gaps.report determinism: constructed history: a check with --diff-base on changed and unchanged lines of one function"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a check with --diff-base and an authored mutant that does not apply",
+            "oracle-gaps.report determinism: constructed history: a check with --diff-base and an authored mutant on a changed line",
+            "oracle-gaps.report determinism: constructed history: a check with --diff-base and a multi-line authored mutant whose later line changed",
+            "oracle-gaps.report determinism: constructed history: a check with --diff-base through the daemon",
+            "oracle-gaps.report determinism: constructed history: a check with --diff-base and --only"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a slow owner's kill and another owner's kill",
+            "oracle-gaps.report determinism: constructed history: a backstop cut ends the copies ahead of a later kill",
+            "oracle-gaps.report determinism: constructed history: a kill past the work budget in a later owner",
+            "oracle-gaps.report determinism: constructed history: a slow kill after a 16 s wait",
+            "oracle-gaps.report determinism: constructed history: a copy waiting on a timer"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a copy waiting on an unref'd timer",
+            "oracle-gaps.report determinism: constructed history: a copy waiting on a pipe it opened",
+            "oracle-gaps.report determinism: constructed history: a copy beside the runner's pending write",
+            "oracle-gaps.report determinism: constructed history: a copy beside the runner's pending timer",
+            "oracle-gaps.report determinism: constructed history: a clocked copy that spins"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an authored mutant whose owner hangs",
+            "oracle-gaps.report determinism: constructed history: a stream log lost after its note, then stopped, unsupervised",
+            "oracle-gaps.report determinism: constructed history: a heavy test that reads the clock after its work",
+            "oracle-gaps.report determinism: constructed history: a heavy test that reads the clock first",
+            "oracle-gaps.report determinism: constructed history: a hang in a file whose test does a short read"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a clocked owner beside a counted one under the work budget",
+            "oracle-gaps.report determinism: constructed history: a spin after a short async read",
+            "oracle-gaps.report determinism: constructed history: an authored mutant whose owner spins",
+            "oracle-gaps.report determinism: constructed history: a later owner's test listed first beside an earlier owner's hang",
+            "oracle-gaps.report determinism: constructed history: a flaky owner's loop calls under the call budget"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a property test's later run spins into bounded work",
+            "oracle-gaps.report determinism: constructed history: a property test's count cut lands in its first part after a run with no positive n",
+            "oracle-gaps.report determinism: constructed history: a slow kill after a 22 s wait, past the old backstop",
+            "oracle-gaps.report determinism: constructed history: a later owner's kill joined before an earlier owner's hang under four contexts",
+            "oracle-gaps.report determinism: constructed history: a failing law's spin beside a clocked spin in another file is blocked"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a flaky test's verdict before a no-progress cut kills nothing",
+            "oracle-gaps.report determinism: constructed history: a judging test's verdict before a backstop cut kills",
+            "oracle-gaps.report determinism: constructed history: a judging test's verdict before a clocked count cut kills",
+            "oracle-gaps.report determinism: constructed history: a non-judging property test's later run spins into bounded work",
+            "oracle-gaps.report determinism: constructed history: a failing law in a file that owns no function prints no replay"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a failing afterAll in a file that owns no function prints no replay",
+            "oracle-gaps.report determinism: constructed history: a failing law's spin in one owner file blocks a passing kill in another",
+            "oracle-gaps.report determinism: constructed history: a flaky test's no-progress cut ends its copy as a gap",
+            "oracle-gaps.report determinism: constructed history: a flaky test's loop spins past the call budget as a gap",
+            "oracle-gaps.report determinism: constructed history: an excluded owner's calls are not charged to the work budget"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a verdict after a clocked count cut's budget throw does not kill",
+            "oracle-gaps.report determinism: constructed history: a copy at 99% of its call budget finishes, not a backstop gap",
+            "oracle-gaps.report determinism: constructed history: a failing law's no-progress cut blocks the mutant",
+            "oracle-gaps.report determinism: constructed history: a spinning copy's loop passes the call budget before its spinThrows timer",
+            "oracle-gaps.report determinism: constructed history: a spinThrows timer before a spinning copy's cut keeps the cut indeterminate"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a copy at 99% of its call budget in a file of 1,000 to 100,000 sites finishes, not a backstop gap",
+            "oracle-gaps.report determinism: constructed history: an authored mutant's failing-law no-progress cut blocks it",
+            "oracle-gaps.report determinism: constructed history: an authored mutant's failing-law spin cut blocks it",
+            "oracle-gaps.report determinism: constructed history: a behavioral kill decides before a later owner's copy passes the work budget",
+            "oracle-gaps.report determinism: constructed history: an unregistered soft verdict before a later calibration spin survives the cut"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a test edits the helper it read twice, during checks through the daemon",
+            "oracle-gaps.report determinism: constructed history: an edit to a file in the package that keeps its size and modification time",
+            "oracle-gaps.report determinism: constructed history: an edit to a file outside the package that a test reads",
+            "oracle-gaps.report determinism: constructed history: an edit to a file under node_modules that a test reads",
+            "oracle-gaps.report determinism: constructed history: an edit to an environment variable that a test reads"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an edit to a file the config's plugin reads when the config resolves",
+            "oracle-gaps.report determinism: constructed history: an edit to a file the config's plugin reads when it transforms a test",
+            "oracle-gaps.report determinism: constructed history: an edit to a directory listing that a test reads",
+            "oracle-gaps.report determinism: constructed history: an edit to a directory a test reads through opendir",
+            "oracle-gaps.report determinism: constructed history: an edit to a file a test reads through a stream"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an edit to the tsconfig that Vite's own plugin reads",
+            "oracle-gaps.report determinism: constructed history: an edit to a directory the config lists when it loads",
+            "oracle-gaps.report determinism: constructed history: a hand edit of a file the config's plugin writes",
+            "oracle-gaps.report determinism: constructed history: a test that reads a file its child process wrote, rechecked through the daemon",
+            "oracle-gaps.report determinism: constructed history: an edit to a file the test stats for its size, by statSync"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: constructed history: a hand edit of a file the config's plugin writes"
+            ]
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an edit to a file the test stats for its size, by fs/promises stat",
+            "oracle-gaps.report determinism: constructed history: an edit to a file the test stats for its size, by the callback stat",
+            "oracle-gaps.report determinism: constructed history: an edit to a file a test appends to, then reads",
+            "oracle-gaps.report determinism: constructed history: an edit to a file a test appends to with flag a, then reads",
+            "oracle-gaps.report determinism: constructed history: an edit to a file a test requires as JSON"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an edit to a file that a test child process reads",
+            "oracle-gaps.report determinism: constructed history: a test that writes to the console, rechecked through the daemon",
+            "oracle-gaps.report determinism: constructed history: an edit to a file a test reads inside a worker thread",
+            "oracle-gaps.report determinism: constructed history: an edit to the package.json main that a test requires",
+            "oracle-gaps.report determinism: constructed history: an edit to the package.json type that a test requires"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an edit to a gate that a test reads, during a check through the daemon",
+            "oracle-gaps.report determinism: constructed history: an edit to a file a test reads inside a worker started by a worker",
+            "oracle-gaps.report determinism: constructed history: an edit to a file a test tries to create exclusively, then reads",
+            "oracle-gaps.report determinism: constructed history: an edit to a file a test opens for update, then reads",
+            "oracle-gaps.report determinism: constructed history: an edit to a file that a child process reads when its own log fails"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an edit to a file a test reads through a link and dot-dot",
+            "oracle-gaps.report determinism: constructed history: an edit to a file a test reads in a worker with strict mode",
+            "oracle-gaps.report determinism: constructed history: an unchanged check through the daemon while a config's plugin writes, stats and removes a scratch file",
+            "oracle-gaps.report determinism: constructed history: a check through the daemon of a config whose plugin object is frozen",
+            "oracle-gaps.report determinism: constructed history: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+            "oracle-gaps.report determinism: constructed history: an unchanged check through the daemon while a test made the files it reads: a directory it lists before it writes a file into it",
+            "oracle-gaps.report determinism: constructed history: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes",
+            "oracle-gaps.report determinism: constructed history: repeated cold runs through an edit sequence",
+            "oracle-gaps.report determinism: constructed history: daemon and store-backed cold checks interleave on one store"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": [
+              "oracle-gaps.report determinism: constructed history: daemon and store-backed cold checks interleave on one store"
+            ]
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a check through the daemon whose analysis outlasts the bound",
+            "oracle-gaps.report determinism: constructed history: a check through the daemon whose analysis is stuck past the bound",
+            "oracle-gaps.report determinism: constructed history: a recheck after every file was written again with its own text",
+            "oracle-gaps.report determinism: constructed history: a gate a test judges by its modification time, edited to a text of the same size",
+            "oracle-gaps.report determinism: constructed history: a partial run that names its mutants by their keys"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a partial run that names each mutant in an --only of its own",
+            "oracle-gaps.report determinism: constructed history: a run of the gaps of an earlier run (--gaps-of)",
+            "oracle-gaps.report determinism: constructed history: a recheck after a comment-only edit of every source and oracle file",
+            "oracle-gaps.report determinism: constructed history: a flaky test's later part spins past the call budget",
+            "oracle-gaps.report determinism: constructed history: a daemon check that audits its reuse"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: constructed history: a daemon check whose reuse audit finds stale stored runs",
+            "oracle-gaps.report determinism: constructed history: a file-level hook that fails beside another owner",
+            "oracle-gaps.report determinism: constructed history: an all-skipped file whose failing hook does not run",
+            "oracle-gaps.report determinism: constructed history: a file-level hook that fails beside a failing law in another owner",
+            "oracle-gaps.report determinism: constructed history: a file-level hook that fails beside its own file's failing law"
+          ],
+          "upstream": {
+            "executed": 5,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 5,
+            "failed": []
+          }
+        },
+        {
+          "selected": [
+            "oracle-gaps.report determinism: generated 0",
+            "oracle-gaps.report determinism: generated 1",
+            "oracle-gaps.report determinism: generated 2"
+          ],
+          "upstream": {
+            "executed": 3,
+            "failed": []
+          },
+          "tenkei": {
+            "executed": 3,
+            "failed": []
+          }
+        }
+      ],
+      "upstream": {
+        "executed": 733,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: a stop after the run's ending is answered, before it is written",
+          "oracle-gaps.report fixed seed 20261105: a test that reads a file its child process wrote, rechecked through the daemon",
+          "oracle-gaps.report fixed seed 20261105: an edit to a file that a test child process reads",
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker thread",
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker started by a worker",
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads in a worker with strict mode",
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it",
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes",
+          "oracle-gaps.report random seed: a test that reads a file its child process wrote, rechecked through the daemon",
+          "oracle-gaps.report random seed: an edit to a file that a test child process reads",
+          "oracle-gaps.report random seed: an edit to a file a test reads inside a worker thread",
+          "oracle-gaps.report random seed: an edit to a file a test reads inside a worker started by a worker",
+          "oracle-gaps.report random seed: an edit to a file a test reads in a worker with strict mode",
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it",
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes",
+          "oracle-gaps.report calibration: a refused run is reported as complete",
+          "oracle-gaps.report calibration: a stdout gap line names another cause",
+          "oracle-gaps.report determinism: fixed history: a module array mutant judged past nondeterministic plan tests under a daemon pause",
+          "oracle-gaps.report determinism: constructed history: every outcome class",
+          "oracle-gaps.report determinism: constructed history: a second daemon check of the budget witness",
+          "oracle-gaps.report determinism: constructed history: an edit sequence through the daemon",
+          "oracle-gaps.report determinism: constructed history: a declaration fault: apiLessTypescript",
+          "oracle-gaps.report determinism: constructed history: a hand edit of a file the config's plugin writes"
+        ]
+      },
+      "tenkei": {
+        "executed": 733,
+        "failed": [
+          "oracle-gaps.report fixed seed 20261105: a later owner's test listed first beside an earlier owner's hang",
+          "oracle-gaps.report fixed seed 20261105: a test that reads a file its child process wrote, rechecked through the daemon",
+          "oracle-gaps.report fixed seed 20261105: an edit to a file that a test child process reads",
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker thread",
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads inside a worker started by a worker",
+          "oracle-gaps.report fixed seed 20261105: an edit to a file a test reads in a worker with strict mode",
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it",
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+          "oracle-gaps.report fixed seed 20261105: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes",
+          "oracle-gaps.report random seed: a test that reads a file its child process wrote, rechecked through the daemon",
+          "oracle-gaps.report random seed: an edit to a file that a test child process reads",
+          "oracle-gaps.report random seed: an edit to a file a test reads inside a worker thread",
+          "oracle-gaps.report random seed: an edit to a file a test reads inside a worker started by a worker",
+          "oracle-gaps.report random seed: an edit to a file a test reads in a worker with strict mode",
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a file its child process makes after the test checks for it",
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a copy its child process reads, in a directory it removes",
+          "oracle-gaps.report random seed: an unchanged check through the daemon while a test made the files it reads: a directory its child process makes, checks for, and removes",
+          "oracle-gaps.report calibration: a refused run is reported as complete",
+          "oracle-gaps.report calibration: a stdout gap line names another cause",
+          "oracle-gaps.report calibration: a stopped run ends without its done line",
+          "oracle-gaps.report determinism: fixed history: a module array mutant judged past nondeterministic plan tests under a daemon pause",
+          "oracle-gaps.report determinism: constructed history: every outcome class",
+          "oracle-gaps.report determinism: constructed history: a second daemon check of the budget witness",
+          "oracle-gaps.report determinism: constructed history: an edit sequence through the daemon",
+          "oracle-gaps.report determinism: constructed history: a declaration fault: apiLessTypescript",
+          "oracle-gaps.report determinism: constructed history: an edit to data a test reads through fs (sync)",
+          "oracle-gaps.report determinism: constructed history: daemon and store-backed cold checks interleave on one store"
+        ]
+      }
+    }
+  }
+}

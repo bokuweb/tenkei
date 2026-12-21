@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { createCampaign } from "./campaign.ts";
 import type { CampaignBindings, DriverFactory } from "./campaign.ts";
-import { encodeOracleComparison, encodeOracleData, OracleDataError } from "./data.ts";
+import { encodeOracleComparison, encodeOracleData, OracleDataError, enumeratedHistoryName, validateObservation } from "./data.ts";
 import type { Mismatch, OracleBindings } from "./index.ts";
 
 const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
@@ -159,4 +159,33 @@ test("deep observations report the encoding limit for publication and comparison
     assert.throws(() => encode(value), error =>
       error instanceof OracleDataError && /encoding limit/.test(error.message) && error.cause instanceof RangeError);
   }
+});
+
+test("Vitest observation diagnostics identify the checkpoint, path and invalid value without reading it", () => {
+  let reads = 0;
+  const trap = () => { reads++; throw new Error("unexpected access"); };
+  const proxied = new Proxy(class {}, { get: trap, getOwnPropertyDescriptor: trap });
+  const cyclic: { self?: unknown } = {};
+  cyclic.self = cyclic;
+  for (const [reason, detail] of [
+    [cyclic, ".reason.self: a cycle"],
+    [Object.create({ constructor: proxied }), ".reason: an instance of a proxied class"],
+    [new class Box {}(), ".reason: Box"],
+    [Object.assign(Array(2), { extra: 1 }), ".reason: a sparse array"],
+    [Object.assign([0], { extra: 1 }), ".reason.extra: a property on an array"],
+    [Object.assign(new Map(), { meta: 0 }), ".reason.meta: a property on a Map"],
+    [Object.defineProperty({}, "a.b", { get: trap }), '.reason["a.b"]: an accessor'],
+  ] as const) {
+    assert.throws(() => validateObservation({ reason }, 2, 'a"b'), {
+      name: "OracleDataError",
+      message: 'observation 2 ("a\\"b") ' + detail + " is not observation data",
+    });
+  }
+  assert.equal(reads, 0);
+});
+
+test("enumerated case names retain value kinds and validate even with a label", () => {
+  assert.equal(enumeratedHistoryName(new Map([["x", new Set([1n])]]), 0, false), 'Map{"x"=>Set{1n}}');
+  assert.equal(enumeratedHistoryName(-0, 0, false), "-0");
+  assert.throws(() => enumeratedHistoryName({ x: Symbol() }, 3, true), /history 3 \.x: a symbol is not history data/);
 });

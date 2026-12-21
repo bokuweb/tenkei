@@ -7,11 +7,11 @@ import { join, relative, resolve } from "node:path";
 const revision = "8b8a3d1ee4dcfffcc331069c9d2026e39d054902";
 const digest = "35cbd595b9ae8dd212dd4761d48efe97aa05dc032d153d88cf5357c1fea8edf6";
 const out = resolve(process.argv[2] ?? join(import.meta.dirname, "upstream-results.json"));
-const archive = process.argv[3] ? readFileSync(process.argv[3]) : execFileSync("curl",
+const archive = process.argv[3] && process.argv[3] !== "-" ? readFileSync(process.argv[3]) : execFileSync("curl",
   ["-fsSL", "--retry", "3", "https://codeload.github.com/TanStack/oracles/tar.gz/" + revision],
   { maxBuffer: 8 * 1024 * 1024 });
 assert.equal(createHash("sha256").update(archive).digest("hex"), digest);
-const deps = join(import.meta.dirname, "node_modules");
+const deps = join(import.meta.dirname, process.argv[4] === "--tail" ? "upstream-deps" : ".", "node_modules");
 const repo = resolve(import.meta.dirname, "../..");
 const vitest = join(deps, "vitest/vitest.mjs");
 const read = path => readFileSync(path, "utf8");
@@ -24,21 +24,25 @@ const pkg = join(tmp, "packages/oracles");
 const framework = ["config.test.ts", "config-oracle.property.test.ts", "route-oracle.property.test.ts",
   "within-turns-oracle.property.test.ts", "oracle-property-scheduler-oracle.property.test.ts"];
 
-function inventory() {
+function prepare() {
   execFileSync("tar", ["-xzf", "-", "--strip-components=1", "-C", tmp], { input: archive });
   const files = readdirSync(tmp, { recursive: true }).filter(name => /\.test(?:-d)?\.[cm]?[jt]s$/.test(name)).sort();
-  const outside = files.filter(name => !name.startsWith("packages/oracles/"));
-  const inside = files.filter(name => name.startsWith("packages/oracles/")).map(name => relative(pkg, join(tmp, name)));
-  const types = inside.filter(name => name.endsWith(".test-d.ts"));
-  const runtime = inside.filter(name => !types.includes(name));
   symlinkSync(deps, join(pkg, "node_modules"), "dir");
   // The capture suite links the workspace root's dependencies into its nested Vitest projects.
   symlinkSync(deps, join(tmp, "node_modules"), "dir");
   const compiler = join(tmp, "packages/node_modules/typescript-for-tanstack-oracles");
-  mkdirSync(compiler, { recursive: true });
-  symlinkSync(join(repo, "node_modules/typescript/lib"), join(compiler, "lib"), "dir");
-  writeFileSync(join(compiler, "package.json"), JSON.stringify({ main: "./lib/typescript.js" }));
+  mkdirSync(resolve(compiler, ".."), { recursive: true });
+  symlinkSync(join(repo, "node_modules/typescript"), compiler, "dir");
   writeFileSync(join(pkg, "inventory.mjs"), 'export default {test:{include:["tests/**/*.test.ts","oracle-gaps/**/*.test.mjs"],maxWorkers:3,server:{deps:{inline:[/@tanstack\\/oracles/]}}}}');
+  return files;
+}
+
+function inventory() {
+  const files = prepare();
+  const outside = files.filter(name => !name.startsWith("packages/oracles/"));
+  const inside = files.filter(name => name.startsWith("packages/oracles/")).map(name => relative(pkg, join(tmp, name)));
+  const types = inside.filter(name => name.endsWith(".test-d.ts"));
+  const runtime = inside.filter(name => !types.includes(name));
   execFileSync(process.execPath, [vitest, "list", "--config", "inventory.mjs", "--json=listing.json"],
     { cwd: pkg, env: { ...env, ORACLE_SEED: "42" }, timeout: 900000 });
   const listing = json(join(pkg, "listing.json"));
@@ -176,10 +180,17 @@ function registrations(counts) {
 const cli = "tests/oracle-replay-command.test.ts";
 const self = "tests/oracle-property-self-oracle.test.ts";
 
+function useTenkeiFixture() {
+  const path = join(pkg, "tests/oracle-property-self-oracle-fixture.ts");
+  const child = read(path);
+  assert.ok(child.includes("../src/index.js"));
+  writeFileSync(path, child.replaceAll("../src/index.js", join(repo, "npm/dist/npm/vitest.js")));
+  return () => writeFileSync(path, child);
+}
+
 function childSuites(producer, runner, counts) {
   const local = producer === "tenkei";
   const entry = join(repo, "npm/dist/npm/vitest.js");
-  const fixture = join(pkg, "tests/oracle-property-self-oracle-fixture.ts");
   const command = join(pkg, cli);
   const source = read(command);
   let spec = source;
@@ -193,11 +204,7 @@ function childSuites(producer, runner, counts) {
     spec = spec.replace(original, JSON.stringify(join(repo, "npm/oracle-replay.js")));
   }
   writeFileSync(command, spec);
-  if (local && producer === runner) {
-    const child = read(fixture);
-    assert.ok(child.includes("../src/index.js"));
-    writeFileSync(fixture, child.replaceAll("../src/index.js", entry));
-  }
+  if (local && producer === runner) useTenkeiFixture();
   const originCases = [
     "review equal fixed input origins",
     "review fixed private slots without resolve",
@@ -289,7 +296,7 @@ function childSuites(producer, runner, counts) {
   return results;
 }
 
-try {
+function fullComparison() {
   const result = inventory();
   for (const engine of ["tanstack", "tenkei", "vitest"]) result[engine] = compare(engine, result.counts);
   // Keep generated replay fixtures and pnpm workspace discovery inside the disposable checkout.
@@ -309,6 +316,27 @@ try {
   result.gaps = { upstream: original, vitest: gapCampaigns(adapted) };
   mkdirSync(resolve(out, ".."), { recursive: true });
   writeFileSync(out, JSON.stringify(result, null, 2) + "\n");
+}
+
+try {
+  if (process.argv[4] === "--tail") {
+    assert.notEqual(out, join(import.meta.dirname, "upstream-results.json"));
+    const prior = json(join(import.meta.dirname, "upstream-results.json"));
+    const current = inventory();
+    assert.equal(current.revision, prior.revision);
+    assert.deepEqual(current.counts, prior.counts);
+    const { compareTail } = await import("./upstream-tail.mjs");
+    compareTail({ prior, pkg, vitest, env, repo, out, json, self, cli, deps });
+  } else if (process.argv[4] === "--self") {
+    assert.notEqual(out, join(import.meta.dirname, "upstream-results.json"), "supply a separate output path");
+    prepare();
+    mkdirSync(join(tmp, ".git"));
+    rmSync(join(tmp, "pnpm-workspace.yaml"));
+    const { compareSelf } = await import("./upstream-self.mjs");
+    compareSelf({ pkg, vitest, env, self, revision, out, useTenkeiFixture, json });
+  } else {
+    fullComparison();
+  }
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

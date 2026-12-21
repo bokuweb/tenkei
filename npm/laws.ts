@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getCallSites, inspect, isDeepStrictEqual, types } from "node:util";
 import { OracleClockLimitError } from "../ts/clock.ts";
-import { encodeOracleComparison, encodeOracleData, OracleDataError } from "../ts/data.ts";
+import { encodeOracleComparison, encodeOracleData, OracleDataError, validateObservation } from "../ts/data.ts";
 import { createProbes, type ProbeControl } from "../ts/probe.ts";
 import type { Step } from "./node.ts";
 import { loadTenkei } from "./node-loader.ts";
@@ -498,7 +498,8 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     const recorder = createProbes(wasm, control);
     const previous = globalThis.__oracleProbe;
     const observe = (checkpoint: string, value: unknown) => {
-      encodeOracleData(value);
+      if (test) validateObservation(value, trace.length, checkpoint);
+      else encodeOracleData(value);
       trace.push({ checkpoint, value: value !== null && typeof value === "object" ? structuredClone(value) : value });
       globalThis.__oracleObserve?.(checkpoint, value);
     };
@@ -772,7 +773,21 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     }
     oracleRoute(fault || select?.kind === "determinism" ? "calibration"
       : select?.kind === "fixed" || (!replay && select?.kind === "random" && config.selection.seed !== null) ? "fixed seed" : example.route);
-    const result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
+    let result: Result | undefined;
+    try {
+      result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
+    } catch (cause) {
+      if (!test || (select?.kind !== "fixed" && select?.kind !== "random") ||
+          !(cause instanceof OracleDataError || cause instanceof OracleModelError)) throw cause;
+      recordReplayResult(true);
+      throw new Error([
+        "Property failed after " + (replay ? replayRuns : Number(example.path.split(":")[0]) + 1) + " tests",
+        `seed: ${example.seed}, path: "${example.path}"`,
+        "Counterexample: " + inspect(example.history, { depth: null, customInspect: false }),
+        ...(select.kind === "fixed" ? [test.command()] : []),
+        replayCommand(example),
+      ].join("\n"), { cause });
+    }
     if (!result && fault && !ref) continue;
     if (!result) throw new OracleModelError("No driver trace for " + id);
     if (select?.kind === "determinism") {
@@ -789,7 +804,11 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     if (fault && result.failure && !ref) continue;
     if (select && (source.states || source.measured)) {
       for (const state of result.reached) {
-        if (!names.includes(state)) throw new Error(id + ': a history entered "' + state + '", which the property does not declare.');
+        if (!names.includes(state)) {
+          const reason = 'a history entered "' + state + '", which the property does not declare.';
+          if (ref && fault) throw new Error(id + ": calibration " + fault.name + " selected clean run failed: " + reason);
+          throw new Error(id + ": " + reason);
+        }
       }
     }
     if (fault) {
@@ -816,7 +835,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         throw new Error([
           "Property failed at " + detail,
           `seed: ${example.seed}, path: "${example.path}"`,
-          "Counterexample: " + inspect(example.history, { depth: null }),
+          "Counterexample: " + inspect(example.history, { depth: null, customInspect: false }),
           ...(test && select.kind === "fixed" ? [test.command()] : []),
           replayCommand(example),
         ].join("\n"));

@@ -1,3 +1,5 @@
+import type { CalibrationHistory } from "./law-histories.ts";
+import { enumeratedHistoryName } from "../ts/data.ts";
 import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { prefix, runConfig, oraclePropertyOptions, oracleRandomParameters, oracleRuns } from "./law-config.ts";
@@ -25,32 +27,43 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
     ...histories,
     arbitrary: fastCheckCampaign(params => fc.sample(histories.arbitrary, params), histories.arbitrary),
   } : histories;
-  register({ ...options, histories: source }, {
+  // The upstream JavaScript gap fixtures omit limits. Keep the TypeScript
+  // contract and reject explicit blank limits, but identify missing metadata.
+  const law = options.law.limits === undefined
+    ? { ...options.law, limits: "Not specified" }
+    : options.law;
+  const campaign = { ...options, law, histories: source };
+  register(campaign, {
     register(file, timeout, run) {
       const { id } = options;
       const entries = new Map<number, ReadonlySet<string>>();
-      function calibrations(labels?: readonly string[]) {
-        options.calibrations?.forEach(({ name, history }, index) => {
-          const select = { kind: "calibration" as const, index };
-          if (history === undefined) return unit("calibration: " + name, select);
-          const invalid = () => new Error(id + ': calibration history selector for "' + name + '" must identify exactly one history');
-          if (!history || typeof history !== "object" || Object.keys(history).length !== 1) throw invalid();
-          const key = Object.keys(history)[0];
-          if (key === "enumerated" && "enumerated" in history && labels) {
-            const target = history.enumerated;
-            const at = typeof target === "string" ? labels.indexOf(target) : target;
-            if (!Number.isInteger(at) || at < 0 || at >= labels.length ||
-                (typeof target === "string" && labels.lastIndexOf(target) !== at)) throw invalid();
-            return unit("calibration: " + name, { ...select, history: { enumerated: at } });
-          }
-          if (!("arbitrary" in source)) throw invalid();
-          if (key === "constructed" && "constructed" in history && source.constructed?.some(c => c.name === history.constructed)) {
-            return unit("calibration: " + name, { ...select, history: { constructed: history.constructed } });
-          }
-          if (key === "fixed" && "fixed" in history && source.fixed?.some(c => c.name === history.fixed)) {
-            return unit("calibration: " + name, { ...select, history: { fixed: history.fixed } });
-          }
-          throw invalid();
+      function resolveSelector(name: string, history: CalibrationHistory, labels?: readonly string[]): CalibrationHistory {
+        const invalid = () => new Error(id + ': calibration history selector for "' + name + '" must identify exactly one history');
+        if (!history || typeof history !== "object" || Array.isArray(history) || Object.keys(history).length !== 1) throw invalid();
+        const key = Object.keys(history)[0];
+        if (key === "enumerated" && "enumerated" in history && labels) {
+          const target = history.enumerated;
+          const at = typeof target === "string" ? labels.indexOf(target) : target;
+          if (!Number.isInteger(at) || at < 0 || at >= labels.length ||
+              (typeof target === "string" && labels.lastIndexOf(target) !== at)) throw invalid();
+          return { enumerated: at };
+        }
+        if (!("arbitrary" in source)) throw invalid();
+        if (key === "constructed" && "constructed" in history && source.constructed?.some(c => c.name === history.constructed)) {
+          return { constructed: history.constructed };
+        }
+        if (key === "fixed" && "fixed" in history && source.fixed?.some(c => c.name === history.fixed)) {
+          return { fixed: history.fixed };
+        }
+        throw invalid();
+      }
+      function resolveCalibrations(labels?: readonly string[]) {
+        campaign.calibrations = options.calibrations?.map(c => c.history === undefined ? c :
+          { ...c, history: resolveSelector(c.name, c.history, labels) });
+      }
+      function calibrations() {
+        campaign.calibrations?.forEach(({ name, history }, index) => {
+          unit("calibration: " + name, { kind: "calibration", index, history });
         });
       }
       function unit(name?: string, select?: Parameters<typeof run>[0]["select"]) {
@@ -73,6 +86,21 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
         if (probes) throw new Error(id + ": an enumerated source declares its states by name");
       }
       if (probes !== Boolean(options.predict)) throw new Error(id + ": pair probe-bound states with predict");
+      const bindings = Object.entries(options.probeHistories ?? {});
+      const bindingError = (name: string, reason: string) =>
+        new Error(id + ': calibration history selector for probe state "' + name + '": ' + reason);
+      for (const [name, binding] of bindings) {
+        if (!states.some(state => typeof state !== "string" && state.name === name)) {
+          throw bindingError(name, "the state is not probe-bound");
+        }
+        if (!binding || typeof binding !== "object" || Array.isArray(binding) || binding.notEntered === undefined) {
+          throw bindingError(name, "supply a binding with notEntered");
+        }
+        if (binding.entered === undefined && "arbitrary" in source &&
+            source.constructed?.filter(c => c.enters.includes(name)).length !== 1) {
+          throw bindingError(name, "select entered explicitly when there is no unique construction");
+        }
+      }
       const calibrationNames = new Set<string>();
       for (const { name, difference } of options.calibrations ?? []) {
         if (!name.trim() || calibrationNames.has(name)) throw new Error(id + ": empty or duplicate calibration name " + name);
@@ -80,6 +108,11 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
         if (difference === "" || (difference instanceof RegExp && new RegExp(difference).test(""))) {
           throw new Error(id + ': calibration "' + name + '" requires difference to exclude the empty string');
         }
+      }
+      // Requirements take precedence over resolving an explicit history.
+      for (const [name, binding] of bindings) {
+        resolveSelector(name, binding.notEntered);
+        if (binding.entered !== undefined) resolveSelector(name, binding.entered);
       }
       const unbound = options.calibrations?.filter(c => c.history === undefined);
       if (unbound?.length && process.env.ORACLE_MANIFEST === undefined && !warned.has(id)) {
@@ -102,6 +135,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
       const shared = options.probeHistories || process.env.TENKEI_VERIFICATION ||
         process.env.TENKEI_REGRESSION || probes;
       if ("arbitrary" in source) {
+        resolveCalibrations();
         if (shared) return unit();
         const names = [...(source.constructed ?? []).map(c => c.name), "generated"];
         describe(id, () => {
@@ -126,16 +160,18 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
       } else {
         const cases = "enumerated" in source ? source.enumerated : source;
         const labels = cases.map((value, index) => {
-          const label = options.label?.(value) ?? "case " + index;
+          const fallback = enumeratedHistoryName(value, index, !!options.label);
+          const label = options.label?.(value) ?? fallback;
           if (label === "reach" || label === "determinism") throw new Error(id + ': label "' + label + '" names a framework test');
           return label;
         });
+        resolveCalibrations(labels);
         if (shared || !cases.length || selection.kind === "replay") return unit();
         if (labels.includes("") || new Set(labels).size !== labels.length) throw new Error(id + ": empty or duplicate case label");
         describe(id, () => {
           labels.forEach((label, index) => unit(label, { kind: "case", index, entries }));
           if ("enumerated" in source && (source.states || source.measured)) unit("reach", { kind: "reach", entries });
-          calibrations(labels);
+          calibrations();
           unit("determinism", { kind: "determinism" });
         });
       }
