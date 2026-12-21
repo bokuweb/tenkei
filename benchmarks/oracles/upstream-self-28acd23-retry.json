@@ -1,0 +1,112 @@
+{
+  "revision": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
+  "seed": 42,
+  "collected": 877,
+  "selected": 12,
+  "rows": [
+    {
+      "name": "self-oracle.framework fixed seed 1: inferred control with 0 distinct entering constructions",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "durationMs": {
+        "tanstack": 18996,
+        "tenkei": 23509
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed seed 1: inferred control with 2 distinct entering constructions",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "durationMs": {
+        "tanstack": 26212,
+        "tenkei": 27098
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed seed 1: round3 every actual receiving cut",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "durationMs": {
+        "tanstack": 91803,
+        "tenkei": 300168
+      },
+      "parentReplay": {
+        "seed": 1,
+        "path": "0:1:1:1:2"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed seed 1: round4 successful campaign budgets and failing neighbor",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "durationMs": {
+        "tanstack": 28808,
+        "tenkei": 147453
+      },
+      "parentReplay": {
+        "seed": 1,
+        "path": "0:0:0:3"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed seed 1: round3 replayed clock failure retains driver cause",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "durationMs": {
+        "tanstack": 21214,
+        "tenkei": 307670
+      },
+      "parentReplay": {
+        "seed": 1,
+        "path": "0:0:2:2:2:2:2:2:2:2:2"
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed seed 1: round3 own fixed metadata authored",
+      "tanstack": "passed",
+      "tenkei": "passed",
+      "durationMs": {
+        "tanstack": 20291,
+        "tenkei": 43083
+      }
+    },
+    {
+      "name": "self-oracle.framework fixed seed 1: round3 own fixed metadata forced-not-entered",
+      "tanstack": "passed",
+      "tenkei": "failed",
+      "durationMs": {
+        "tanstack": 22019,
+        "tenkei": 184848
+      },
+      "parentReplay": {
+        "seed": 1,
+        "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"
+      }
+    },
+    {
+      "name": "self-oracle.framework calibration: reject abnormal child exit",
+      "tanstack": "passed",
+      "tenkei": "failed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject auxiliary late error duplicates",
+      "tanstack": "passed",
+      "tenkei": "failed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject lost authored repeated registration",
+      "tanstack": "passed",
+      "tenkei": "failed"
+    },
+    {
+      "name": "self-oracle.framework calibration: reject lost forced repeated registration",
+      "tanstack": "passed",
+      "tenkei": "failed"
+    },
+    {
+      "name": "self-oracle.framework determinism: fixed history: timeout every receiving cut",
+      "tanstack": "passed",
+      "tenkei": "passed"
+    }
+  ]
+}

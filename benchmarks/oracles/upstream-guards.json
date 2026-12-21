@@ -1,0 +1,25 @@
+{
+  "revision": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
+  "seed": 42,
+  "node": "v24.24.0",
+  "vitest": "4.1.12",
+  "tanstack": {
+    "cleanPassed": 3,
+    "detected": [
+      "orders.swallowed",
+      "orders.wrong"
+    ],
+    "missed": [
+      "orders.mutated"
+    ]
+  },
+  "tenkei": {
+    "cleanPassed": 3,
+    "detected": [
+      "orders.mutated",
+      "orders.swallowed",
+      "orders.wrong"
+    ],
+    "missed": []
+  }
+}

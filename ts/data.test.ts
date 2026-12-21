@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { createCampaign } from "./campaign.ts";
 import type { CampaignBindings, DriverFactory } from "./campaign.ts";
-import { encodeOracleComparison, encodeOracleData, OracleDataError, enumeratedHistoryName, validateObservation } from "./data.ts";
+import { encodeOracleComparison, encodeOracleData, OracleDataError, enumeratedHistoryName, observationKey, validateObservation } from "./data.ts";
 import type { Mismatch, OracleBindings } from "./index.ts";
 
 const directory = resolve(process.env.CARGO_TARGET_DIR ?? "target", "tenkei-wasm");
@@ -157,8 +157,17 @@ test("deep observations report the encoding limit for publication and comparison
   for (let i = 0; i < 20_000; i++) value = { next: value };
   for (const encode of [encodeOracleData, encodeOracleComparison]) {
     assert.throws(() => encode(value), error =>
-      error instanceof OracleDataError && /encoding limit/.test(error.message) && error.cause instanceof RangeError);
+      error instanceof OracleDataError && /the framework's encoding limit/.test(error.message) && error.cause instanceof RangeError);
   }
+});
+
+test("Vitest reports an encoding limit separately from invalid observation data", () => {
+  let value: unknown = null;
+  for (let i = 0; i < 20_000; i++) value = { next: value };
+  assert.throws(() => validateObservation(value, 1, "saved"), {
+    name: "OracleEncodingLimitError",
+    message: `observation 1 ("saved"): the value is deeper or larger than the framework's encoding limit`,
+  });
 });
 
 test("Vitest observation diagnostics identify the checkpoint, path and invalid value without reading it", () => {
@@ -188,4 +197,18 @@ test("enumerated case names retain value kinds and validate even with a label", 
   assert.equal(enumeratedHistoryName(new Map([["x", new Set([1n])]]), 0, false), 'Map{"x"=>Set{1n}}');
   assert.equal(enumeratedHistoryName(-0, 0, false), "-0");
   assert.throws(() => enumeratedHistoryName({ x: Symbol() }, 3, true), /history 3 \.x: a symbol is not history data/);
+});
+
+test("driver repeats distinguish key order and Error data but ignore sharing", () => {
+  const key = (value: unknown) => observationKey(value, 0, "saved");
+  assert.notDeepEqual(key({ a: 1, b: 2 }), key({ b: 2, a: 1 }));
+  const failure = (id: number) => Object.assign(new Error("failed"), { id });
+  assert.notDeepEqual(key(failure(1)), key(failure(2)));
+  assert.deepEqual(key(new Error()), key(new Error("")));
+  const item = { n: 1 };
+  assert.deepEqual(key([item, item]), key([{ n: 1 }, { n: 1 }]));
+  let graph: unknown = item;
+  for (let i = 0; i < 40; i++) graph = [graph, graph];
+  assert.deepEqual(key(graph), key(graph));
+  assert.notDeepEqual(key([graph, 1]), key([graph, 2]));
 });
