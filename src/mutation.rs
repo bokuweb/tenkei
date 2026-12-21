@@ -13,6 +13,7 @@ mod call_budget;
 mod classification;
 mod descendant;
 mod oracle;
+mod oracle_key;
 mod progress;
 mod scoped;
 
@@ -30,6 +31,7 @@ pub use classification::{
 };
 pub use descendant::{DescendantCounts, DescendantMergeError};
 pub use oracle::{OracleSurvey, judge_oracle_runs};
+pub use oracle_key::OracleKeyIndex;
 pub use progress::{
     NO_PROGRESS_IDLE_MS, PROGRESS_CUT_ENV, PROGRESS_CUT_EXIT_CODE, PROGRESS_PLAN_ENV,
     ProcessProgressCut, ProgressCut, ProgressPlan, progress_routes, validates_progress_cut,

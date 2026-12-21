@@ -327,6 +327,15 @@ try {
     assert.deepEqual(current.counts, prior.counts);
     const { compareTail } = await import("./upstream-tail.mjs");
     compareTail({ prior, pkg, vitest, env, repo, out, json, self, cli, deps });
+  } else if (process.argv[4] === "--keys") {
+    assert.notEqual(out, join(import.meta.dirname, "upstream-results.json"));
+    prepare();
+    const { loadTenkei } = await import("../../npm/dist/npm/node.js");
+    const { compareKeys } = await import("./generated-keys.mjs");
+    const report = { revision, oracles: json(join(deps, "@tanstack/oracles/package.json")).version,
+      typescript: (await import("typescript")).default.version, ...compareKeys(pkg, await loadTenkei()) };
+    mkdirSync(resolve(out, ".."), { recursive: true });
+    writeFileSync(out, JSON.stringify(report, null, 2) + "\n");
   } else if (process.argv[4] === "--surface") {
     assert.notEqual(out, join(import.meta.dirname, "upstream-results.json"));
     prepare();

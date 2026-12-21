@@ -4,13 +4,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join, resolve } from "node:path";
 import test from "node:test";
 
-test("actual CLI verdicts for the same authored failures and controls", t => {
+test("actual CLI verdicts for generated keys, authored failures and controls", t => {
   const base = import.meta.dirname;
   const cwd = mkdtempSync(join(base, "prices-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const write = (name, text) => writeFileSync(join(cwd, name), text);
   write("package.json", '{"name":"price-comparison","private":true,"type":"module"}');
-  write("price.ts", "export function cost(n: number) { return n * 2; }");
+  write("price.ts", "export function cost(n: number) { return n * 2 + 0; }");
   write("vitest.config.mjs", 'export default {test:{include:["price.oracle.test.ts"]}}');
   mkdirSync(join(cwd, "mutants"));
   write("mutants/price.json", JSON.stringify(["wrong", "same"].map(id => ({
@@ -44,6 +44,19 @@ test("actual CLI verdicts for the same authored failures and controls", t => {
         const rows = JSON.parse(readFileSync(join(cwd, name, "results.json"))).results;
         return rows.map(r => [r.id, r.outcome]).sort();
       };
+      if (pool === "threads") {
+        const swap = "price.ts#cost:arithmetic-swap:return n * 2 + 0 ;";
+        const drop = "price.ts#cost:return-undefined:return n * 2 + 0 ;";
+        const name = out + "-generated";
+        if (engine === "tenkei") {
+          write("price.ts", "export function cost(n: number) { return n * 2 /* fee */ + 0; }");
+          run(name, "--gaps-of", "tanstack-threads-generated", "--only", drop);
+        } else {
+          run(name, "--only", swap, "--only", drop);
+        }
+        const rows = JSON.parse(readFileSync(join(cwd, name, "results.json"))).results;
+        assert.deepEqual(rows.map(r => [r.key, r.outcome]).sort(), [[swap, "survived"], [drop, "killed"]]);
+      }
       const all = [["authored:same", "survived"], ["authored:wrong", "killed"]];
       assert.deepEqual(run(out, "--only", "authored:wrong", "--only", "authored:same"), all);
       const report = engine === "tenkei" ? "tanstack-" + pool : out;

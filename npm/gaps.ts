@@ -10,10 +10,10 @@ import { projectCheck } from "./gap-project.ts";
 import { createGapStore } from "./gap-store.ts";
 import { workFailure, type WorkEvidence } from "./gap-work.ts";
 import type { Patch } from "./gap-hook.ts";
-import { authored, candidates, changedLines, failedKeys, local, sample, type Candidate, type Edit } from "./gap-catalog.ts";
+import { anchorScanner, authored, candidates, changedLines, failedKeys, local, sample, type Candidate, type Edit } from "./gap-catalog.ts";
 import { loadTenkei } from "./node.ts";
 
-type Analysis = { edits: Edit[]; issues: string[] };
+type Analysis = { extra: Edit[]; edits: Edit[]; issues: string[] };
 type LawEvent = {
   id: string; kind: "registered" | "passed" | "failed" | "replay"; owns?: string[]; work?: { ratio: number };
   ordinary?: boolean; checkpoint?: string; difference?: string; path?: string; unit?: string; seed?: number; law?: string;
@@ -325,13 +325,15 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   }
   const selected: Candidate[] = [];
   const bodies = new Map<string, { body: Buffer; owners: Owner[] }>();
+  const normalize = useVitest && !options.daemon ? anchorScanner(pkg) : undefined;
   for (const source of sources) {
     const body = readFileSync(join(pkg, source));
     const analysis: Analysis = JSON.parse(options.daemon
-      ? await analyzeInDaemon(pkg, source, body.toString())
-      : wasm.analyzeOracleSource(source, body.toString()));
-    let edits = candidates(source, analysis.edits);
-    const matches = (edit: Candidate) => !only.size || only.has(edit.key) || only.has(edit.id) || only.has(edit.operator);
+      ? await analyzeInDaemon(pkg, source, body.toString(), useVitest)
+      : wasm.analyzeOracleSource(source, body.toString(), normalize));
+    let edits = candidates(source, useVitest ? analysis.edits.concat(analysis.extra) : analysis.edits);
+    const matches = (edit: Candidate) => !only.size || only.has(edit.key) ||
+      (edit.legacyKey !== undefined && only.has(edit.legacyKey)) || only.has(edit.id) || only.has(edit.operator);
     edits = edits.filter(matches);
     if (survey) {
       const order = Uint32Array.from(edits, (_, index) => index);

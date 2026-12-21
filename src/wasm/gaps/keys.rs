@@ -1,0 +1,173 @@
+use oxc_ast::{
+    AstKind,
+    ast::{CallExpression, Class, Expression, MethodDefinition, MethodDefinitionKind},
+};
+use oxc_ast_visit::{VisitJs, walk_js};
+use oxc_span::{GetSpan, Span};
+use wasm_bindgen::JsValue;
+
+use crate::mutation::OracleKeyIndex;
+
+pub(super) struct Keys<'a> {
+    pub path: Vec<AstKind<'a>>,
+    pub file: &'a str,
+    pub normalize: Option<js_sys::Function>,
+    pub anchors: std::collections::BTreeMap<(u32, u32), String>,
+    pub index: OracleKeyIndex,
+    pub super_until: u32,
+}
+
+struct SuperCall(bool);
+
+impl<'a> VisitJs<'a> for SuperCall {
+    fn visit_class(&mut self, _: &Class<'a>) {}
+
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        if matches!(call.callee, Expression::Super(_)) {
+            self.0 = true;
+        } else {
+            walk_js::walk_call_expression(self, call);
+        }
+    }
+}
+
+impl Keys<'_> {
+    // A mutant in a parameter or early statement can prevent super() from running.
+    pub fn guard_constructor(&mut self, method: &MethodDefinition<'_>) {
+        if self.normalize.is_none() || method.kind != MethodDefinitionKind::Constructor {
+            return;
+        }
+        if let Some(body) = &method.value.body {
+            let mut found = SuperCall(false);
+            for statement in &body.statements {
+                found.visit_statement(statement);
+                if found.0 {
+                    self.super_until = self.super_until.max(statement.span().end);
+                    break;
+                }
+            }
+        }
+    }
+
+    fn owner(&self, text: &str) -> Option<String> {
+        let member = |span: Span| {
+            let class = self.path.iter().rev().find_map(|kind| match kind {
+                AstKind::Class(c) => Some(c.id.as_ref().map_or("<class>", |id| id.name.as_str())),
+                _ => None,
+            });
+            format!("{}.{}", class.unwrap_or("<class>"), span.source_text(text))
+        };
+        for (i, kind) in self.path.iter().enumerate().rev() {
+            match kind {
+                AstKind::Function(f) if f.is_declaration() => {
+                    return Some(
+                        f.id.as_ref()
+                            .map_or("default", |id| id.name.as_str())
+                            .into(),
+                    );
+                }
+                AstKind::MethodDefinition(m) => return Some(member(m.key.span())),
+                AstKind::PropertyDefinition(p)
+                    if p.value.as_ref().is_some_and(Expression::is_function) =>
+                {
+                    return Some(member(p.key.span()));
+                }
+                AstKind::ObjectMethodProperty(p) => {
+                    return Some(p.key.span().source_text(text).into());
+                }
+                AstKind::ObjectProperty(p) if p.value.is_function() => {
+                    return Some(p.key.span().source_text(text).into());
+                }
+                AstKind::VariableDeclarator(v)
+                    if v.init.as_ref().is_some_and(Expression::is_function)
+                        || self.path[..i].iter().all(|k| {
+                            matches!(
+                                k,
+                                AstKind::Program(_)
+                                    | AstKind::VariableDeclaration(_)
+                                    | AstKind::ExportDeclaration(_)
+                            )
+                        }) =>
+                {
+                    if let Some(id) = v.id.get_binding_identifier() {
+                        return Some(id.name.to_string());
+                    }
+                }
+                AstKind::AssignmentExpression(a) if a.right.is_function() => {
+                    let target = a.left.span().source_text(text);
+                    if target == "module.exports" {
+                        return Some("default".into());
+                    }
+                    if let Some(name) = target
+                        .strip_prefix("module.exports.")
+                        .or_else(|| target.strip_prefix("exports."))
+                        && !name.contains('.')
+                    {
+                        return Some(name.into());
+                    }
+                }
+                AstKind::ExportDefaultDeclaration(_)
+                    if self.path[i + 1..].iter().any(|k| k.is_function_like()) =>
+                {
+                    return Some("default".into());
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn anchor(&self) -> Option<Span> {
+        for (i, node) in self.path.iter().enumerate().rev() {
+            if matches!(node, AstKind::VariableDeclaration(_))
+                && matches!(
+                    self.path[..i].last(),
+                    Some(
+                        AstKind::ExportDeclaration(_)
+                            | AstKind::ForStatement(_)
+                            | AstKind::ForInStatement(_)
+                            | AstKind::ForOfStatement(_)
+                    )
+                )
+            {
+                continue;
+            }
+            if node.is_statement()
+                || node.is_declaration()
+                || matches!(
+                    node,
+                    AstKind::PropertyDefinition(_)
+                        | AstKind::FormalParameter(_)
+                        | AstKind::TSEnumMember(_)
+                        | AstKind::Decorator(_)
+                )
+            {
+                return Some(node.span());
+            }
+        }
+        None
+    }
+
+    pub fn key(&mut self, text: &str, op: &str) -> Option<String> {
+        let normalize = self.normalize.as_ref()?;
+        if self.path.last()?.span().start < self.super_until {
+            return None;
+        }
+        let span = self.anchor()?;
+        let owner = self.owner(text);
+        let anchor = self
+            .anchors
+            .entry((span.start, span.end))
+            .or_insert_with(|| {
+                normalize
+                    .call1(
+                        &JsValue::UNDEFINED,
+                        &JsValue::from_str(span.source_text(text)),
+                    )
+                    .unwrap_or_else(|error| wasm_bindgen::throw_val(error))
+                    .as_string()
+                    .unwrap_or_else(|| wasm_bindgen::throw_str("Invalid token anchor"))
+            });
+        Some(self.index.next(self.file, owner.as_deref(), op, anchor))
+    }
+}
