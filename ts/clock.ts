@@ -4,6 +4,20 @@ const wasm = await load(() => typeof process !== "undefined" && process.versions
   ? import("node:fs/promises").then(fs => fs.readFile(new URL("../target/tenkei-wasm/tenkei_bg.wasm", import.meta.url)))
   : undefined);
 
+/** Append a probe relative to the end of the window starting at arrivals[0]. */
+export function windowBoundarySchedule(intervalMs: number, arrivals: readonly number[], offsetMs = 1): number[] {
+  if (!Number.isSafeInteger(intervalMs) || intervalMs <= 0 || !Number.isSafeInteger(offsetMs)) {
+    throw new RangeError("Expected a positive integer interval and signed integer offset");
+  }
+  const prefix = BigUint64Array.from(arrivals, at => {
+    if (!Number.isSafeInteger(at) || at < 0) throw new RangeError("Expected nonnegative integer arrivals");
+    return BigInt(at);
+  });
+  const result = wasm.windowBoundarySchedule(BigInt(intervalMs), prefix, BigInt(offsetMs));
+  if (result[result.length - 1] > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("Unsafe probe time");
+  return Array.from(result, Number);
+}
+
 export type OracleClockOptions = {
   /** Starting Unix time, in milliseconds. */
   now?: number;
@@ -11,6 +25,8 @@ export type OracleClockOptions = {
   maxTimers?: number;
   /** Optional limit on consecutive host turns spent waiting without virtual timers. */
   maxIdleTurns?: number;
+  /** Inclusive virtual deadline for withOracleClock, relative to now. */
+  maxElapsedMs?: number;
 };
 
 export class OracleClockLimitError extends Error {
@@ -22,6 +38,16 @@ export class OracleClockLimitError extends Error {
   constructor(maxTimers: number) {
     super(`bounded clock: the controlled clock reached its limit of ${maxTimers} timer callbacks`);
     this.maxTimers = maxTimers;
+  }
+}
+
+export class OracleClockDeadlineError extends Error {
+  override name = "OracleClockDeadlineError";
+  readonly maxElapsedMs: number;
+
+  constructor(maxElapsedMs: number) {
+    super(`The next timer exceeds the virtual deadline of ${maxElapsedMs} ms`);
+    this.maxElapsedMs = maxElapsedMs;
   }
 }
 
@@ -260,7 +286,7 @@ function installClock(
   };
 }
 
-export function useOracleClock(options: Omit<OracleClockOptions, "maxIdleTurns"> = {}) {
+export function useOracleClock(options: Omit<OracleClockOptions, "maxIdleTurns" | "maxElapsedMs"> = {}) {
   let failure: { error: unknown } | undefined;
   const clock = installClock(options, () => {}, error => { failure ??= { error }; });
   let advancing = false;
@@ -290,7 +316,11 @@ export async function withOracleClock<T>(
   body: () => T | PromiseLike<T>,
   options: OracleClockOptions = {},
 ): Promise<T> {
-  const { maxIdleTurns } = options;
+  const { maxIdleTurns, maxElapsedMs } = options;
+  if (maxElapsedMs !== undefined && (!Number.isSafeInteger(maxElapsedMs) || maxElapsedMs < 0)) {
+    throw new RangeError("Oracle clock maxElapsedMs must be a nonnegative safe integer");
+  }
+  const horizon = maxElapsedMs === undefined ? undefined : BigInt(maxElapsedMs);
   if (maxIdleTurns !== undefined && (!Number.isSafeInteger(maxIdleTurns) || maxIdleTurns < 0)) {
     throw new RangeError("Oracle clock maxIdleTurns must be a nonnegative safe integer");
   }
@@ -316,7 +346,7 @@ export async function withOracleClock<T>(
     await nextHostTurn();
     while (state.completion.kind === "pending") {
       if (clock.pending()) {
-        clock.next();
+        if (!clock.next(horizon) && maxElapsedMs !== undefined) throw new OracleClockDeadlineError(maxElapsedMs);
         idleTurns = 0;
       } else if (maxIdleTurns === undefined) {
         await new Promise<void>(resolve => { resume = resolve; });

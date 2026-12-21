@@ -125,8 +125,10 @@ jobs:
           node --test benchmarks/oracles/gaps-options.test.mjs benchmarks/oracles/gaps-execution.test.mjs
           node --test benchmarks/oracles/gaps-bin.test.mjs benchmarks/oracles/upstream-types.test.mjs
           node_modules/.bin/tsc --strict --noEmit --skipLibCheck --target ES2020 --module ESNext --moduleResolution Bundler benchmarks/oracles/upstream-types-contract.ts benchmarks/oracles/portable-types-contract.ts benchmarks/oracles/compat-types-contract.ts
-          (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run compat.test.ts)
+          (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run compat.test.ts window-deadline.test.mjs)
           node --test benchmarks/oracles/generated-keys.test.mjs benchmarks/oracles/observation.test.mjs
+          node --test benchmarks/oracles/jsx-keys.test.mjs
+          node benchmarks/oracles/oss-mutations.mjs --check
           node benchmarks/oracles/compare.mjs target/oracles/comparison/results.json
           mkdir -p target/oracles/seed target/oracles/dates
           node benchmarks/oracles/seed-run.mjs target/oracles/seed/results.json

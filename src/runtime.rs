@@ -1,6 +1,8 @@
 mod queue;
+mod window;
 
 pub use queue::{QueueCancellation, QueueFailure, QueueSchedule, QueueStop, explore_queues};
+pub use window::window_boundary_schedule;
 
 use crate::schedule::{ControlError, TieBreak, shuffled};
 use std::{

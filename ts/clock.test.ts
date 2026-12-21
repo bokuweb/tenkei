@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { createCampaign } from "./campaign.ts";
 import type { CampaignBindings } from "./campaign.ts";
 import { setImmediate as nextImmediate } from "node:timers/promises";
-import { OracleQueueTimeoutError, OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns, waitForIdle, settleQueue } from "./clock.ts";
+import { windowBoundarySchedule, OracleClockDeadlineError, OracleQueueTimeoutError, OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns, waitForIdle, settleQueue } from "./clock.ts";
 
 const realTimers = [Date, setTimeout, clearTimeout, setInterval, clearInterval] as const;
 
@@ -251,4 +251,30 @@ test("settleQueue distinguishes a busy queue from a failed idle probe", async ()
   });
   const issue = new Error("probe");
   await assert.rejects(settleQueue(() => { throw issue; }, 2, []), error => error === issue);
+});
+
+test("fixed window probes preserve the caller's history and reject unsafe times", () => {
+  const prefix = Object.freeze([1000, 1099]);
+  assert.deepEqual(windowBoundarySchedule(100, prefix), [1000, 1099, 1101]);
+  assert.deepEqual(windowBoundarySchedule(100, prefix, -1), [1000, 1099, 1099]);
+  assert.deepEqual(windowBoundarySchedule(100, prefix, 0), [1000, 1099, 1100]);
+  for (const invalid of [[], [0, -1], [0, 2, 1], [0, 100], [1.5], [Number.MAX_SAFE_INTEGER]]) {
+    assert.throws(() => windowBoundarySchedule(100, invalid));
+  }
+  assert.throws(() => windowBoundarySchedule(0, prefix));
+  assert.throws(() => windowBoundarySchedule(100, prefix, NaN));
+});
+
+test("the virtual deadline includes ties and stops before a late effect", async () => {
+  const seen: number[] = [];
+  const run = (delay: number, maxElapsedMs: number) => withOracleClock(() => new Promise<void>(resolve => {
+    setTimeout(() => seen.push(Date.now()), delay);
+    setTimeout(resolve, delay);
+  }), { now: 1000, maxElapsedMs });
+  await run(0, 0);
+  await run(10, 10);
+  await assert.rejects(run(11, 10), OracleClockDeadlineError);
+  await assert.rejects(run(0, -1), RangeError);
+  assert.deepEqual(seen, [1000, 1010]);
+  assertTimersRestored();
 });
