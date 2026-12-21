@@ -72,6 +72,7 @@ test("a kill requires the same failure on the same route in both runs", () => {
     assert.equal(result.outcome, "nondeterministic", key);
     assert.deepEqual(result.laws, []);
   }
+  assert.equal(judge(run, { ...run, failures: [witness, witness] }).outcome, "nondeterministic");
   assert.equal(judge({ ...run, loaded: false }).outcome, "unreached");
   assert.equal(judge(run, { ...run, timeout: true }).outcome, "timeout");
   assert.equal(judge({ ...run, failures: [] }).outcome, "invalid");

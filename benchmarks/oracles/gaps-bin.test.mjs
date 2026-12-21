@@ -54,6 +54,15 @@ test("packed oracle-gaps runs a typed source and validates legacy arguments", { 
     });
   `);
   assert.match(run(["--pool", "bad"], 2), /Invalid --pool/);
+  const prior = { provisional: false, options: { pkg: root }, results: [
+    { key: "price.ts#authored:wrong", outcome: "survived", probeGuard: true },
+    { key: "price.ts#authored:same", outcome: "unowned" },
+  ] };
+  writeFileSync(join(cwd, "prior.json"), JSON.stringify(prior));
+  assert.match(run(["--gaps-of", "prior.json"], 2), /different package/);
+  prior.options.pkg = cwd;
+  writeFileSync(join(cwd, "prior.json"), JSON.stringify(prior));
+  assert.match(run(["--gaps-of", "prior.json"], 2), /contains no gaps/);
   for (const pool of ["threads", "forks"]) {
     run(["--config", "vitest.price.config.mjs", "--source", "price.ts", "--pool", pool,
       "--sample", "1", "--out", pool, "--no-store", "--seed", "42"], 0);
@@ -73,4 +82,40 @@ test("packed oracle-gaps runs a typed source and validates legacy arguments", { 
     "--source", "price.ts", "--mutants", "slow.json", "--only", "authored:slow", "--out", "slow"], 0);
   const mixed = JSON.parse(readFileSync(join(cwd, "slow/results.json"), "utf8"));
   assert.deepEqual(mixed.results.map(row => row.outcome), ["timeout"]);
+  writeFileSync(join(cwd, "projects.mjs"), `export default { test: { projects:
+    ["west", "east"].map(name => ({ test: { name, include: ["mixed.test.ts"], env: { REGION: name } } }))
+  } }`);
+  writeFileSync(join(cwd, "mixed.test.ts"), `
+    import { test, expect } from "vitest";
+    import { oracleProperty, pass, differs } from "tenkei/oracles/vitest";
+    import { cost } from "./price.ts";
+    test("retail", () => expect(cost(process.env.REGION === "east" ? 1 : 0)).toBe(process.env.REGION === "east" ? 2 : 0));
+    oracleProperty({
+      id: "free", owns: ["price.ts"], work: { ratio: 1 },
+      law: { statement: "Free empty order", authority: "catalog", limits: "empty" },
+      histories: [0], model: () => 0,
+      driver(n, observe) { observe("total", cost(n)); },
+      check(_, trace, expected) { return differs("total", "free", trace[0].value, expected) ?? pass; },
+    });
+  `);
+  for (const [id, replace] of [["wrong", "n * 3"], ["work", "(n + 0) * 2"], ["both", "(n + 0) * 3"]]) {
+    writeFileSync(join(cwd, id + ".json"), JSON.stringify({
+      id, author: "orders", intent: "price calculation", source: "price.ts", find: "n * 2", replace,
+    }));
+    run(["--config", "projects.mjs", "--ordinary", "--pool", id === "wrong" ? "threads" : "forks",
+      "--mutants", id + ".json", "--only", "authored:" + id, "--out", id, "--seed", "42", "--no-store"], 0);
+    const { baseline, results } = JSON.parse(readFileSync(join(cwd, id, "results.json"), "utf8"));
+    assert.deepEqual(baseline.map(b => [b.project, b.registrations.length]), [["east", 2], ["west", 2]]);
+    const row = results[0];
+    if (id === "wrong") {
+      assert.equal(row.outcome, "survived");
+      assert.deepEqual(row.laws, []);
+      assert.deepEqual(row.ordinary_evidence.map(e => [e.project, e.law, e.seed]), [["east", "retail", 42]]);
+    } else {
+      assert.equal(row.outcome, "killed", JSON.stringify(results));
+      if (id === "both") assert.deepEqual(row.ordinary_evidence.map(e => e.project), ["east"]);
+      assert.deepEqual(row.laws, ["work bound"]);
+      assert.deepEqual(row.evidence.map(e => e.project), ["east", "west"]);
+    }
+  }
 });

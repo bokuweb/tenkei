@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use oxc_allocator::Allocator;
 use oxc_ast::{
     AstKind,
@@ -8,7 +6,7 @@ use oxc_ast::{
 use oxc_ast_visit::VisitJs;
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
 #[derive(Serialize)]
@@ -351,58 +349,23 @@ pub fn analyze_oracle_source(file: &str, source: &str) -> Result<String, JsError
     Ok(serde_json::to_string(&analysis)?)
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-struct Witness {
-    file: String,
-    id: String,
-    law: String,
-    seed: i64,
-    path: String,
-    unit: Option<String>,
-    checkpoint: String,
-    difference: String,
-}
-
-#[derive(Deserialize, PartialEq, Eq)]
-struct Run {
-    passed: bool,
-    timeout: bool,
-    loaded: bool,
-    failures: BTreeSet<Witness>,
-}
-
-#[derive(Serialize)]
-struct Judgment {
-    outcome: &'static str,
-    laws: BTreeSet<String>,
-    evidence: BTreeSet<Witness>,
-}
-
 #[wasm_bindgen(js_name = judgeOracleMutation)]
 pub fn judge_oracle_mutation(runs: &str) -> Result<String, JsError> {
-    let [first, repeat]: [Run; 2] = serde_json::from_str(runs)?;
-    let outcome = if first.timeout || repeat.timeout {
-        "timeout"
-    } else if first != repeat {
-        "nondeterministic"
-    } else if !first.loaded {
-        "unreached"
-    } else if first.passed && first.failures.is_empty() {
-        "survived"
-    } else if !first.passed && !first.failures.is_empty() {
-        "killed"
-    } else {
-        "invalid"
-    };
-    let evidence = if outcome == "killed" {
-        first.failures
-    } else {
-        BTreeSet::new()
-    };
-    let laws = evidence.iter().map(|failure| failure.law.clone()).collect();
-    Ok(serde_json::to_string(&Judgment {
-        outcome,
-        laws,
-        evidence,
-    })?)
+    Ok(crate::mutation::judge_oracle_runs(runs)?)
+}
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct OracleSurvey(crate::mutation::OracleSurvey);
+
+#[wasm_bindgen]
+impl OracleSurvey {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn shuffle(&mut self, indices: &mut [u32]) {
+        self.0.shuffle(indices);
+    }
 }

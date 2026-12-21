@@ -3,14 +3,24 @@ import { enumeratedHistoryName } from "../ts/data.ts";
 import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { prefix, runConfig, oraclePropertyOptions, oracleRandomParameters, oracleRuns } from "./law-config.ts";
-import fc from "fast-check";
+import fc, { type RunDetails } from "fast-check";
+import * as replay from "./law-config.ts";
 import { describe, expect, test } from "vitest";
 import {
   fastCheckCampaign, oracleProperty as register,
+  type OracleReplayConfig, type Verdict,
   type EnumeratedHistories, type GeneratedHistories as Campaign, type OraclePropertyOptions as Options,
 } from "./oracles.ts";
 
 export * from "./oracles.ts";
+
+// The standalone runner accepts minimal replay records. Vitest consumers use
+// fast-check's full discriminated union, including in reporter callbacks.
+export const recordOracleReplay: <T>(property: string, details: RunDetails<T>) => void = replay.recordOracleReplay;
+export const oracleReplayReporter: (property: string, seed: number, path: string) => {
+  reporter?: <T>(details: RunDetails<T>) => void;
+  asyncReporter?: <T>(details: RunDetails<T>) => Promise<void>;
+} = replay.oracleReplayReporter;
 export { useOracleClock } from "./vitest-clock.ts";
 
 interface CampaignInput<H> extends Omit<Campaign<H>, "arbitrary"> {
@@ -24,6 +34,43 @@ type PropertyInput<H, E, P> = Omit<Options<H, E, P>, "histories"> & {
 };
 export type OraclePropertyOptions<H, E, P = H> = Omit<Options<H, E, P>, "histories"> & {
   histories: readonly H[] | EnumeratedHistories<H> | GeneratedHistories<H>;
+};
+
+type PortableParameters = {
+  numRuns: number;
+  seed?: number;
+  path?: string;
+} & ReturnType<typeof oracleReplayReporter>;
+
+/** Use as a parameter type for suites shared with @tanstack/oracles.
+ * Direct imports retain Tenkei's more precise verdicts and clock controls.
+ */
+export type PortableOracleApi = Pick<typeof import("./oracles.ts"),
+  | "OracleCheckpointFailure" | "OracleDataError" | "OracleFailureReport" | "OracleModelError" | "OracleViolation"
+  | "assertRegisteredOracleProperty" | "atOracleCheckpoint" | "configureOracles" | "createOracleFailureFidelity"
+  | "forwardCut" | "oracleCalibrationTest" | "oracleReplayRequested" | "oracleReplaySkips" | "oracleReplayTest"
+  | "oracleRoute" | "oracleRouteOf" | "oracleRuns" | "readOracleRunConfig" | "recordOracleFiniteReplay"
+  | "scheduleFrom" | "validateOraclePropertyRegistry" | "withOracleFixedHistories"
+> & {
+  recordOracleReplay: typeof recordOracleReplay;
+  oracleReplayReporter: typeof oracleReplayReporter;
+  pass: Verdict;
+  violation: (...args: Parameters<typeof import("./oracles.ts").violation>) => Verdict;
+  differs: (...args: Parameters<typeof import("./oracles.ts").differs>) => Verdict | undefined;
+  withinTurns: (promise: Promise<unknown>, turns: number) => Promise<boolean>;
+  useOracleClock: (options?: { maxTimers?: number }) => { release: () => void };
+  oracleProperty: <const H, E, P = H>(options: OraclePropertyOptions<H, E, P>) => void;
+  // Each package uses a private symbol for the route marker.
+  oracleFixedSeed: <T extends object = object>(seed: number, parameters?: T) => T & { seed: number };
+  oracleRandomParameters: {
+    <T>(runs: number, replay: OracleReplayConfig | number | undefined, property: string | undefined,
+      examples: readonly T[]): PortableParameters & { examples: T[] };
+    (runs: number, replay: OracleReplayConfig | number | undefined, property?: string): PortableParameters;
+  };
+  oraclePropertyOptions: {
+    <T>(runs: number, property: string | undefined, options: { examples: readonly T[] }): PortableParameters & { examples: T[] };
+    (runs: number, property?: string): PortableParameters;
+  };
 };
 
 const warned = new Set<string>();
@@ -82,13 +129,16 @@ export function oracleProperty<const H, E, P = H>(options: PropertyInput<H, E, P
         const title = name ?? id;
         const skipped = selection.kind === "replay" &&
           (selection.property !== id || (name !== undefined && name !== selection.unit));
-        test.skipIf(skipped)(title, ({ signal, task }) => run({
-          select, signal, stringify: fc.stringify,
-          // Leave the second half of a timed unit for its last candidate and failure report.
-          shrinkUntil: timeout > 0 ? performance.now() + timeout / 2 : Infinity,
-          campaignSeed,
-          command: variables => replayLine(file, id, task.suite, variables && select?.kind === "fixed" ? "random seed: " + select.name : name, variables),
-        }), timeout);
+        test.skipIf(skipped)(title, ({ signal, task }) => {
+          Object.assign(task.meta, { tenkeiOracle: true });
+          return run({
+            select, signal, stringify: fc.stringify,
+            // Leave the second half of a timed unit for its last candidate and failure report.
+            shrinkUntil: timeout > 0 ? performance.now() + timeout / 2 : Infinity,
+            campaignSeed,
+            command: variables => replayLine(file, id, task.suite, variables && select?.kind === "fixed" ? "random seed: " + select.name : name, variables),
+          });
+        }, timeout);
       }
       const selection = runConfig().selection;
       const states = [...("states" in source ? source.states ?? [] : []),

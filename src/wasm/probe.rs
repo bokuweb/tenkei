@@ -38,3 +38,13 @@ pub fn check_work_bound(
         .ok_or_else(|| JsError::new("Work limit ratio must be at least 100 hundredths"))?;
     Ok(bound.check(baseline, observed).is_ok())
 }
+
+#[wasm_bindgen(js_name = workViolations)]
+pub fn work_violations(clean: &str, active: &str) -> Result<String, JsError> {
+    use crate::probe::WorkSample;
+    let clean: Vec<WorkSample> = serde_json::from_str(clean)?;
+    let active: Vec<WorkSample> = serde_json::from_str(active)?;
+    Ok(serde_json::to_string(&crate::probe::work_violations(
+        &clean, &active,
+    ))?)
+}

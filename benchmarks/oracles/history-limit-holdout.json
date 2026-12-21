@@ -1,0 +1,2259 @@
+{
+  "node": "v24.24.0",
+  "versions": {
+    "@tanstack/oracles": "0.0.7",
+    "fast-check": "4.10.2",
+    "vitest": "4.1.12",
+    "limitA": "7.0.0",
+    "limitB": "7.3.3"
+  },
+  "runs": 1,
+  "path": "0",
+  "repeats": 1,
+  "trials": [
+    {
+      "seed": 47,
+      "id": "sample",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job"
+            ]
+          },
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            981
+          ],
+          "testMs": [
+            37.12379100000004
+          ]
+        },
+        "tanstack": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            1065
+          ],
+          "testMs": [
+            17.622916999999973
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 3,
+          "clear": false,
+          "jobs": [
+            "throw",
+            "read"
+          ]
+        },
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "ok",
+            "read"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            1187
+          ],
+          "testMs": [
+            13.87662499999999
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            1117
+          ],
+          "testMs": [
+            8.548000000000002
+          ]
+        }
+      }
+    },
+    {
+      "seed": 47,
+      "id": "swap",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job"
+            ]
+          },
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            1086
+          ],
+          "testMs": [
+            28.367624999999975
+          ]
+        },
+        "tanstack": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            1055
+          ],
+          "testMs": [
+            25.22229199999998
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 3,
+          "clear": false,
+          "jobs": [
+            "throw",
+            "read"
+          ]
+        },
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "ok",
+            "read"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            1170
+          ],
+          "testMs": [
+            14.613166000000035
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            855
+          ],
+          "testMs": [
+            25.31858299999999
+          ]
+        }
+      }
+    },
+    {
+      "seed": 48,
+      "id": "sample",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job",
+              "job"
+            ]
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            975
+          ],
+          "testMs": [
+            21.088874999999973
+          ]
+        },
+        "tenkei": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            1187
+          ],
+          "testMs": [
+            25.52974999999998
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 2,
+          "clear": true,
+          "jobs": [
+            "reject",
+            "reject",
+            "throw",
+            "read",
+            "throw"
+          ]
+        },
+        {
+          "capacity": 1,
+          "clear": false,
+          "jobs": [
+            "ok",
+            "ok",
+            "ok",
+            "reject",
+            "throw",
+            "throw"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            792
+          ],
+          "testMs": [
+            8.43933400000003
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            796
+          ],
+          "testMs": [
+            14.965458000000012
+          ]
+        }
+      }
+    },
+    {
+      "seed": 48,
+      "id": "swap",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job",
+              "job"
+            ]
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            947
+          ],
+          "testMs": [
+            41.639583000000016
+          ]
+        },
+        "tenkei": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            926
+          ],
+          "testMs": [
+            21.208290999999974
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 2,
+          "clear": true,
+          "jobs": [
+            "reject",
+            "reject",
+            "throw",
+            "read",
+            "throw"
+          ]
+        },
+        {
+          "capacity": 1,
+          "clear": false,
+          "jobs": [
+            "ok",
+            "ok",
+            "ok",
+            "reject",
+            "throw",
+            "throw"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            832
+          ],
+          "testMs": [
+            8.325582999999995
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            1053
+          ],
+          "testMs": [
+            22.354041999999993
+          ]
+        }
+      }
+    },
+    {
+      "seed": 49,
+      "id": "sample",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job"
+            ]
+          },
+          {
+            "result": "read",
+            "started": [],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            1058
+          ],
+          "testMs": [
+            72.68120899999997
+          ]
+        },
+        "tanstack": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            1170
+          ],
+          "testMs": [
+            21.33495800000003
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 2,
+          "clear": false,
+          "jobs": [
+            "throw",
+            "ok",
+            "read"
+          ]
+        },
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "read",
+            "reject",
+            "read",
+            "throw",
+            "throw",
+            "throw"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            812
+          ],
+          "testMs": [
+            14.704291999999953
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            728
+          ],
+          "testMs": [
+            7.3996250000000146
+          ]
+        }
+      }
+    },
+    {
+      "seed": 49,
+      "id": "swap",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job"
+            ]
+          },
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job"
+            ]
+          }
+        ],
+        "tenkei": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            720
+          ],
+          "testMs": [
+            19.198624999999993
+          ]
+        },
+        "tanstack": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            659
+          ],
+          "testMs": [
+            18.50970799999999
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 2,
+          "clear": false,
+          "jobs": [
+            "throw",
+            "ok",
+            "read"
+          ]
+        },
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "reject",
+            "read",
+            "read",
+            "throw",
+            "throw",
+            "throw"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            848
+          ],
+          "testMs": [
+            19.78079200000002
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            767
+          ],
+          "testMs": [
+            10.920416000000046
+          ]
+        }
+      }
+    },
+    {
+      "seed": 50,
+      "id": "sample",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job"
+            ]
+          }
+        ],
+        "tanstack": {
+          "index": 1,
+          "status": "failed",
+          "wallMs": [
+            782
+          ],
+          "testMs": [
+            14.985708000000017
+          ]
+        },
+        "tenkei": {
+          "index": 1,
+          "status": "failed",
+          "wallMs": [
+            817
+          ],
+          "testMs": [
+            40.91033300000004
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 2,
+          "clear": true,
+          "jobs": [
+            "ok",
+            "ok",
+            "ok",
+            "read",
+            "ok",
+            "reject",
+            "reject",
+            "ok"
+          ]
+        },
+        {
+          "capacity": 2,
+          "clear": false,
+          "jobs": [
+            "throw",
+            "read",
+            "read",
+            "read",
+            "reject",
+            "ok",
+            "throw"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            886
+          ],
+          "testMs": [
+            19.13979199999997
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            844
+          ],
+          "testMs": [
+            20.627415999999982
+          ]
+        }
+      }
+    },
+    {
+      "seed": 50,
+      "id": "swap",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job"
+            ]
+          }
+        ],
+        "tanstack": {
+          "index": 1,
+          "status": "failed",
+          "wallMs": [
+            930
+          ],
+          "testMs": [
+            27.31654199999997
+          ]
+        },
+        "tenkei": {
+          "index": 1,
+          "status": "failed",
+          "wallMs": [
+            1310
+          ],
+          "testMs": [
+            24.501833000000033
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 2,
+          "clear": true,
+          "jobs": [
+            "ok",
+            "ok",
+            "ok",
+            "read",
+            "ok",
+            "reject",
+            "reject",
+            "ok"
+          ]
+        },
+        {
+          "capacity": 2,
+          "clear": false,
+          "jobs": [
+            "throw",
+            "read",
+            "read",
+            "read",
+            "reject",
+            "ok",
+            "throw"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            1051
+          ],
+          "testMs": [
+            13.851292
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            905
+          ],
+          "testMs": [
+            9.767125000000021
+          ]
+        }
+      }
+    },
+    {
+      "seed": 51,
+      "id": "sample",
+      "before": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            907
+          ],
+          "testMs": [
+            31.969208000000037
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            968
+          ],
+          "testMs": [
+            11.91595799999999
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "throw"
+          ]
+        },
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "read",
+            "ok",
+            "read",
+            "ok"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            1332
+          ],
+          "testMs": [
+            17.98120799999998
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            1038
+          ],
+          "testMs": [
+            15.569457999999997
+          ]
+        }
+      }
+    },
+    {
+      "seed": 51,
+      "id": "swap",
+      "before": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            887
+          ],
+          "testMs": [
+            13.567917000000023
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            840
+          ],
+          "testMs": [
+            8.830249999999978
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "throw"
+          ]
+        },
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "read",
+            "ok",
+            "read",
+            "ok"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "read",
+            "started": [],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            753
+          ],
+          "testMs": [
+            12.799541000000033
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            722
+          ],
+          "testMs": [
+            8.438582999999994
+          ]
+        }
+      }
+    },
+    {
+      "seed": 52,
+      "id": "sample",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job",
+              "job",
+              "job"
+            ]
+          },
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            641
+          ],
+          "testMs": [
+            17.60891699999999
+          ]
+        },
+        "tenkei": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            714
+          ],
+          "testMs": [
+            17.430875000000015
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 3,
+          "clear": true,
+          "jobs": [
+            "reject",
+            "throw",
+            "reject",
+            "reject",
+            "read"
+          ]
+        },
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "reject"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            672
+          ],
+          "testMs": [
+            7.491541000000041
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            917
+          ],
+          "testMs": [
+            17.821957999999995
+          ]
+        }
+      }
+    },
+    {
+      "seed": 52,
+      "id": "swap",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job",
+              "job",
+              "job"
+            ]
+          },
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            774
+          ],
+          "testMs": [
+            17.525374999999997
+          ]
+        },
+        "tenkei": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            792
+          ],
+          "testMs": [
+            26.449084000000028
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 3,
+          "clear": true,
+          "jobs": [
+            "reject",
+            "throw",
+            "reject",
+            "reject",
+            "read"
+          ]
+        },
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "reject"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            647
+          ],
+          "testMs": [
+            8.977958000000001
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            871
+          ],
+          "testMs": [
+            20.928209000000038
+          ]
+        }
+      }
+    },
+    {
+      "seed": 53,
+      "id": "sample",
+      "before": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            867
+          ],
+          "testMs": [
+            29.58691699999997
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            702
+          ],
+          "testMs": [
+            13.029417000000024
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "ok",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "capacity": 2,
+          "clear": true,
+          "jobs": [
+            "throw",
+            "throw",
+            "reject"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            690
+          ],
+          "testMs": [
+            13.921999999999969
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            1160
+          ],
+          "testMs": [
+            8.00649999999996
+          ]
+        }
+      }
+    },
+    {
+      "seed": 53,
+      "id": "swap",
+      "before": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            1055
+          ],
+          "testMs": [
+            54.14920799999999
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            834
+          ],
+          "testMs": [
+            11.271416999999985
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "ok",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "capacity": 2,
+          "clear": true,
+          "jobs": [
+            "throw",
+            "throw",
+            "reject"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            1225
+          ],
+          "testMs": [
+            13.660875000000033
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            845
+          ],
+          "testMs": [
+            9.86291700000001
+          ]
+        }
+      }
+    },
+    {
+      "seed": 54,
+      "id": "sample",
+      "before": {
+        "actual": [
+          {
+            "result": "ok",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            1239
+          ],
+          "testMs": [
+            8.343541000000016
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            1184
+          ],
+          "testMs": [
+            18.381834000000026
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 2,
+          "clear": false,
+          "jobs": [
+            "ok"
+          ]
+        },
+        {
+          "capacity": 3,
+          "clear": false,
+          "jobs": [
+            "reject"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "ok",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            820
+          ],
+          "testMs": [
+            8.738167000000004
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            798
+          ],
+          "testMs": [
+            17.675041999999962
+          ]
+        }
+      }
+    },
+    {
+      "seed": 54,
+      "id": "swap",
+      "before": {
+        "actual": [
+          {
+            "result": "ok",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            890
+          ],
+          "testMs": [
+            8.138125000000002
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            858
+          ],
+          "testMs": [
+            17.255041000000006
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 2,
+          "clear": false,
+          "jobs": [
+            "ok"
+          ]
+        },
+        {
+          "capacity": 3,
+          "clear": false,
+          "jobs": [
+            "reject"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "ok",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            697
+          ],
+          "testMs": [
+            7.395167000000015
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            679
+          ],
+          "testMs": [
+            12.881375000000048
+          ]
+        }
+      }
+    },
+    {
+      "seed": 55,
+      "id": "sample",
+      "before": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            826
+          ],
+          "testMs": [
+            22.53441600000002
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            775
+          ],
+          "testMs": [
+            7.697375000000022
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "throw",
+            "throw",
+            "throw",
+            "throw",
+            "reject",
+            "throw"
+          ]
+        },
+        {
+          "capacity": 3,
+          "clear": false,
+          "jobs": [
+            "throw",
+            "reject"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            862
+          ],
+          "testMs": [
+            19.59366600000004
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            939
+          ],
+          "testMs": [
+            9.63270799999998
+          ]
+        }
+      }
+    },
+    {
+      "seed": 55,
+      "id": "swap",
+      "before": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            1138
+          ],
+          "testMs": [
+            19.77495799999997
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            675
+          ],
+          "testMs": [
+            7.298041000000012
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 1,
+          "clear": true,
+          "jobs": [
+            "throw",
+            "throw",
+            "throw",
+            "throw",
+            "reject",
+            "throw"
+          ]
+        },
+        {
+          "capacity": 3,
+          "clear": false,
+          "jobs": [
+            "throw",
+            "reject"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            867
+          ],
+          "testMs": [
+            35.293458000000044
+          ]
+        },
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            846
+          ],
+          "testMs": [
+            9.747791000000007
+          ]
+        }
+      }
+    },
+    {
+      "seed": 56,
+      "id": "sample",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job"
+            ]
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            820
+          ],
+          "testMs": [
+            16.177625000000035
+          ]
+        },
+        "tenkei": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            957
+          ],
+          "testMs": [
+            41.39241599999997
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 1,
+          "clear": false,
+          "jobs": [
+            "reject",
+            "read",
+            "throw",
+            "read",
+            "read",
+            "read",
+            "throw"
+          ]
+        },
+        {
+          "capacity": 2,
+          "clear": true,
+          "jobs": [
+            "throw",
+            "throw",
+            "reject"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            798
+          ],
+          "testMs": [
+            8.287915999999996
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            928
+          ],
+          "testMs": [
+            44.678
+          ]
+        }
+      }
+    },
+    {
+      "seed": 56,
+      "id": "swap",
+      "before": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": [
+              "job"
+            ]
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            770
+          ],
+          "testMs": [
+            20.590417000000002
+          ]
+        },
+        "tenkei": {
+          "index": 0,
+          "status": "failed",
+          "wallMs": [
+            777
+          ],
+          "testMs": [
+            21.184583000000032
+          ]
+        }
+      },
+      "input": [
+        {
+          "capacity": 1,
+          "clear": false,
+          "jobs": [
+            "reject",
+            "read",
+            "throw",
+            "read",
+            "read",
+            "read",
+            "throw"
+          ]
+        },
+        {
+          "capacity": 2,
+          "clear": true,
+          "jobs": [
+            "throw",
+            "throw",
+            "reject"
+          ]
+        }
+      ],
+      "after": {
+        "actual": [
+          {
+            "result": "read",
+            "started": [
+              0
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          },
+          {
+            "result": "job",
+            "started": [
+              0,
+              1,
+              2
+            ],
+            "active": 0,
+            "pending": 0,
+            "unhandled": []
+          }
+        ],
+        "tanstack": {
+          "status": "passed",
+          "wallMs": [
+            669
+          ],
+          "testMs": [
+            14.897124999999988
+          ]
+        },
+        "tenkei": {
+          "status": "passed",
+          "wallMs": [
+            746
+          ],
+          "testMs": [
+            19.256584000000032
+          ]
+        }
+      }
+    }
+  ]
+}

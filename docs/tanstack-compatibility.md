@@ -12,6 +12,10 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [追加の date-fns 3 件](../benchmarks/oracles/history-sampled.md)は双方で検出した。不具合と seed の組み合わせは双方 14/15。見逃したチェコ語の単数形は、32 入力のうち先頭 2 件を最小値と最大値に置き換えると双方で検出した。
 
+[Day.js、qs、p-queue の 5 件](../benchmarks/oracles/history-queue.md)でも、浅いコピーの配列を消費すると Tenkei だけが 5 件を検出した。入力を保持すれば両者とも 5 件、件数だけの照合では両者とも 0 件。修正版での誤検出は両者とも 0/45 実行。
+
+[p-limit の未処理の拒否](../benchmarks/oracles/history-limit.md)では、先頭を交換する条件を未使用の seed で再検査しても両者とも 6/10 のままだった。別の 10 seed でジョブ数を変えずに失敗の組を含めると、両者とも 3/10 から 9/10 へ改善した。分母は既知の 1 件に対する seed 数。
+
 ## 公開 API・型・CLI の照合
 
 [上流 0.0.7 との照合結果](../benchmarks/oracles/upstream-surface.json)は上流の配布宣言を TypeScript 5.9.3 で読み、同名の値・型を入口別に探した。クラスは値にも型にも数える。値は実際にロードし、上流の名前と JavaScript の `typeof` が一致するか確認した。
@@ -23,7 +27,17 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 `tenkei/package.json` から配布情報を参照できる。固定シードの印を両パッケージの ESM と CommonJS で読み書きできるようにした。元のシードをコピーすると固定、値を変更するとランダム、パスを加えると固定履歴になる。旧 Tenkei の印も受け付ける。
 
-上流の `property-inference.test-d.ts` は両者とも変更前から診断 0 件。[追加の型検査](../benchmarks/oracles/upstream-types-contract.ts)では、Tenkei の診断が 8 件から 0 件に減った。主に上流の型を要求するコードに Tenkei の値を渡す向きを検査した。`oracleFixedSeed` の非公開 unique symbol はパッケージ間で TypeScript 上の同一性を持たないため、呼び出しと経路判定を個別に確認した。すべての型引数・引数の組み合わせを網羅していない。
+上流の `property-inference.test-d.ts` は両者とも変更前から診断 0 件。[追加の型検査](../benchmarks/oracles/upstream-types-contract.ts)では、Tenkei の診断が 8 件から 0 件に減った。主入口の型 23 件を代表的な型引数で双方向に代入した。値の代入は固定シード関数を除く 32 件が Tenkei から上流へ通る。逆方向は Vitest で fast-check の RunDetails を公開し、OracleFailureReport の name をコンストラクターで設定したことで 21/32 から 24/32 に改善した。残る 8 件は pass、violation、differs、withinTurns、oracleProperty、useOracleClock、oracleRandomParameters、oraclePropertyOptions。Tenkei 固有の戻り値や広い入力範囲を上流の型で代用できない。`oracleFixedSeed` の非公開 unique symbol はパッケージ間で TypeScript 上の同一性を持たないため、呼び出しと経路判定を個別に確認した。すべての型引数・引数の組み合わせを網羅していない。
+
+両ライブラリで同じテストを使うときは、[PortableOracleApi](../benchmarks/oracles/portable-types-contract.ts) を引数に指定できる。上流の公開値 33 件を含み、両モジュールを代入できる。この型では seed が省略される場合を扱い、時計は両方にある release だけを使う。Tenkei の直接インポートでは advanceBy などの拡張を使える。
+
+```ts
+import type { PortableOracleApi } from "tenkei/oracles/vitest";
+
+export function fixedRoute(api: PortableOracleApi) {
+  return api.oracleRouteOf(api.oracleFixedSeed(42, { numRuns: 3 }));
+}
+```
 
 ### 明示的な型注釈の移行
 
@@ -32,13 +46,17 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 ### 変異検査と再生
 
-npm 配布物は `oracle-gaps` と `oracle-replay` を提供する。ヘルプに現れる長いオプション名は上流の 24/24 と 2/2 に対応する。Vitest に転送するオプションやオプション同士の組み合わせはこの集計に含めない。
+npm 配布物は `oracle-gaps` と `oracle-replay` を提供する。ヘルプに現れる長いオプション名は上流の 24/24 と 2/2 に対応する。[引数の比較](../benchmarks/oracles/gaps-options.test.mjs)では有効な package と source を共通に指定し、24 オプションから 2 個を選ぶ 276 組と 3 個を選ぶ 2,024 組で受理・拒否が一致した。必須引数による重複を除くと 1,794 通り。daemon と no-store の併用は拒否する。追加の不正値 15 件も双方で拒否した。パスの存在確認や 4 個以上の全組み合わせはこの検査の対象外。
+
+[CLI 実行比較](../benchmarks/oracles/gaps-execution.test.mjs)では同じ価格計算に対し、両 CLI が threads と forks の両方で終了コード 0、誤った計算は killed、等価な書き換えは survived を返した。同じ手書き変異に対して上流のレポートを Tenkei の `--gaps-of` に渡すと、見逃した 1 件だけを実行する。`--only` と `--sample 1` も併用すると明示した 1 件を加えた 2 件を実行する。別パッケージのレポートは拒否する。自動生成した変異はキーの形式が異なる。出力形式全体や oracle-replay の転送オプションの一致は確認していない。
+
+Vitest の `--sample` は [Rust の OracleSurvey](../src/mutation/oracle.rs) で自動生成した変異だけを抽出する。複数ファイルを指定した順に乱数列を引き継ぎ、法則の seed は選択に使わない。同じ候補列で上流と照合した。各ツールが作る候補列が異なれば選択結果も異なる。Node ランナーと明示的な `--sample-seed` は従来の選択方式を維持する。
 
 ```sh
 oracle-gaps --package . --source src/price.ts --config vitest.config.ts --pool forks --tsconfig tsconfig.json --no-store
 ```
 
-`--config` または `--pool` を指定すると Vitest で実行する。設定に含まれる `*.oracle.test.*` と `*.oracle.property.test.*` が対象で、別名のファイルは `--test` で指定する。テストは `tenkei/oracles/vitest` を読み込み、`owns` に対象ソースを宣言する。ソースの置換は Vite の読み込み時に行う。単一プロジェクトに対応し、このモードでは `--ordinary` と処理量による判定は使えない。どちらのフラグもない場合は既存の Node.js ランナーを使う。`--tsconfig` は `--project` と同じく明示指定時に型を検査する。`--first-limit` と `--mutant-limit` は廃止済みで正の整数を検査し警告を出す。
+`--config` または `--pool` を指定すると Vitest で実行する。設定に含まれる `*.oracle.test.*` と `*.oracle.property.test.*` が対象で、別名のファイルは `--test` で指定する。テストは `tenkei/oracles/vitest` を読み込み、`owns` に対象ソースを宣言する。ソースの置換は Vite の読み込み時に行う。インライン定義した複数プロジェクトでは同じファイルをプロジェクトごとに実行する。外部設定ファイルを列挙するプロジェクトは未検証。`--ordinary` で通常テストを含めると、その失敗は ordinary_evidence に記録し、法則の検出数から外す。Node.js ランナーの従来の判定は維持する。work.ratio は Rust で履歴列を照合して評価する。履歴が欠けたり順序が変わった場合は処理量違反の根拠に使わない。失敗の発生回数が再実行で変われば nondeterministic とし、通常テストの証拠もキャッシュの監査対象に含める。時計に依存する履歴も比較から外す。どちらのフラグもない場合は既存の Node.js ランナーを使う。`--tsconfig` は `--project` と同じく明示指定時に型を検査する。`--first-limit` と `--mutant-limit` は廃止済みで正の整数を検査し警告を出す。
 
 [配布物テスト](../benchmarks/oracles/gaps-bin.test.mjs)では threads と forks の両方で価格計算の変異を検出し、元ファイルが変化しないことを確認する。別の入力が時間切れなら、先に違反が発生していても検出成功に数えない。
 
