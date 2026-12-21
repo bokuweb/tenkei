@@ -1,39 +1,77 @@
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import type {} from "vitest/config";
+import { appendFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createVitest } from "vitest/node";
 import type { Patch } from "./gap-hook.ts";
 
-const [config, pool, file] = process.argv.slice(2);
+const [config, pool, file, project] = process.argv.slice(2);
 const path = process.env.TENKEI_PATCH;
 const patch: Patch | undefined = path ? JSON.parse(readFileSync(path, "utf8")) : undefined;
+const ordinary = process.env.TENKEI_ORDINARY === "true";
+if (patch && process.env.TENKEI_COUNT_WORK === "1") {
+  const { loadTenkei } = await import("./node.ts");
+  // Module initialization can precede the first instrumented law in this worker.
+  patch.body = (await loadTenkei()).instrumentOracleWork(patch.file, patch.body)
+    .replaceAll("__tenkeiGapEvaluation()", "globalThis.__tenkeiGapEvaluation?.()");
+}
+const mutation = {
+  name: "tenkei-mutation",
+  enforce: "pre" as const,
+  load(id: string) {
+    if (!patch || id !== patch.file) return;
+    writeFileSync(path + ".loaded", "");
+    return patch.body;
+  },
+};
 const ctx = await createVitest("test", {
   config: config || undefined,
   pool: pool || undefined,
   watch: false, maxWorkers: 1, coverage: { enabled: false },
   testTimeout: Number(process.env.TENKEI_ORACLE_TEST_TIMEOUT),
 }, {
-  plugins: patch ? [{
-    name: "tenkei-mutation",
-    enforce: "pre",
-    load(id) {
-      if (id !== patch.file) return;
-      writeFileSync(path + ".loaded", "");
-      return patch.body;
+  plugins: [mutation, {
+    name: "tenkei-projects",
+    config(config) {
+      for (const entry of config.test?.projects ?? []) {
+        if (entry && typeof entry === "object" && !("then" in entry)) {
+          entry.plugins = [mutation, ...entry.plugins ?? []];
+        }
+      }
     },
-  }] : [],
+  }],
 });
 try {
-  if (ctx.config.projects) throw new Error("Select a single Vitest project for oracle-gaps");
   const specs = await ctx.globTestSpecifications(file ? [file] : []);
   if (!file) {
-    const files = specs.map(spec => spec.moduleId).filter(name => /\.oracle(?:\.property)?\.test\.[cm]?[jt]sx?$/.test(name));
+    const files = specs.filter(spec => ordinary || /\.oracle(?:\.property)?\.test\.[cm]?[jt]sx?$/.test(spec.moduleId))
+      .map(spec => ({ file: spec.moduleId, project: spec.project.name }));
     writeFileSync(process.env.TENKEI_TEST_LIST!, JSON.stringify(files));
   } else {
-    if (specs.length !== 1 || realpathSync(specs[0].moduleId) !== file) throw new Error("Expected exactly one configured Vitest file for " + file);
-    const result = await ctx.start([file]);
+    const selected = specs.filter(spec => spec.project.name === project && realpathSync(spec.moduleId) === file);
+    if (selected.length !== 1) throw new Error("Expected exactly one configured Vitest file for " + file);
+    if (!selected[0].project.vite.config.plugins.some(plugin => plugin.name === mutation.name)) {
+      throw new Error("This Vitest project does not load the mutation plugin. Use an inline project: " + project);
+    }
+    await ctx.standalone();
+    const result = await ctx.runTestSpecifications(selected);
     const timedOut = (error: { message?: string }) => /^(Test|Hook) timed out in [0-9.]+ms\./.test(error.message ?? "");
     for (const mod of result.testModules) {
+      if (ordinary) {
+        for (const test of mod.children.allTests()) {
+          const outcome = test.result();
+          if ("tenkeiOracle" in test.meta() || (outcome.state !== "passed" && outcome.state !== "failed")) continue;
+          appendFileSync(process.env.TENKEI_ORACLE_EVENTS!, JSON.stringify({
+            ordinary: true, id: "vitest:" + test.id, law: test.fullName, kind: outcome.state,
+            seed: Number(process.env.TENKEI_GAP_SEED), path: "0", checkpoint: test.fullName, difference: outcome.errors?.[0]?.message ?? "",
+          }) + "\n");
+        }
+      }
       const suites = [mod, ...mod.children.allSuites()];
       const failed = [...mod.children.allTests("failed")];
+      if (ordinary && !result.unhandledErrors.length && result.testModules.length === 1 &&
+          failed.length && failed.every(test => !("tenkeiOracle" in test.meta())) &&
+          suites.every(suite => !suite.errors().length)) {
+        writeFileSync(process.env.TENKEI_ORACLE_EVENTS + ".ordinary", "");
+      }
       if (suites.some(suite => suite.errors().some(timedOut)) ||
           failed.some(test => test.result().errors?.some(timedOut))) {
         writeFileSync(process.env.TENKEI_ORACLE_EVENTS + ".timeout", "");

@@ -35,7 +35,6 @@ export function atOracleCheckpoint<T>(law: string, checkpoint: string, compare: 
 type FailureEvidence = { fingerprint: string; trace: string; error: unknown };
 
 export class OracleFailureReport extends AggregateError {
-  override name = "OracleFailureReport";
   readonly original: FailureEvidence;
   readonly reduced: FailureEvidence;
   readonly nonReproducing: readonly FailureEvidence[];
@@ -48,6 +47,7 @@ export class OracleFailureReport extends AggregateError {
       "Reduced trace: " + reduced.trace,
       ...nonReproducing.map(item => "Different failure " + item.fingerprint + " in " + item.trace),
     ].join("\n"), { cause: original.error });
+    this.name = "OracleFailureReport";
     this.original = original;
     this.reduced = reduced;
     this.nonReproducing = nonReproducing;

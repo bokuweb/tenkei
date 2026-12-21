@@ -122,6 +122,7 @@ jobs:
           ORACLE_SEED=42 node_modules/.bin/vitest run --exclude "target/**" examples/oracles/vitest.test.ts examples/oracles/vitest-clock.test.ts examples/oracles/vitest-probe.test.ts
           node --test benchmarks/oracles/vitest-replay.test.mjs benchmarks/oracles/registration-file.test.mjs benchmarks/oracles/calibration-errors.test.mjs benchmarks/oracles/upstream-self-summary.test.mjs
           node --test benchmarks/oracles/seed-fixed.test.ts benchmarks/oracles/replay.test.ts examples/oracles/alias.test.ts examples/oracles/laws.test.ts examples/oracles/snapshot.test.ts
+          node --test benchmarks/oracles/gaps-options.test.mjs benchmarks/oracles/gaps-execution.test.mjs
           node --test benchmarks/oracles/gaps-bin.test.mjs benchmarks/oracles/upstream-types.test.mjs
           node_modules/.bin/tsc --strict --noEmit --skipLibCheck --target ES2020 --module ESNext --moduleResolution Bundler benchmarks/oracles/upstream-types-contract.ts
           node benchmarks/oracles/compare.mjs target/oracles/comparison/results.json
