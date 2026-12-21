@@ -105,12 +105,24 @@ impl<'s> Analysis<'s> {
         })
     }
 
-    fn chain(&mut self, span: Span, object: Span, computed: bool) {
-        let text = span.source_text(self.source);
-        let (head, tail) = text.split_at((object.end - span.start) as usize);
-        if let Some(rest) = tail.trim_start().strip_prefix("?.") {
-            let dot = if computed { "" } else { "." };
-            self.extra(span, "optional-chain", format!("{head}{dot}{rest}"));
+    fn chain(&mut self, span: Span, object: &Expression<'_>, computed: bool) {
+        let tokens = self.keys.tokens;
+        let after = tokens.partition_point(|token| token.start() < object.span().end);
+        if let Some(token) = tokens.get(after)
+            && token.span().source_text(self.source) == "?."
+        {
+            let mut changed = span.source_text(self.source).to_owned();
+            let at = (token.start() - span.start) as usize;
+            let replacement = if computed {
+                ""
+            } else if object.is_number_literal() {
+                // The dot in 1.toString() would be part of a decimal literal.
+                " ."
+            } else {
+                "."
+            };
+            changed.replace_range(at..at + 2, replacement);
+            self.extra(span, "optional-chain", changed);
         }
     }
 
@@ -193,10 +205,10 @@ impl<'a> VisitJs<'a> for Analysis<'a> {
                 self.extra(node.test.span(), "loop-false", "(false)")
             }
             AstKind::ComputedMemberExpression(node) if node.optional => {
-                self.chain(node.span, node.object.span(), true)
+                self.chain(node.span, &node.object, true)
             }
             AstKind::StaticMemberExpression(node) if node.optional => {
-                self.chain(node.span, node.object.span(), false)
+                self.chain(node.span, &node.object, false)
             }
             AstKind::IfStatement(node) => self.condition(&node.test),
             AstKind::ConditionalExpression(node) => self.condition(&node.test),
@@ -306,13 +318,8 @@ impl<'a> VisitJs<'a> for Analysis<'a> {
                     node.span,
                     "field-drop",
                     "...{}",
-                    (node
-                        .key
-                        .static_name()
-                        .as_ref()
-                        .and_then(|name| name.as_str())
-                        != Some("__proto__"))
-                    .then_some("field-drop"),
+                    (node.key.is_computed() || !node.key.is_specific_static_name("__proto__"))
+                        .then_some("field-drop"),
                 );
                 let value = node.value.span().source_text(self.source);
                 match node.key.static_name().as_ref().and_then(|key| key.as_str()) {
@@ -476,7 +483,14 @@ pub fn analyze_oracle_source(
     normalize: Option<js_sys::Function>,
 ) -> Result<String, JsError> {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, SourceType::from_path(file)?).parse();
+    let parser = Parser::new(&allocator, source, SourceType::from_path(file)?);
+    let parsed = if normalize.is_some() {
+        parser
+            .with_config(oxc_parser::config::TokensParserConfig)
+            .parse()
+    } else {
+        parser.parse()
+    };
     if let Some(error) = parsed.diagnostics.first() {
         return Err(JsError::new(&format!("{file}: {error}")));
     }
@@ -484,6 +498,7 @@ pub fn analyze_oracle_source(
         keys: keys::Keys {
             path: Vec::new(),
             file,
+            tokens: &parsed.tokens,
             normalize,
             super_until: 0,
             anchors: Default::default(),

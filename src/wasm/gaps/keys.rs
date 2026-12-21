@@ -1,6 +1,6 @@
 use oxc_ast::{
     AstKind,
-    ast::{CallExpression, Class, Expression, MethodDefinition, MethodDefinitionKind},
+    ast::{CallExpression, Class, Expression, MethodDefinition, MethodDefinitionKind, PropertyKey},
 };
 use oxc_ast_visit::{VisitJs, walk_js};
 use oxc_span::{GetSpan, Span};
@@ -9,6 +9,7 @@ use wasm_bindgen::JsValue;
 use crate::mutation::OracleKeyIndex;
 
 pub(super) struct Keys<'a> {
+    pub tokens: &'a [oxc_parser::Token],
     pub path: Vec<AstKind<'a>>,
     pub file: &'a str,
     pub normalize: Option<js_sys::Function>,
@@ -49,6 +50,21 @@ impl Keys<'_> {
         }
     }
 
+    // OXC spans only the expression inside a computed name. TypeScript
+    // includes both brackets, even with comments around the expression.
+    fn name_span(&self, key: &PropertyKey<'_>) -> Span {
+        let inner = key.span();
+        if !key.is_computed() {
+            return inner;
+        }
+        let first = self.tokens.partition_point(|t| t.start() < inner.start);
+        let after = self.tokens.partition_point(|t| t.start() < inner.end);
+        match (self.tokens[..first].last(), self.tokens.get(after)) {
+            (Some(open), Some(close)) => Span::new(open.start(), close.end()),
+            _ => inner,
+        }
+    }
+
     fn owner(&self, text: &str) -> Option<String> {
         let member = |span: Span| {
             let class = self.path.iter().rev().find_map(|kind| match kind {
@@ -66,16 +82,23 @@ impl Keys<'_> {
                             .into(),
                     );
                 }
-                AstKind::MethodDefinition(m) => return Some(member(m.key.span())),
+                AstKind::MethodDefinition(m) => return Some(member(self.name_span(&m.key))),
                 AstKind::PropertyDefinition(p)
-                    if p.value.as_ref().is_some_and(Expression::is_function) =>
+                    if p.key.is_identifier()
+                        && p.value.as_ref().is_some_and(Expression::is_function) =>
+                {
+                    return Some(member(p.key.span()));
+                }
+                AstKind::AccessorProperty(p)
+                    if p.key.is_identifier()
+                        && p.value.as_ref().is_some_and(Expression::is_function) =>
                 {
                     return Some(member(p.key.span()));
                 }
                 AstKind::ObjectMethodProperty(p) => {
-                    return Some(p.key.span().source_text(text).into());
+                    return Some(self.name_span(&p.key).source_text(text).into());
                 }
-                AstKind::ObjectProperty(p) if p.value.is_function() => {
+                AstKind::ObjectProperty(p) if p.key.is_identifier() && p.value.is_function() => {
                     return Some(p.key.span().source_text(text).into());
                 }
                 AstKind::VariableDeclarator(v)
@@ -118,7 +141,21 @@ impl Keys<'_> {
     }
 
     fn anchor(&self) -> Option<Span> {
+        let site = self.path.last()?.span();
         for (i, node) in self.path.iter().enumerate().rev() {
+            let name = match node {
+                AstKind::MethodDefinition(m) => Some(&m.key),
+                AstKind::ObjectMethodProperty(m) => Some(&m.key),
+                AstKind::PropertyDefinition(p) => Some(&p.key),
+                AstKind::AccessorProperty(p) => Some(&p.key),
+                _ => None,
+            };
+            if let Some(key) = name
+                && key.is_computed()
+                && key.span().contains_inclusive(site)
+            {
+                return Some(self.name_span(key));
+            }
             if matches!(node, AstKind::VariableDeclaration(_))
                 && matches!(
                     self.path[..i].last(),
@@ -137,6 +174,7 @@ impl Keys<'_> {
                 || matches!(
                     node,
                     AstKind::PropertyDefinition(_)
+                        | AstKind::AccessorProperty(_)
                         | AstKind::FormalParameter(_)
                         | AstKind::TSEnumMember(_)
                         | AstKind::Decorator(_)
