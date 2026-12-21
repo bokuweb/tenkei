@@ -43,7 +43,7 @@ test("packed oracle-gaps runs a typed source and validates legacy arguments", { 
   assert.ok(report.results.some(row => row.outcome === "killed"));
   writeFileSync(join(cwd, "vitest.price.config.mjs"), 'export default {test:{include:["order.oracle.test.ts","price.test.mjs"]}}');
   writeFileSync(join(cwd, "order.oracle.test.ts"), `
-    import { oracleProperty, differs, pass } from "tenkei/oracles/vitest";
+    import { oracleProperty, differs, pass } from "tenkei/oracles/compat";
     import { cost } from "./price.ts";
     oracleProperty({
       id: "order.total", owns: ["price.ts"],
