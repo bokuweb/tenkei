@@ -1,0 +1,8 @@
+{
+  "name": "tenkei-queue-window-history",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "p-queue": "10.0.0"
+  }
+}
