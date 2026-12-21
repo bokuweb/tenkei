@@ -17,6 +17,10 @@ export class OracleDataError extends TypeError {
   override name = "OracleDataError";
 }
 
+class OracleEncodingLimitError extends OracleDataError {
+  override name = "OracleEncodingLimitError";
+}
+
 const descriptor = Object.getOwnPropertyDescriptor;
 const prototypeOf = Object.getPrototypeOf as (value: object) => object | null;
 const ownKeys = Reflect.ownKeys;
@@ -74,6 +78,35 @@ export function validateObservation(value: unknown, index: number, checkpoint: s
   snapshot(value, true, { index, checkpoint });
 }
 
+/** Ordered data for a driver repeat. Intern equal subtrees so sharing neither
+ * changes the comparison nor expands a small DAG into an exponential tree. */
+export function observationKey(value: unknown, index: number, checkpoint: string): string[] {
+  const data = snapshot(value, true, { index, checkpoint });
+  const seen = new Map<unknown[], number>();
+  const keys = new Map<string, number>();
+  const pending: unknown[][] = [data];
+  while (pending.length) {
+    const node = pending.at(-1)!;
+    if (seen.has(node)) {
+      pending.pop();
+      continue;
+    }
+    // Visit children before their parent without recursing through the extra
+    // arrays that hold tags and fields in the encoded value.
+    const depth = pending.length;
+    for (const item of node) {
+      if (Array.isArray(item) && !seen.has(item)) pending.push(item);
+    }
+    if (pending.length > depth) continue;
+    const key = JSON.stringify(node.map(item => Array.isArray(item) ? { ref: seen.get(item) } : item));
+    const id = keys.get(key) ?? keys.size;
+    keys.set(key, id);
+    seen.set(node, id);
+    pending.pop();
+  }
+  return [...keys.keys()];
+}
+
 export function enumeratedHistoryName(value: unknown, index: number, labelled: boolean): string {
   const data = snapshot(value, true, { index });
   if (labelled) return "";
@@ -104,10 +137,13 @@ export function enumeratedHistoryName(value: unknown, index: number, labelled: b
 }
 
 function snapshot(value: unknown, ordered: boolean, observation?: { index: number; checkpoint?: string }): EncodedOracleData {
+  const where = !observation ? "Observation" : observation.checkpoint === undefined
+    ? "history " + observation.index
+    : "observation " + observation.index + " (" + JSON.stringify(observation.checkpoint) + ")";
+
   function fail(path: string, reason: string, kind: string): never {
     if (!observation) throw new OracleDataError(path + ": " + reason);
     const history = observation.checkpoint === undefined;
-    const where = history ? "history " + observation.index : "observation " + observation.index + " (" + JSON.stringify(observation.checkpoint) + ")";
     throw new OracleDataError(where + (path ? " " + path.trimStart() : "") + ": " + kind + (history ? " is not history data" : " is not observation data"));
   }
 
@@ -244,7 +280,7 @@ function snapshot(value: unknown, ordered: boolean, observation?: { index: numbe
     return encode(value, observation ? "" : "$");
   } catch (cause) {
     if (cause instanceof RangeError) {
-      throw new OracleDataError("Observation exceeds the encoding limit", { cause });
+      throw new OracleEncodingLimitError(where + ": the value is deeper or larger than the framework's encoding limit", { cause });
     }
     throw cause;
   }

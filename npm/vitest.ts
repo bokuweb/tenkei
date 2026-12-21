@@ -4,13 +4,14 @@ import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { prefix, runConfig, oraclePropertyOptions, oracleRandomParameters, oracleRuns } from "./law-config.ts";
 import fc from "fast-check";
-import { describe, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   fastCheckCampaign, oracleProperty as register,
   type EnumeratedHistories, type GeneratedHistories as Campaign, type OraclePropertyOptions as Options,
 } from "./oracles.ts";
 
 export * from "./oracles.ts";
+export { useOracleClock } from "./vitest-clock.ts";
 
 export interface GeneratedHistories<H> extends Omit<Campaign<H>, "arbitrary"> {
   arbitrary: fc.Arbitrary<H>;
@@ -34,6 +35,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
     : options.law;
   const campaign = { ...options, law, histories: source };
   register(campaign, {
+    file: expect.getState().testPath,
     register(file, timeout, run) {
       const { id } = options;
       const entries = new Map<number, ReadonlySet<string>>();
@@ -61,44 +63,51 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
         campaign.calibrations = options.calibrations?.map(c => c.history === undefined ? c :
           { ...c, history: resolveSelector(c.name, c.history, labels) });
       }
-      function calibrations() {
+      function calibrations(labels?: readonly string[]) {
         campaign.calibrations?.forEach(({ name, history }, index) => {
-          unit("calibration: " + name, { kind: "calibration", index, history });
+          const label = history && "enumerated" in history ? labels?.[Number(history.enumerated)] : undefined;
+          unit("calibration: " + name, { kind: "calibration", index, history, label });
         });
+        for (const control of forced) {
+          unit("calibration: " + control.name, { kind: "calibration", forced: control, history: control.history });
+        }
       }
       function unit(name?: string, select?: Parameters<typeof run>[0]["select"]) {
         const title = name ?? id;
         const skipped = selection.kind === "replay" &&
           (selection.property !== id || (name !== undefined && name !== selection.unit));
-        test.skipIf(skipped)(title, ({ signal }) => run({
-          select, signal,
+        test.skipIf(skipped)(title, ({ signal, task }) => run({
+          select, signal, stringify: fc.stringify,
+          // Leave the second half of a timed unit for its last candidate and failure report.
+          shrinkUntil: timeout > 0 ? performance.now() + timeout / 2 : Infinity,
           campaignSeed,
-          command: variables => replayLine(file, id, variables && select?.kind === "fixed" ? "random seed: " + select.name : name, variables),
+          command: variables => replayLine(file, id, task.suite, variables && select?.kind === "fixed" ? "random seed: " + select.name : name, variables),
         }), timeout);
       }
       const selection = runConfig().selection;
       const states = [...("states" in source ? source.states ?? [] : []),
         ...("measured" in source ? source.measured ?? [] : [])];
-      const probes = states.some(state => typeof state !== "string");
+      const probes = states.filter(state => typeof state !== "string");
       if ("enumerated" in source) {
         const extra = Object.keys(source).find(key => !["enumerated", "states", "measured"].includes(key));
         if (extra) throw new Error(id + ": an enumerated source takes `enumerated`, `states`, and `measured`; `" + extra + "` is invalid");
-        if (probes) throw new Error(id + ": an enumerated source declares its states by name");
+        if (probes.length) throw new Error(id + ": an enumerated source declares its states by name");
       }
-      if (probes !== Boolean(options.predict)) throw new Error(id + ": pair probe-bound states with predict");
-      const bindings = Object.entries(options.probeHistories ?? {});
+      if (Boolean(probes.length) !== Boolean(options.predict)) throw new Error(id + ": pair probe-bound states with predict");
+      const bindings = new Map(Object.entries(options.probeHistories ?? {}));
       const bindingError = (name: string, reason: string) =>
         new Error(id + ': calibration history selector for probe state "' + name + '": ' + reason);
       for (const [name, binding] of bindings) {
-        if (!states.some(state => typeof state !== "string" && state.name === name)) {
+        if (!probes.some(state => state.name === name)) {
           throw bindingError(name, "the state is not probe-bound");
         }
         if (!binding || typeof binding !== "object" || Array.isArray(binding) || binding.notEntered === undefined) {
           throw bindingError(name, "supply a binding with notEntered");
         }
-        if (binding.entered === undefined && "arbitrary" in source &&
-            source.constructed?.filter(c => c.enters.includes(name)).length !== 1) {
-          throw bindingError(name, "select entered explicitly when there is no unique construction");
+        if (binding.entered === undefined && "arbitrary" in source) {
+          const entering = source.constructed?.filter(c => c.enters.includes(name));
+          if (entering?.length !== 1) throw bindingError(name, "select entered explicitly when there is no unique construction");
+          bindings.set(name, { ...binding, entered: { constructed: entering[0].name } });
         }
       }
       const calibrationNames = new Set<string>();
@@ -110,12 +119,16 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
         }
       }
       // Requirements take precedence over resolving an explicit history.
-      for (const [name, binding] of bindings) {
-        resolveSelector(name, binding.notEntered);
-        if (binding.entered !== undefined) resolveSelector(name, binding.entered);
-      }
-      const unbound = options.calibrations?.filter(c => c.history === undefined);
-      if (unbound?.length && process.env.ORACLE_MANIFEST === undefined && !warned.has(id)) {
+      const forced = probes.flatMap(({ name: state, probe }) => {
+        const binding = bindings.get(state);
+        return [true, false].map(entered => {
+          const name = 'probe ' + probe + ' forced ' + (entered ? 'entered' : 'not entered') + ' (state "' + state + '")';
+          const history = entered ? binding?.notEntered : binding?.entered;
+          return { name, state, probe, entered, history: history === undefined ? undefined : resolveSelector(name, history) };
+        });
+      });
+      const unbound = [...options.calibrations ?? [], ...forced].filter(c => c.history === undefined);
+      if (unbound.length && process.env.ORACLE_MANIFEST === undefined && !warned.has(id)) {
         warned.add(id);
         const list = unbound.map(c => '"' + c.name + '"').join(", ");
         console.warn(id + ": calibrations " + list + " have no history binding; using transitional candidate search.");
@@ -132,8 +145,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
       const campaignSeed = (runs: number) => seed ??= selection.seed === null
         ? oracleRandomParameters(oracleRuns(runs), Math.floor(Math.random() * 2 ** 32) - 2 ** 31, id).seed
         : oraclePropertyOptions(runs, id).seed;
-      const shared = options.probeHistories || process.env.TENKEI_VERIFICATION ||
-        process.env.TENKEI_REGRESSION || probes;
+      const shared = process.env.TENKEI_VERIFICATION || process.env.TENKEI_REGRESSION;
       if ("arbitrary" in source) {
         resolveCalibrations();
         if (shared) return unit();
@@ -166,12 +178,12 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
           return label;
         });
         resolveCalibrations(labels);
-        if (shared || !cases.length || selection.kind === "replay") return unit();
+        if (shared || !cases.length || (selection.kind === "replay" && selection.property === id)) return unit();
         if (labels.includes("") || new Set(labels).size !== labels.length) throw new Error(id + ": empty or duplicate case label");
         describe(id, () => {
           labels.forEach((label, index) => unit(label, { kind: "case", index, entries }));
           if ("enumerated" in source && (source.states || source.measured)) unit("reach", { kind: "reach", entries });
-          calibrations();
+          calibrations(labels);
           unit("determinism", { kind: "determinism" });
         });
       }
@@ -179,19 +191,22 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
   });
 }
 
-function replayLine(file: string, id: string, name: string | undefined, variables?: Record<string, string>) {
+type Suite = { name: string; suite?: Suite };
+function replayLine(file: string, id: string, suite: Suite | undefined, name: string | undefined, variables?: Record<string, string>) {
   let root = dirname(file);
   while (!existsSync(join(root, ".git")) && dirname(root) !== root) root = dirname(root);
   const path = relative(dirname(root) === root ? process.cwd() : root, file);
   const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const windows = process.platform === "win32";
   const quote = (s: string) => windows ? "'" + s.replaceAll("'", "''") + "'" : "'" + s.replaceAll("'", "'\\''") + "'";
-  const pattern = "^" + escape(id) + (name ? "(?: | > )" + escape(name) : "") + "$";
+  const names = name ? [name] : [id];
+  for (let at = suite; at; at = at.suite) names.unshift(at.name);
+  const pattern = "^" + names.map(escape).join("(?: | > )") + "$";
   const agent = process.env.npm_config_user_agent ?? "";
   const runner = agent.startsWith("pnpm/") ? "pnpm exec" : agent.startsWith("yarn/") ? "yarn run" : windows ? "npx --no '--'" : "npx --no --";
   const command = runner + " oracle-replay " + quote(path.startsWith("-") ? "./" + path : path) + " -t " + quote(pattern);
   const action = variables ? "Replay" : "Rerun";
   const assignments = Object.entries(variables ?? {}).map(([key, value]) =>
-    windows ? "$env:" + key + "=" + quote(value) + "; " : key + "=" + quote(value) + " ");
+    windows ? "$env:" + key + "=" + quote(value) + "; " : key + "=" + (/^-?\d+$/.test(value) ? value : quote(value)) + " ");
   return action + (windows ? " (PowerShell): " : ": ") + assignments.join("") + command;
 }

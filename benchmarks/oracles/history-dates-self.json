@@ -1,0 +1,921 @@
+{
+  "node": "v24.24.0",
+  "seed": "42",
+  "path": "0",
+  "runs": 1,
+  "versions": {
+    "@tanstack/oracles": "0.0.7",
+    "fast-check": "4.10.2",
+    "vitest": "4.1.12",
+    "before": "3.2.0",
+    "after": "3.3.0"
+  },
+  "trials": [
+    {
+      "engine": "tanstack",
+      "id": "hours",
+      "mode": "read",
+      "version": "before",
+      "data": {
+        "mode": "read",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -2
+        ],
+        "expected": [
+          1,
+          -1
+        ],
+        "index": 1,
+        "status": "failed"
+      },
+      "wallMs": [
+        1549,
+        1212,
+        1499,
+        2064,
+        1648
+      ],
+      "testMs": [
+        22.267458000000033,
+        7.418666999999971,
+        51.3375420000001,
+        43.06154099999992,
+        46.75283400000001
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "hours",
+      "mode": "read",
+      "version": "before",
+      "data": {
+        "mode": "read",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -2
+        ],
+        "expected": [
+          1,
+          -1
+        ],
+        "index": 1,
+        "status": "failed"
+      },
+      "wallMs": [
+        1418,
+        1435,
+        1523,
+        1462,
+        1567
+      ],
+      "testMs": [
+        13.857374999999934,
+        20.67708300000004,
+        48.2248330000001,
+        103.457042,
+        44.60229100000004
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "hours",
+      "mode": "read",
+      "version": "after",
+      "data": {
+        "mode": "read",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -1
+        ],
+        "expected": [
+          1,
+          -1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1572,
+        1453,
+        1490,
+        1540,
+        1699
+      ],
+      "testMs": [
+        23.345459000000005,
+        6.528957999999989,
+        50.57291699999996,
+        6.653500000000008,
+        5.878291999999988
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "hours",
+      "mode": "read",
+      "version": "after",
+      "data": {
+        "mode": "read",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -1
+        ],
+        "expected": [
+          1,
+          -1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        2069,
+        1784,
+        1809,
+        1745,
+        1636
+      ],
+      "testMs": [
+        24.238249999999994,
+        56.652999999999906,
+        33.29170799999997,
+        35.56616699999995,
+        51.82804199999998
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "hours",
+      "mode": "shallow",
+      "version": "before",
+      "data": {
+        "mode": "shallow",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -2
+        ],
+        "expected": [],
+        "status": "passed"
+      },
+      "wallMs": [
+        1780,
+        1722,
+        1777,
+        2095,
+        1830
+      ],
+      "testMs": [
+        22.948916999999938,
+        5.806542000000036,
+        21.823292000000038,
+        9.251250000000027,
+        28.34183399999995
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "hours",
+      "mode": "shallow",
+      "version": "before",
+      "data": {
+        "mode": "shallow",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -2
+        ],
+        "expected": [
+          1,
+          -1
+        ],
+        "index": 1,
+        "status": "failed"
+      },
+      "wallMs": [
+        1900,
+        1642,
+        1831,
+        1636,
+        1824
+      ],
+      "testMs": [
+        199.96066699999994,
+        62.57275000000004,
+        24.32341699999995,
+        27.606957999999963,
+        57.815833
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "hours",
+      "mode": "shallow",
+      "version": "after",
+      "data": {
+        "mode": "shallow",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -1
+        ],
+        "expected": [],
+        "status": "passed"
+      },
+      "wallMs": [
+        1457,
+        1377,
+        1797,
+        1513,
+        1671
+      ],
+      "testMs": [
+        8.214249999999993,
+        5.846333999999956,
+        31.082875000000058,
+        8.046666999999957,
+        5.691833999999972
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "hours",
+      "mode": "shallow",
+      "version": "after",
+      "data": {
+        "mode": "shallow",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -1
+        ],
+        "expected": [
+          1,
+          -1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1589,
+        1638,
+        1650,
+        1671,
+        1613
+      ],
+      "testMs": [
+        13.636499999999955,
+        62.60450000000003,
+        13.904791000000046,
+        77.86008299999992,
+        23.08487500000001
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "hours",
+      "mode": "count",
+      "version": "before",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -2
+        ],
+        "expected": [
+          1,
+          -1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1353,
+        1326,
+        1604,
+        1467,
+        1624
+      ],
+      "testMs": [
+        39.02683300000001,
+        5.810249999999996,
+        13.138124999999945,
+        6.51866700000005,
+        7.420709000000102
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "hours",
+      "mode": "count",
+      "version": "before",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -2
+        ],
+        "expected": [
+          1,
+          -1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1463,
+        1528,
+        1756,
+        1544,
+        2496
+      ],
+      "testMs": [
+        19.039250000000038,
+        23.70866699999999,
+        21.61450000000002,
+        10.991708000000017,
+        93.84941600000002
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "hours",
+      "mode": "count",
+      "version": "after",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -1
+        ],
+        "expected": [
+          1,
+          -1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1729,
+        1362,
+        1408,
+        1945,
+        1742
+      ],
+      "testMs": [
+        17.26741699999991,
+        6.402207999999973,
+        52.493875,
+        25.552917000000093,
+        71.34133300000008
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "hours",
+      "mode": "count",
+      "version": "after",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          60,
+          -61
+        ],
+        "actual": [
+          1,
+          -1
+        ],
+        "expected": [
+          1,
+          -1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1563,
+        1509,
+        2333,
+        2138,
+        2870
+      ],
+      "testMs": [
+        16.24091599999997,
+        52.891874999999914,
+        58.68529199999989,
+        45.98416599999996,
+        20.02433300000007
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "overlap",
+      "mode": "read",
+      "version": "before",
+      "data": {
+        "mode": "read",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          0
+        ],
+        "expected": [
+          1,
+          1
+        ],
+        "index": 1,
+        "status": "failed"
+      },
+      "wallMs": [
+        2679,
+        2205,
+        1706,
+        1842,
+        1448
+      ],
+      "testMs": [
+        48.78925000000004,
+        122.15866599999993,
+        14.300958000000037,
+        30.986792000000037,
+        67.45012499999996
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "overlap",
+      "mode": "read",
+      "version": "before",
+      "data": {
+        "mode": "read",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          0
+        ],
+        "expected": [
+          1,
+          1
+        ],
+        "index": 1,
+        "status": "failed"
+      },
+      "wallMs": [
+        2150,
+        2454,
+        2412,
+        1664,
+        2128
+      ],
+      "testMs": [
+        144.343209,
+        23.923000000000002,
+        49.81983300000002,
+        69.36512499999992,
+        67.86574999999993
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "overlap",
+      "mode": "read",
+      "version": "after",
+      "data": {
+        "mode": "read",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          1
+        ],
+        "expected": [
+          1,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1546,
+        1405,
+        1220,
+        1345,
+        1400
+      ],
+      "testMs": [
+        5.569958000000042,
+        5.812750000000051,
+        6.056874999999991,
+        11.80174999999997,
+        5.923833000000002
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "overlap",
+      "mode": "read",
+      "version": "after",
+      "data": {
+        "mode": "read",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          1
+        ],
+        "expected": [
+          1,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1556,
+        1636,
+        1491,
+        1519,
+        1570
+      ],
+      "testMs": [
+        14.272540999999933,
+        22.304708000000005,
+        108.71958400000005,
+        36.58137499999998,
+        16.998958000000016
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "overlap",
+      "mode": "shallow",
+      "version": "before",
+      "data": {
+        "mode": "shallow",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          0
+        ],
+        "expected": [],
+        "status": "passed"
+      },
+      "wallMs": [
+        1321,
+        1616,
+        1247,
+        1338,
+        1143
+      ],
+      "testMs": [
+        38.09862499999997,
+        7.340082999999936,
+        5.869249999999965,
+        7.445999999999913,
+        5.6029589999999985
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "overlap",
+      "mode": "shallow",
+      "version": "before",
+      "data": {
+        "mode": "shallow",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          0
+        ],
+        "expected": [
+          1,
+          1
+        ],
+        "index": 1,
+        "status": "failed"
+      },
+      "wallMs": [
+        1765,
+        1398,
+        1393,
+        1323,
+        1524
+      ],
+      "testMs": [
+        98.23058300000002,
+        86.84729100000004,
+        76.0815,
+        33.29391599999997,
+        34.65991699999995
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "overlap",
+      "mode": "shallow",
+      "version": "after",
+      "data": {
+        "mode": "shallow",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          1
+        ],
+        "expected": [],
+        "status": "passed"
+      },
+      "wallMs": [
+        1677,
+        1395,
+        1546,
+        2396,
+        2167
+      ],
+      "testMs": [
+        34.416833,
+        19.622333000000026,
+        19.319875000000025,
+        7.732499999999845,
+        25.056832999999983
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "overlap",
+      "mode": "shallow",
+      "version": "after",
+      "data": {
+        "mode": "shallow",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          1
+        ],
+        "expected": [
+          1,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1570,
+        1610,
+        1405,
+        1424,
+        1565
+      ],
+      "testMs": [
+        29.884874999999965,
+        53.536833,
+        18.992375000000038,
+        19.729458000000022,
+        31.889999999999986
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "overlap",
+      "mode": "count",
+      "version": "before",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          0
+        ],
+        "expected": [
+          1,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1453,
+        1734,
+        2090,
+        1296,
+        1432
+      ],
+      "testMs": [
+        11.091999999999985,
+        9.254791000000068,
+        30.19745799999987,
+        49.2790839999999,
+        16.665500000000065
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "overlap",
+      "mode": "count",
+      "version": "before",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          0
+        ],
+        "expected": [
+          1,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1834,
+        2138,
+        1932,
+        1767,
+        1489
+      ],
+      "testMs": [
+        66.457,
+        28.87525000000005,
+        85.551917,
+        32.624124999999935,
+        53.29154100000005
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "overlap",
+      "mode": "count",
+      "version": "after",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          1
+        ],
+        "expected": [
+          1,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1283,
+        1407,
+        1347,
+        4038,
+        2599
+      ],
+      "testMs": [
+        4.888959,
+        39.67212500000005,
+        13.80275000000006,
+        43.06487500000003,
+        6.414499999999975
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "overlap",
+      "mode": "count",
+      "version": "after",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "input": [
+          20,
+          9
+        ],
+        "actual": [
+          1,
+          1
+        ],
+        "expected": [
+          1,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1651,
+        1376,
+        1477,
+        1535,
+        1567
+      ],
+      "testMs": [
+        52.645624999999995,
+        25.61729200000002,
+        37.09670899999992,
+        10.955833999999982,
+        19.01262500000007
+      ]
+    }
+  ]
+}

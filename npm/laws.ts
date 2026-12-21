@@ -1,9 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getCallSites, inspect, isDeepStrictEqual, types } from "node:util";
 import { OracleClockLimitError } from "../ts/clock.ts";
-import { encodeOracleComparison, encodeOracleData, OracleDataError, validateObservation } from "../ts/data.ts";
+import { encodeOracleComparison, encodeOracleData, OracleDataError, observationKey, validateObservation } from "../ts/data.ts";
 import { createProbes, type ProbeControl } from "../ts/probe.ts";
 import type { Step } from "./node.ts";
 import { loadTenkei } from "./node-loader.ts";
@@ -245,6 +246,47 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
   return { history, copy: copyRows };
 }
 
+// Enumerated inputs were validated at registration. structuredClone drops
+// Error subclasses and custom fields, which can change a driver's decisions.
+function copyEnumerated<T>(input: T): T {
+  const seen = new Map<object, object>();
+  function copy(value: unknown): unknown {
+    if (!value || typeof value !== "object") return value;
+    if (seen.has(value)) return seen.get(value);
+    if (types.isMap(value)) {
+      const result = new Map();
+      seen.set(value, result);
+      for (const [key, item] of value) result.set(copy(key), copy(item));
+      return result;
+    }
+    if (types.isSet(value)) {
+      const result = new Set();
+      seen.set(value, result);
+      for (const item of value) result.add(copy(item));
+      return result;
+    }
+    const error = types.isNativeError(value);
+    const result = Array.isArray(value) ? [] : error
+      ? Object.setPrototypeOf(new Error(), Object.getPrototypeOf(value))
+      : Object.create(Object.getPrototypeOf(value));
+    seen.set(value, result);
+    for (const key of Object.getOwnPropertyNames(value)) {
+      if ((error && key === "stack") || (Array.isArray(value) && key === "length")) continue;
+      const field = Object.getOwnPropertyDescriptor(value, key)!;
+      Object.defineProperty(result, key, {
+        value: copy(field.value), enumerable: field.enumerable, writable: true, configurable: true,
+      });
+    }
+    return result;
+  }
+  return copy(input) as T;
+}
+
+function failureText(cause: unknown) {
+  if (types.isNativeError(cause) || cause instanceof DOMException) return cause.message;
+  return inspect(cause, { customInspect: false, depth: 2 });
+}
+
 function copyTrace(trace: Observation[]): Observation[] {
   if (trace.length === 1) {
     const { checkpoint, value } = trace[0];
@@ -317,17 +359,44 @@ declare global {
 
 type Register = (name: string, body: () => Promise<void>, timeout: number) => unknown;
 type ReachEntries = Map<number, ReadonlySet<string>>;
+type ForcedProbe = { name: string; state: string; probe: string; entered: boolean };
+type ProbeWindow = {
+  calls: Map<string, boolean>;
+  closed: boolean;
+  trace: Observation[];
+  spin?: { at: number; maxTimers: number };
+};
+const probeWindows = new AsyncLocalStorage<ProbeWindow>();
+export function recordClockLimit(maxTimers: number) {
+  const window = probeWindows.getStore();
+  if (!window || window.closed) return false;
+  window.spin ??= { at: window.trace.length, maxTimers };
+  return true;
+}
+
+function recordProbe(name: string, condition: unknown) {
+  const window = probeWindows.getStore();
+  if (!window) return;
+  if (window.closed) {
+    throw new Error("probe " + name + " was called after its history ended. The driver must await the work it starts, so every probe call belongs to one history.");
+  }
+  window.calls.set(name, Boolean(condition) || window.calls.get(name) === true);
+}
+
 type CampaignTest = {
   signal: AbortSignal;
+  shrinkUntil: number;
+  stringify: (value: unknown) => string;
   campaignSeed: (runs: number) => number;
   select?: { kind: "fixed"; seed: number; name: string }
     | { kind: "case"; index: number; entries: ReachEntries } | { kind: "reach"; entries: ReachEntries }
-    | { kind: "calibration"; index: number; history?: CalibrationHistory }
+    | ({ kind: "calibration"; history?: CalibrationHistory; label?: string } & ({ index: number } | { forced: ForcedProbe }))
     | { kind: "random"; name: string } | { kind: "history"; name: string }
     | { kind: "determinism"; name?: string; index?: number; fixed?: string };
   command: (variables?: Record<string, string>) => string;
 };
 type CampaignRunner = {
+  file?: string;
   register(file: string, timeout: number, run: (test: CampaignTest) => Promise<void>): void;
 };
 
@@ -367,7 +436,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
     throw new Error(id + " repeatFirst must be a positive safe integer");
   }
   assertRegisteredOracleProperty(id);
-  const file = sourceFile();
+  const file = typeof registerTest === "function" ? sourceFile() : registerTest.file ?? sourceFile();
   const ids = registrations.get(file) ?? new Set<string>();
   if (ids.has(id)) throw new Error("oracleProperty " + id + ": another oracleProperty in this file has this id (" + file + ")");
   ids.add(id);
@@ -410,6 +479,7 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
     if (typeof registerTest === "function") {
       registerTest(id, () => campaign(options, source, event, file, saved), timeout);
     } else {
+      globalThis.__oracleProbe = recordProbe;
       registerTest.register(file, timeout, test => campaign(options, source, event, file, saved, test));
     }
   }
@@ -418,14 +488,15 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
 async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source: Source<H>, event: Event, file: string, saved?: Regression, test?: CampaignTest) {
   const { id, work } = options;
   const select = test?.select;
-  const fault = select?.kind === "calibration"
-    ? { ...options.calibrations![select.index], history: select.history } : undefined;
+  const forced = select?.kind === "calibration" && "forced" in select ? select.forced : undefined;
+  const fault: Calibration<H, P> | undefined = select?.kind !== "calibration" ? undefined
+    : "index" in select ? { ...options.calibrations![select.index], history: select.history }
+    : { name: select.forced.name, law: "reach agreement", history: select.history, driver: options.driver };
   const config = runConfig();
   const replay = config.selection.kind === "replay";
   const calibrations = fault ? [fault] : !select || replay ? options.calibrations ?? [] : [];
   const ref = fault?.history;
-  const judgePrefix = select?.kind === "case" || select?.kind === "reach" ||
-    select?.kind === "history" || select?.kind === "calibration";
+  const judgePrefix = select !== undefined;
   const limit = process.env.TENKEI_REPLAY_SIBLINGS;
   const siblings = limit === undefined ? 0 : Number(limit);
   if (limit !== undefined) {
@@ -474,18 +545,26 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   for (const name of Object.keys(options.probeHistories ?? {})) {
     if (!probes.some(state => state.name === name)) throw new OracleModelError("Unknown probe state " + name);
   }
-  if (work) globalThis.__oracleWorkBound?.(work.ratio);
+  if (work && !fault && select?.kind !== "determinism" && select?.kind !== "reach") {
+    globalThis.__oracleWorkBound?.(work.ratio);
+  }
 
   const brands: RecordBrands = {};
-  async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl, clean?: { plan: P; observations: readonly Observation[] }) {
+  type Recorded = { plan: P; observations: readonly Observation[]; calls: Map<string, boolean> };
+  async function evaluate(example: Example<H>, calibration?: Calibration<H, P>, control?: ProbeControl, previousRun?: Recorded) {
+    // A corruption reuses the trace. A determinism check reuses only the plan.
+    const clean = calibration ? previousRun : undefined;
     const input = example.history;
-    // A resolver needs the authored key. A class instance may also carry private fields.
+    // A resolver needs the authored key. Cloning enumerated data loses Error subclasses and fields.
     const prototype = test && input !== null && typeof input === "object" ? Object.getPrototypeOf(input) : null;
     const instance = prototype && prototype !== Object.prototype && prototype !== Array.prototype;
     let plan: P;
     let planForCall: () => P;
-    if (ref || (test && options.resolve) || instance) {
-      plan = clean ? clean.plan : options.resolve ? options.resolve(input) : input as unknown as P;
+    if (test && "enumerated" in source && !options.resolve && !ref) {
+      plan = input as unknown as P;
+      planForCall = () => copyEnumerated(plan);
+    } else if (select?.kind === "determinism" || ref || (test && options.resolve) || instance) {
+      plan = previousRun ? previousRun.plan : options.resolve ? options.resolve(input) : input as unknown as P;
       planForCall = () => plan;
     } else {
       const prepared = options.resolve ? undefined : historyCopier(input, brands);
@@ -495,47 +574,99 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     }
     const driver = calibration && "driver" in calibration ? calibration.driver : options.driver;
     const trace: Observation[] = clean ? [...clean.observations] : [];
-    const recorder = createProbes(wasm, control);
+    const window: ProbeWindow = { calls: clean?.calls ?? new Map(), closed: false, trace };
+    const recorder = select ? undefined : createProbes(wasm, control);
     const previous = globalThis.__oracleProbe;
-    const observe = (checkpoint: string, value: unknown) => {
-      if (test) validateObservation(value, trace.length, checkpoint);
-      else encodeOracleData(value);
-      trace.push({ checkpoint, value: value !== null && typeof value === "object" ? structuredClone(value) : value });
+    let rejected: OracleDataError | undefined;
+    const record = (checkpoint: string, value: unknown) => {
+      if (select?.kind === "determinism") {
+        trace.push({ checkpoint, value: observationKey(value, trace.length, checkpoint) });
+      } else {
+        if (test) validateObservation(value, trace.length, checkpoint);
+        else encodeOracleData(value);
+        trace.push({ checkpoint, value: value !== null && typeof value === "object" ? structuredClone(value) : value });
+      }
       globalThis.__oracleObserve?.(checkpoint, value);
     };
+    const observe = (checkpoint: string, value: unknown) => {
+      if (rejected) throw rejected;
+      try {
+        record(checkpoint, value);
+      } catch (cause) {
+        if (test && cause instanceof OracleDataError) rejected = cause;
+        throw cause;
+      }
+    };
+    let phase = calibration ? "mutant run" : "clean run";
     try {
-      globalThis.__oracleProbe = (name, condition) => recorder.record(name, Boolean(condition));
+      if (recorder) globalThis.__oracleProbe = (name, condition) => recorder.record(name, Boolean(condition));
       let driverFailure: Difference | undefined;
       try {
-        if (!clean) await driver(planForCall(), observe);
+        if (!clean) {
+          if (select) await probeWindows.run(window, driver, planForCall(), observe);
+          else await driver(planForCall(), observe);
+        }
+        if (forced && calibration) window.calls.set(forced.probe, forced.entered);
       } catch (cause) {
-        if (fault && !calibration) {
+        if (rejected) throw rejected;
+        if (fault && !calibration && !window.spin) {
           if (!ref) return;
-          throw new Error(id + ": calibration " + fault.name + " selected clean run failed", { cause });
+          throw cause;
         }
         if (select?.kind === "determinism" || cause instanceof OracleDataError || cause instanceof OracleModelError) throw cause;
         const { law, checkpoint } = cause instanceof OracleClockLimitError || cause instanceof OracleCheckpointFailure
           ? cause : { law: id, checkpoint: "driver" };
-        driverFailure = { kind: "violation", checkpoint, difference: String(cause), law, cause };
+        driverFailure = { kind: "violation", checkpoint, difference: failureText(cause), law, cause };
       } finally {
-        if (previous) globalThis.__oracleProbe = previous;
-        else delete globalThis.__oracleProbe;
+        window.closed = true;
+        if (recorder) {
+          if (previous) globalThis.__oracleProbe = previous;
+          else delete globalThis.__oracleProbe;
+        }
       }
-      const observations = calibration && "corrupt" in calibration
-        ? calibration.corrupt(structuredClone(trace), planForCall()) : trace;
-      if (!observations) return;
+      if (rejected) throw rejected;
+      // Vitest repeats the driver independently of the model and check.
+      if (select?.kind === "determinism") {
+        if (window.spin) trace.push({ checkpoint: "clock", value: window.spin.at });
+        return { observations: trace, reached: new Set<string>(), plan, expected: undefined, failure: undefined, calls: window.calls };
+      }
+      const spin = window.spin;
+      const cut = spin && (spin.at < trace.length || !!driverFailure);
+      if (spin) trace.length = spin.at;
+      let observations: readonly Observation[] = trace;
+      if (calibration && "corrupt" in calibration) {
+        phase = "corruption";
+        const changed = calibration.corrupt(structuredClone(trace), planForCall());
+        if (!changed) return;
+        observations = changed;
+        phase = "mutant judgment";
+      }
       let expected: E;
       let verdict: Verdict;
       try {
         expected = options.model(planForCall(), copyTrace(trace));
-        verdict = driverFailure && !judgePrefix ? driverFailure : options.check(planForCall(),
-          observations === trace ? copyTrace(trace) : structuredClone(observations), expected);
       } catch (cause) {
-        const error = new OracleModelError(id + " model or check failed: " + String(cause), { cause });
+        if (select && !driverFailure && !cut) throw cause;
+        const reason = driverFailure ? " Driver error: " + failureText(driverFailure.cause) : "";
+        const error = new OracleModelError(id + " model failed: " + failureText(cause) + reason, { cause });
         if (driverFailure) error.driverError = driverFailure.cause;
         throw error;
       }
-      if (judgePrefix && driverFailure) {
+      try {
+        verdict = driverFailure && !judgePrefix ? driverFailure : options.check(planForCall(),
+          observations === trace ? copyTrace(trace) : structuredClone(observations), expected);
+      } catch (cause) {
+        if (!select) throw new OracleModelError(id + " model or check failed: " + String(cause), { cause });
+        if (!cut) throw driverFailure ? driverFailure.cause : cause;
+        verdict = pass;
+      }
+      const checkpoint = verdict?.kind === "violation" ? verdict.checkpoint : undefined;
+      if (spin && !trace.some(o => o.checkpoint === checkpoint)) {
+        verdict = violation("clock", new OracleClockLimitError(spin.maxTimers).message, "bounded clock");
+      }
+      if (spin && driverFailure && verdict.kind === "violation") {
+        verdict = { ...verdict, cause: driverFailure.cause };
+      } else if (judgePrefix && driverFailure) {
         if (verdict?.kind !== "violation") throw driverFailure.cause;
         const { checkpoint } = verdict;
         if (!trace.some(o => o.checkpoint === checkpoint)) throw driverFailure.cause;
@@ -545,7 +676,21 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       const reached = new Set(options.reached?.(plan, observations, expected) ??
         observations.filter(o => o.checkpoint === "reach").map(o => String(o.value)));
       let failure = verdict.kind === "violation" ? verdict : undefined;
-      if (probes.length && !failure) {
+      if (select && probes.length) {
+        const predicted = options.predict!(plan);
+        for (const { name, probe } of probes) {
+          const expectedEntry = predicted[name] === true;
+          const entered = window.calls.get(probe) === true;
+          if (expectedEntry && entered) reached.add(name);
+          else reached.delete(name);
+          if (failure || expectedEntry === entered) continue;
+          const reason = window.calls.has(probe) ? "was reached with a false condition" : "was never reached";
+          failure = violation("states", expectedEntry
+            ? 'the model predicts that this history enters "' + name + '", but probe ' + probe + " " + reason
+            : 'probe ' + probe + ' was entered, but the model predicts that this history does not enter "' + name + '"',
+          "reach agreement");
+        }
+      } else if (recorder && probes.length && !failure) {
         const predicted = options.predict?.(plan);
         if (!predicted) throw new OracleModelError(id + " requires probe predictions");
         const entries: Record<string, boolean> = Object.create(null);
@@ -558,9 +703,18 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         const mismatch = recorder.compare(entries);
         if (mismatch) failure = violation("states", JSON.stringify(mismatch), id);
       }
-      return { failure, observations, reached, plan, expected };
+      return { failure, observations, reached, plan, expected, calls: window.calls };
+    } catch (cause) {
+      if (fault && !ref && !calibration) return;
+      if (!ref || !fault || select?.kind !== "calibration") throw cause;
+      const selected = "fixed" in ref ? "fixed history: " + ref.fixed
+        : "constructed" in ref ? "constructed history: " + ref.constructed + " (seed " + seed + ")"
+        : "enumerated history: " + (select.label ?? ref.enumerated);
+      const reason = failureText(cause);
+      throw new Error(id + ': calibration "' + fault.name + '" on ' + selected +
+        ": selected " + phase + " failed: " + reason, { cause });
     } finally {
-      recorder.free();
+      recorder?.free();
     }
   }
 
@@ -578,6 +732,15 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     return "Replay: " + Object.entries(variables).map(([key, value]) => key + "=" + shellValue(value)).join(" ");
   }
 
+  function drawnGuidance(example: Example<H>): string[] {
+    if (select?.kind !== "fixed" || example.route !== "random seed") return [];
+    const index = example.path.split(":")[0];
+    return [
+      `Drawn base: example ${index} is base ${index} of constructed history "${select.name}" drawn from the run's random seed ${example.seed}. ` +
+      "Use the printed seed to replay this history on the base commit. If it fails there too, file it with its full history, or find its issue, and do not block on it.",
+    ];
+  }
+
   async function fail(example: Example<H>, initial: Difference): Promise<never> {
     let current = example;
     let failure = initial;
@@ -586,10 +749,19 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     if (!replay && !saved) {
       reduce: while (current.candidates) {
         for (const next of current.candidates()) {
-          if (++attempts > 1000) break reduce;
-          const other = (await evaluate(next))?.failure;
+          if (++attempts > 1000 || (test && (test.signal.aborted || performance.now() >= test.shrinkUntil))) break reduce;
+          let other: Difference | undefined;
+          try {
+            other = (await evaluate(next))?.failure;
+          } catch (error) {
+            // A shorter input that fails during setup cannot replace the original law violation.
+            if (!test) throw error;
+            continue;
+          }
           if (!other) continue;
-          if (other.checkpoint !== initial.checkpoint || other.law !== initial.law || other.difference !== initial.difference) {
+          // Removing a prefix moves checkpoints. Vitest shrinks within the same law.
+          const changedLaw = (other.law ?? id) !== (initial.law ?? id);
+          if (changedLaw || (!test && (other.checkpoint !== initial.checkpoint || other.difference !== initial.difference))) {
             different.add(JSON.stringify([other.law, other.checkpoint, other.difference]));
             continue;
           }
@@ -616,25 +788,32 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     event("failed", { seed, path, unit, checkpoint, difference, law });
     recordReplayResult(true);
     const seeded = test && (select?.kind === "fixed" || current.route === "random seed" || replay);
-    const drawn = select?.kind === "fixed" && example.route === "random seed";
     const error = new OracleViolation([
-      ...(seeded ? ["Property failed after " + (replay ? replayRuns : Number(example.path.split(":")[0]) + 1) + " tests"] : []),
       test ? id + " violated at checkpoint " + JSON.stringify(checkpoint) + " (law: " + law + ").\nDifference: " + difference
         : law + " at " + checkpoint + ": " + difference,
       options.law.statement,
+      ...(test ? ["History: " + test.stringify(current.history)] : []),
       "Original: " + inspect(example.history),
       "Reduced: " + inspect(current.history),
       ...Array.from(different, item => "Different failure: " + item),
       ...(values ? [inspect(values, { depth: null })] : []),
       ...(artifact ? ["Saved " + artifact] : []),
       ...(saving && !artifact ? ["Case not saved because JSON cannot preserve shared references or accessors."] : []),
-      ...(seeded
-        ? [`seed: ${seed}, path: "${path}"`, "Counterexample: " + inspect(current.history, { depth: null })] : []),
-      ...(drawn ? [`Drawn base: example ${example.path} is base ${example.path} of constructed history "${select.name}" drawn from the run's random seed ${seed}. Replay with that seed.`] : []),
-      ...(test && select?.kind === "fixed" ? [test.command()] : []),
-      ...(saved ? [] : [replayCommand(current)]),
     ].join("\n"), { cause });
     if (values) Object.assign(error, values, { showDiff: true });
+    const report = [
+      ...drawnGuidance(example),
+      ...(test && select?.kind === "fixed" ? [test.command()] : []),
+      ...(saved ? [] : [replayCommand(current)]),
+    ];
+    if (seeded) {
+      throw new Error([
+        "Property failed after " + (replay ? replayRuns : Number(example.path.split(":")[0]) + 1) + " tests",
+        `seed: ${seed}, path: "${path}"`, "Counterexample: " + test.stringify(current.history),
+        ...report,
+      ].join("\n"), { cause: error });
+    }
+    error.message = [error.message, ...report].join("\n");
     throw error;
   }
 
@@ -667,7 +846,6 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         const law = failure.law ?? id;
         if (law !== fault.law && search) continue;
         if (law !== fault.law) reject('expected law "' + fault.law + '", but the check reported law "' + law + '"');
-        if (!ref && failure.cause) throw failure.cause;
         if (difference !== undefined) {
           if (typeof failure.difference !== "string") reject("received a difference that is not text");
           const matched = typeof difference === "string" ? failure.difference.includes(difference)
@@ -682,6 +860,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       }
       coverage.calibrated(fault.name);
     }
+    if (select) return;
     for (const { name, probe } of probes) {
       const controls = options.probeHistories?.[name];
       const entered = result.reached.has(name);
@@ -722,7 +901,8 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     oracleRoute("calibration");
     const totals = new Map(names.slice().sort().map(name => [name, 0]));
     for (const [index, history] of source.enumerated.entries()) {
-      let reached = select.entries.get(index);
+      const cached = select.entries.get(index);
+      let reached = cached;
       if (!reached) {
         const example: Example<H> = { history, seed, route: "calibration", path: String(index) };
         try {
@@ -733,8 +913,8 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         }
       }
       for (const name of reached) {
-        if (!totals.has(name)) throw new Error(id + ': a history entered "' + name + '", which the property does not declare.');
-        totals.set(name, totals.get(name)! + 1);
+        if (!cached && !totals.has(name)) throw new Error(id + ': a history entered "' + name + '", which the property does not declare.');
+        if (totals.has(name)) totals.set(name, totals.get(name)! + 1);
       }
     }
     const missed = names.slice(0, required).filter(name => !totals.get(name));
@@ -778,21 +958,42 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       result = await withLawWork(id, work?.ratio, () => evaluate(example), example);
     } catch (cause) {
       if (!test || (select?.kind !== "fixed" && select?.kind !== "random") ||
-          !(cause instanceof OracleDataError || cause instanceof OracleModelError)) throw cause;
+          test.signal.aborted) throw cause;
+      const kind = (error: unknown) => error instanceof OracleDataError ? "data"
+        : error instanceof OracleModelError ? "model" : "setup";
+      let current = example;
+      let failure = cause;
+      let attempts = 0;
+      reduce: while (!replay && current.candidates) {
+        for (const next of current.candidates()) {
+          if (++attempts > 1000 || test.signal.aborted || performance.now() >= test.shrinkUntil) break reduce;
+          try {
+            await evaluate(next);
+          } catch (error) {
+            if (kind(error) !== kind(cause)) continue;
+            current = next;
+            failure = error;
+            continue reduce;
+          }
+        }
+        break;
+      }
       recordReplayResult(true);
       throw new Error([
         "Property failed after " + (replay ? replayRuns : Number(example.path.split(":")[0]) + 1) + " tests",
-        `seed: ${example.seed}, path: "${example.path}"`,
-        "Counterexample: " + inspect(example.history, { depth: null, customInspect: false }),
+        `seed: ${current.seed}, path: "${current.path}"`,
+        "Counterexample: " + test.stringify(current.history),
+        ...drawnGuidance(example),
         ...(select.kind === "fixed" ? [test.command()] : []),
-        replayCommand(example),
-      ].join("\n"), { cause });
+        replayCommand(current),
+      ].join("\n"), { cause: failure });
     }
     if (!result && fault && !ref) continue;
     if (!result) throw new OracleModelError("No driver trace for " + id);
     if (select?.kind === "determinism") {
-      const second = await evaluate(example);
+      const second = await evaluate(example, undefined, undefined, result);
       try {
+        if (!isDeepStrictEqual(result.calls, second?.calls)) throw new Error("probe calls differ");
         checkRepeat(id, example, result, second);
       } catch (cause) {
         throw new Error(id + ": two runs of " + (example.unit ?? "case " + example.path) + " differed. " + String(cause), { cause });
@@ -816,6 +1017,9 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       if (ref && example.enters?.some(state => !result.reached.has(state))) {
         throw new Error(id + ": calibration " + fault.name + " selected history did not enter its states");
       }
+      if (ref && forced && result.reached.has(forced.state) === forced.entered) {
+        throw new Error(id + ": calibration " + fault.name + " selected history did not enter the required opposite clean probe premise");
+      }
       await calibrate(example, result);
       if (!coverage.pending(fault.name)) break;
       continue;
@@ -836,6 +1040,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
           "Property failed at " + detail,
           `seed: ${example.seed}, path: "${example.path}"`,
           "Counterexample: " + inspect(example.history, { depth: null, customInspect: false }),
+          ...drawnGuidance(example),
           ...(test && select.kind === "fixed" ? [test.command()] : []),
           replayCommand(example),
         ].join("\n"));
@@ -878,12 +1083,12 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     recordReplayResult(false);
     return;
   }
-  for (const [name, refs] of Object.entries(options.probeHistories ?? {})) {
+  if (!select) for (const [name, refs] of Object.entries(options.probeHistories ?? {})) {
     if (!checkedProbes.has("probe:" + name + ":false") || (refs.entered && !checkedProbes.has("probe:" + name + ":true"))) {
       throw new OracleModelError("Missing probe calibration history for " + name);
     }
   }
-  if (counts && (select?.kind === "fixed" || select?.kind === "random")) {
+  if (!test?.signal.aborted && counts && (select?.kind === "fixed" || select?.kind === "random")) {
     const label = select.kind === "fixed" ? "fixed seed " + select.seed : "random seed";
     process.stdout.write(id + " " + label + ": " + select.name + " reach " + JSON.stringify(Object.fromEntries(counts)) + "\n");
   } else if (!select) coverage.finish(id);

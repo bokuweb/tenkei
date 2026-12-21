@@ -327,6 +327,11 @@ try {
     assert.deepEqual(current.counts, prior.counts);
     const { compareTail } = await import("./upstream-tail.mjs");
     compareTail({ prior, pkg, vitest, env, repo, out, json, self, cli, deps });
+  } else if (process.argv[4] === "--guards") {
+    assert.notEqual(out, join(import.meta.dirname, "upstream-results.json"));
+    prepare();
+    const { compareGuards } = await import("./upstream-guards.mjs");
+    compareGuards({ pkg, vitest, env, repo, out, revision, json });
   } else if (process.argv[4] === "--self") {
     assert.notEqual(out, join(import.meta.dirname, "upstream-results.json"), "supply a separate output path");
     prepare();
