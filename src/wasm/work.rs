@@ -1,8 +1,7 @@
 use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
 use oxc_ast_visit::VisitJs;
-use oxc_parser::Parser;
-use oxc_span::{GetSpan, SourceType};
+use oxc_span::GetSpan;
 use wasm_bindgen::prelude::*;
 
 #[derive(Default)]
@@ -30,10 +29,7 @@ pub fn instrument_oracle_work(file: &str, source: &str) -> Result<String, JsErro
         return Err(JsError::new("Reserved work counter name in source"));
     }
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, SourceType::from_path(file)?).parse();
-    if let Some(error) = parsed.diagnostics.first() {
-        return Err(JsError::new(&format!("{file}: {error}")));
-    }
+    let parsed = super::gaps::parse_source(&allocator, file, source, false)?;
     let mut sites = Sites::default();
     sites.visit_program(&parsed.program);
     sites.0.sort_by_key(|&(index, _)| index);

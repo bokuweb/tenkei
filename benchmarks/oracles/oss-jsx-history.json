@@ -1,0 +1,699 @@
+{
+  "versions": {
+    "@tanstack/oracles": "0.0.7",
+    "fast-check": "4.10.2",
+    "vitest": "4.1.12",
+    "@tanstack/react-table": "8.21.3",
+    "paginate800": "npm:react-paginate@8.0.0",
+    "paginate801": "npm:react-paginate@8.0.1",
+    "paginate802": "npm:react-paginate@8.0.2",
+    "paginate803": "npm:react-paginate@8.0.3",
+    "prop-types": "15.8.1",
+    "react": "17.0.2",
+    "react-dom": "17.0.2",
+    "react-paginate": "8.3.0"
+  },
+  "seed": 42,
+  "path": "0",
+  "trials": [
+    {
+      "id": "count",
+      "version": "paginate800",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 6,
+        "initialPage": 3,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 1
+      },
+      "actual": [
+        1,
+        4,
+        4,
+        6
+      ],
+      "expected": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "count",
+      "version": "paginate800",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 6,
+        "initialPage": 3,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 1
+      },
+      "actual": [
+        1,
+        4,
+        4,
+        6
+      ],
+      "expected": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "count",
+      "version": "paginate801",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 6,
+        "initialPage": 3,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 1
+      },
+      "actual": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "expected": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "count",
+      "version": "paginate801",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 6,
+        "initialPage": 3,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 1
+      },
+      "actual": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "expected": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "labels",
+      "version": "paginate800",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 6,
+        "initialPage": 3,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 1
+      },
+      "actual": [
+        1,
+        4,
+        4,
+        6
+      ],
+      "expected": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "index": 0,
+      "status": "failed"
+    },
+    {
+      "id": "labels",
+      "version": "paginate800",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 6,
+        "initialPage": 3,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 1
+      },
+      "actual": [
+        1,
+        4,
+        4,
+        6
+      ],
+      "expected": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "index": 0,
+      "status": "failed"
+    },
+    {
+      "id": "labels",
+      "version": "paginate801",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 6,
+        "initialPage": 3,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 1
+      },
+      "actual": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "expected": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "labels",
+      "version": "paginate801",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 6,
+        "initialPage": 3,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 1
+      },
+      "actual": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "expected": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "first",
+      "version": "paginate802",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 2,
+        "initialPage": 0,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 0
+      },
+      "actual": [
+        1
+      ],
+      "expected": [
+        1
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "first",
+      "version": "paginate802",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 2,
+        "initialPage": 0,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 0
+      },
+      "actual": [
+        1
+      ],
+      "expected": [
+        1
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "first",
+      "version": "paginate803",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 2,
+        "initialPage": 0,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 0
+      },
+      "actual": [
+        1
+      ],
+      "expected": [
+        1
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "first",
+      "version": "paginate803",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 2,
+        "initialPage": 0,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 0
+      },
+      "actual": [
+        1
+      ],
+      "expected": [
+        1
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "last",
+      "version": "paginate802",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 2,
+        "initialPage": 1,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 0
+      },
+      "actual": "TypeError reading display",
+      "expected": [
+        2
+      ],
+      "index": 0,
+      "status": "failed"
+    },
+    {
+      "id": "last",
+      "version": "paginate802",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 2,
+        "initialPage": 1,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 0
+      },
+      "actual": "TypeError reading display",
+      "expected": [
+        2
+      ],
+      "index": 0,
+      "status": "failed"
+    },
+    {
+      "id": "last",
+      "version": "paginate803",
+      "engine": "tanstack",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 2,
+        "initialPage": 1,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 0
+      },
+      "actual": [
+        2
+      ],
+      "expected": [
+        2
+      ],
+      "status": "passed"
+    },
+    {
+      "id": "last",
+      "version": "paginate803",
+      "engine": "tenkei",
+      "calls": 1,
+      "checks": 1,
+      "input": {
+        "pageCount": 2,
+        "initialPage": 1,
+        "pageRangeDisplayed": 1,
+        "marginPagesDisplayed": 0
+      },
+      "actual": [
+        2
+      ],
+      "expected": [
+        2
+      ],
+      "status": "passed"
+    }
+  ],
+  "timing": {
+    "node": "v24.24.0",
+    "arch": "arm64",
+    "platform": "darwin",
+    "runs": [
+      {
+        "id": "count",
+        "version": "paginate800",
+        "engine": "tanstack",
+        "wallMs": [
+          1385,
+          1606,
+          1923,
+          1017,
+          849
+        ],
+        "testMs": [
+          129.03437499999995,
+          76.76225,
+          14.225833999999963,
+          13.515084000000002,
+          12.003874999999994
+        ]
+      },
+      {
+        "id": "count",
+        "version": "paginate800",
+        "engine": "tenkei",
+        "wallMs": [
+          1400,
+          1656,
+          985,
+          1210,
+          725
+        ],
+        "testMs": [
+          17.76404199999996,
+          65.33637499999998,
+          28.141750000000002,
+          46.24491599999999,
+          22.743790999999987
+        ]
+      },
+      {
+        "id": "count",
+        "version": "paginate801",
+        "engine": "tanstack",
+        "wallMs": [
+          620,
+          770,
+          616,
+          590,
+          664
+        ],
+        "testMs": [
+          10.031499999999994,
+          11.938250000000039,
+          9.507916999999992,
+          14.23599999999999,
+          11.208208999999982
+        ]
+      },
+      {
+        "id": "count",
+        "version": "paginate801",
+        "engine": "tenkei",
+        "wallMs": [
+          702,
+          923,
+          628,
+          651,
+          892
+        ],
+        "testMs": [
+          18.159875,
+          16.844499999999982,
+          13.424500000000023,
+          14.870999999999981,
+          17.317249999999973
+        ]
+      },
+      {
+        "id": "labels",
+        "version": "paginate800",
+        "engine": "tanstack",
+        "wallMs": [
+          767,
+          858,
+          1035,
+          670,
+          632
+        ],
+        "testMs": [
+          14.319707999999991,
+          30.11862500000001,
+          60.98725000000002,
+          13.197209000000015,
+          16.66662500000001
+        ]
+      },
+      {
+        "id": "labels",
+        "version": "paginate800",
+        "engine": "tenkei",
+        "wallMs": [
+          854,
+          719,
+          834,
+          927,
+          968
+        ],
+        "testMs": [
+          22.208334000000036,
+          32.56991599999998,
+          23.469042,
+          31.565499999999986,
+          22.059541999999965
+        ]
+      },
+      {
+        "id": "labels",
+        "version": "paginate801",
+        "engine": "tanstack",
+        "wallMs": [
+          802,
+          782,
+          845,
+          835,
+          894
+        ],
+        "testMs": [
+          13.343792000000008,
+          16.740417000000008,
+          8.568250000000006,
+          14.705249999999978,
+          12.16233299999999
+        ]
+      },
+      {
+        "id": "labels",
+        "version": "paginate801",
+        "engine": "tenkei",
+        "wallMs": [
+          843,
+          1013,
+          780,
+          987,
+          933
+        ],
+        "testMs": [
+          27.048208000000045,
+          28.283334000000025,
+          20.44475,
+          66.84774999999996,
+          28.460417000000007
+        ]
+      },
+      {
+        "id": "first",
+        "version": "paginate802",
+        "engine": "tanstack",
+        "wallMs": [
+          829,
+          934,
+          1065,
+          1239,
+          1312
+        ],
+        "testMs": [
+          67.657375,
+          8.65704199999999,
+          75.46245799999997,
+          17.37975,
+          86.44266699999997
+        ]
+      },
+      {
+        "id": "first",
+        "version": "paginate802",
+        "engine": "tenkei",
+        "wallMs": [
+          925,
+          1132,
+          1308,
+          1298,
+          1590
+        ],
+        "testMs": [
+          52.06295899999998,
+          118.099583,
+          75.50074999999998,
+          51.18558400000006,
+          16.178541999999993
+        ]
+      },
+      {
+        "id": "first",
+        "version": "paginate803",
+        "engine": "tanstack",
+        "wallMs": [
+          1430,
+          1488,
+          1815,
+          1141,
+          1018
+        ],
+        "testMs": [
+          80.74233300000003,
+          99.46729199999999,
+          176.608,
+          7.33904099999998,
+          12.984417000000008
+        ]
+      },
+      {
+        "id": "first",
+        "version": "paginate803",
+        "engine": "tenkei",
+        "wallMs": [
+          1411,
+          1494,
+          2080,
+          1878,
+          1040
+        ],
+        "testMs": [
+          108.53220799999997,
+          48.79366700000003,
+          33.98133299999995,
+          89.50799999999992,
+          96.33787500000005
+        ]
+      },
+      {
+        "id": "last",
+        "version": "paginate802",
+        "engine": "tanstack",
+        "wallMs": [
+          1222,
+          938,
+          1040,
+          2059,
+          2156
+        ],
+        "testMs": [
+          15.56374999999997,
+          26.850291000000027,
+          28.981375000000014,
+          48.38387499999999,
+          33.45483300000001
+        ]
+      },
+      {
+        "id": "last",
+        "version": "paginate802",
+        "engine": "tenkei",
+        "wallMs": [
+          1444,
+          1152,
+          1168,
+          2703,
+          2638
+        ],
+        "testMs": [
+          44.07570799999996,
+          41.27979200000004,
+          58.11054200000001,
+          24.89862499999981,
+          50.72700000000009
+        ]
+      },
+      {
+        "id": "last",
+        "version": "paginate803",
+        "engine": "tanstack",
+        "wallMs": [
+          2442,
+          2180,
+          2389,
+          2905,
+          3276
+        ],
+        "testMs": [
+          33.23874999999998,
+          11.590832999999975,
+          47.58041700000001,
+          158.65595799999994,
+          67.04733300000021
+        ]
+      },
+      {
+        "id": "last",
+        "version": "paginate803",
+        "engine": "tenkei",
+        "wallMs": [
+          2102,
+          2691,
+          3371,
+          3536,
+          2660
+        ],
+        "testMs": [
+          14.491750000000025,
+          150.41091600000004,
+          69.327,
+          175.2739590000001,
+          36.42229199999997
+        ]
+      }
+    ]
+  }
+}

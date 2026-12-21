@@ -476,6 +476,38 @@ impl<'a> VisitJs<'a> for Analysis<'a> {
     }
 }
 
+pub(super) fn parse_source<'a>(
+    allocator: &'a Allocator,
+    file: &str,
+    source: &'a str,
+    tokens: bool,
+) -> Result<oxc_parser::ParserReturn<'a>, JsError> {
+    let kind = SourceType::from_path(file)?;
+    let parse = |kind| {
+        let parser = Parser::new(allocator, source, kind);
+        if tokens {
+            parser
+                .with_config(oxc_parser::config::TokensParserConfig)
+                .parse()
+        } else {
+            parser.parse()
+        }
+    };
+    let parsed = parse(kind);
+    if let Some(error) = parsed.diagnostics.first() {
+        // Some packages ship JSX in .js. Keep the original file name in
+        // mutation keys and preserve the JS diagnostic if both parses fail.
+        if kind.is_javascript() && !kind.is_jsx() && source.contains('<') {
+            let jsx = parse(kind.with_jsx(true));
+            if jsx.diagnostics.is_empty() {
+                return Ok(jsx);
+            }
+        }
+        return Err(JsError::new(&format!("{file}: {error}")));
+    }
+    Ok(parsed)
+}
+
 #[wasm_bindgen(js_name = analyzeOracleSource)]
 pub fn analyze_oracle_source(
     file: &str,
@@ -483,17 +515,7 @@ pub fn analyze_oracle_source(
     normalize: Option<js_sys::Function>,
 ) -> Result<String, JsError> {
     let allocator = Allocator::default();
-    let parser = Parser::new(&allocator, source, SourceType::from_path(file)?);
-    let parsed = if normalize.is_some() {
-        parser
-            .with_config(oxc_parser::config::TokensParserConfig)
-            .parse()
-    } else {
-        parser.parse()
-    };
-    if let Some(error) = parsed.diagnostics.first() {
-        return Err(JsError::new(&format!("{file}: {error}")));
-    }
+    let parsed = parse_source(&allocator, file, source, normalize.is_some())?;
     let mut analysis = Analysis {
         keys: keys::Keys {
             path: Vec::new(),

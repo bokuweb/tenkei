@@ -76,3 +76,19 @@ test("both CLIs mutate a rendered child inside a computed TSX method", t => {
     assert.equal(readFileSync(join(cwd, file), "utf8"), text);
   }
 });
+
+test("JSX in JavaScript keeps the original file name in keys and supports work counters", async () => {
+  const wasm = await loadTenkei();
+  const file = "src/View.js";
+  const text = "const View = x => <b>{x + 1}</b>;";
+  const { sites, unexpected } = compareFile(wasm, file, text);
+  assert.equal(sites.length, 1);
+  assert.ok(sites[0].key.startsWith(file + "#View:"));
+  assert.ok(sites[0].matched && !sites[0].invalid);
+  assert.deepEqual(unexpected, []);
+  assert.match(wasm.instrumentOracleWork(file, text), /__tenkeiGapEvaluation\(\)/);
+  for (const analyze of [wasm.analyzeOracleSource, wasm.instrumentOracleWork]) {
+    assert.throws(() => analyze(file, "const Bad = <b>;"), /View\.js/);
+    assert.throws(() => analyze("View.ts", text), /View\.ts/);
+  }
+});
