@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { runHistory } from "./history-vitest.mjs";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -15,30 +15,10 @@ const results = {
     [name, json((["before", "after"].includes(name) ? "history-cases/" : "") + "node_modules/" + name + "/package.json").version])),
   trials: [],
 };
-const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ORACLE_|TENKEI_)/.test(name)));
 function replay(id, mode, version, engine) {
-  const report = join(dir, "vitest.json");
-  const record = join(dir, "record.json");
-  const start = performance.now();
-  const child = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run",
-    "history-cases/dates.test.mjs", "--reporter=json", "--outputFile=" + report], {
-    env: {
-      ...env, ENGINE: engine, VERSION: version, DATE_MODE: mode, RECORD: record, MEASURE_PACKAGE: "1",
-      ORACLE_PROPERTY: id, ORACLE_SEED: seed, ORACLE_PATH: "0", ORACLE_UNIT: "random seed: generated",
-    },
-    encoding: "utf8", timeout: 30000,
+  const data = runHistory({
+    file: "history-cases/dates.test.mjs", dir, engine, version, id, seed, extraEnv: { DATE_MODE: mode },
   });
-  const wallMs = Math.round(performance.now() - start);
-  assert.ok([0, 1].includes(child.status), child.error?.message ?? child.stderr);
-  const suite = json(report);
-  const active = suite.testResults.flatMap(t => t.assertionResults).filter(t => t.status !== "skipped");
-  assert.equal(active.length, 1);
-  const [test] = active;
-  const data = json(record);
-  rmSync(report);
-  rmSync(record);
-  assert.equal(data.calls, 1);
-  assert.equal(data.checks, 1);
   assert.equal(data.mode, mode);
   const hours = id === "hours";
   const correct = hours ? [1, -1] : [1, 1];
@@ -48,14 +28,7 @@ function replay(id, mode, version, engine) {
   assert.deepEqual(data.expected, consumed ? [] : correct);
   const detected = version === "before" && !consumed && mode !== "count";
   assert.equal(data.index, detected ? 1 : undefined);
-  if (data.index !== undefined) {
-    assert.equal(data.index, 1);
-    assert.equal(version, "before");
-    assert.match(test.failureMessages[0], /ORACLE_PATH=0\b/);
-  }
-  assert.equal(test.status, data.index === undefined ? "passed" : "failed", test.failureMessages.join("\n"));
-  assert.equal(child.status, Number(test.status === "failed"));
-  return { ...data, status: test.status, wallMs, testMs: test.duration };
+  return data;
 }
 
 try {

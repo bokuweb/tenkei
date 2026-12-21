@@ -1,0 +1,147 @@
+{
+  "revision": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
+  "version": "0.0.7",
+  "typescript": "5.9.3",
+  "runtimeKindsMatched": true,
+  "declarations": {
+    "main": {
+      "values": {
+        "required": [
+          "OracleCheckpointFailure",
+          "OracleDataError",
+          "OracleFailureReport",
+          "OracleModelError",
+          "OracleViolation",
+          "assertRegisteredOracleProperty",
+          "atOracleCheckpoint",
+          "configureOracles",
+          "createOracleFailureFidelity",
+          "differs",
+          "forwardCut",
+          "oracleCalibrationTest",
+          "oracleFixedSeed",
+          "oracleProperty",
+          "oraclePropertyOptions",
+          "oracleRandomParameters",
+          "oracleReplayReporter",
+          "oracleReplayRequested",
+          "oracleReplaySkips",
+          "oracleReplayTest",
+          "oracleRoute",
+          "oracleRouteOf",
+          "oracleRuns",
+          "pass",
+          "readOracleRunConfig",
+          "recordOracleFiniteReplay",
+          "recordOracleReplay",
+          "scheduleFrom",
+          "useOracleClock",
+          "validateOraclePropertyRegistry",
+          "violation",
+          "withOracleFixedHistories",
+          "withinTurns"
+        ],
+        "missing": []
+      },
+      "types": {
+        "required": [
+          "Calibration",
+          "CalibrationHistory",
+          "ConstructedHistory",
+          "DataScheduler",
+          "DeclaredState",
+          "EnumeratedHistories",
+          "FixedHistory",
+          "GeneratedHistories",
+          "Observation",
+          "OracleCheckpointFailure",
+          "OracleConfigurationOptions",
+          "OracleDataError",
+          "OracleFailureReport",
+          "OracleLaw",
+          "OracleModelError",
+          "OraclePropertyOptions",
+          "OracleReplayConfig",
+          "OracleReplayWitness",
+          "OracleRoute",
+          "OracleViolation",
+          "ProbeHistories",
+          "ReadonlyHistory",
+          "Verdict"
+        ],
+        "missing": []
+      }
+    },
+    "route": {
+      "values": {
+        "required": [
+          "oracleFixedSeed",
+          "oracleRoute",
+          "oracleRouteOf"
+        ],
+        "missing": []
+      },
+      "types": {
+        "required": [
+          "OracleRoute"
+        ],
+        "missing": []
+      }
+    }
+  },
+  "commands": {
+    "oracle-gaps": {
+      "declared": true,
+      "helpFlags": {
+        "required": [
+          "--audit-reuse",
+          "--config",
+          "--contexts",
+          "--daemon",
+          "--diff-base",
+          "--env-prefix",
+          "--first-limit",
+          "--gaps-of",
+          "--hang-limit",
+          "--help",
+          "--mutant-limit",
+          "--mutants",
+          "--no-store",
+          "--only",
+          "--ordinary",
+          "--out",
+          "--package",
+          "--pool",
+          "--sample",
+          "--seed",
+          "--source",
+          "--stop-daemon",
+          "--test-timeout",
+          "--tsconfig"
+        ],
+        "missing": []
+      }
+    },
+    "oracle-replay": {
+      "declared": true,
+      "helpFlags": {
+        "required": [
+          "--config",
+          "--env-prefix"
+        ],
+        "missing": []
+      }
+    }
+  },
+  "inference": {
+    "file": "tests/property-inference.test-d.ts",
+    "tanstack": {
+      "diagnostics": 0,
+      "contractDiagnostics": 0
+    },
+    "tenkei": {
+      "diagnostics": 0,
+      "contractDiagnostics": 0
+    }
+  }
+}

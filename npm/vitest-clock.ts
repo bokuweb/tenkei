@@ -37,7 +37,12 @@ export function useOracleClock({ maxTimers = 1000, now = 0 } = {}) {
       if (failure) throw failure;
     },
     async runAll() {
-      await vi.runAllTimersAsync();
+      try {
+        await vi.runAllTimersAsync();
+      } catch (cause) {
+        // Large queues can also trip Vitest's loop guard after our budget is spent.
+        throw failure ?? cause;
+      }
       if (failure) throw failure;
     },
     release() {

@@ -13,6 +13,7 @@
   "files": [
     "npm/dist",
     "npm/cli.js",
+    "npm/oracle-gaps.js",
     "npm/oracle-replay.js",
     "npm/vitest-replay.js",
     "npm/verification.schema.json",
@@ -28,6 +29,7 @@
   ],
   "bin": {
     "tenkei": "npm/cli.js",
+    "oracle-gaps": "npm/oracle-gaps.js",
     "oracle-replay": "npm/oracle-replay.js"
   },
   "types": "./npm/dist/npm/node.d.ts",
@@ -36,6 +38,7 @@
       "node": "./npm/dist/npm/node.js",
       "default": "./npm/dist/npm/browser.js"
     },
+    "./package.json": "./package.json",
     "./browser": "./npm/dist/npm/browser.js",
     "./campaign": "./npm/dist/ts/campaign.js",
     "./quint": "./npm/dist/ts/quint.js",
