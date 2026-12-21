@@ -327,6 +327,14 @@ try {
     assert.deepEqual(current.counts, prior.counts);
     const { compareTail } = await import("./upstream-tail.mjs");
     compareTail({ prior, pkg, vitest, env, repo, out, json, self, cli, deps });
+  } else if (process.argv[4] === "--surface") {
+    assert.notEqual(out, join(import.meta.dirname, "upstream-results.json"));
+    prepare();
+    const { compareTypes } = await import("./upstream-types.mjs");
+    const { surface } = await import("./upstream-surface.mjs");
+    const report = { revision, ...surface({ repo, deps, pkg, vitest, env }), inference: compareTypes(pkg, deps) };
+    mkdirSync(resolve(out, ".."), { recursive: true });
+    writeFileSync(out, JSON.stringify(report, null, 2) + "\n");
   } else if (process.argv[4] === "--guards") {
     assert.notEqual(out, join(import.meta.dirname, "upstream-results.json"));
     prepare();

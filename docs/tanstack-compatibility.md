@@ -10,6 +10,47 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [date-fns の再測定](../benchmarks/oracles/history-dates-self.json)で、浅いコピーの配列を消費するドライバーでは Tenkei だけが既知の 2 件を検出した。入力を保持すると両者が検出し、件数だけを観測すると両者が見逃した。[合成した注文の故障](../benchmarks/oracles/upstream-guards.json)は Tenkei が 3/3、上流が 2/3 検出。上流の全 API・型・CLI と未検査の実装にこの結果を一般化しない。
 
+[追加の date-fns 3 件](../benchmarks/oracles/history-sampled.md)は双方で検出した。不具合と seed の組み合わせは双方 14/15。見逃したチェコ語の単数形は、32 入力のうち先頭 2 件を最小値と最大値に置き換えると双方で検出した。
+
+## 公開 API・型・CLI の照合
+
+[上流 0.0.7 との照合結果](../benchmarks/oracles/upstream-surface.json)は上流の配布宣言を TypeScript 5.9.3 で読み、同名の値・型を入口別に探した。クラスは値にも型にも数える。値は実際にロードし、上流の名前と JavaScript の `typeof` が一致するか確認した。
+
+| 上流 | Tenkei | 値 | 型 |
+| --- | --- | ---: | ---: |
+| `@tanstack/oracles` | `tenkei/oracles/vitest` | 33/33 | 23/23 |
+| `@tanstack/oracles/route` | `tenkei/oracles/route` | 3/3 | 1/1 |
+
+`tenkei/package.json` から配布情報を参照できる。固定シードの印を両パッケージの ESM と CommonJS で読み書きできるようにした。元のシードをコピーすると固定、値を変更するとランダム、パスを加えると固定履歴になる。旧 Tenkei の印も受け付ける。
+
+上流の `property-inference.test-d.ts` は両者とも変更前から診断 0 件。[追加の型検査](../benchmarks/oracles/upstream-types-contract.ts)では、Tenkei の診断が 8 件から 0 件に減った。主に上流の型を要求するコードに Tenkei の値を渡す向きを検査した。`oracleFixedSeed` の非公開 unique symbol はパッケージ間で TypeScript 上の同一性を持たないため、呼び出しと経路判定を個別に確認した。すべての型引数・引数の組み合わせを網羅していない。
+
+### 明示的な型注釈の移行
+
+- Vitest の `GeneratedHistories` と生成型の `OraclePropertyOptions` には、固定シードを使わない場合も `fixedSeeds: []` を指定する。`oracleProperty` への直接の入力では省略できる。
+- `OracleReplayConfig` には `campaignSeed`、`replayPath`、`replayProperty`、`OracleReplayWitness` には `path` が必要になった。値がない場合は `undefined` を渡す。
+
+### 変異検査と再生
+
+npm 配布物は `oracle-gaps` と `oracle-replay` を提供する。ヘルプに現れる長いオプション名は上流の 24/24 と 2/2 に対応する。Vitest に転送するオプションやオプション同士の組み合わせはこの集計に含めない。
+
+```sh
+oracle-gaps --package . --source src/price.ts --config vitest.config.ts --pool forks --tsconfig tsconfig.json --no-store
+```
+
+`--config` または `--pool` を指定すると Vitest で実行する。設定に含まれる `*.oracle.test.*` と `*.oracle.property.test.*` が対象で、別名のファイルは `--test` で指定する。テストは `tenkei/oracles/vitest` を読み込み、`owns` に対象ソースを宣言する。ソースの置換は Vite の読み込み時に行う。単一プロジェクトに対応し、このモードでは `--ordinary` と処理量による判定は使えない。どちらのフラグもない場合は既存の Node.js ランナーを使う。`--tsconfig` は `--project` と同じく明示指定時に型を検査する。`--first-limit` と `--mutant-limit` は廃止済みで正の整数を検査し警告を出す。
+
+[配布物テスト](../benchmarks/oracles/gaps-bin.test.mjs)では threads と forks の両方で価格計算の変異を検出し、元ファイルが変化しないことを確認する。別の入力が時間切れなら、先に違反が発生していても検出成功に数えない。
+
+### 照合の再実行
+
+ビルドと比較用の依存関係を準備し、リポジトリのルートから実行する。
+
+```sh
+node benchmarks/oracles/upstream-coverage.mjs target/surface.json - --surface
+node --test benchmarks/oracles/upstream-types.test.mjs benchmarks/oracles/gaps-bin.test.mjs benchmarks/oracles/vitest-replay.test.mjs
+```
+
 ## 公開テストと実プロジェクトでの比較
 
 [上流全体の調査](../benchmarks/oracles/upstream-coverage.md)では本体の実行時テスト 37,000 件を収集した。import 先を差し替えて比較した 110 件のうち、TanStack は 110 件成功、Tenkei は 18 件成功、2 件不一致、90 件未登録。未登録の 4 ファイルは `tenkei/oracles/vitest` で上流と同じテスト名を照合し、90/90 件成功した。上流の型推論テストはこの入口で診断 0 件。法則を宣言した全 24 ファイルで 43 個の法則 ID が一致した。残る 38 法則を分割し、同じ 24 ファイルで完全な登録名が 36,798/36,798 件一致した。
