@@ -1,0 +1,769 @@
+{
+  "node": "v24.24.0",
+  "seed": 42,
+  "path": "0",
+  "runs": 1,
+  "baseline": false,
+  "versions": {
+    "@tanstack/oracles": "0.0.7",
+    "fast-check": "4.10.2",
+    "vitest": "4.1.12",
+    "queueold": "9.3.0",
+    "queuefixed": "9.3.5"
+  },
+  "trials": [
+    {
+      "engine": "tanstack",
+      "id": "fifo",
+      "mode": "copy",
+      "version": "after",
+      "data": {
+        "mode": "copy",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          0,
+          1
+        ],
+        "seen": [
+          0,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        838,
+        588,
+        689,
+        776,
+        809
+      ],
+      "testMs": [
+        6.666708,
+        6.207291999999995,
+        7.361209000000002,
+        5.894916999999992,
+        19.51245799999998
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "fifo",
+      "mode": "copy",
+      "version": "after",
+      "data": {
+        "mode": "copy",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          0,
+          1
+        ],
+        "seen": [
+          0,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        945,
+        697,
+        672,
+        668,
+        861
+      ],
+      "testMs": [
+        22.43483299999997,
+        11.252208999999993,
+        11.41062500000001,
+        11.44683299999997,
+        21.626915999999994
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "fifo",
+      "mode": "copy",
+      "version": "before",
+      "data": {
+        "mode": "copy",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          1,
+          0
+        ],
+        "seen": [
+          1,
+          0
+        ],
+        "index": 0,
+        "status": "failed"
+      },
+      "wallMs": [
+        793,
+        841,
+        769,
+        704,
+        648
+      ],
+      "testMs": [
+        17.409542000000016,
+        18.048208000000017,
+        12.388582999999983,
+        12.209374999999994,
+        15.520958000000007
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "fifo",
+      "mode": "copy",
+      "version": "before",
+      "data": {
+        "mode": "copy",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          1,
+          0
+        ],
+        "seen": [
+          1,
+          0
+        ],
+        "index": 0,
+        "status": "failed"
+      },
+      "wallMs": [
+        961,
+        835,
+        832,
+        823,
+        659
+      ],
+      "testMs": [
+        24.401875000000018,
+        21.57541600000002,
+        18.112167000000028,
+        17.014625000000024,
+        20.720707999999973
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "fifo",
+      "mode": "sort",
+      "version": "after",
+      "data": {
+        "mode": "sort",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          0,
+          1
+        ],
+        "seen": [
+          0,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        575,
+        688,
+        701,
+        1995,
+        1801
+      ],
+      "testMs": [
+        6.366582999999991,
+        26.79033400000003,
+        6.986458000000027,
+        12.731083000000012,
+        53.91941700000001
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "fifo",
+      "mode": "sort",
+      "version": "after",
+      "data": {
+        "mode": "sort",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          0,
+          1
+        ],
+        "seen": [
+          0,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        623,
+        683,
+        774,
+        1646,
+        2060
+      ],
+      "testMs": [
+        12.022791999999981,
+        11.308374999999984,
+        10.400458000000015,
+        131.54216700000006,
+        59.672957999999994
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "fifo",
+      "mode": "sort",
+      "version": "before",
+      "data": {
+        "mode": "sort",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          1,
+          0
+        ],
+        "seen": [
+          0,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1637,
+        808,
+        815,
+        734,
+        779
+      ],
+      "testMs": [
+        5.493042000000003,
+        6.1442499999999995,
+        6.562874999999991,
+        6.543791999999996,
+        9.498208000000005
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "fifo",
+      "mode": "sort",
+      "version": "before",
+      "data": {
+        "mode": "sort",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          1,
+          0
+        ],
+        "seen": [
+          1,
+          0
+        ],
+        "index": 0,
+        "status": "failed"
+      },
+      "wallMs": [
+        1363,
+        1074,
+        846,
+        784,
+        744
+      ],
+      "testMs": [
+        72.03774999999996,
+        48.653209000000004,
+        21.544291999999984,
+        20.87291700000003,
+        22.247874999999965
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "fifo",
+      "mode": "count",
+      "version": "after",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          0,
+          1
+        ],
+        "seen": [
+          0,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        636,
+        620,
+        572,
+        557,
+        646
+      ],
+      "testMs": [
+        6.290457999999973,
+        6.9939159999999845,
+        5.923082999999991,
+        5.954624999999993,
+        5.902000000000015
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "fifo",
+      "mode": "count",
+      "version": "after",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          0,
+          1
+        ],
+        "seen": [
+          0,
+          1
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        667,
+        657,
+        642,
+        657,
+        1051
+      ],
+      "testMs": [
+        11.869249999999994,
+        10.953457999999983,
+        10.274291999999974,
+        10.520499999999998,
+        35.091458999999986
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "fifo",
+      "mode": "count",
+      "version": "before",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          1,
+          0
+        ],
+        "seen": [
+          1,
+          0
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1032,
+        636,
+        711,
+        932,
+        933
+      ],
+      "testMs": [
+        6.4329589999999826,
+        5.951333999999974,
+        5.806166999999959,
+        6.686167000000012,
+        6.258207999999996
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "fifo",
+      "mode": "count",
+      "version": "before",
+      "data": {
+        "mode": "count",
+        "calls": 1,
+        "checks": 1,
+        "raw": [
+          1,
+          0
+        ],
+        "seen": [
+          1,
+          0
+        ],
+        "status": "passed"
+      },
+      "wallMs": [
+        1112,
+        893,
+        622,
+        766,
+        1024
+      ],
+      "testMs": [
+        47.741709000000014,
+        27.33212500000002,
+        11.074291999999986,
+        18.93070799999998,
+        13.421917000000008
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "cancel",
+      "mode": "project",
+      "version": "after",
+      "data": {
+        "mode": "project",
+        "calls": 1,
+        "checks": 1,
+        "raw": "CANCELLED",
+        "seen": "CANCELLED",
+        "status": "passed"
+      },
+      "wallMs": [
+        1291,
+        898,
+        1177,
+        650,
+        660
+      ],
+      "testMs": [
+        7.406875000000014,
+        6.897165999999999,
+        7.289457999999968,
+        6.118291999999997,
+        6.426417000000015
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "cancel",
+      "mode": "project",
+      "version": "after",
+      "data": {
+        "mode": "project",
+        "calls": 1,
+        "checks": 1,
+        "raw": "CANCELLED",
+        "seen": "CANCELLED",
+        "status": "passed"
+      },
+      "wallMs": [
+        2125,
+        1110,
+        1122,
+        788,
+        872
+      ],
+      "testMs": [
+        22.237500000000068,
+        17.448541000000034,
+        17.369917000000044,
+        22.742125000000044,
+        11.670957999999985
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "cancel",
+      "mode": "project",
+      "version": "before",
+      "data": {
+        "mode": "project",
+        "calls": 1,
+        "checks": 1,
+        "raw": "ETIMEDOUT",
+        "seen": "ETIMEDOUT",
+        "index": 0,
+        "status": "failed"
+      },
+      "wallMs": [
+        778,
+        695,
+        756,
+        686,
+        777
+      ],
+      "testMs": [
+        22.879749999999973,
+        10.862416000000024,
+        16.366625,
+        20.642667000000017,
+        21.81566699999999
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "cancel",
+      "mode": "project",
+      "version": "before",
+      "data": {
+        "mode": "project",
+        "calls": 1,
+        "checks": 1,
+        "raw": "ETIMEDOUT",
+        "seen": "ETIMEDOUT",
+        "index": 0,
+        "status": "failed"
+      },
+      "wallMs": [
+        1005,
+        806,
+        830,
+        747,
+        723
+      ],
+      "testMs": [
+        82.658208,
+        14.529499999999985,
+        30.914375000000007,
+        23.018374999999992,
+        18.62337499999998
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "cancel",
+      "mode": "retry",
+      "version": "after",
+      "data": {
+        "mode": "retry",
+        "calls": 1,
+        "checks": 1,
+        "raw": "CANCELLED",
+        "seen": "CANCELLED",
+        "status": "passed"
+      },
+      "wallMs": [
+        588,
+        757,
+        782,
+        628,
+        581
+      ],
+      "testMs": [
+        7.057792000000006,
+        9.140625,
+        7.864042000000012,
+        7.025749999999988,
+        8.986207999999976
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "cancel",
+      "mode": "retry",
+      "version": "after",
+      "data": {
+        "mode": "retry",
+        "calls": 1,
+        "checks": 1,
+        "raw": "CANCELLED",
+        "seen": "CANCELLED",
+        "status": "passed"
+      },
+      "wallMs": [
+        771,
+        823,
+        789,
+        670,
+        639
+      ],
+      "testMs": [
+        50.31445799999997,
+        29.872875000000022,
+        29.49437499999999,
+        16.164499999999975,
+        14.636917000000011
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "cancel",
+      "mode": "retry",
+      "version": "before",
+      "data": {
+        "mode": "retry",
+        "calls": 1,
+        "checks": 1,
+        "raw": "ETIMEDOUT",
+        "seen": "ETIMEDOUT",
+        "index": 0,
+        "status": "failed"
+      },
+      "wallMs": [
+        636,
+        750,
+        754,
+        2406,
+        2941
+      ],
+      "testMs": [
+        14.634041999999994,
+        11.787833000000006,
+        24.242583999999965,
+        166.102083,
+        59.870124999999916
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "cancel",
+      "mode": "retry",
+      "version": "before",
+      "data": {
+        "mode": "retry",
+        "calls": 1,
+        "checks": 1,
+        "raw": "ETIMEDOUT",
+        "seen": "ETIMEDOUT",
+        "index": 0,
+        "status": "failed"
+      },
+      "wallMs": [
+        681,
+        642,
+        1953,
+        2827,
+        2261
+      ],
+      "testMs": [
+        24.832790999999986,
+        18.49437499999999,
+        61.672416999999996,
+        177.73129099999994,
+        103.03979200000003
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "cancel",
+      "mode": "code",
+      "version": "after",
+      "data": {
+        "mode": "code",
+        "calls": 1,
+        "checks": 1,
+        "raw": "CANCELLED",
+        "seen": "CANCELLED",
+        "status": "passed"
+      },
+      "wallMs": [
+        1505,
+        1093,
+        948,
+        786,
+        986
+      ],
+      "testMs": [
+        5.4061249999999745,
+        8.425040999999965,
+        7.467541000000011,
+        6.2459169999999915,
+        30.56479200000001
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "cancel",
+      "mode": "code",
+      "version": "after",
+      "data": {
+        "mode": "code",
+        "calls": 1,
+        "checks": 1,
+        "raw": "CANCELLED",
+        "seen": "CANCELLED",
+        "status": "passed"
+      },
+      "wallMs": [
+        1611,
+        1513,
+        935,
+        981,
+        1216
+      ],
+      "testMs": [
+        30.074208,
+        19.908333000000027,
+        35.22474999999997,
+        35.543416000000036,
+        75.672958
+      ]
+    },
+    {
+      "engine": "tanstack",
+      "id": "cancel",
+      "mode": "code",
+      "version": "before",
+      "data": {
+        "mode": "code",
+        "calls": 1,
+        "checks": 1,
+        "raw": "ETIMEDOUT",
+        "seen": "ETIMEDOUT",
+        "index": 0,
+        "status": "failed"
+      },
+      "wallMs": [
+        1648,
+        1306,
+        1021,
+        1307,
+        1129
+      ],
+      "testMs": [
+        27.03604100000001,
+        30.897125000000017,
+        85.96408300000002,
+        8.335249999999974,
+        31.773874999999975
+      ]
+    },
+    {
+      "engine": "tenkei",
+      "id": "cancel",
+      "mode": "code",
+      "version": "before",
+      "data": {
+        "mode": "code",
+        "calls": 1,
+        "checks": 1,
+        "raw": "ETIMEDOUT",
+        "seen": "ETIMEDOUT",
+        "index": 0,
+        "status": "failed"
+      },
+      "wallMs": [
+        1248,
+        1280,
+        1187,
+        1413,
+        1363
+      ],
+      "testMs": [
+        20.656209000000104,
+        32.13579199999998,
+        57.563333,
+        48.41554199999996,
+        33.05179199999998
+      ]
+    }
+  ]
+}

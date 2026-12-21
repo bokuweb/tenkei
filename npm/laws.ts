@@ -246,9 +246,9 @@ function historyCopier<P>(source: P, brands: RecordBrands): Snapshot<P> | undefi
   return { history, copy: copyRows };
 }
 
-// Enumerated inputs were validated at registration. structuredClone drops
-// Error subclasses and custom fields, which can change a driver's decisions.
-function copyEnumerated<T>(input: T): T {
+// structuredClone drops Error subclasses and custom fields from both
+// enumerated histories and observations, which can change a verdict.
+function copyOracleData<T>(input: T): T {
   const seen = new Map<object, object>();
   function copy(value: unknown): unknown {
     if (!value || typeof value !== "object") return value;
@@ -287,14 +287,14 @@ function failureText(cause: unknown) {
   return inspect(cause, { customInspect: false, depth: 2 });
 }
 
-function copyTrace(trace: Observation[]): Observation[] {
+function copyTrace(trace: readonly Observation[]): readonly Observation[] {
   if (trace.length === 1) {
     const { checkpoint, value } = trace[0];
     if (typeof checkpoint === "string" && (value === null || typeof value !== "object")) {
       return [{ checkpoint, value }];
     }
   }
-  return structuredClone(trace);
+  return copyOracleData(trace);
 }
 
 type Difference = {
@@ -562,7 +562,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     let planForCall: () => P;
     if (test && "enumerated" in source && !options.resolve && !ref) {
       plan = input as unknown as P;
-      planForCall = () => copyEnumerated(plan);
+      planForCall = () => copyOracleData(plan);
     } else if (select?.kind === "determinism" || ref || (test && options.resolve) || instance) {
       plan = previousRun ? previousRun.plan : options.resolve ? options.resolve(input) : input as unknown as P;
       planForCall = () => plan;
@@ -584,7 +584,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       } else {
         if (test) validateObservation(value, trace.length, checkpoint);
         else encodeOracleData(value);
-        trace.push({ checkpoint, value: value !== null && typeof value === "object" ? structuredClone(value) : value });
+        trace.push({ checkpoint, value: value !== null && typeof value === "object" ? copyOracleData(value) : value });
       }
       globalThis.__oracleObserve?.(checkpoint, value);
     };
@@ -636,7 +636,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       let observations: readonly Observation[] = trace;
       if (calibration && "corrupt" in calibration) {
         phase = "corruption";
-        const changed = calibration.corrupt(structuredClone(trace), planForCall());
+        const changed = calibration.corrupt(copyTrace(trace), planForCall());
         if (!changed) return;
         observations = changed;
         phase = "mutant judgment";
@@ -653,8 +653,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
         throw error;
       }
       try {
-        verdict = driverFailure && !judgePrefix ? driverFailure : options.check(planForCall(),
-          observations === trace ? copyTrace(trace) : structuredClone(observations), expected);
+        verdict = driverFailure && !judgePrefix ? driverFailure : options.check(planForCall(), copyTrace(observations), expected);
       } catch (cause) {
         if (!select) throw new OracleModelError(id + " model or check failed: " + String(cause), { cause });
         if (!cut) throw driverFailure ? driverFailure.cause : cause;

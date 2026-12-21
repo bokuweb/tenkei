@@ -27,3 +27,19 @@ npm ci --prefix benchmarks/oracles --ignore-scripts
 ./scripts/build-npm.sh
 node benchmarks/oracles/history-queue.mjs target/history-queue.json
 ```
+
+## タイムアウト 0 の追加比較
+
+[別の 1 件](history-timeout.json)では p-queue に timeout 0 のジョブを渡し、続けて有効なジョブを渡した。[9.3.5 の検査](queue-cases.mjs)に合わせ、最初の要求は TypeError で拒否し、次のジョブだけが開始することを期待する。9.3.0 は両方を実行した。2 版間の挙動差を選んだ再生で、過去 5 件の集計から分けた。
+
+同じ seed 42、path 0 で各条件を 3 回反復した。検出回数は旧版の 3 回中、時間は両版計 6 回の起動込み中央値。修正版では両者とも 9 回中の誤検出は 0 回。共有配列を消費する条件では上流の期待値が空になった。入力を保持すれば両者とも検出した。
+
+| 条件 | Oracles 検出 | Tenkei 検出 | Oracles ms | Tenkei ms |
+| --- | ---: | ---: | ---: | ---: |
+| コピー | 3/3 | 3/3 | 783.5 | 829.5 |
+| 浅いコピー | 0/3 | 3/3 | 633.5 | 692 |
+| 件数のみ | 0/3 | 0/3 | 651 | 716.5 |
+
+```sh
+node benchmarks/oracles/history-queue.mjs --timeout target/history-timeout.json
+```
