@@ -44,9 +44,9 @@ function drain({ input, before, publish, event }) {
 
 export const queueCases = [
   ...["sync", "async"].map(kind => ({
-    id: "race-" + kind, input: { kind }, operations: 1, versions, run: race,
+    id: "race-" + kind, input: { kind }, operations: 1, versions, expected: [["first", "job"]], run: race,
   })),
   ...[1, 2].map(concurrency => ({
-    id: "drain-" + concurrency, input: { concurrency }, operations: 2, versions, run: drain,
+    id: "drain-" + concurrency, input: { concurrency }, operations: 2, versions, expected: [["pending", concurrency]], run: drain,
   })),
 ];

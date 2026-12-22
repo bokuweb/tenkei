@@ -26,7 +26,7 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [4 ジョブの比較](../benchmarks/oracles/history-equal.md#4-ジョブで同じ上限違反を調べる)は各 8 履歴で Oracles が 6 件、Tenkei core が 4 件で再現した。Tenkei の `nestedZeroDelayMs: 1` でも 6 件になり、既定値 0 と両方で試すと 7 件で再現した。両方を試す場合は予算が 2 倍になる。
 
-[テスト終了前後の通知](../benchmarks/oracles/history-delivery.md)では Tokio の不具合 2 件を両者と Rust ネイティブの Tenkei が検出した。p-queue と p-limit の 3 件は通知が判定後に届き、既定では双方が見逃した。Tenkei にだけ `observeUntil` を指定すると 3 件とも単独検出し、ドライバー内で両者が待つと双方が検出した。この拡張は `PortableOracleApi` の対象から外している。
+[テスト終了前後の通知](../benchmarks/oracles/history-delivery.md)では Tokio の不具合 3 件（4 履歴）を両者と Rust ネイティブの Tenkei が検出した。全通知の順序と待機を揃えた比較では双方が 6 件すべてを検出した。p-queue と p-limit の 3 件は通知が判定後に届き、既定では双方が見逃した。Tenkei にだけ `observeUntil` を指定すると 3 件とも単独検出し、ドライバー内で両者が待つと双方が検出した。この拡張は `PortableOracleApi` の対象から外している。
 
 [非同期処理の比較](../benchmarks/oracles/history-async.md)では、p-queue と p-limit の既知の不具合 10 件を双方が検出した。63 履歴で同じ版を使うランナー間の入力、完了順、タイマー操作、判定、予算を照合した。修正版までイベント列が同じ 39 履歴でも、発現した 32 履歴を双方が検出した。いずれの集計でも片側検出は 0 件だった。共有する判定関数が返した違反をランナーが報告するかを調べたもので、入力生成の優劣は扱わない。
 

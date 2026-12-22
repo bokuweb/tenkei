@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { queueCases } from "./history-cases/equal/queue-delivery.mjs";
 
 const limitCases = ["ok", "reject"].map(outcome => ({
+  expected: [["unhandled", []]],
   id: "map-" + outcome, input: { outcome }, operations: 1, versions: ["7.0.0", "7.3.3"],
   run({ before, input, publish, event }) {
     const worker = new Worker(new URL("./async-limit-worker.mjs", import.meta.url), {
@@ -33,7 +34,18 @@ const limitCases = ["ok", "reject"].map(outcome => ({
   },
 }));
 
-const tokioCases = ["release", "release-control", "receive", "receive-control"].map(scenario => ({
+const multi = [["first-release", 0], ["last-release", 1], ["closed", true]];
+const tokioCases = Object.entries({
+  release: [["release", 1]],
+  "release-control": [["release-control", 1]],
+  receive: [["receive", "Empty"]],
+  "receive-control": [["receive-control", "Disconnected"]],
+  readers: [["readers", true]],
+  "readers-control": [["readers-control", false]],
+  multi,
+  "multi-control": multi,
+}).map(([scenario, expected]) => ({
+  expected,
   id: "tokio-" + scenario, input: { scenario }, operations: 1, versions: ["1.52.2", "1.52.3"],
   run({ before, input, publish, event }) {
     const version = before ? "before" : "after";
@@ -42,7 +54,11 @@ const tokioCases = ["release", "release-control", "receive", "receive-control"].
     event({ start: 0 });
     const result = JSON.parse(execFileSync(binary, [input.scenario], { encoding: "utf8", timeout: 5000 }));
     event({ settled: 0 });
-    publish(input.scenario, result.value, result.ok);
+    const values = Array.isArray(result.value) ? result.value : [result.value];
+    assert.equal(values.length, expected.length);
+    const checks = expected.map(([, owed], i) => values[i] === owed);
+    assert.equal(result.ok, checks.every(Boolean));
+    expected.forEach(([name], i) => publish(name, values[i], checks[i]));
   },
 }));
 

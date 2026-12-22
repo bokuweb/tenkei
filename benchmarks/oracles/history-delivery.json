@@ -1977,6 +1977,878 @@
           }
         ]
       }
+    },
+    {
+      "id": "tokio-readers",
+      "versions": [
+        "1.52.2",
+        "1.52.3"
+      ],
+      "input": {
+        "scenario": "readers"
+      },
+      "operations": 1,
+      "modes": {
+        "default": {
+          "audit": {
+            "detection": "both",
+            "before": {
+              "baseline": "detected",
+              "candidate": "detected"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "failed",
+              "index": 0
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "failed",
+              "index": 0
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            }
+          }
+        },
+        "observe": {
+          "audit": {
+            "detection": "both",
+            "before": {
+              "baseline": "detected",
+              "candidate": "detected"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "failed",
+              "index": 0
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "failed",
+              "index": 0
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            }
+          }
+        },
+        "joined": {
+          "audit": {
+            "detection": "both",
+            "before": {
+              "baseline": "detected",
+              "candidate": "detected"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "failed",
+              "index": 0
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "failed",
+              "index": 0
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            }
+          }
+        }
+      },
+      "trace": {
+        "clock": "node-setImmediate",
+        "budget": {
+          "runs": 1,
+          "operations": 1,
+          "turns": 1,
+          "path": "0",
+          "shrink": false
+        },
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "settled": 0
+          },
+          "end"
+        ],
+        "calls": 1,
+        "checks": 1,
+        "executions": 1,
+        "before": [
+          {
+            "checkpoint": "readers",
+            "value": false,
+            "ok": false
+          }
+        ],
+        "after": [
+          {
+            "checkpoint": "readers",
+            "value": true,
+            "ok": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "tokio-readers-control",
+      "versions": [
+        "1.52.2",
+        "1.52.3"
+      ],
+      "input": {
+        "scenario": "readers-control"
+      },
+      "operations": 1,
+      "modes": {
+        "default": {
+          "audit": {
+            "detection": "notTriggered",
+            "before": {
+              "baseline": "clean",
+              "candidate": "clean"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            }
+          }
+        },
+        "observe": {
+          "audit": {
+            "detection": "notTriggered",
+            "before": {
+              "baseline": "clean",
+              "candidate": "clean"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            }
+          }
+        },
+        "joined": {
+          "audit": {
+            "detection": "notTriggered",
+            "before": {
+              "baseline": "clean",
+              "candidate": "clean"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver"
+              ],
+              "seen": 1,
+              "status": "passed",
+              "index": null
+            }
+          }
+        }
+      },
+      "trace": {
+        "clock": "node-setImmediate",
+        "budget": {
+          "runs": 1,
+          "operations": 1,
+          "turns": 1,
+          "path": "0",
+          "shrink": false
+        },
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "settled": 0
+          },
+          "end"
+        ],
+        "calls": 1,
+        "checks": 1,
+        "executions": 1,
+        "before": [
+          {
+            "checkpoint": "readers-control",
+            "value": false,
+            "ok": true
+          }
+        ],
+        "after": [
+          {
+            "checkpoint": "readers-control",
+            "value": false,
+            "ok": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "tokio-multi",
+      "versions": [
+        "1.52.2",
+        "1.52.3"
+      ],
+      "input": {
+        "scenario": "multi"
+      },
+      "operations": 1,
+      "modes": {
+        "default": {
+          "audit": {
+            "detection": "both",
+            "before": {
+              "baseline": "detected",
+              "candidate": "detected"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "failed",
+              "index": 1
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "failed",
+              "index": 1
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            }
+          }
+        },
+        "observe": {
+          "audit": {
+            "detection": "both",
+            "before": {
+              "baseline": "detected",
+              "candidate": "detected"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "failed",
+              "index": 1
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "failed",
+              "index": 1
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            }
+          }
+        },
+        "joined": {
+          "audit": {
+            "detection": "both",
+            "before": {
+              "baseline": "detected",
+              "candidate": "detected"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "failed",
+              "index": 1
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "failed",
+              "index": 1
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            }
+          }
+        }
+      },
+      "trace": {
+        "clock": "node-setImmediate",
+        "budget": {
+          "runs": 1,
+          "operations": 1,
+          "turns": 1,
+          "path": "0",
+          "shrink": false
+        },
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "settled": 0
+          },
+          "end"
+        ],
+        "calls": 1,
+        "checks": 1,
+        "executions": 1,
+        "before": [
+          {
+            "checkpoint": "first-release",
+            "value": 0,
+            "ok": true
+          },
+          {
+            "checkpoint": "last-release",
+            "value": 0,
+            "ok": false
+          },
+          {
+            "checkpoint": "closed",
+            "value": true,
+            "ok": true
+          }
+        ],
+        "after": [
+          {
+            "checkpoint": "first-release",
+            "value": 0,
+            "ok": true
+          },
+          {
+            "checkpoint": "last-release",
+            "value": 1,
+            "ok": true
+          },
+          {
+            "checkpoint": "closed",
+            "value": true,
+            "ok": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "tokio-multi-control",
+      "versions": [
+        "1.52.2",
+        "1.52.3"
+      ],
+      "input": {
+        "scenario": "multi-control"
+      },
+      "operations": 1,
+      "modes": {
+        "default": {
+          "audit": {
+            "detection": "notTriggered",
+            "before": {
+              "baseline": "clean",
+              "candidate": "clean"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            }
+          }
+        },
+        "observe": {
+          "audit": {
+            "detection": "notTriggered",
+            "before": {
+              "baseline": "clean",
+              "candidate": "clean"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            }
+          }
+        },
+        "joined": {
+          "audit": {
+            "detection": "notTriggered",
+            "before": {
+              "baseline": "clean",
+              "candidate": "clean"
+            },
+            "after": {
+              "baseline": "clean",
+              "candidate": "clean"
+            }
+          },
+          "before": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            }
+          },
+          "after": {
+            "baseline": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            },
+            "candidate": {
+              "phases": [
+                "driver",
+                "driver",
+                "driver"
+              ],
+              "seen": 3,
+              "status": "passed",
+              "index": null
+            }
+          }
+        }
+      },
+      "trace": {
+        "clock": "node-setImmediate",
+        "budget": {
+          "runs": 1,
+          "operations": 1,
+          "turns": 1,
+          "path": "0",
+          "shrink": false
+        },
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "settled": 0
+          },
+          "end"
+        ],
+        "calls": 1,
+        "checks": 1,
+        "executions": 1,
+        "before": [
+          {
+            "checkpoint": "first-release",
+            "value": 0,
+            "ok": true
+          },
+          {
+            "checkpoint": "last-release",
+            "value": 1,
+            "ok": true
+          },
+          {
+            "checkpoint": "closed",
+            "value": true,
+            "ok": true
+          }
+        ],
+        "after": [
+          {
+            "checkpoint": "first-release",
+            "value": 0,
+            "ok": true
+          },
+          {
+            "checkpoint": "last-release",
+            "value": 1,
+            "ok": true
+          },
+          {
+            "checkpoint": "closed",
+            "value": true,
+            "ok": true
+          }
+        ]
+      }
     }
   ]
 }

@@ -21,7 +21,7 @@ try {
   // Both adapters must resolve the Vitest instance that owns this test suite.
   cpSync("../../npm/dist", join(dir, "dist"), { recursive: true });
   const entry = pathToFileURL(join(dir, "dist/npm/vitest.js")).href;
-  for (const { id, versions, input, operations } of cases) {
+  for (const { id, versions, input, operations, expected } of cases) {
     const worker = id.startsWith("map-");
     if (id.startsWith("tokio-")) {
       for (const [i, release] of ["before", "after"].entries()) {
@@ -33,7 +33,7 @@ try {
       : [pkg("node_modules/queuefixed"), pkg("history-cases/equal/node_modules/p-queue")]);
     const trial = { id, versions, input, operations, modes: {} };
     for (const mode of modes) {
-      const pair = {};
+      const pair = mode === "joined" ? { joined: expected.map(([name]) => name) } : {};
       const phases = {};
       for (const version of ["before", "after"]) {
         const rows = pair[version] = {};
