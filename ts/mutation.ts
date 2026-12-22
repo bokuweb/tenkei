@@ -384,3 +384,12 @@ export function planMutationReplays(
 ): { selected: { id: string; sites: number[] }[]; unreached: number[] } {
   return JSON.parse(bindings.planMutationReplays(JSON.stringify(coverage)));
 }
+
+/** Compare ordered event tokens. Equal multiplicities with a mismatch mean reordering. */
+export function mutationEffectDifference(
+  bindings: { mutationEffectDifference(expected: string, actual: string): string },
+  expected: readonly string[],
+  actual: readonly string[],
+): { first: number; missing: number; extra: number } | null {
+  return JSON.parse(bindings.mutationEffectDifference(JSON.stringify(expected), JSON.stringify(actual)));
+}
