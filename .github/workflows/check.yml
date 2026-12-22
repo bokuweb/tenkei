@@ -141,6 +141,10 @@ jobs:
           npm ci --prefix benchmarks/oracles/oss-focus-deps --ignore-scripts
           node benchmarks/oracles/oss-focus-deps/node_modules/playwright-core/cli.js install chromium --only-shell
           node benchmarks/oracles/oss-jsx.mjs --focus --check
+          python3 -m venv "$RUNNER_TEMP/jsx-z3"
+          "$RUNNER_TEMP/jsx-z3/bin/pip" install z3-solver==4.15.4.0
+          PATH="$RUNNER_TEMP/jsx-z3/bin:$PATH" node benchmarks/oracles/oss-equivalence.mjs --check
+          node benchmarks/oracles/oss-jsx.mjs --stale
           node benchmarks/oracles/oss-jsx-history.mjs --check
           npm ci --prefix benchmarks/oracles/history-cases/equal --ignore-scripts
           (cd benchmarks/oracles && MEASURE_PACKAGE=1 node_modules/.bin/vitest run history-equal-clock.test.mjs)
@@ -148,6 +152,9 @@ jobs:
           node benchmarks/oracles/history-equal.mjs --vitest --quick
           node benchmarks/oracles/history-four.mjs --check
           node benchmarks/oracles/history-readonly.mjs --check
+          npm ci --prefix benchmarks/oracles/history-cases/matched --ignore-scripts
+          node benchmarks/oracles/history-matched.mjs --check
+          node benchmarks/oracles/history-audit.mjs
           node benchmarks/oracles/compare.mjs target/oracles/comparison/results.json
           mkdir -p target/oracles/seed target/oracles/dates
           node benchmarks/oracles/seed-run.mjs target/oracles/seed/results.json

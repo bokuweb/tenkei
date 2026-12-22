@@ -26,6 +26,8 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [4 ジョブの比較](../benchmarks/oracles/history-equal.md#4-ジョブで同じ上限違反を調べる)は各 8 履歴で Oracles が 6 件、Tenkei core が 4 件で再現した。Tenkei の `nestedZeroDelayMs: 1` でも 6 件になり、既定値 0 と両方で試すと 7 件で再現した。両方を試す場合は予算が 2 倍になる。
 
+[semver 7.5.4 と 7.8.6](../benchmarks/oracles/history-matched.md)では両者とも 4 件を検出した。入力、時計の不使用、判定、8 操作の予算を揃えた 20 履歴のうち、旧版で不具合が現れた 14 履歴はすべて両者が検出した。残る 6 履歴では旧版も期待値に一致した。単独検出も修正版の誤検出もなかった。
+
 [Day.js と qs の読み取り専用の履歴](../benchmarks/oracles/history-readonly.md)では両者とも既知の不具合 3 件を検出し、旧版で 12/15 履歴、修正版で 0/15 履歴が違反になった。
 
 Tenkei では開始時刻を判定に書かずに、[仮想時計に期限を指定](../benchmarks/oracles/window-deadline.test.mjs)できる。100 ms ごとに 2 件まで開始できるキューに 0、99、101 ms で登録すると、9.3.0 は最後のジョブを 199 ms に、9.3.5 は 101 ms に開始する。
@@ -107,6 +109,8 @@ node benchmarks/oracles/oss-mutations.mjs --check
 [React Paginate と React Table](../benchmarks/oracles/oss-jsx.md)では、Rust の解析器が JavaScript として読めなかった `.js` を JSX として再試行するようにした。元の拡張子のまま 453 件のキー、位置、実行結果が一致し、サーバー描画で両者とも 167 件を検出した。さらに公開版のページ番号の重複と最終ページの例外を両者が再現し、各修正版では再現しなかった。
 
 [操作と警告の追加検査](../benchmarks/oracles/oss-jsx.md#描画だけでは未到達だった-148-件)では、描画で未到達だった 148 件すべてに到達し、両者とも 106 件を検出した。[Chromium で残りの 42 件を再検査](../benchmarks/oracles/oss-focus.md)し、両者とも 37 件を検出した。うち 28 件は警告だけの変化だった。
+
+[残り 5 件の検査](../benchmarks/oracles/oss-equivalence.md)では、更新前のハンドラーを保存して呼ぶと M194 で双方に差が出た。通常のクリックとは別に集計する。M164 と M217 の比較式は明記した条件で差がなく、M342 と M343 で削除するフィールドは参照されない。
 
 Vitest の `--sample` は [Rust の OracleSurvey](../src/mutation/oracle.rs) で自動生成した変異だけを抽出する。複数ファイルを指定した順に乱数列を引き継ぎ、法則の seed は選択に使わない。同じ候補列で上流と照合した。各ツールが作る候補列が異なれば選択結果も異なる。Node ランナーと明示的な `--sample-seed` は従来の選択方式を維持する。
 
