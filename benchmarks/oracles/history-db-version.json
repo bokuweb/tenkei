@@ -1,0 +1,1744 @@
+{
+  "versions": {
+    "oracles": "0.0.7",
+    "vitest": "4.1.12",
+    "rusqlite": "0.43.0",
+    "fjall": [
+      "f133f08f639380da4eb2c7013feaf1012e508520",
+      "75afff379c8466541d112f59a18d0e091f9652c3"
+    ]
+  },
+  "trials": [
+    {
+      "scenario": "guarded",
+      "version": "application",
+      "evidence": {
+        "rows": [
+          {
+            "commits": [
+              {
+                "base": null,
+                "deleted": false,
+                "key": "item",
+                "owner": 0,
+                "version": [
+                  1,
+                  1
+                ]
+              }
+            ],
+            "value": 10
+          },
+          {
+            "commits": [
+              {
+                "base": [
+                  1,
+                  1
+                ],
+                "deleted": true,
+                "key": "item",
+                "owner": 1,
+                "version": [
+                  1,
+                  2
+                ]
+              }
+            ],
+            "value": null
+          },
+          {
+            "commits": [
+              {
+                "base": [
+                  1,
+                  2
+                ],
+                "deleted": false,
+                "key": "item",
+                "owner": 2,
+                "version": [
+                  2,
+                  1
+                ]
+              }
+            ],
+            "value": 20
+          },
+          {
+            "attempts": [
+              0
+            ],
+            "commits": [],
+            "value": 20
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "commit": {
+              "base": null,
+              "deleted": false,
+              "key": "item",
+              "owner": 0,
+              "version": [
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "commit": {
+              "base": [
+                1,
+                1
+              ],
+              "deleted": true,
+              "key": "item",
+              "owner": 1,
+              "version": [
+                1,
+                2
+              ]
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "base": [
+                1,
+                2
+              ],
+              "deleted": false,
+              "key": "item",
+              "owner": 2,
+              "version": [
+                2,
+                1
+              ]
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 20,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 20,
+          "attempts": [
+            0
+          ]
+        },
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "ownerOnly": []
+    },
+    {
+      "scenario": "retry",
+      "version": "application",
+      "evidence": {
+        "rows": [
+          {
+            "commits": [
+              {
+                "base": null,
+                "deleted": false,
+                "key": "item",
+                "owner": 0,
+                "version": [
+                  1,
+                  1
+                ]
+              }
+            ],
+            "value": 10
+          },
+          {
+            "commits": [
+              {
+                "base": [
+                  1,
+                  1
+                ],
+                "deleted": true,
+                "key": "item",
+                "owner": 1,
+                "version": [
+                  1,
+                  2
+                ]
+              }
+            ],
+            "value": null
+          },
+          {
+            "commits": [
+              {
+                "base": [
+                  1,
+                  2
+                ],
+                "deleted": false,
+                "key": "item",
+                "owner": 2,
+                "version": [
+                  2,
+                  1
+                ]
+              }
+            ],
+            "value": 20
+          },
+          {
+            "attempts": [
+              0,
+              1
+            ],
+            "commits": [
+              {
+                "base": [
+                  2,
+                  1
+                ],
+                "deleted": false,
+                "key": "item",
+                "owner": 0,
+                "version": [
+                  2,
+                  2
+                ]
+              }
+            ],
+            "value": 21
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "commit": {
+              "base": null,
+              "deleted": false,
+              "key": "item",
+              "owner": 0,
+              "version": [
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "commit": {
+              "base": [
+                1,
+                1
+              ],
+              "deleted": true,
+              "key": "item",
+              "owner": 1,
+              "version": [
+                1,
+                2
+              ]
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "base": [
+                1,
+                2
+              ],
+              "deleted": false,
+              "key": "item",
+              "owner": 2,
+              "version": [
+                2,
+                1
+              ]
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "base": [
+                2,
+                1
+              ],
+              "deleted": false,
+              "key": "item",
+              "owner": 0,
+              "version": [
+                2,
+                2
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 21,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 21,
+          "attempts": [
+            0,
+            1
+          ]
+        },
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "ownerOnly": [
+        {
+          "index": 10,
+          "kind": "staleWrite"
+        }
+      ]
+    },
+    {
+      "scenario": "revision-only",
+      "version": "application",
+      "evidence": {
+        "rows": [
+          {
+            "commits": [
+              {
+                "base": null,
+                "deleted": false,
+                "key": "item",
+                "owner": 0,
+                "version": [
+                  1,
+                  1
+                ]
+              }
+            ],
+            "value": 10
+          },
+          {
+            "commits": [
+              {
+                "base": [
+                  1,
+                  1
+                ],
+                "deleted": true,
+                "key": "item",
+                "owner": 1,
+                "version": [
+                  1,
+                  2
+                ]
+              }
+            ],
+            "value": null
+          },
+          {
+            "commits": [
+              {
+                "base": [
+                  1,
+                  2
+                ],
+                "deleted": false,
+                "key": "item",
+                "owner": 2,
+                "version": [
+                  2,
+                  1
+                ]
+              }
+            ],
+            "value": 20
+          },
+          {
+            "attempts": [
+              1
+            ],
+            "commits": [
+              {
+                "base": [
+                  1,
+                  1
+                ],
+                "deleted": false,
+                "key": "item",
+                "owner": 0,
+                "version": [
+                  2,
+                  2
+                ]
+              }
+            ],
+            "value": 11
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "commit": {
+              "base": null,
+              "deleted": false,
+              "key": "item",
+              "owner": 0,
+              "version": [
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "commit": {
+              "base": [
+                1,
+                1
+              ],
+              "deleted": true,
+              "key": "item",
+              "owner": 1,
+              "version": [
+                1,
+                2
+              ]
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "base": [
+                1,
+                2
+              ],
+              "deleted": false,
+              "key": "item",
+              "owner": 2,
+              "version": [
+                2,
+                1
+              ]
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "base": [
+                1,
+                1
+              ],
+              "deleted": false,
+              "key": "item",
+              "owner": 0,
+              "version": [
+                2,
+                2
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": [
+          {
+            "index": 10,
+            "kind": "staleWrite"
+          }
+        ]
+      },
+      "final": {
+        "observed": 11,
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 11,
+          "attempts": [
+            1
+          ]
+        },
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "ownerOnly": [
+        {
+          "index": 10,
+          "kind": "staleWrite"
+        }
+      ]
+    },
+    {
+      "scenario": "later-owner",
+      "version": "application",
+      "evidence": {
+        "rows": [
+          {
+            "commits": [
+              {
+                "base": null,
+                "deleted": false,
+                "key": "item",
+                "owner": 0,
+                "version": [
+                  1,
+                  1
+                ]
+              }
+            ],
+            "value": 10
+          },
+          {
+            "commits": [
+              {
+                "base": [
+                  1,
+                  1
+                ],
+                "deleted": true,
+                "key": "item",
+                "owner": 1,
+                "version": [
+                  1,
+                  2
+                ]
+              }
+            ],
+            "value": null
+          },
+          {
+            "commits": [
+              {
+                "base": [
+                  1,
+                  2
+                ],
+                "deleted": false,
+                "key": "item",
+                "owner": 2,
+                "version": [
+                  2,
+                  1
+                ]
+              }
+            ],
+            "value": 20
+          },
+          {
+            "attempts": [
+              1
+            ],
+            "commits": [
+              {
+                "base": [
+                  1,
+                  1
+                ],
+                "deleted": false,
+                "key": "item",
+                "owner": 3,
+                "version": [
+                  2,
+                  2
+                ]
+              }
+            ],
+            "value": 11
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "commit": {
+              "base": null,
+              "deleted": false,
+              "key": "item",
+              "owner": 0,
+              "version": [
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "commit": {
+              "base": [
+                1,
+                1
+              ],
+              "deleted": true,
+              "key": "item",
+              "owner": 1,
+              "version": [
+                1,
+                2
+              ]
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "base": [
+                1,
+                2
+              ],
+              "deleted": false,
+              "key": "item",
+              "owner": 2,
+              "version": [
+                2,
+                1
+              ]
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "base": [
+                1,
+                1
+              ],
+              "deleted": false,
+              "key": "item",
+              "owner": 3,
+              "version": [
+                2,
+                2
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": [
+          {
+            "index": 10,
+            "kind": "staleWrite"
+          }
+        ]
+      },
+      "final": {
+        "observed": 11,
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 11,
+          "attempts": [
+            1
+          ]
+        },
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "ownerOnly": []
+    },
+    {
+      "scenario": "size",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "result": null,
+            "size": 3
+          },
+          {
+            "result": null,
+            "size": null
+          },
+          {
+            "result": null,
+            "size": 5
+          },
+          {
+            "attempts": [
+              1
+            ],
+            "result": 3,
+            "size": 5
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "item",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "commit": {
+              "owner": 1,
+              "key": "item",
+              "base": [
+                1,
+                1
+              ],
+              "version": [
+                1,
+                2
+              ],
+              "deleted": true
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "owner": 2,
+              "key": "item",
+              "base": [
+                1,
+                2
+              ],
+              "version": [
+                2,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "result",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false,
+              "reads": [
+                [
+                  "item",
+                  [
+                    1,
+                    1
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": [
+          {
+            "index": 10,
+            "kind": "staleRead"
+          }
+        ]
+      },
+      "final": {
+        "observed": 3,
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 3,
+          "attempts": [
+            1
+          ]
+        },
+        "tanstack": "failed",
+        "tenkei": "failed"
+      }
+    },
+    {
+      "scenario": "size",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "result": null,
+            "size": 3
+          },
+          {
+            "result": null,
+            "size": null
+          },
+          {
+            "result": null,
+            "size": 5
+          },
+          {
+            "attempts": [
+              0,
+              1
+            ],
+            "result": 5,
+            "size": 5
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "item",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "commit": {
+              "owner": 1,
+              "key": "item",
+              "base": [
+                1,
+                1
+              ],
+              "version": [
+                1,
+                2
+              ],
+              "deleted": true
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "owner": 2,
+              "key": "item",
+              "base": [
+                1,
+                2
+              ],
+              "version": [
+                2,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "result",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false,
+              "reads": [
+                [
+                  "item",
+                  [
+                    2,
+                    1
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 5,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 5,
+          "attempts": [
+            0,
+            1
+          ]
+        },
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "equal",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "result": null,
+            "size": 3
+          },
+          {
+            "result": null,
+            "size": null
+          },
+          {
+            "result": null,
+            "size": 3
+          },
+          {
+            "attempts": [
+              1
+            ],
+            "result": 3,
+            "size": 3
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "item",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "commit": {
+              "owner": 1,
+              "key": "item",
+              "base": [
+                1,
+                1
+              ],
+              "version": [
+                1,
+                2
+              ],
+              "deleted": true
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "owner": 2,
+              "key": "item",
+              "base": [
+                1,
+                2
+              ],
+              "version": [
+                2,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "result",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false,
+              "reads": [
+                [
+                  "item",
+                  [
+                    1,
+                    1
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": [
+          {
+            "index": 10,
+            "kind": "staleRead"
+          }
+        ]
+      },
+      "final": {
+        "observed": 3,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 3,
+          "attempts": [
+            1
+          ]
+        },
+        "tanstack": "failed",
+        "tenkei": "failed"
+      }
+    },
+    {
+      "scenario": "equal",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "result": null,
+            "size": 3
+          },
+          {
+            "result": null,
+            "size": null
+          },
+          {
+            "result": null,
+            "size": 3
+          },
+          {
+            "attempts": [
+              0,
+              1
+            ],
+            "result": 3,
+            "size": 3
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "item",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "commit": {
+              "owner": 1,
+              "key": "item",
+              "base": [
+                1,
+                1
+              ],
+              "version": [
+                1,
+                2
+              ],
+              "deleted": true
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "owner": 2,
+              "key": "item",
+              "base": [
+                1,
+                2
+              ],
+              "version": [
+                2,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "result",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false,
+              "reads": [
+                [
+                  "item",
+                  [
+                    2,
+                    1
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 3,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 3,
+          "attempts": [
+            0,
+            1
+          ]
+        },
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "missing",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "result": null,
+            "size": null
+          },
+          {
+            "result": null,
+            "size": null
+          },
+          {
+            "result": null,
+            "size": 5
+          },
+          {
+            "attempts": [
+              1
+            ],
+            "result": null,
+            "size": 5
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "owner": 2,
+              "key": "item",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "result",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false,
+              "reads": [
+                [
+                  "item",
+                  null
+                ]
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": [
+          {
+            "index": 8,
+            "kind": "staleRead"
+          }
+        ]
+      },
+      "final": {
+        "observed": null,
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "attempts": {
+        "observed": {
+          "value": null,
+          "attempts": [
+            1
+          ]
+        },
+        "tanstack": "failed",
+        "tenkei": "failed"
+      }
+    },
+    {
+      "scenario": "missing",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "result": null,
+            "size": null
+          },
+          {
+            "result": null,
+            "size": null
+          },
+          {
+            "result": null,
+            "size": 5
+          },
+          {
+            "attempts": [
+              0,
+              1
+            ],
+            "result": 5,
+            "size": 5
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "owner": 2,
+              "key": "item",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "result",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false,
+              "reads": [
+                [
+                  "item",
+                  [
+                    1,
+                    1
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 5,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 5,
+          "attempts": [
+            0,
+            1
+          ]
+        },
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "get",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "result": null,
+            "size": 3
+          },
+          {
+            "result": null,
+            "size": null
+          },
+          {
+            "result": null,
+            "size": 5
+          },
+          {
+            "attempts": [
+              0,
+              1
+            ],
+            "result": 5,
+            "size": 5
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "item",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "commit": {
+              "owner": 1,
+              "key": "item",
+              "base": [
+                1,
+                1
+              ],
+              "version": [
+                1,
+                2
+              ],
+              "deleted": true
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "owner": 2,
+              "key": "item",
+              "base": [
+                1,
+                2
+              ],
+              "version": [
+                2,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "result",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false,
+              "reads": [
+                [
+                  "item",
+                  [
+                    2,
+                    1
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 5,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 5,
+          "attempts": [
+            0,
+            1
+          ]
+        },
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "get",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "result": null,
+            "size": 3
+          },
+          {
+            "result": null,
+            "size": null
+          },
+          {
+            "result": null,
+            "size": 5
+          },
+          {
+            "attempts": [
+              0,
+              1
+            ],
+            "result": 5,
+            "size": 5
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "item",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "commit": {
+              "owner": 1,
+              "key": "item",
+              "base": [
+                1,
+                1
+              ],
+              "version": [
+                1,
+                2
+              ],
+              "deleted": true
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "commit": {
+              "owner": 2,
+              "key": "item",
+              "base": [
+                1,
+                2
+              ],
+              "version": [
+                2,
+                1
+              ],
+              "deleted": false
+            }
+          },
+          {
+            "end": 2
+          },
+          {
+            "start": 3
+          },
+          {
+            "commit": {
+              "owner": 0,
+              "key": "result",
+              "base": null,
+              "version": [
+                1,
+                1
+              ],
+              "deleted": false,
+              "reads": [
+                [
+                  "item",
+                  [
+                    2,
+                    1
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "end": 3
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 5,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "attempts": {
+        "observed": {
+          "value": 5,
+          "attempts": [
+            0,
+            1
+          ]
+        },
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    }
+  ]
+}

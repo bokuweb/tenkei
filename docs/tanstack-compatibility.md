@@ -26,6 +26,8 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [4 ジョブの比較](../benchmarks/oracles/history-equal.md#4-ジョブで同じ上限違反を調べる)は各 8 履歴で Oracles が 6 件、Tenkei core が 4 件で再現した。Tenkei の `nestedZeroDelayMs: 1` でも 6 件になり、既定値 0 と両方で試すと 7 件で再現した。両方を試す場合は予算が 2 倍になる。
 
+[削除、再作成、再試行を含む 4 履歴](../benchmarks/oracles/history-db-version.md)では、Fjall の同じ不具合を 3 通りで再現した。双方とも最終値で 2/3 例、競合と再試行を含めると 3/3 例を検出した。SQLite のアプリでは、履歴番号だけの監査で生じた誤検出 1 件と見逃し 1 件を、DB 版を使う監査で解消した。
+
 [同じキーを使う 3 履歴](../benchmarks/oracles/history-key-reuse.md)では、quick_cache と p-queue の実バグ 2 件を 4 通りで再現した。双方が最終値で 2/4 例、書き込み列で 4/4 例を検出した。Rust の世代監査は別集計とした。
 
 [連続する 2 履歴](../benchmarks/oracles/history-isolation.md)では、同じ待機条件で Tokio の通知消失と p-queue のキャンセル後の書き込みを両者が検出した。後者は次のジョブの戻り値だけでは双方が見逃した。Rust の追加監査は書き込みの発生元を記録した場合に有効で、単独検出には数えない。

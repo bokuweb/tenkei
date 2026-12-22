@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "fjall-version"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "fjall-version"
+path = "../main.rs"
+
+[dependencies]
+fjall = { git = "https://github.com/fjall-rs/fjall.git", rev = "f133f08f639380da4eb2c7013feaf1012e508520", default-features = false }
+serde_json = "1"
+tempfile = "3"
