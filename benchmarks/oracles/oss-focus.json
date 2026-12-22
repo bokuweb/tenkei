@@ -1,0 +1,1539 @@
+{
+  "oracles": "0.0.7",
+  "react": "17.0.2",
+  "typescript": "5.9.3",
+  "subjects": [
+    {
+      "name": "react-paginate",
+      "version": "8.3.0",
+      "inputs": [
+        {
+          "id": "optional",
+          "props": {
+            "pageCount": 3
+          },
+          "keys": [
+            "Tab",
+            "Enter",
+            "Enter",
+            "Tab"
+          ]
+        },
+        {
+          "id": "null",
+          "props": {
+            "pageCount": 3,
+            "onPageChange": null,
+            "onPageActive": null
+          },
+          "keys": [
+            "Tab",
+            "Enter",
+            "Enter"
+          ]
+        },
+        {
+          "id": "stay",
+          "props": {
+            "pageCount": 3
+          },
+          "keys": [
+            "Tab",
+            "Enter"
+          ]
+        },
+        {
+          "id": "first",
+          "props": {
+            "pageCount": 6,
+            "pageRangeDisplayed": 1,
+            "marginPagesDisplayed": 0
+          },
+          "keys": [
+            "Tab",
+            "Enter"
+          ]
+        },
+        {
+          "id": "forward",
+          "props": {
+            "pageCount": 11,
+            "initialPage": 7,
+            "pageRangeDisplayed": 4,
+            "marginPagesDisplayed": 0
+          },
+          "keys": [
+            "Shift+Tab",
+            "Shift+Tab",
+            "Enter"
+          ]
+        },
+        {
+          "id": "back",
+          "props": {
+            "pageCount": 12,
+            "initialPage": 6,
+            "pageRangeDisplayed": 6,
+            "marginPagesDisplayed": 1
+          },
+          "keys": [
+            "Tab",
+            "Tab",
+            "Tab",
+            "Enter"
+          ]
+        },
+        {
+          "id": "aria",
+          "props": {
+            "pageCount": 3,
+            "initialPage": 2,
+            "extraAriaContext": "pages"
+          },
+          "keys": [
+            "Tab",
+            "Enter"
+          ]
+        },
+        {
+          "id": "invalid",
+          "props": {
+            "pageCount": 3,
+            "initialPage": 3
+          },
+          "keys": []
+        },
+        {
+          "id": "fraction",
+          "props": {
+            "pageCount": 3.5,
+            "forcePage": 4
+          },
+          "keys": []
+        },
+        {
+          "id": "controlled",
+          "props": {
+            "pageCount": 3,
+            "forcePage": 2
+          },
+          "updates": [
+            {
+              "forcePage": 1
+            },
+            {
+              "forcePage": 2
+            },
+            {
+              "forcePage": 3
+            },
+            {
+              "pageCount": 3.5
+            }
+          ],
+          "keys": []
+        }
+      ],
+      "expected": {
+        "optional": {
+          "steps": [
+            {
+              "focus": "before",
+              "current": "1",
+              "labels": [
+                "Previous page",
+                "Page 1 is your current page",
+                "Page 2",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 2",
+              "current": "1",
+              "labels": [
+                "Previous page",
+                "Page 1 is your current page",
+                "Page 2",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 2 is your current page",
+              "current": "2",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2 is your current page",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 2 is your current page",
+              "current": "2",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2 is your current page",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 3",
+              "current": "2",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2 is your current page",
+                "Page 3",
+                "Next page"
+              ]
+            }
+          ],
+          "events": [],
+          "warnings": [],
+          "errors": []
+        },
+        "null": {
+          "steps": [
+            {
+              "focus": "before",
+              "current": "1",
+              "labels": [
+                "Previous page",
+                "Page 1 is your current page",
+                "Page 2",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 2",
+              "current": "1",
+              "labels": [
+                "Previous page",
+                "Page 1 is your current page",
+                "Page 2",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 2 is your current page",
+              "current": "2",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2 is your current page",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 2 is your current page",
+              "current": "2",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2 is your current page",
+                "Page 3",
+                "Next page"
+              ]
+            }
+          ],
+          "events": [
+            [
+              "keypress",
+              0,
+              1
+            ],
+            [
+              "keypress",
+              1,
+              null
+            ]
+          ],
+          "warnings": [],
+          "errors": []
+        },
+        "stay": {
+          "steps": [
+            {
+              "focus": "before",
+              "current": "1",
+              "labels": [
+                "Previous page",
+                "Page 1 is your current page",
+                "Page 2",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 2",
+              "current": "1",
+              "labels": [
+                "Previous page",
+                "Page 1 is your current page",
+                "Page 2",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 2",
+              "current": "1",
+              "labels": [
+                "Previous page",
+                "Page 1 is your current page",
+                "Page 2",
+                "Page 3",
+                "Next page"
+              ]
+            }
+          ],
+          "events": [
+            [
+              "keypress",
+              0,
+              1
+            ]
+          ],
+          "warnings": [],
+          "errors": []
+        },
+        "first": {
+          "steps": [
+            {
+              "focus": "before",
+              "current": "1",
+              "labels": [
+                "Previous page",
+                "Page 1 is your current page",
+                "Page 2",
+                "Jump forward",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 2",
+              "current": "1",
+              "labels": [
+                "Previous page",
+                "Page 1 is your current page",
+                "Page 2",
+                "Jump forward",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 2 is your current page",
+              "current": "2",
+              "labels": [
+                "Previous page",
+                "Page 2 is your current page",
+                "Jump forward",
+                "Next page"
+              ]
+            }
+          ],
+          "events": [
+            [
+              "keypress",
+              0,
+              1
+            ],
+            [
+              "change",
+              1
+            ]
+          ],
+          "warnings": [],
+          "errors": []
+        },
+        "forward": {
+          "steps": [
+            {
+              "focus": "after",
+              "current": "8",
+              "labels": [
+                "Previous page",
+                "Page 6",
+                "Page 7",
+                "Page 8 is your current page",
+                "Page 9",
+                "Page 10",
+                "Jump forward",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Next page",
+              "current": "8",
+              "labels": [
+                "Previous page",
+                "Page 6",
+                "Page 7",
+                "Page 8 is your current page",
+                "Page 9",
+                "Page 10",
+                "Jump forward",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Jump forward",
+              "current": "8",
+              "labels": [
+                "Previous page",
+                "Page 6",
+                "Page 7",
+                "Page 8 is your current page",
+                "Page 9",
+                "Page 10",
+                "Jump forward",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "BODY",
+              "current": "11",
+              "labels": [
+                "Previous page",
+                "Page 8",
+                "Page 9",
+                "Page 10",
+                "Page 11 is your current page",
+                "Next page"
+              ]
+            }
+          ],
+          "events": [
+            [
+              "change",
+              7
+            ],
+            [
+              "keypress",
+              7,
+              10
+            ],
+            [
+              "change",
+              10
+            ]
+          ],
+          "warnings": [],
+          "errors": []
+        },
+        "back": {
+          "steps": [
+            {
+              "focus": "before",
+              "current": "7",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Jump backward",
+                "Page 4",
+                "Page 5",
+                "Page 6",
+                "Page 7 is your current page",
+                "Page 8",
+                "Page 9",
+                "Page 10",
+                "Page 11",
+                "Page 12",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Previous page",
+              "current": "7",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Jump backward",
+                "Page 4",
+                "Page 5",
+                "Page 6",
+                "Page 7 is your current page",
+                "Page 8",
+                "Page 9",
+                "Page 10",
+                "Page 11",
+                "Page 12",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Page 1",
+              "current": "7",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Jump backward",
+                "Page 4",
+                "Page 5",
+                "Page 6",
+                "Page 7 is your current page",
+                "Page 8",
+                "Page 9",
+                "Page 10",
+                "Page 11",
+                "Page 12",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Jump backward",
+              "current": "7",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Jump backward",
+                "Page 4",
+                "Page 5",
+                "Page 6",
+                "Page 7 is your current page",
+                "Page 8",
+                "Page 9",
+                "Page 10",
+                "Page 11",
+                "Page 12",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "BODY",
+              "current": "1",
+              "labels": [
+                "Previous page",
+                "Page 1 is your current page",
+                "Page 2",
+                "Page 3",
+                "Page 4",
+                "Page 5",
+                "Page 6",
+                "Jump forward",
+                "Page 12",
+                "Next page"
+              ]
+            }
+          ],
+          "events": [
+            [
+              "change",
+              6
+            ],
+            [
+              "keypress",
+              6,
+              0
+            ],
+            [
+              "change",
+              0
+            ]
+          ],
+          "warnings": [],
+          "errors": []
+        },
+        "aria": {
+          "steps": [
+            {
+              "focus": "before",
+              "current": "3",
+              "labels": [
+                "Previous page",
+                "1 pages",
+                "2 pages",
+                "3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Previous page",
+              "current": "3",
+              "labels": [
+                "Previous page",
+                "1 pages",
+                "2 pages",
+                "3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "Previous page",
+              "current": "2",
+              "labels": [
+                "Previous page",
+                "1 pages",
+                "2",
+                "3 pages",
+                "Next page"
+              ]
+            }
+          ],
+          "events": [
+            [
+              "change",
+              2
+            ],
+            [
+              "keypress",
+              2,
+              1
+            ],
+            [
+              "change",
+              1
+            ]
+          ],
+          "warnings": [
+            "DEPRECATED (react-paginate): The extraAriaContext prop is deprecated. You should now use the ariaLabelBuilder instead."
+          ],
+          "errors": []
+        },
+        "invalid": {
+          "steps": [
+            {
+              "focus": "before",
+              "current": null,
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2",
+                "Page 3",
+                "Next page"
+              ]
+            }
+          ],
+          "events": [
+            [
+              "change",
+              3
+            ]
+          ],
+          "warnings": [
+            "(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (3 > 2)."
+          ],
+          "errors": []
+        },
+        "fraction": {
+          "steps": [
+            {
+              "focus": "before",
+              "current": null,
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2",
+                "Page 3",
+                "Page 4",
+                "Next page"
+              ]
+            }
+          ],
+          "events": [],
+          "warnings": [
+            "(react-paginate): The pageCount prop value provided is not an integer (3.5). Did you forget a Math.ceil()?",
+            "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (4 > 2.5)."
+          ],
+          "errors": []
+        },
+        "controlled": {
+          "steps": [
+            {
+              "focus": "before",
+              "current": "3",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2",
+                "Page 3 is your current page",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "before",
+              "current": "2",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2 is your current page",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "before",
+              "current": "3",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2",
+                "Page 3 is your current page",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "before",
+              "current": null,
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2",
+                "Page 3",
+                "Next page"
+              ]
+            },
+            {
+              "focus": "before",
+              "current": "4",
+              "labels": [
+                "Previous page",
+                "Page 1",
+                "Page 2",
+                "Page 3",
+                "Page 4 is your current page",
+                "Next page"
+              ]
+            }
+          ],
+          "events": [],
+          "warnings": [
+            "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (3 > 2).",
+            "(react-paginate): The pageCount prop value provided is not an integer (3.5). Did you forget a Math.ceil()?"
+          ],
+          "errors": []
+        }
+      },
+      "files": [
+        {
+          "file": "react_components/PaginationBoxView.js",
+          "sha256": "e1753ec16f030b9be7941dde77713a7786a0b931f55f42a5c4c1422fc5c1ce65",
+          "tested": 42,
+          "groups": {
+            "both": [89,90,92,93,94,95,97,98,99,100,101,102,105,106,107,108,109,110,118,119,120,121,126,127,128,129,130,131,153,161,171,221,225,227,232,234,295],
+            "oraclesOnly": [],
+            "tenkeiOnly": [],
+            "neither": [164,194,217,342,343]
+          },
+          "differences": [],
+          "unreached": [],
+          "evidence": [
+            {
+              "number": 89,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:if-true:if ( extraAriaContext ) { console . warn ( 'DEPRECATED (react-paginate): The extraAriaContext prop is deprecated. You should now use the ariaLabelBuilder instead.' ) ; }",
+              "shared": {
+                "changed": [
+                  "optional.warnings",
+                  "null.warnings",
+                  "stay.warnings",
+                  "first.warnings",
+                  "forward.warnings",
+                  "back.warnings",
+                  "invalid.warnings",
+                  "fraction.warnings",
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "DEPRECATED (react-paginate): The extraAriaContext prop is deprecated. You should now use the ariaLabelBuilder instead."
+                }
+              }
+            },
+            {
+              "number": 90,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:if-false:if ( extraAriaContext ) { console . warn ( 'DEPRECATED (react-paginate): The extraAriaContext prop is deprecated. You should now use the ariaLabelBuilder instead.' ) ; }",
+              "shared": {
+                "changed": [
+                  "aria.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "DEPRECATED (react-paginate): The extraAriaContext prop is deprecated. You should now use the ariaLabelBuilder instead.",
+                  "actual": null
+                }
+              }
+            },
+            {
+              "number": 92,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:if-true:if ( ! Number . isInteger ( pageCount ) ) { console . warn ( `(react-paginate): The pageCount prop value provided is not an integer (${ pageCount } ) . Did you forget a Math . ceil ( ) ? `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "optional.warnings",
+                  "null.warnings",
+                  "stay.warnings",
+                  "first.warnings",
+                  "forward.warnings",
+                  "back.warnings",
+                  "aria.warnings",
+                  "invalid.warnings",
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "(react-paginate): The pageCount prop value provided is not an integer (3). Did you forget a Math.ceil()?"
+                }
+              }
+            },
+            {
+              "number": 93,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:if-false:if ( ! Number . isInteger ( pageCount ) ) { console . warn ( `(react-paginate): The pageCount prop value provided is not an integer (${ pageCount } ) . Did you forget a Math . ceil ( ) ? `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "fraction.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "(react-paginate): The pageCount prop value provided is not an integer (3.5). Did you forget a Math.ceil()?",
+                  "actual": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (4 > 2.5)."
+                }
+              }
+            },
+            {
+              "number": 94,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:drop-not:if ( ! Number . isInteger ( pageCount ) ) { console . warn ( `(react-paginate): The pageCount prop value provided is not an integer (${ pageCount } ) . Did you forget a Math . ceil ( ) ? `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "optional.warnings",
+                  "null.warnings",
+                  "stay.warnings",
+                  "first.warnings",
+                  "forward.warnings",
+                  "back.warnings",
+                  "aria.warnings",
+                  "invalid.warnings",
+                  "fraction.warnings",
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "(react-paginate): The pageCount prop value provided is not an integer (3). Did you forget a Math.ceil()?"
+                }
+              }
+            },
+            {
+              "number": 95,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:value-undefined:if ( ! Number . isInteger ( pageCount ) ) { console . warn ( `(react-paginate): The pageCount prop value provided is not an integer (${ pageCount } ) . Did you forget a Math . ceil ( ) ? `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "optional.warnings",
+                  "null.warnings",
+                  "stay.warnings",
+                  "first.warnings",
+                  "forward.warnings",
+                  "back.warnings",
+                  "aria.warnings",
+                  "invalid.warnings",
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "(react-paginate): The pageCount prop value provided is not an integer (3). Did you forget a Math.ceil()?"
+                }
+              }
+            },
+            {
+              "number": 97,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:if-true:if ( initialPage !== undefined && initialPage > pageCount - 1 ) { console . warn ( `(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (${ initialPage } > $ { pageCount - 1 } ) . `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "optional.warnings",
+                  "null.warnings",
+                  "stay.warnings",
+                  "first.warnings",
+                  "forward.warnings",
+                  "back.warnings",
+                  "aria.warnings",
+                  "fraction.warnings",
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (undefined > 2)."
+                }
+              }
+            },
+            {
+              "number": 98,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:if-false:if ( initialPage !== undefined && initialPage > pageCount - 1 ) { console . warn ( `(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (${ initialPage } > $ { pageCount - 1 } ) . `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "invalid.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (3 > 2).",
+                  "actual": null
+                }
+              }
+            },
+            {
+              "number": 99,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:binary-swap:if ( initialPage !== undefined && initialPage > pageCount - 1 ) { console . warn ( `(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (${ initialPage } > $ { pageCount - 1 } ) . `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "forward.warnings",
+                  "back.warnings",
+                  "aria.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (7 > 10)."
+                }
+              }
+            },
+            {
+              "number": 100,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:binary-swap:if ( initialPage !== undefined && initialPage > pageCount - 1 ) { console . warn ( `(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (${ initialPage } > $ { pageCount - 1 } ) . `\n      );\n    }~2",
+              "shared": {
+                "changed": [
+                  "invalid.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (3 > 2).",
+                  "actual": null
+                }
+              }
+            },
+            {
+              "number": 101,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:binary-swap:if ( initialPage !== undefined && initialPage > pageCount - 1 ) { console . warn ( `(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (${ initialPage } > $ { pageCount - 1 } ) . `\n      );\n    }~3",
+              "shared": {
+                "changed": [
+                  "aria.warnings"
+                ],
+                "first": {
+                  "index": 1,
+                  "expected": null,
+                  "actual": "(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (2 > 2)."
+                }
+              }
+            },
+            {
+              "number": 102,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:arithmetic-swap:if ( initialPage !== undefined && initialPage > pageCount - 1 ) { console . warn ( `(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (${ initialPage } > $ { pageCount - 1 } ) . `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "invalid.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (3 > 2).",
+                  "actual": null
+                }
+              }
+            },
+            {
+              "number": 105,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:if-true:if ( forcePage !== undefined && forcePage > pageCount - 1 ) { console . warn ( `(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (${ forcePage } > $ { pageCount - 1 } ) . `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "optional.warnings",
+                  "null.warnings",
+                  "stay.warnings",
+                  "first.warnings",
+                  "forward.warnings",
+                  "back.warnings",
+                  "aria.warnings",
+                  "invalid.warnings",
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (undefined > 2)."
+                }
+              }
+            },
+            {
+              "number": 106,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:if-false:if ( forcePage !== undefined && forcePage > pageCount - 1 ) { console . warn ( `(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (${ forcePage } > $ { pageCount - 1 } ) . `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "fraction.warnings"
+                ],
+                "first": {
+                  "index": 1,
+                  "expected": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (4 > 2.5).",
+                  "actual": null
+                }
+              }
+            },
+            {
+              "number": 107,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:binary-swap:if ( forcePage !== undefined && forcePage > pageCount - 1 ) { console . warn ( `(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (${ forcePage } > $ { pageCount - 1 } ) . `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (3 > 2).",
+                  "actual": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (2 > 2)."
+                }
+              }
+            },
+            {
+              "number": 108,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:binary-swap:if ( forcePage !== undefined && forcePage > pageCount - 1 ) { console . warn ( `(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (${ forcePage } > $ { pageCount - 1 } ) . `\n      );\n    }~2",
+              "shared": {
+                "changed": [
+                  "fraction.warnings"
+                ],
+                "first": {
+                  "index": 1,
+                  "expected": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (4 > 2.5).",
+                  "actual": null
+                }
+              }
+            },
+            {
+              "number": 109,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:binary-swap:if ( forcePage !== undefined && forcePage > pageCount - 1 ) { console . warn ( `(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (${ forcePage } > $ { pageCount - 1 } ) . `\n      );\n    }~3",
+              "shared": {
+                "changed": [
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (3 > 2).",
+                  "actual": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (2 > 2)."
+                }
+              }
+            },
+            {
+              "number": 110,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidMount:arithmetic-swap:if ( forcePage !== undefined && forcePage > pageCount - 1 ) { console . warn ( `(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (${ forcePage } > $ { pageCount - 1 } ) . `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "fraction.warnings"
+                ],
+                "first": {
+                  "index": 1,
+                  "expected": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (4 > 2.5).",
+                  "actual": null
+                }
+              }
+            },
+            {
+              "number": 118,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidUpdate:if-true:if ( this . props . forcePage > this . props . pageCount - 1 ) { console . warn ( `(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (${ this . props . forcePage } > $ { this . props . pageCount - 1 } ) . `\n        );\n      }",
+              "shared": {
+                "changed": [
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (3 > 2).",
+                  "actual": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (1 > 2)."
+                }
+              }
+            },
+            {
+              "number": 119,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidUpdate:if-false:if ( this . props . forcePage > this . props . pageCount - 1 ) { console . warn ( `(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (${ this . props . forcePage } > $ { this . props . pageCount - 1 } ) . `\n        );\n      }",
+              "shared": {
+                "changed": [
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (3 > 2).",
+                  "actual": "(react-paginate): The pageCount prop value provided is not an integer (3.5). Did you forget a Math.ceil()?"
+                }
+              }
+            },
+            {
+              "number": 120,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidUpdate:binary-swap:if ( this . props . forcePage > this . props . pageCount - 1 ) { console . warn ( `(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (${ this . props . forcePage } > $ { this . props . pageCount - 1 } ) . `\n        );\n      }",
+              "shared": {
+                "changed": [
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (3 > 2).",
+                  "actual": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (2 > 2)."
+                }
+              }
+            },
+            {
+              "number": 121,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidUpdate:arithmetic-swap:if ( this . props . forcePage > this . props . pageCount - 1 ) { console . warn ( `(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (${ this . props . forcePage } > $ { this . props . pageCount - 1 } ) . `\n        );\n      }",
+              "shared": {
+                "changed": [
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (3 > 2).",
+                  "actual": "(react-paginate): The pageCount prop value provided is not an integer (3.5). Did you forget a Math.ceil()?"
+                }
+              }
+            },
+            {
+              "number": 126,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidUpdate:if-true:if ( Number . isInteger ( prevProps . pageCount ) && ! Number . isInteger ( this . props . pageCount ) ) { console . warn ( `(react-paginate): The pageCount prop value provided is not an integer (${ this . props . pageCount } ) . Did you forget a Math . ceil ( ) ? `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "optional.warnings",
+                  "null.warnings",
+                  "first.warnings",
+                  "forward.warnings",
+                  "back.warnings",
+                  "aria.warnings",
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "(react-paginate): The pageCount prop value provided is not an integer (3). Did you forget a Math.ceil()?"
+                }
+              }
+            },
+            {
+              "number": 127,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidUpdate:if-false:if ( Number . isInteger ( prevProps . pageCount ) && ! Number . isInteger ( this . props . pageCount ) ) { console . warn ( `(react-paginate): The pageCount prop value provided is not an integer (${ this . props . pageCount } ) . Did you forget a Math . ceil ( ) ? `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 1,
+                  "expected": "(react-paginate): The pageCount prop value provided is not an integer (3.5). Did you forget a Math.ceil()?",
+                  "actual": null
+                }
+              }
+            },
+            {
+              "number": 128,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidUpdate:binary-swap:if ( Number . isInteger ( prevProps . pageCount ) && ! Number . isInteger ( this . props . pageCount ) ) { console . warn ( `(react-paginate): The pageCount prop value provided is not an integer (${ this . props . pageCount } ) . Did you forget a Math . ceil ( ) ? `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "optional.warnings",
+                  "null.warnings",
+                  "first.warnings",
+                  "forward.warnings",
+                  "back.warnings",
+                  "aria.warnings",
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "(react-paginate): The pageCount prop value provided is not an integer (3). Did you forget a Math.ceil()?"
+                }
+              }
+            },
+            {
+              "number": 129,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidUpdate:value-undefined:if ( Number . isInteger ( prevProps . pageCount ) && ! Number . isInteger ( this . props . pageCount ) ) { console . warn ( `(react-paginate): The pageCount prop value provided is not an integer (${ this . props . pageCount } ) . Did you forget a Math . ceil ( ) ? `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 1,
+                  "expected": "(react-paginate): The pageCount prop value provided is not an integer (3.5). Did you forget a Math.ceil()?",
+                  "actual": null
+                }
+              }
+            },
+            {
+              "number": 130,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidUpdate:drop-not:if ( Number . isInteger ( prevProps . pageCount ) && ! Number . isInteger ( this . props . pageCount ) ) { console . warn ( `(react-paginate): The pageCount prop value provided is not an integer (${ this . props . pageCount } ) . Did you forget a Math . ceil ( ) ? `\n      );\n    }",
+              "shared": {
+                "changed": [
+                  "optional.warnings",
+                  "null.warnings",
+                  "first.warnings",
+                  "forward.warnings",
+                  "back.warnings",
+                  "aria.warnings",
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "(react-paginate): The pageCount prop value provided is not an integer (3). Did you forget a Math.ceil()?"
+                }
+              }
+            },
+            {
+              "number": 131,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.componentDidUpdate:value-undefined:if ( Number . isInteger ( prevProps . pageCount ) && ! Number . isInteger ( this . props . pageCount ) ) { console . warn ( `(react-paginate): The pageCount prop value provided is not an integer (${ this . props . pageCount } ) . Did you forget a Math . ceil ( ) ? `\n      );\n    }~2",
+              "shared": {
+                "changed": [
+                  "optional.warnings",
+                  "null.warnings",
+                  "first.warnings",
+                  "forward.warnings",
+                  "back.warnings",
+                  "aria.warnings",
+                  "controlled.warnings"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "(react-paginate): The pageCount prop value provided is not an integer (3). Did you forget a Math.ceil()?"
+                }
+              }
+            },
+            {
+              "number": 153,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.handlePageChange:if-false:if ( this . state . selected === selected ) { return ; }",
+              "shared": {
+                "changed": [
+                  "stay.events"
+                ],
+                "first": {
+                  "index": 1,
+                  "expected": null,
+                  "actual": [
+                    "change",
+                    0
+                  ]
+                }
+              }
+            },
+            {
+              "number": 161,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.getForwardJump:binary-swap:return forwardJump >= pageCount ? pageCount - 1 : forwardJump ;",
+              "shared": {
+                "changed": [
+                  "forward.steps",
+                  "forward.events"
+                ],
+                "first": {
+                  "index": 3,
+                  "expected": {
+                    "focus": "BODY",
+                    "current": "11",
+                    "labels": [
+                      "Previous page",
+                      "Page 8",
+                      "Page 9",
+                      "Page 10",
+                      "Page 11 is your current page",
+                      "Next page"
+                    ]
+                  },
+                  "actual": {
+                    "focus": "BODY",
+                    "current": null,
+                    "labels": [
+                      "Previous page",
+                      "Page 8",
+                      "Page 9",
+                      "Page 10",
+                      "Page 11",
+                      "Next page"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "number": 164,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.getBackwardJump:binary-swap:return backwardJump < 0 ? 0 : backwardJump ;",
+              "shared": {
+                "changed": []
+              }
+            },
+            {
+              "number": 171,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.handleClick:if-true:if ( onClick ) { const onClickReturn = onClick ( { index , selected , nextSelectedPage , event , isPrevious , isNext , isBreak , isActive , } ) ; if ( onClickReturn === false ) { return ; } if ( Number . isInteger ( onClickReturn ) ) { newPage = onClickReturn ; } }",
+              "shared": {
+                "changed": [
+                  "optional.steps",
+                  "optional.errors"
+                ],
+                "first": {
+                  "index": 2,
+                  "expected": {
+                    "focus": "Page 2 is your current page",
+                    "current": "2",
+                    "labels": [
+                      "Previous page",
+                      "Page 1",
+                      "Page 2 is your current page",
+                      "Page 3",
+                      "Next page"
+                    ]
+                  },
+                  "actual": {
+                    "focus": "Page 2",
+                    "current": "1",
+                    "labels": [
+                      "Previous page",
+                      "Page 1 is your current page",
+                      "Page 2",
+                      "Page 3",
+                      "Next page"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "number": 194,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.handleBreakClick:binary-swap:this . handleClick ( event , index , selected < index ? this . getForwardJump ( ) : this . getBackwardJump ( ) , { isBreak : true } ) ;",
+              "shared": {
+                "changed": []
+              }
+            },
+            {
+              "number": 217,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.ariaLabelBuilder:binary-swap:if ( this . props . ariaLabelBuilder && pageIndex >= 0 && pageIndex < this . props . pageCount ) { let label = this . props . ariaLabelBuilder ( pageIndex + 1 , selected ) ; if ( this . props . extraAriaContext && ! selected ) { label = label + ' ' + this . props . extraAriaContext ; } return label ; }~4",
+              "shared": {
+                "changed": []
+              }
+            },
+            {
+              "number": 221,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.ariaLabelBuilder:if-false:if ( this . props . extraAriaContext && ! selected ) { label = label + ' ' + this . props . extraAriaContext ; }",
+              "shared": {
+                "changed": [
+                  "aria.steps"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": {
+                    "focus": "before",
+                    "current": "3",
+                    "labels": [
+                      "Previous page",
+                      "1 pages",
+                      "2 pages",
+                      "3",
+                      "Next page"
+                    ]
+                  },
+                  "actual": {
+                    "focus": "before",
+                    "current": "3",
+                    "labels": [
+                      "Previous page",
+                      "1",
+                      "2",
+                      "3",
+                      "Next page"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "number": 225,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.callCallback:if-true:if ( this . props . onPageChange !== undefined && typeof this . props . onPageChange === 'function' ) { this . props . onPageChange ( { selected : selectedItem } ) ; }",
+              "shared": {
+                "changed": [
+                  "optional.errors",
+                  "null.errors"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "TypeError"
+                }
+              }
+            },
+            {
+              "number": 227,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.callCallback:binary-swap:if ( this . props . onPageChange !== undefined && typeof this . props . onPageChange === 'function' ) { this . props . onPageChange ( { selected : selectedItem } ) ; }",
+              "shared": {
+                "changed": [
+                  "null.errors"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "TypeError"
+                }
+              }
+            },
+            {
+              "number": 232,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.callActiveCallback:if-true:if ( this . props . onPageActive !== undefined && typeof this . props . onPageActive === 'function' ) { this . props . onPageActive ( { selected : selectedItem } ) ; }",
+              "shared": {
+                "changed": [
+                  "optional.errors",
+                  "null.events",
+                  "null.errors"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": null,
+                  "actual": "TypeError"
+                }
+              }
+            },
+            {
+              "number": 234,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.callActiveCallback:binary-swap:if ( this . props . onPageActive !== undefined && typeof this . props . onPageActive === 'function' ) { this . props . onPageActive ( { selected : selectedItem } ) ; }",
+              "shared": {
+                "changed": [
+                  "null.events",
+                  "null.errors"
+                ],
+                "first": {
+                  "index": 1,
+                  "expected": [
+                    "keypress",
+                    1,
+                    null
+                  ],
+                  "actual": null
+                }
+              }
+            },
+            {
+              "number": 295,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.pagination:binary-swap:const adjustedRightSide = selected === 0 && pageRangeDisplayed > 1 ? rightSide - 1 : rightSide ;~3",
+              "shared": {
+                "changed": [
+                  "first.steps"
+                ],
+                "first": {
+                  "index": 0,
+                  "expected": {
+                    "focus": "before",
+                    "current": "1",
+                    "labels": [
+                      "Previous page",
+                      "Page 1 is your current page",
+                      "Page 2",
+                      "Jump forward",
+                      "Next page"
+                    ]
+                  },
+                  "actual": {
+                    "focus": "before",
+                    "current": "1",
+                    "labels": [
+                      "Previous page",
+                      "Page 1 is your current page",
+                      "Jump forward",
+                      "Next page"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "number": 342,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.pagination:field-drop:actualPageElement = { type : 'page' , index : pageElement . index , display : createPageView ( pageElement . index ) , } ;",
+              "shared": {
+                "changed": []
+              }
+            },
+            {
+              "number": 343,
+              "key": "react_components/PaginationBoxView.js#PaginationBoxView.pagination:field-drop:actualPageElement = { type : 'page' , index : pageElement . index , display : createPageView ( pageElement . index ) , } ;~2",
+              "shared": {
+                "changed": []
+              }
+            }
+          ],
+          "followup": {
+            "cases": 756,
+            "clicks": 264,
+            "control": {
+              "164": {
+                "hits": 88,
+                "greater": 87,
+                "equal": 1
+              },
+              "194": {
+                "hits": 264,
+                "less": 176,
+                "greater": 88
+              },
+              "217": {
+                "hits": 4109,
+                "less": 4109
+              },
+              "342": {
+                "hits": 179
+              },
+              "343": {
+                "hits": 179
+              }
+            },
+            "differences": {
+              "oracles": {
+                "164": [],
+                "194": [],
+                "217": [],
+                "342": [],
+                "343": []
+              },
+              "tenkei": {
+                "164": [],
+                "194": [],
+                "217": [],
+                "342": [],
+                "343": []
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "timing": {
+    "node": "v24.24.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "runsMs": {
+      "react_components/PaginationBoxView.js": {
+        "oracles": [
+          1593.36,
+          1308.3,
+          1456.56,
+          1802.17,
+          1431.18
+        ],
+        "tenkei": [
+          1536.98,
+          1493.61,
+          1369.93,
+          1421.05,
+          866.65
+        ]
+      }
+    },
+    "keysMs": {
+      "oracles": [
+        591.14,
+        483.52,
+        531.14,
+        658.07,
+        536.76
+      ],
+      "tenkei": [
+        571.72,
+        548.27,
+        500.33,
+        522.98,
+        328.22
+      ]
+    }
+  },
+  "chromium": "156.0.8078.4",
+  "playwright": "1.64.1"
+}
