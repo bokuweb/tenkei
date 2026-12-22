@@ -1,0 +1,1050 @@
+[
+  {
+    "id": "cycle",
+    "version": "before",
+    "final": {
+      "tanstack": "failed",
+      "tenkei": "failed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        true,
+        true
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "mirrorZ": 2,
+          "x": 2,
+          "y": 2,
+          "z": 2
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "mirrorZ": 1,
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          },
+          {
+            "id": "b",
+            "reads": {
+              "z": 1
+            },
+            "writes": {
+              "mirrorY": 2,
+              "y": 2
+            }
+          },
+          {
+            "id": "c",
+            "reads": {
+              "x": 1
+            },
+            "writes": {
+              "mirrorZ": 2,
+              "z": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "mirrorZ": 1,
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "mirrorZ": 1,
+          "x": 2,
+          "y": 2,
+          "z": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "mirrorZ": 2,
+          "x": 2,
+          "y": 2,
+          "z": 2
+        }
+      ]
+    },
+    "serial": {
+      "tenkei": "failed",
+      "tanstack": "failed"
+    },
+    "audit": {
+      "serializable": false,
+      "order": null
+    }
+  },
+  {
+    "id": "cycle",
+    "version": "after",
+    "final": {
+      "tenkei": "passed",
+      "tanstack": "passed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        true,
+        false
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "mirrorZ": 1,
+          "x": 2,
+          "y": 2,
+          "z": 1
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "mirrorZ": 1,
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          },
+          {
+            "id": "b",
+            "reads": {
+              "z": 1
+            },
+            "writes": {
+              "mirrorY": 2,
+              "y": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "mirrorZ": 1,
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "mirrorZ": 1,
+          "x": 2,
+          "y": 2,
+          "z": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "mirrorZ": 1,
+          "x": 2,
+          "y": 2,
+          "z": 1
+        }
+      ]
+    },
+    "serial": {
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "a",
+        "b"
+      ]
+    }
+  },
+  {
+    "id": "skew",
+    "version": "before",
+    "final": {
+      "tanstack": "failed",
+      "tenkei": "failed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        true
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          },
+          {
+            "id": "b",
+            "reads": {
+              "x": 1
+            },
+            "writes": {
+              "mirrorY": 2,
+              "y": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        }
+      ]
+    },
+    "serial": {
+      "tenkei": "failed",
+      "tanstack": "failed"
+    },
+    "audit": {
+      "serializable": false,
+      "order": null
+    }
+  },
+  {
+    "id": "skew",
+    "version": "after",
+    "final": {
+      "tenkei": "passed",
+      "tanstack": "passed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        false
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        }
+      ]
+    },
+    "serial": {
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "a"
+      ]
+    }
+  },
+  {
+    "id": "reverse",
+    "version": "before",
+    "final": {
+      "tanstack": "failed",
+      "tenkei": "failed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        true
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "transactions": [
+          {
+            "id": "b",
+            "reads": {
+              "x": 1
+            },
+            "writes": {
+              "mirrorY": 2,
+              "y": 2
+            }
+          },
+          {
+            "id": "a",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 1,
+          "mirrorY": 2,
+          "x": 1,
+          "y": 2
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        }
+      ]
+    },
+    "serial": {
+      "tenkei": "failed",
+      "tanstack": "failed"
+    },
+    "audit": {
+      "serializable": false,
+      "order": null
+    }
+  },
+  {
+    "id": "reverse",
+    "version": "after",
+    "final": {
+      "tenkei": "passed",
+      "tanstack": "passed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        false
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 1,
+          "mirrorY": 2,
+          "x": 1,
+          "y": 2
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "transactions": [
+          {
+            "id": "b",
+            "reads": {
+              "x": 1
+            },
+            "writes": {
+              "mirrorY": 2,
+              "y": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 1,
+          "mirrorY": 2,
+          "x": 1,
+          "y": 2
+        },
+        {
+          "mirrorX": 1,
+          "mirrorY": 2,
+          "x": 1,
+          "y": 2
+        }
+      ]
+    },
+    "serial": {
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "b"
+      ]
+    }
+  },
+  {
+    "id": "repair",
+    "version": "before",
+    "final": {
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        true,
+        true
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          },
+          {
+            "id": "b",
+            "reads": {
+              "x": 1
+            },
+            "writes": {
+              "mirrorY": 2,
+              "y": 2
+            }
+          },
+          {
+            "id": "repair",
+            "reads": {},
+            "writes": {
+              "mirrorX": 1,
+              "mirrorY": 1,
+              "x": 1,
+              "y": 1
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        },
+        {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        }
+      ]
+    },
+    "serial": {
+      "tenkei": "failed",
+      "tanstack": "failed"
+    },
+    "audit": {
+      "serializable": false,
+      "order": null
+    }
+  },
+  {
+    "id": "repair",
+    "version": "after",
+    "final": {
+      "tenkei": "passed",
+      "tanstack": "passed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        false,
+        true
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          },
+          {
+            "id": "repair",
+            "reads": {},
+            "writes": {
+              "mirrorX": 1,
+              "mirrorY": 1,
+              "x": 1,
+              "y": 1
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        }
+      ]
+    },
+    "serial": {
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "a",
+        "repair"
+      ]
+    }
+  },
+  {
+    "id": "missing",
+    "version": "before",
+    "final": {
+      "tanstack": "failed",
+      "tenkei": "failed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        true
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        },
+        "initial": {
+          "mirrorX": null,
+          "mirrorY": null,
+          "x": null,
+          "y": null
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "y": null
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          },
+          {
+            "id": "b",
+            "reads": {
+              "x": null
+            },
+            "writes": {
+              "mirrorY": 2,
+              "y": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": null,
+          "x": 2,
+          "y": null
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        }
+      ]
+    },
+    "serial": {
+      "tenkei": "failed",
+      "tanstack": "failed"
+    },
+    "audit": {
+      "serializable": false,
+      "order": null
+    }
+  },
+  {
+    "id": "missing",
+    "version": "after",
+    "final": {
+      "tenkei": "passed",
+      "tanstack": "passed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        false
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": null,
+          "x": 2,
+          "y": null
+        },
+        "initial": {
+          "mirrorX": null,
+          "mirrorY": null,
+          "x": null,
+          "y": null
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "y": null
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": null,
+          "x": 2,
+          "y": null
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": null,
+          "x": 2,
+          "y": null
+        }
+      ]
+    },
+    "serial": {
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "a"
+      ]
+    }
+  },
+  {
+    "id": "get",
+    "version": "before",
+    "final": {
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        false
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        }
+      ]
+    },
+    "serial": {
+      "tenkei": "passed",
+      "tanstack": "passed"
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "a"
+      ]
+    }
+  },
+  {
+    "id": "get",
+    "version": "after",
+    "final": {
+      "tenkei": "passed",
+      "tanstack": "passed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        false
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        }
+      ]
+    },
+    "serial": {
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "a"
+      ]
+    }
+  },
+  {
+    "id": "independent",
+    "version": "before",
+    "final": {
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        true
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "x": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          },
+          {
+            "id": "b",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorY": 2,
+              "y": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        }
+      ]
+    },
+    "serial": {
+      "tenkei": "passed",
+      "tanstack": "passed"
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "a",
+        "b"
+      ]
+    }
+  },
+  {
+    "id": "independent",
+    "version": "after",
+    "final": {
+      "tenkei": "passed",
+      "tanstack": "passed"
+    },
+    "raw": {
+      "attempts": [
+        true,
+        true
+      ],
+      "history": {
+        "final": {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        },
+        "initial": {
+          "mirrorX": 1,
+          "mirrorY": 1,
+          "x": 1,
+          "y": 1
+        },
+        "transactions": [
+          {
+            "id": "a",
+            "reads": {
+              "x": 1
+            },
+            "writes": {
+              "mirrorX": 2,
+              "x": 2
+            }
+          },
+          {
+            "id": "b",
+            "reads": {
+              "y": 1
+            },
+            "writes": {
+              "mirrorY": 2,
+              "y": 2
+            }
+          }
+        ]
+      },
+      "snapshots": [
+        {
+          "mirrorX": 2,
+          "mirrorY": 1,
+          "x": 2,
+          "y": 1
+        },
+        {
+          "mirrorX": 2,
+          "mirrorY": 2,
+          "x": 2,
+          "y": 2
+        }
+      ]
+    },
+    "serial": {
+      "tanstack": "passed",
+      "tenkei": "passed"
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "a",
+        "b"
+      ]
+    }
+  }
+]

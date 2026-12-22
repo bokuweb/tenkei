@@ -106,3 +106,10 @@ pub fn audit_isolation(source: &str) -> Result<String, JsError> {
     let violations = audit(&events).map_err(JsError::new)?;
     Ok(serde_json::to_string(&violations)?)
 }
+
+#[wasm_bindgen(js_name = auditSerial)]
+pub fn audit_serial(source: &str) -> Result<String, JsError> {
+    let history: crate::verification::serial::SerialHistory = serde_json::from_str(source)?;
+    let report = history.audit().map_err(JsError::new)?;
+    Ok(serde_json::to_string(&report)?)
+}
