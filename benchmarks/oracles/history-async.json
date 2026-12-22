@@ -1,0 +1,6049 @@
+{
+  "oracles": "0.0.7",
+  "vitest": "4.1.12",
+  "fastCheck": "4.10.2",
+  "seed": 42,
+  "path": "0",
+  "runs": 1,
+  "shrink": false,
+  "clock": "vitest",
+  "epoch": 1000,
+  "until": 500,
+  "maxEvents": 128,
+  "trials": [
+    {
+      "id": "async-reset",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          101,
+          2
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          1,
+          101
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":4,"at":0,"delay":1},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"start","id":1,"at":1},
+          {"kind":"set","id":6,"at":1,"delay":1},
+          {"kind":"fire","id":4,"at":1},
+          {"kind":"clear","id":5,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":6,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"start","id":2,"at":101},
+          {"kind":"set","id":7,"at":101,"delay":2},
+          {"kind":"interval","id":8,"at":101,"delay":100},
+          {"kind":"fire","id":7,"at":103},
+          {"kind":"clear","id":8,"at":103},
+          {"kind":"complete","id":2,"at":103},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          1,
+          101
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"start","id":1,"at":1},
+          {"kind":"set","id":6,"at":1,"delay":1},
+          {"kind":"fire","id":5,"at":1},
+          {"kind":"clear","id":4,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":6,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"interval","id":7,"at":101,"delay":100},
+          {"kind":"start","id":2,"at":101},
+          {"kind":"set","id":8,"at":101,"delay":2},
+          {"kind":"fire","id":8,"at":103},
+          {"kind":"clear","id":7,"at":103},
+          {"kind":"complete","id":2,"at":103},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-reset",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          110,
+          2
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          1,
+          110
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"set","id":3,"at":0,"delay":110},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":4,"at":0,"delay":1},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"start","id":1,"at":1},
+          {"kind":"set","id":6,"at":1,"delay":1},
+          {"kind":"fire","id":4,"at":1},
+          {"kind":"clear","id":5,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":6,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":110},
+          {"kind":"start","id":2,"at":110},
+          {"kind":"set","id":7,"at":110,"delay":2},
+          {"kind":"interval","id":8,"at":110,"delay":100},
+          {"kind":"fire","id":7,"at":112},
+          {"kind":"clear","id":8,"at":112},
+          {"kind":"complete","id":2,"at":112},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          1,
+          110
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"set","id":3,"at":0,"delay":110},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"start","id":1,"at":1},
+          {"kind":"set","id":6,"at":1,"delay":1},
+          {"kind":"fire","id":5,"at":1},
+          {"kind":"clear","id":4,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":6,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":110},
+          {"kind":"interval","id":7,"at":110,"delay":100},
+          {"kind":"start","id":2,"at":110},
+          {"kind":"set","id":8,"at":110,"delay":2},
+          {"kind":"fire","id":8,"at":112},
+          {"kind":"clear","id":7,"at":112},
+          {"kind":"complete","id":2,"at":112},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-reset",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        [
+          0,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          101,
+          2
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          2,
+          102
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":4,"at":0,"delay":1},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"fire","id":4,"at":1},
+          {"kind":"clear","id":5,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"set","id":6,"at":2,"delay":98},
+          {"kind":"start","id":1,"at":2},
+          {"kind":"set","id":7,"at":2,"delay":1},
+          {"kind":"fire","id":7,"at":3},
+          {"kind":"clear","id":6,"at":3},
+          {"kind":"complete","id":1,"at":3},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"set","id":8,"at":101,"delay":1},
+          {"kind":"fire","id":8,"at":102},
+          {"kind":"start","id":2,"at":102},
+          {"kind":"set","id":9,"at":102,"delay":2},
+          {"kind":"interval","id":10,"at":102,"delay":100},
+          {"kind":"clear","id":10,"at":102},
+          {"kind":"interval","id":11,"at":102,"delay":100},
+          {"kind":"fire","id":9,"at":104},
+          {"kind":"clear","id":11,"at":104},
+          {"kind":"complete","id":2,"at":104},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          2,
+          101
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":1},
+          {"kind":"fire","id":5,"at":1},
+          {"kind":"clear","id":4,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"set","id":6,"at":2,"delay":98},
+          {"kind":"start","id":1,"at":2},
+          {"kind":"set","id":7,"at":2,"delay":1},
+          {"kind":"fire","id":7,"at":3},
+          {"kind":"clear","id":6,"at":3},
+          {"kind":"complete","id":1,"at":3},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"interval","id":8,"at":101,"delay":100},
+          {"kind":"start","id":2,"at":101},
+          {"kind":"set","id":9,"at":101,"delay":2},
+          {"kind":"fire","id":9,"at":103},
+          {"kind":"clear","id":8,"at":103},
+          {"kind":"complete","id":2,"at":103},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-reset",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        [
+          0,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          110,
+          2
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          2,
+          110
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"set","id":3,"at":0,"delay":110},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":4,"at":0,"delay":1},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"fire","id":4,"at":1},
+          {"kind":"clear","id":5,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"set","id":6,"at":2,"delay":98},
+          {"kind":"start","id":1,"at":2},
+          {"kind":"set","id":7,"at":2,"delay":1},
+          {"kind":"fire","id":7,"at":3},
+          {"kind":"clear","id":6,"at":3},
+          {"kind":"complete","id":1,"at":3},
+          {"kind":"fire","id":3,"at":110},
+          {"kind":"start","id":2,"at":110},
+          {"kind":"set","id":8,"at":110,"delay":2},
+          {"kind":"interval","id":9,"at":110,"delay":100},
+          {"kind":"fire","id":8,"at":112},
+          {"kind":"clear","id":9,"at":112},
+          {"kind":"complete","id":2,"at":112},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          2,
+          110
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"set","id":3,"at":0,"delay":110},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":1},
+          {"kind":"fire","id":5,"at":1},
+          {"kind":"clear","id":4,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"set","id":6,"at":2,"delay":98},
+          {"kind":"start","id":1,"at":2},
+          {"kind":"set","id":7,"at":2,"delay":1},
+          {"kind":"fire","id":7,"at":3},
+          {"kind":"clear","id":6,"at":3},
+          {"kind":"complete","id":1,"at":3},
+          {"kind":"fire","id":3,"at":110},
+          {"kind":"interval","id":8,"at":110,"delay":100},
+          {"kind":"start","id":2,"at":110},
+          {"kind":"set","id":9,"at":110,"delay":2},
+          {"kind":"fire","id":9,"at":112},
+          {"kind":"clear","id":8,"at":112},
+          {"kind":"complete","id":2,"at":112},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-reset",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        [
+          0,
+          1
+        ],
+        [
+          50,
+          1
+        ],
+        [
+          101,
+          2
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          50,
+          150
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":50},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":4,"at":0,"delay":1},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"fire","id":4,"at":1},
+          {"kind":"clear","id":5,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":50},
+          {"kind":"set","id":6,"at":50,"delay":50},
+          {"kind":"start","id":1,"at":50},
+          {"kind":"set","id":7,"at":50,"delay":1},
+          {"kind":"fire","id":7,"at":51},
+          {"kind":"clear","id":6,"at":51},
+          {"kind":"complete","id":1,"at":51},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"set","id":8,"at":101,"delay":49},
+          {"kind":"fire","id":8,"at":150},
+          {"kind":"start","id":2,"at":150},
+          {"kind":"set","id":9,"at":150,"delay":2},
+          {"kind":"interval","id":10,"at":150,"delay":100},
+          {"kind":"clear","id":10,"at":150},
+          {"kind":"interval","id":11,"at":150,"delay":100},
+          {"kind":"fire","id":9,"at":152},
+          {"kind":"clear","id":11,"at":152},
+          {"kind":"complete","id":2,"at":152},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          50,
+          101
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":50},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":1},
+          {"kind":"fire","id":5,"at":1},
+          {"kind":"clear","id":4,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":50},
+          {"kind":"set","id":6,"at":50,"delay":50},
+          {"kind":"start","id":1,"at":50},
+          {"kind":"set","id":7,"at":50,"delay":1},
+          {"kind":"fire","id":7,"at":51},
+          {"kind":"clear","id":6,"at":51},
+          {"kind":"complete","id":1,"at":51},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"interval","id":8,"at":101,"delay":100},
+          {"kind":"start","id":2,"at":101},
+          {"kind":"set","id":9,"at":101,"delay":2},
+          {"kind":"fire","id":9,"at":103},
+          {"kind":"clear","id":8,"at":103},
+          {"kind":"complete","id":2,"at":103},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-reset",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        [
+          0,
+          1
+        ],
+        [
+          50,
+          1
+        ],
+        [
+          110,
+          2
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          50,
+          150
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":50},
+          {"kind":"set","id":3,"at":0,"delay":110},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":4,"at":0,"delay":1},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"fire","id":4,"at":1},
+          {"kind":"clear","id":5,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":50},
+          {"kind":"set","id":6,"at":50,"delay":50},
+          {"kind":"start","id":1,"at":50},
+          {"kind":"set","id":7,"at":50,"delay":1},
+          {"kind":"fire","id":7,"at":51},
+          {"kind":"clear","id":6,"at":51},
+          {"kind":"complete","id":1,"at":51},
+          {"kind":"fire","id":3,"at":110},
+          {"kind":"set","id":8,"at":110,"delay":40},
+          {"kind":"fire","id":8,"at":150},
+          {"kind":"start","id":2,"at":150},
+          {"kind":"set","id":9,"at":150,"delay":2},
+          {"kind":"interval","id":10,"at":150,"delay":100},
+          {"kind":"clear","id":10,"at":150},
+          {"kind":"interval","id":11,"at":150,"delay":100},
+          {"kind":"fire","id":9,"at":152},
+          {"kind":"clear","id":11,"at":152},
+          {"kind":"complete","id":2,"at":152},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          50,
+          110
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":50},
+          {"kind":"set","id":3,"at":0,"delay":110},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":1},
+          {"kind":"fire","id":5,"at":1},
+          {"kind":"clear","id":4,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":50},
+          {"kind":"set","id":6,"at":50,"delay":50},
+          {"kind":"start","id":1,"at":50},
+          {"kind":"set","id":7,"at":50,"delay":1},
+          {"kind":"fire","id":7,"at":51},
+          {"kind":"clear","id":6,"at":51},
+          {"kind":"complete","id":1,"at":51},
+          {"kind":"fire","id":3,"at":110},
+          {"kind":"interval","id":8,"at":110,"delay":100},
+          {"kind":"start","id":2,"at":110},
+          {"kind":"set","id":9,"at":110,"delay":2},
+          {"kind":"fire","id":9,"at":112},
+          {"kind":"clear","id":8,"at":112},
+          {"kind":"complete","id":2,"at":112},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-reset",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        [
+          0,
+          1
+        ],
+        [
+          95,
+          1
+        ],
+        [
+          101,
+          2
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          95,
+          195
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":95},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":4,"at":0,"delay":1},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"fire","id":4,"at":1},
+          {"kind":"clear","id":5,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":95},
+          {"kind":"set","id":6,"at":95,"delay":5},
+          {"kind":"start","id":1,"at":95},
+          {"kind":"set","id":7,"at":95,"delay":1},
+          {"kind":"fire","id":7,"at":96},
+          {"kind":"clear","id":6,"at":96},
+          {"kind":"complete","id":1,"at":96},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"set","id":8,"at":101,"delay":94},
+          {"kind":"fire","id":8,"at":195},
+          {"kind":"start","id":2,"at":195},
+          {"kind":"set","id":9,"at":195,"delay":2},
+          {"kind":"interval","id":10,"at":195,"delay":100},
+          {"kind":"clear","id":10,"at":195},
+          {"kind":"interval","id":11,"at":195,"delay":100},
+          {"kind":"fire","id":9,"at":197},
+          {"kind":"clear","id":11,"at":197},
+          {"kind":"complete","id":2,"at":197},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          95,
+          101
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":95},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":1},
+          {"kind":"fire","id":5,"at":1},
+          {"kind":"clear","id":4,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":95},
+          {"kind":"set","id":6,"at":95,"delay":5},
+          {"kind":"start","id":1,"at":95},
+          {"kind":"set","id":7,"at":95,"delay":1},
+          {"kind":"fire","id":7,"at":96},
+          {"kind":"clear","id":6,"at":96},
+          {"kind":"complete","id":1,"at":96},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"interval","id":8,"at":101,"delay":100},
+          {"kind":"start","id":2,"at":101},
+          {"kind":"set","id":9,"at":101,"delay":2},
+          {"kind":"fire","id":9,"at":103},
+          {"kind":"clear","id":8,"at":103},
+          {"kind":"complete","id":2,"at":103},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-reset",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        [
+          0,
+          1
+        ],
+        [
+          95,
+          1
+        ],
+        [
+          110,
+          2
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          95,
+          195
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":95},
+          {"kind":"set","id":3,"at":0,"delay":110},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":4,"at":0,"delay":1},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"fire","id":4,"at":1},
+          {"kind":"clear","id":5,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":95},
+          {"kind":"set","id":6,"at":95,"delay":5},
+          {"kind":"start","id":1,"at":95},
+          {"kind":"set","id":7,"at":95,"delay":1},
+          {"kind":"fire","id":7,"at":96},
+          {"kind":"clear","id":6,"at":96},
+          {"kind":"complete","id":1,"at":96},
+          {"kind":"fire","id":3,"at":110},
+          {"kind":"set","id":8,"at":110,"delay":85},
+          {"kind":"fire","id":8,"at":195},
+          {"kind":"start","id":2,"at":195},
+          {"kind":"set","id":9,"at":195,"delay":2},
+          {"kind":"interval","id":10,"at":195,"delay":100},
+          {"kind":"clear","id":10,"at":195},
+          {"kind":"interval","id":11,"at":195,"delay":100},
+          {"kind":"fire","id":9,"at":197},
+          {"kind":"clear","id":11,"at":197},
+          {"kind":"complete","id":2,"at":197},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          95,
+          110
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":95},
+          {"kind":"set","id":3,"at":0,"delay":110},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":1},
+          {"kind":"fire","id":5,"at":1},
+          {"kind":"clear","id":4,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":95},
+          {"kind":"set","id":6,"at":95,"delay":5},
+          {"kind":"start","id":1,"at":95},
+          {"kind":"set","id":7,"at":95,"delay":1},
+          {"kind":"fire","id":7,"at":96},
+          {"kind":"clear","id":6,"at":96},
+          {"kind":"complete","id":1,"at":96},
+          {"kind":"fire","id":3,"at":110},
+          {"kind":"interval","id":8,"at":110,"delay":100},
+          {"kind":"start","id":2,"at":110},
+          {"kind":"set","id":9,"at":110,"delay":2},
+          {"kind":"fire","id":9,"at":112},
+          {"kind":"clear","id":8,"at":112},
+          {"kind":"complete","id":2,"at":112},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-window",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        [
+          0,
+          5
+        ],
+        [
+          99,
+          135
+        ],
+        [
+          100,
+          3
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          100,
+          101
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":99},
+          {"kind":"set","id":3,"at":0,"delay":100},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":5},
+          {"kind":"fire","id":5,"at":5},
+          {"kind":"clear","id":4,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":99},
+          {"kind":"set","id":6,"at":99,"delay":1},
+          {"kind":"fire","id":3,"at":100},
+          {"kind":"fire","id":6,"at":100},
+          {"kind":"set","id":7,"at":100,"delay":0},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":8,"at":100,"delay":135},
+          {"kind":"interval","id":9,"at":100,"delay":100},
+          {"kind":"fire","id":7,"at":101},
+          {"kind":"start","id":2,"at":101},
+          {"kind":"set","id":10,"at":101,"delay":3},
+          {"kind":"clear","id":9,"at":101},
+          {"kind":"interval","id":11,"at":101,"delay":100},
+          {"kind":"fire","id":10,"at":104},
+          {"kind":"clear","id":11,"at":104},
+          {"kind":"complete","id":2,"at":104},
+          {"kind":"fire","id":8,"at":235},
+          {"kind":"complete","id":1,"at":235},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":99},
+          {"kind":"set","id":3,"at":0,"delay":100},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":5},
+          {"kind":"fire","id":5,"at":5},
+          {"kind":"clear","id":4,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":99},
+          {"kind":"set","id":6,"at":99,"delay":1},
+          {"kind":"fire","id":3,"at":100},
+          {"kind":"clear","id":6,"at":100},
+          {"kind":"interval","id":7,"at":100,"delay":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":8,"at":100,"delay":135},
+          {"kind":"fire","id":7,"at":200},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":9,"at":200,"delay":3},
+          {"kind":"clear","id":7,"at":200},
+          {"kind":"fire","id":9,"at":203},
+          {"kind":"complete","id":2,"at":203},
+          {"kind":"fire","id":8,"at":235},
+          {"kind":"complete","id":1,"at":235},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-window",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        [
+          0,
+          5
+        ],
+        [
+          99,
+          135
+        ],
+        [
+          101,
+          3
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          100,
+          101
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":99},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":5},
+          {"kind":"fire","id":5,"at":5},
+          {"kind":"clear","id":4,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":99},
+          {"kind":"set","id":6,"at":99,"delay":1},
+          {"kind":"fire","id":6,"at":100},
+          {"kind":"set","id":7,"at":100,"delay":0},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":8,"at":100,"delay":135},
+          {"kind":"interval","id":9,"at":100,"delay":100},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"fire","id":7,"at":101},
+          {"kind":"start","id":2,"at":101},
+          {"kind":"set","id":10,"at":101,"delay":3},
+          {"kind":"clear","id":9,"at":101},
+          {"kind":"interval","id":11,"at":101,"delay":100},
+          {"kind":"fire","id":10,"at":104},
+          {"kind":"clear","id":11,"at":104},
+          {"kind":"complete","id":2,"at":104},
+          {"kind":"fire","id":8,"at":235},
+          {"kind":"complete","id":1,"at":235},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":99},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":5},
+          {"kind":"fire","id":5,"at":5},
+          {"kind":"clear","id":4,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":99},
+          {"kind":"set","id":6,"at":99,"delay":1},
+          {"kind":"fire","id":6,"at":100},
+          {"kind":"interval","id":7,"at":100,"delay":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":8,"at":100,"delay":135},
+          {"kind":"clear","id":7,"at":100},
+          {"kind":"interval","id":9,"at":100,"delay":100},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"fire","id":9,"at":200},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":10,"at":200,"delay":3},
+          {"kind":"clear","id":9,"at":200},
+          {"kind":"fire","id":10,"at":203},
+          {"kind":"complete","id":2,"at":203},
+          {"kind":"fire","id":8,"at":235},
+          {"kind":"complete","id":1,"at":235},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-window",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        [
+          0,
+          5
+        ],
+        [
+          100,
+          135
+        ],
+        [
+          100,
+          3
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          101,
+          201
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":100},
+          {"kind":"set","id":3,"at":0,"delay":100},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":5},
+          {"kind":"fire","id":5,"at":5},
+          {"kind":"clear","id":4,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":100},
+          {"kind":"set","id":6,"at":100,"delay":0},
+          {"kind":"fire","id":3,"at":100},
+          {"kind":"fire","id":6,"at":101},
+          {"kind":"interval","id":7,"at":101,"delay":100},
+          {"kind":"start","id":1,"at":101},
+          {"kind":"set","id":8,"at":101,"delay":135},
+          {"kind":"fire","id":7,"at":201},
+          {"kind":"start","id":2,"at":201},
+          {"kind":"set","id":9,"at":201,"delay":3},
+          {"kind":"clear","id":7,"at":201},
+          {"kind":"fire","id":9,"at":204},
+          {"kind":"complete","id":2,"at":204},
+          {"kind":"fire","id":8,"at":236},
+          {"kind":"complete","id":1,"at":236},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":100},
+          {"kind":"set","id":3,"at":0,"delay":100},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":5},
+          {"kind":"fire","id":5,"at":5},
+          {"kind":"clear","id":4,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":100},
+          {"kind":"interval","id":6,"at":100,"delay":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":7,"at":100,"delay":135},
+          {"kind":"fire","id":3,"at":100},
+          {"kind":"fire","id":6,"at":200},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":8,"at":200,"delay":3},
+          {"kind":"clear","id":6,"at":200},
+          {"kind":"fire","id":8,"at":203},
+          {"kind":"complete","id":2,"at":203},
+          {"kind":"fire","id":7,"at":235},
+          {"kind":"complete","id":1,"at":235},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-window",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        [
+          0,
+          5
+        ],
+        [
+          100,
+          135
+        ],
+        [
+          101,
+          3
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          101,
+          101
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":100},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":5},
+          {"kind":"fire","id":5,"at":5},
+          {"kind":"clear","id":4,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":100},
+          {"kind":"set","id":6,"at":100,"delay":0},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"interval","id":7,"at":101,"delay":100},
+          {"kind":"start","id":1,"at":101},
+          {"kind":"set","id":8,"at":101,"delay":135},
+          {"kind":"fire","id":6,"at":101},
+          {"kind":"start","id":2,"at":101},
+          {"kind":"set","id":9,"at":101,"delay":3},
+          {"kind":"clear","id":7,"at":101},
+          {"kind":"interval","id":10,"at":101,"delay":100},
+          {"kind":"fire","id":9,"at":104},
+          {"kind":"clear","id":10,"at":104},
+          {"kind":"complete","id":2,"at":104},
+          {"kind":"fire","id":8,"at":236},
+          {"kind":"complete","id":1,"at":236},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":100},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":5},
+          {"kind":"fire","id":5,"at":5},
+          {"kind":"clear","id":4,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":100},
+          {"kind":"interval","id":6,"at":100,"delay":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":7,"at":100,"delay":135},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"fire","id":6,"at":200},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":8,"at":200,"delay":3},
+          {"kind":"clear","id":6,"at":200},
+          {"kind":"fire","id":8,"at":203},
+          {"kind":"complete","id":2,"at":203},
+          {"kind":"fire","id":7,"at":235},
+          {"kind":"complete","id":1,"at":235},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-window",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        [
+          0,
+          140
+        ],
+        [
+          99,
+          7
+        ],
+        [
+          100,
+          15
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":99},
+          {"kind":"set","id":3,"at":0,"delay":100},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":140},
+          {"kind":"fire","id":2,"at":99},
+          {"kind":"fire","id":3,"at":100},
+          {"kind":"fire","id":4,"at":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":6,"at":100,"delay":7},
+          {"kind":"fire","id":6,"at":107},
+          {"kind":"complete","id":1,"at":107},
+          {"kind":"fire","id":5,"at":140},
+          {"kind":"complete","id":0,"at":140},
+          {"kind":"fire","id":4,"at":200},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":7,"at":200,"delay":15},
+          {"kind":"clear","id":4,"at":200},
+          {"kind":"fire","id":7,"at":215},
+          {"kind":"complete","id":2,"at":215},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":99},
+          {"kind":"set","id":3,"at":0,"delay":100},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":140},
+          {"kind":"fire","id":2,"at":99},
+          {"kind":"fire","id":3,"at":100},
+          {"kind":"fire","id":4,"at":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":6,"at":100,"delay":7},
+          {"kind":"fire","id":6,"at":107},
+          {"kind":"complete","id":1,"at":107},
+          {"kind":"fire","id":5,"at":140},
+          {"kind":"complete","id":0,"at":140},
+          {"kind":"fire","id":4,"at":200},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":7,"at":200,"delay":15},
+          {"kind":"clear","id":4,"at":200},
+          {"kind":"fire","id":7,"at":215},
+          {"kind":"complete","id":2,"at":215},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-window",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        [
+          0,
+          140
+        ],
+        [
+          99,
+          7
+        ],
+        [
+          101,
+          15
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":99},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":140},
+          {"kind":"fire","id":2,"at":99},
+          {"kind":"fire","id":4,"at":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":6,"at":100,"delay":7},
+          {"kind":"clear","id":4,"at":100},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"set","id":7,"at":101,"delay":99},
+          {"kind":"fire","id":6,"at":107},
+          {"kind":"complete","id":1,"at":107},
+          {"kind":"fire","id":5,"at":140},
+          {"kind":"complete","id":0,"at":140},
+          {"kind":"fire","id":7,"at":200},
+          {"kind":"set","id":8,"at":200,"delay":0},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":9,"at":200,"delay":15},
+          {"kind":"interval","id":10,"at":200,"delay":100},
+          {"kind":"fire","id":8,"at":201},
+          {"kind":"clear","id":10,"at":201},
+          {"kind":"interval","id":11,"at":201,"delay":100},
+          {"kind":"fire","id":9,"at":215},
+          {"kind":"clear","id":11,"at":215},
+          {"kind":"complete","id":2,"at":215},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":99},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":140},
+          {"kind":"fire","id":2,"at":99},
+          {"kind":"fire","id":4,"at":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":6,"at":100,"delay":7},
+          {"kind":"clear","id":4,"at":100},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"set","id":7,"at":101,"delay":99},
+          {"kind":"fire","id":6,"at":107},
+          {"kind":"complete","id":1,"at":107},
+          {"kind":"fire","id":5,"at":140},
+          {"kind":"complete","id":0,"at":140},
+          {"kind":"fire","id":7,"at":200},
+          {"kind":"interval","id":8,"at":200,"delay":100},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":9,"at":200,"delay":15},
+          {"kind":"clear","id":8,"at":200},
+          {"kind":"interval","id":10,"at":200,"delay":100},
+          {"kind":"fire","id":9,"at":215},
+          {"kind":"clear","id":10,"at":215},
+          {"kind":"complete","id":2,"at":215},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-window",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        [
+          0,
+          140
+        ],
+        [
+          100,
+          7
+        ],
+        [
+          100,
+          15
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":100},
+          {"kind":"set","id":3,"at":0,"delay":100},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":140},
+          {"kind":"fire","id":2,"at":100},
+          {"kind":"fire","id":3,"at":100},
+          {"kind":"fire","id":4,"at":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":6,"at":100,"delay":7},
+          {"kind":"fire","id":6,"at":107},
+          {"kind":"complete","id":1,"at":107},
+          {"kind":"fire","id":5,"at":140},
+          {"kind":"complete","id":0,"at":140},
+          {"kind":"fire","id":4,"at":200},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":7,"at":200,"delay":15},
+          {"kind":"clear","id":4,"at":200},
+          {"kind":"fire","id":7,"at":215},
+          {"kind":"complete","id":2,"at":215},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":100},
+          {"kind":"set","id":3,"at":0,"delay":100},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":140},
+          {"kind":"fire","id":2,"at":100},
+          {"kind":"fire","id":3,"at":100},
+          {"kind":"fire","id":4,"at":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":6,"at":100,"delay":7},
+          {"kind":"fire","id":6,"at":107},
+          {"kind":"complete","id":1,"at":107},
+          {"kind":"fire","id":5,"at":140},
+          {"kind":"complete","id":0,"at":140},
+          {"kind":"fire","id":4,"at":200},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":7,"at":200,"delay":15},
+          {"kind":"clear","id":4,"at":200},
+          {"kind":"fire","id":7,"at":215},
+          {"kind":"complete","id":2,"at":215},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-window",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        [
+          0,
+          140
+        ],
+        [
+          100,
+          7
+        ],
+        [
+          101,
+          15
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":100},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":140},
+          {"kind":"fire","id":2,"at":100},
+          {"kind":"fire","id":4,"at":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":6,"at":100,"delay":7},
+          {"kind":"clear","id":4,"at":100},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"set","id":7,"at":101,"delay":99},
+          {"kind":"fire","id":6,"at":107},
+          {"kind":"complete","id":1,"at":107},
+          {"kind":"fire","id":5,"at":140},
+          {"kind":"complete","id":0,"at":140},
+          {"kind":"fire","id":7,"at":200},
+          {"kind":"set","id":8,"at":200,"delay":0},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":9,"at":200,"delay":15},
+          {"kind":"interval","id":10,"at":200,"delay":100},
+          {"kind":"fire","id":8,"at":201},
+          {"kind":"clear","id":10,"at":201},
+          {"kind":"interval","id":11,"at":201,"delay":100},
+          {"kind":"fire","id":9,"at":215},
+          {"kind":"clear","id":11,"at":215},
+          {"kind":"complete","id":2,"at":215},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          100,
+          200
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":100},
+          {"kind":"set","id":3,"at":0,"delay":101},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":4,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":5,"at":0,"delay":140},
+          {"kind":"fire","id":2,"at":100},
+          {"kind":"fire","id":4,"at":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":6,"at":100,"delay":7},
+          {"kind":"clear","id":4,"at":100},
+          {"kind":"fire","id":3,"at":101},
+          {"kind":"set","id":7,"at":101,"delay":99},
+          {"kind":"fire","id":6,"at":107},
+          {"kind":"complete","id":1,"at":107},
+          {"kind":"fire","id":5,"at":140},
+          {"kind":"complete","id":0,"at":140},
+          {"kind":"fire","id":7,"at":200},
+          {"kind":"interval","id":8,"at":200,"delay":100},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":9,"at":200,"delay":15},
+          {"kind":"clear","id":8,"at":200},
+          {"kind":"interval","id":10,"at":200,"delay":100},
+          {"kind":"fire","id":9,"at":215},
+          {"kind":"clear","id":10,"at":215},
+          {"kind":"complete","id":2,"at":215},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-window",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        [
+          0,
+          140
+        ],
+        [
+          99,
+          7
+        ],
+        [
+          200,
+          115
+        ],
+        [
+          201,
+          4
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          100,
+          201,
+          201
+        ],
+        "actual": [
+          true,
+          true,
+          true,
+          false
+        ],
+        "index": 3,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":99},
+          {"kind":"set","id":3,"at":0,"delay":200},
+          {"kind":"set","id":4,"at":0,"delay":201},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":6,"at":0,"delay":140},
+          {"kind":"fire","id":2,"at":99},
+          {"kind":"fire","id":5,"at":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":7,"at":100,"delay":7},
+          {"kind":"clear","id":5,"at":100},
+          {"kind":"fire","id":7,"at":107},
+          {"kind":"complete","id":1,"at":107},
+          {"kind":"fire","id":6,"at":140},
+          {"kind":"complete","id":0,"at":140},
+          {"kind":"fire","id":3,"at":200},
+          {"kind":"set","id":8,"at":200,"delay":0},
+          {"kind":"fire","id":4,"at":201},
+          {"kind":"interval","id":9,"at":201,"delay":100},
+          {"kind":"start","id":2,"at":201},
+          {"kind":"set","id":10,"at":201,"delay":115},
+          {"kind":"fire","id":8,"at":201},
+          {"kind":"start","id":3,"at":201},
+          {"kind":"set","id":11,"at":201,"delay":4},
+          {"kind":"clear","id":9,"at":201},
+          {"kind":"interval","id":12,"at":201,"delay":100},
+          {"kind":"fire","id":11,"at":205},
+          {"kind":"clear","id":12,"at":205},
+          {"kind":"complete","id":3,"at":205},
+          {"kind":"fire","id":10,"at":316},
+          {"kind":"complete","id":2,"at":316},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          100,
+          200,
+          300
+        ],
+        "actual": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":99},
+          {"kind":"set","id":3,"at":0,"delay":200},
+          {"kind":"set","id":4,"at":0,"delay":201},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":6,"at":0,"delay":140},
+          {"kind":"fire","id":2,"at":99},
+          {"kind":"fire","id":5,"at":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":7,"at":100,"delay":7},
+          {"kind":"clear","id":5,"at":100},
+          {"kind":"fire","id":7,"at":107},
+          {"kind":"complete","id":1,"at":107},
+          {"kind":"fire","id":6,"at":140},
+          {"kind":"complete","id":0,"at":140},
+          {"kind":"fire","id":3,"at":200},
+          {"kind":"interval","id":8,"at":200,"delay":100},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":9,"at":200,"delay":115},
+          {"kind":"fire","id":4,"at":201},
+          {"kind":"fire","id":8,"at":300},
+          {"kind":"start","id":3,"at":300},
+          {"kind":"set","id":10,"at":300,"delay":4},
+          {"kind":"clear","id":8,"at":300},
+          {"kind":"fire","id":10,"at":304},
+          {"kind":"complete","id":3,"at":304},
+          {"kind":"fire","id":9,"at":315},
+          {"kind":"complete","id":2,"at":315},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 4
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-window",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        [
+          0,
+          5
+        ],
+        [
+          100,
+          25
+        ],
+        [
+          199,
+          115
+        ],
+        [
+          200,
+          4
+        ]
+      ],
+      "before": {
+        "observations": [
+          0,
+          101,
+          201,
+          202
+        ],
+        "actual": [
+          true,
+          true,
+          true,
+          false
+        ],
+        "index": 3,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":100},
+          {"kind":"set","id":3,"at":0,"delay":199},
+          {"kind":"set","id":4,"at":0,"delay":200},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":6,"at":0,"delay":5},
+          {"kind":"fire","id":6,"at":5},
+          {"kind":"clear","id":5,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":100},
+          {"kind":"set","id":7,"at":100,"delay":0},
+          {"kind":"fire","id":7,"at":101},
+          {"kind":"interval","id":8,"at":101,"delay":100},
+          {"kind":"start","id":1,"at":101},
+          {"kind":"set","id":9,"at":101,"delay":25},
+          {"kind":"clear","id":8,"at":101},
+          {"kind":"interval","id":10,"at":101,"delay":100},
+          {"kind":"fire","id":9,"at":126},
+          {"kind":"clear","id":10,"at":126},
+          {"kind":"complete","id":1,"at":126},
+          {"kind":"fire","id":3,"at":199},
+          {"kind":"set","id":11,"at":199,"delay":2},
+          {"kind":"fire","id":4,"at":200},
+          {"kind":"fire","id":11,"at":201},
+          {"kind":"set","id":12,"at":201,"delay":0},
+          {"kind":"start","id":2,"at":201},
+          {"kind":"set","id":13,"at":201,"delay":115},
+          {"kind":"interval","id":14,"at":201,"delay":100},
+          {"kind":"fire","id":12,"at":202},
+          {"kind":"start","id":3,"at":202},
+          {"kind":"set","id":15,"at":202,"delay":4},
+          {"kind":"clear","id":14,"at":202},
+          {"kind":"interval","id":16,"at":202,"delay":100},
+          {"kind":"fire","id":15,"at":206},
+          {"kind":"clear","id":16,"at":206},
+          {"kind":"complete","id":3,"at":206},
+          {"kind":"fire","id":13,"at":316},
+          {"kind":"complete","id":2,"at":316},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          100,
+          200,
+          300
+        ],
+        "actual": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"set","id":1,"at":0,"delay":0},
+          {"kind":"set","id":2,"at":0,"delay":100},
+          {"kind":"set","id":3,"at":0,"delay":199},
+          {"kind":"set","id":4,"at":0,"delay":200},
+          {"kind":"fire","id":1,"at":0},
+          {"kind":"interval","id":5,"at":0,"delay":100},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":6,"at":0,"delay":5},
+          {"kind":"fire","id":6,"at":5},
+          {"kind":"clear","id":5,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":100},
+          {"kind":"interval","id":7,"at":100,"delay":100},
+          {"kind":"start","id":1,"at":100},
+          {"kind":"set","id":8,"at":100,"delay":25},
+          {"kind":"fire","id":8,"at":125},
+          {"kind":"clear","id":7,"at":125},
+          {"kind":"complete","id":1,"at":125},
+          {"kind":"fire","id":3,"at":199},
+          {"kind":"set","id":9,"at":199,"delay":1},
+          {"kind":"fire","id":4,"at":200},
+          {"kind":"clear","id":9,"at":200},
+          {"kind":"interval","id":10,"at":200,"delay":100},
+          {"kind":"start","id":2,"at":200},
+          {"kind":"set","id":11,"at":200,"delay":115},
+          {"kind":"fire","id":10,"at":300},
+          {"kind":"start","id":3,"at":300},
+          {"kind":"set","id":12,"at":300,"delay":4},
+          {"kind":"clear","id":10,"at":300},
+          {"kind":"fire","id":12,"at":304},
+          {"kind":"complete","id":3,"at":304},
+          {"kind":"fire","id":11,"at":315},
+          {"kind":"complete","id":2,"at":315},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 4
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "reentrant",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        1,
+        9
+      ],
+      "before": {
+        "observations": [
+          1,
+          2
+        ],
+        "actual": [
+          true,
+          false
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":9},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":1,"at":9},
+          {"kind":"complete","id":1,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          1,
+          1
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"start","id":1,"at":1},
+          {"kind":"set","id":2,"at":1,"delay":9},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":10},
+          {"kind":"complete","id":1,"at":10},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "reentrant",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        9,
+        1
+      ],
+      "before": {
+        "observations": [
+          1,
+          2
+        ],
+        "actual": [
+          true,
+          false
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":9},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":2,"at":9},
+          {"kind":"complete","id":0,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          1,
+          1
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":9},
+          {"kind":"fire","id":1,"at":9},
+          {"kind":"start","id":1,"at":9},
+          {"kind":"set","id":2,"at":9,"delay":1},
+          {"kind":"complete","id":0,"at":9},
+          {"kind":"fire","id":2,"at":10},
+          {"kind":"complete","id":1,"at":10},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "reentrant",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        5,
+        5
+      ],
+      "before": {
+        "observations": [
+          1,
+          2
+        ],
+        "actual": [
+          true,
+          false
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"complete","id":1,"at":5},
+          {"kind":"fire","id":2,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          1,
+          1
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"start","id":1,"at":5},
+          {"kind":"set","id":2,"at":5,"delay":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":10},
+          {"kind":"complete","id":1,"at":10},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "reentrant",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        1,
+        2,
+        3
+      ],
+      "before": {
+        "observations": [
+          1,
+          2,
+          1
+        ],
+        "actual": [
+          true,
+          false,
+          true
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"start","id":2,"at":2},
+          {"kind":"set","id":3,"at":2,"delay":3},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":5},
+          {"kind":"complete","id":2,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          1,
+          1,
+          1
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"start","id":1,"at":1},
+          {"kind":"set","id":2,"at":1,"delay":2},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":3},
+          {"kind":"start","id":2,"at":3},
+          {"kind":"set","id":3,"at":3,"delay":3},
+          {"kind":"complete","id":1,"at":3},
+          {"kind":"fire","id":3,"at":6},
+          {"kind":"complete","id":2,"at":6},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "drained",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        1
+      ],
+      "before": {
+        "observations": [
+          false
+        ],
+        "actual": [
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          true
+        ],
+        "actual": [
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 1
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "drained",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        9
+      ],
+      "before": {
+        "observations": [
+          false
+        ],
+        "actual": [
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":9},
+          {"kind":"fire","id":1,"at":9},
+          {"kind":"complete","id":0,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          true
+        ],
+        "actual": [
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":9},
+          {"kind":"fire","id":1,"at":9},
+          {"kind":"complete","id":0,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 1
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "drained",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        1,
+        9
+      ],
+      "before": {
+        "observations": [
+          false,
+          true
+        ],
+        "actual": [
+          false,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":9},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":9},
+          {"kind":"complete","id":1,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          true,
+          true
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":9},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":9},
+          {"kind":"complete","id":1,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "drained",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        9,
+        1
+      ],
+      "before": {
+        "observations": [
+          false,
+          true
+        ],
+        "actual": [
+          false,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":9},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":1,"at":9},
+          {"kind":"complete","id":0,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          true,
+          true
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":9},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":1,"at":9},
+          {"kind":"complete","id":0,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "aborted",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        1
+      ],
+      "before": {
+        "observations": [
+          false
+        ],
+        "actual": [
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          true
+        ],
+        "actual": [
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"complete","id":0,"at":0},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 1
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "aborted",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        9
+      ],
+      "before": {
+        "observations": [
+          false
+        ],
+        "actual": [
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":9},
+          {"kind":"fire","id":1,"at":9},
+          {"kind":"complete","id":0,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          true
+        ],
+        "actual": [
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":9},
+          {"kind":"complete","id":0,"at":0},
+          {"kind":"fire","id":1,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 1
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "aborted",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        1,
+        9
+      ],
+      "before": {
+        "observations": [
+          false,
+          false
+        ],
+        "actual": [
+          false,
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"start","id":1,"at":1},
+          {"kind":"set","id":2,"at":1,"delay":9},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":10},
+          {"kind":"complete","id":1,"at":10},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          true,
+          true
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":9},
+          {"kind":"complete","id":0,"at":0},
+          {"kind":"complete","id":1,"at":0},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"fire","id":2,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "aborted",
+      "versions": [
+        "9.3.0",
+        "9.3.5"
+      ],
+      "input": [
+        9,
+        1
+      ],
+      "before": {
+        "observations": [
+          false,
+          false
+        ],
+        "actual": [
+          false,
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":9},
+          {"kind":"fire","id":1,"at":9},
+          {"kind":"start","id":1,"at":9},
+          {"kind":"set","id":2,"at":9,"delay":1},
+          {"kind":"complete","id":0,"at":9},
+          {"kind":"fire","id":2,"at":10},
+          {"kind":"complete","id":1,"at":10},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          true,
+          true
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":9},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"complete","id":0,"at":0},
+          {"kind":"complete","id":1,"at":0},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"fire","id":1,"at":9},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": false
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          5,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"tick","id":0,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"tick","id":0,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 1
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          5,
+          "reject"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": [
+              "job-0"
+            ]
+          }
+        ],
+        "actual": [
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"tick","id":0,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"tick","id":0,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 1
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          2,
+          "ok"
+        ],
+        [
+          8,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":8},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":8},
+          {"kind":"tick","id":0,"at":8},
+          {"kind":"complete","id":1,"at":8},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":8},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":8},
+          {"kind":"tick","id":0,"at":8},
+          {"kind":"complete","id":1,"at":8},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          2,
+          "ok"
+        ],
+        [
+          8,
+          "reject"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          }
+        ],
+        "actual": [
+          true,
+          false
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":8},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":8},
+          {"kind":"tick","id":0,"at":8},
+          {"kind":"complete","id":1,"at":8},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":8},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":8},
+          {"kind":"tick","id":0,"at":8},
+          {"kind":"complete","id":1,"at":8},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          8,
+          "ok"
+        ],
+        [
+          2,
+          "reject"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          false,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":8},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":1,"at":8},
+          {"kind":"tick","id":0,"at":8},
+          {"kind":"complete","id":0,"at":8},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":8},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":1,"at":8},
+          {"kind":"tick","id":0,"at":8},
+          {"kind":"complete","id":0,"at":8},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          8,
+          "reject"
+        ],
+        [
+          2,
+          "reject"
+        ],
+        [
+          5,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": [
+              "job-0"
+            ]
+          }
+        ],
+        "actual": [
+          false,
+          true,
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":8},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":5},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":5},
+          {"kind":"tick","id":0,"at":5},
+          {"kind":"complete","id":2,"at":5},
+          {"kind":"fire","id":1,"at":8},
+          {"kind":"tick","id":0,"at":8},
+          {"kind":"complete","id":0,"at":8},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":8},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":5},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":5},
+          {"kind":"tick","id":0,"at":5},
+          {"kind":"complete","id":2,"at":5},
+          {"kind":"fire","id":1,"at":8},
+          {"kind":"tick","id":0,"at":8},
+          {"kind":"complete","id":0,"at":8},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          1,
+          "ok"
+        ],
+        [
+          1,
+          "reject"
+        ],
+        [
+          1,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          false,
+          true
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          1,
+          "ok"
+        ],
+        [
+          1,
+          "reject"
+        ],
+        [
+          2,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          false,
+          true
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":3,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":2,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":3,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":2,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          1,
+          "ok"
+        ],
+        [
+          2,
+          "reject"
+        ],
+        [
+          1,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          1,
+          "ok"
+        ],
+        [
+          2,
+          "reject"
+        ],
+        [
+          2,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          false,
+          true
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"fire","id":3,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"complete","id":2,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"fire","id":3,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"complete","id":2,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          1,
+          "ok"
+        ],
+        [
+          2,
+          "reject"
+        ],
+        [
+          3,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          false,
+          true
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":3},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":2,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":3},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":2,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          1,
+          "ok"
+        ],
+        [
+          3,
+          "reject"
+        ],
+        [
+          2,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":3},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":3,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":2,"at":2},
+          {"kind":"fire","id":2,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":1,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":3},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":3,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":2,"at":2},
+          {"kind":"fire","id":2,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":1,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          2,
+          "ok"
+        ],
+        [
+          1,
+          "reject"
+        ],
+        [
+          1,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          false,
+          true,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          2,
+          "ok"
+        ],
+        [
+          1,
+          "reject"
+        ],
+        [
+          2,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          false,
+          true,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":2},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"fire","id":3,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"complete","id":2,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":2},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"fire","id":3,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"complete","id":2,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          2,
+          "ok"
+        ],
+        [
+          1,
+          "reject"
+        ],
+        [
+          3,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          false,
+          true,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":3},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":3,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":2,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":3},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":3,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":2,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          2,
+          "ok"
+        ],
+        [
+          2,
+          "reject"
+        ],
+        [
+          1,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          2,
+          "ok"
+        ],
+        [
+          3,
+          "reject"
+        ],
+        [
+          1,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":3},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":1,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":3},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":1,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          3,
+          "ok"
+        ],
+        [
+          1,
+          "reject"
+        ],
+        [
+          2,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          false,
+          true,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":3},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":2},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":3,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":2,"at":2},
+          {"kind":"fire","id":1,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":0,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":3},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":2},
+          {"kind":"fire","id":2,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"fire","id":3,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":2,"at":2},
+          {"kind":"fire","id":1,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":0,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "async-limit",
+      "versions": [
+        "7.0.0",
+        "7.3.3"
+      ],
+      "input": [
+        [
+          3,
+          "ok"
+        ],
+        [
+          2,
+          "reject"
+        ],
+        [
+          1,
+          "ok"
+        ]
+      ],
+      "before": {
+        "observations": [
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": [
+              "job-1"
+            ]
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          false,
+          true
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":3},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":1,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":0,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          {
+            "i": 2,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 1,
+            "caught": "read",
+            "unhandled": []
+          },
+          {
+            "i": 0,
+            "caught": "read",
+            "unhandled": []
+          }
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":3},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"set","id":3,"at":0,"delay":1},
+          {"kind":"fire","id":3,"at":1},
+          {"kind":"tick","id":0,"at":1},
+          {"kind":"complete","id":2,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"tick","id":0,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":1,"at":3},
+          {"kind":"tick","id":0,"at":3},
+          {"kind":"complete","id":0,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "context",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        5
+      ],
+      "before": {
+        "observations": [
+          -1
+        ],
+        "actual": [
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0
+        ],
+        "actual": [
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 1
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "context",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        5,
+        2
+      ],
+      "before": {
+        "observations": [
+          -1,
+          -1
+        ],
+        "actual": [
+          false,
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"start","id":1,"at":5},
+          {"kind":"set","id":2,"at":5,"delay":2},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":7},
+          {"kind":"complete","id":1,"at":7},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          1
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"start","id":1,"at":5},
+          {"kind":"set","id":2,"at":5,"delay":2},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":7},
+          {"kind":"complete","id":1,"at":7},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "context",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        1,
+        1,
+        2
+      ],
+      "before": {
+        "observations": [
+          -1,
+          -1,
+          -1
+        ],
+        "actual": [
+          false,
+          false,
+          false
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"start","id":1,"at":1},
+          {"kind":"set","id":2,"at":1,"delay":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"start","id":2,"at":2},
+          {"kind":"set","id":3,"at":2,"delay":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":4},
+          {"kind":"complete","id":2,"at":4},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          0,
+          1,
+          2
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"start","id":1,"at":1},
+          {"kind":"set","id":2,"at":1,"delay":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"start","id":2,"at":2},
+          {"kind":"set","id":3,"at":2,"delay":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":4},
+          {"kind":"complete","id":2,"at":4},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "empty",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        5
+      ],
+      "before": {
+        "observations": [
+          true
+        ],
+        "actual": [
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          true
+        ],
+        "actual": [
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 1
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "empty",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        2,
+        5
+      ],
+      "before": {
+        "observations": [
+          false,
+          false
+        ],
+        "actual": [
+          true,
+          false
+        ],
+        "index": 1,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"start","id":1,"at":2},
+          {"kind":"set","id":2,"at":2,"delay":5},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":7},
+          {"kind":"complete","id":1,"at":7},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          false,
+          true
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"start","id":1,"at":2},
+          {"kind":"set","id":2,"at":2,"delay":5},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":7},
+          {"kind":"complete","id":1,"at":7},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "empty",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        5,
+        2,
+        1
+      ],
+      "before": {
+        "observations": [
+          false,
+          false,
+          false
+        ],
+        "actual": [
+          true,
+          true,
+          false
+        ],
+        "index": 2,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"start","id":1,"at":5},
+          {"kind":"set","id":2,"at":5,"delay":2},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":7},
+          {"kind":"start","id":2,"at":7},
+          {"kind":"set","id":3,"at":7,"delay":1},
+          {"kind":"complete","id":1,"at":7},
+          {"kind":"fire","id":3,"at":8},
+          {"kind":"complete","id":2,"at":8},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          false,
+          false,
+          true
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"start","id":1,"at":5},
+          {"kind":"set","id":2,"at":5,"delay":2},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":2,"at":7},
+          {"kind":"start","id":2,"at":7},
+          {"kind":"set","id":3,"at":7,"delay":1},
+          {"kind":"complete","id":1,"at":7},
+          {"kind":"fire","id":3,"at":8},
+          {"kind":"complete","id":2,"at":8},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "saturated",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        2,
+        5
+      ],
+      "before": {
+        "observations": [
+          [
+            0,
+            false
+          ],
+          [
+            0,
+            false
+          ]
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":5},
+          {"kind":"complete","id":1,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          [
+            0,
+            false
+          ],
+          [
+            0,
+            false
+          ]
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":5},
+          {"kind":"complete","id":1,"at":5},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "saturated",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        2,
+        5,
+        1
+      ],
+      "before": {
+        "observations": [
+          [
+            1,
+            false
+          ],
+          [
+            1,
+            true
+          ],
+          [
+            0,
+            false
+          ]
+        ],
+        "actual": [
+          false,
+          true,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":5},
+          {"kind":"start","id":2,"at":5},
+          {"kind":"set","id":3,"at":5,"delay":1},
+          {"kind":"complete","id":1,"at":5},
+          {"kind":"fire","id":3,"at":6},
+          {"kind":"complete","id":2,"at":6},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          [
+            1,
+            true
+          ],
+          [
+            1,
+            true
+          ],
+          [
+            0,
+            false
+          ]
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":5},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":5},
+          {"kind":"start","id":2,"at":5},
+          {"kind":"set","id":3,"at":5,"delay":1},
+          {"kind":"complete","id":1,"at":5},
+          {"kind":"fire","id":3,"at":6},
+          {"kind":"complete","id":2,"at":6},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "saturated",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        5,
+        2,
+        1
+      ],
+      "before": {
+        "observations": [
+          [
+            1,
+            false
+          ],
+          [
+            1,
+            true
+          ],
+          [
+            0,
+            false
+          ]
+        ],
+        "actual": [
+          false,
+          true,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"start","id":2,"at":5},
+          {"kind":"set","id":3,"at":5,"delay":1},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":3,"at":6},
+          {"kind":"complete","id":2,"at":6},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          [
+            1,
+            true
+          ],
+          [
+            1,
+            true
+          ],
+          [
+            0,
+            false
+          ]
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":5},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":1,"at":5},
+          {"kind":"start","id":2,"at":5},
+          {"kind":"set","id":3,"at":5,"delay":1},
+          {"kind":"complete","id":0,"at":5},
+          {"kind":"fire","id":3,"at":6},
+          {"kind":"complete","id":2,"at":6},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "saturated",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        2,
+        2,
+        1
+      ],
+      "before": {
+        "observations": [
+          [
+            1,
+            false
+          ],
+          [
+            1,
+            true
+          ],
+          [
+            0,
+            false
+          ]
+        ],
+        "actual": [
+          false,
+          true,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"start","id":2,"at":2},
+          {"kind":"set","id":3,"at":2,"delay":1},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":3},
+          {"kind":"complete","id":2,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          [
+            1,
+            true
+          ],
+          [
+            1,
+            true
+          ],
+          [
+            0,
+            false
+          ]
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"complete","id":0,"at":2},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"start","id":2,"at":2},
+          {"kind":"set","id":3,"at":2,"delay":1},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"fire","id":3,"at":3},
+          {"kind":"complete","id":2,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "event-order",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        1,
+        2
+      ],
+      "before": {
+        "observations": [
+          [
+            "active",
+            "error"
+          ],
+          [
+            "active",
+            "error"
+          ]
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          [
+            "active",
+            "error"
+          ],
+          [
+            "active",
+            "error"
+          ]
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":2,"at":0,"delay":2},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"complete","id":0,"at":1},
+          {"kind":"fire","id":2,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "notTriggered",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "event-order",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        0,
+        2
+      ],
+      "before": {
+        "observations": [
+          [
+            "error",
+            "active"
+          ],
+          [
+            "active",
+            "error"
+          ]
+        ],
+        "actual": [
+          false,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"complete","id":0,"at":0},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          [
+            "active",
+            "error"
+          ],
+          [
+            "active",
+            "error"
+          ]
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":2},
+          {"kind":"complete","id":0,"at":0},
+          {"kind":"fire","id":1,"at":2},
+          {"kind":"complete","id":1,"at":2},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "event-order",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        3,
+        0
+      ],
+      "before": {
+        "observations": [
+          [
+            "error",
+            "active"
+          ],
+          [
+            "active",
+            "error"
+          ]
+        ],
+        "actual": [
+          false,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":3},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"complete","id":1,"at":0},
+          {"kind":"fire","id":1,"at":3},
+          {"kind":"complete","id":0,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          [
+            "active",
+            "error"
+          ],
+          [
+            "active",
+            "error"
+          ]
+        ],
+        "actual": [
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":3},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"complete","id":1,"at":0},
+          {"kind":"fire","id":1,"at":3},
+          {"kind":"complete","id":0,"at":3},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 2
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    },
+    {
+      "id": "event-order",
+      "versions": [
+        "9.3.5",
+        "10.0.0"
+      ],
+      "input": [
+        0,
+        1,
+        0
+      ],
+      "before": {
+        "observations": [
+          [
+            "error",
+            "active"
+          ],
+          [
+            "error",
+            "active"
+          ],
+          [
+            "active",
+            "error"
+          ]
+        ],
+        "actual": [
+          false,
+          false,
+          true
+        ],
+        "index": 0,
+        "tanstack": "failed",
+        "tenkei": "failed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"complete","id":0,"at":0},
+          {"kind":"complete","id":2,"at":0},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "after": {
+        "observations": [
+          [
+            "active",
+            "error"
+          ],
+          [
+            "active",
+            "error"
+          ],
+          [
+            "active",
+            "error"
+          ]
+        ],
+        "actual": [
+          true,
+          true,
+          true
+        ],
+        "index": null,
+        "tanstack": "passed",
+        "tenkei": "passed",
+        "events": [
+          {"kind":"start","id":0,"at":0},
+          {"kind":"start","id":1,"at":0},
+          {"kind":"set","id":1,"at":0,"delay":1},
+          {"kind":"start","id":2,"at":0},
+          {"kind":"complete","id":0,"at":0},
+          {"kind":"complete","id":2,"at":0},
+          {"kind":"fire","id":1,"at":1},
+          {"kind":"complete","id":1,"at":1},
+          {"kind":"tick","id":0,"at":500}
+        ]
+      },
+      "counts": {
+        "calls": 1,
+        "checks": 1,
+        "executions": 3
+      },
+      "result": "both",
+      "sameScheduleAcrossVersions": true
+    }
+  ],
+  "summary": {
+    "all": {
+      "both": 50,
+      "candidateOnly": 0,
+      "baselineOnly": 0,
+      "neither": 0,
+      "notTriggered": 13
+    },
+    "identicalAcrossVersions": {
+      "both": 32,
+      "candidateOnly": 0,
+      "baselineOnly": 0,
+      "neither": 0,
+      "notTriggered": 7
+    }
+  }
+}
