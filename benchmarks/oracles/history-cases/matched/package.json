@@ -1,0 +1,9 @@
+{
+  "name": "tenkei-matched-history",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "semver-fixed": "npm:semver@7.8.6",
+    "semver-old": "npm:semver@7.5.4"
+  }
+}

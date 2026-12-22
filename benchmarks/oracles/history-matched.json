@@ -1,0 +1,4132 @@
+{
+  "versions": {
+    "node": "v24.24.0",
+    "vitest": "4.1.12",
+    "fastCheck": "4.10.2",
+    "oracles": "0.0.7",
+    "before": "7.5.4",
+    "after": "7.8.6"
+  },
+  "trials": [
+    {
+      "id": "tilde",
+      "seed": 42,
+      "version": "before",
+      "rows": [
+        {
+          "index": 2,
+          "engine": "tenkei",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0-alpha",
+            "1.1.9",
+            "1.2.0-alpha",
+            "1.2.0",
+            "1.3.0-alpha",
+            "1.2.9",
+            "1.2.0",
+            "1.2.1"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 754,
+          "testMs": 15.204624999999993
+        },
+        {
+          "index": 2,
+          "engine": "tanstack",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0-alpha",
+            "1.1.9",
+            "1.2.0-alpha",
+            "1.2.0",
+            "1.3.0-alpha",
+            "1.2.9",
+            "1.2.0",
+            "1.2.1"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 382,
+          "testMs": 9.683832999999993
+        }
+      ]
+    },
+    {
+      "id": "tilde",
+      "seed": 42,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0-alpha",
+            "1.1.9",
+            "1.2.0-alpha",
+            "1.2.0",
+            "1.3.0-alpha",
+            "1.2.9",
+            "1.2.0",
+            "1.2.1"
+          ],
+          "actual": [
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 391,
+          "testMs": 7.020708000000013
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0-alpha",
+            "1.1.9",
+            "1.2.0-alpha",
+            "1.2.0",
+            "1.3.0-alpha",
+            "1.2.9",
+            "1.2.0",
+            "1.2.1"
+          ],
+          "actual": [
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 463,
+          "testMs": 9.495415999999977
+        }
+      ]
+    },
+    {
+      "id": "tilde",
+      "seed": 43,
+      "version": "before",
+      "rows": [
+        {
+          "index": 1,
+          "engine": "tanstack",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.0-alpha",
+            "1.1.9",
+            "1.3.0",
+            "1.2.1-alpha",
+            "1.2.0-alpha",
+            "1.2.9",
+            "1.2.1-alpha"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            true,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 413,
+          "testMs": 10.08320900000001
+        },
+        {
+          "index": 1,
+          "engine": "tenkei",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.0-alpha",
+            "1.1.9",
+            "1.3.0",
+            "1.2.1-alpha",
+            "1.2.0-alpha",
+            "1.2.9",
+            "1.2.1-alpha"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            true,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 429,
+          "testMs": 11.825209000000001
+        }
+      ]
+    },
+    {
+      "id": "tilde",
+      "seed": 43,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.0-alpha",
+            "1.1.9",
+            "1.3.0",
+            "1.2.1-alpha",
+            "1.2.0-alpha",
+            "1.2.9",
+            "1.2.1-alpha"
+          ],
+          "actual": [
+            false,
+            true,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            true,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 421,
+          "testMs": 9.255499999999984
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.0-alpha",
+            "1.1.9",
+            "1.3.0",
+            "1.2.1-alpha",
+            "1.2.0-alpha",
+            "1.2.9",
+            "1.2.1-alpha"
+          ],
+          "actual": [
+            false,
+            true,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            true,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 340,
+          "testMs": 5.258375000000001
+        }
+      ]
+    },
+    {
+      "id": "tilde",
+      "seed": 44,
+      "version": "before",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.1.9",
+            "1.1.9",
+            "1.3.0",
+            "1.2.1",
+            "1.1.9",
+            "1.1.9",
+            "1.3.0"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 374,
+          "testMs": 8.665583999999996
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.1.9",
+            "1.1.9",
+            "1.3.0",
+            "1.2.1",
+            "1.1.9",
+            "1.1.9",
+            "1.3.0"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 364,
+          "testMs": 5.59133300000002
+        }
+      ]
+    },
+    {
+      "id": "tilde",
+      "seed": 44,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.1.9",
+            "1.1.9",
+            "1.3.0",
+            "1.2.1",
+            "1.1.9",
+            "1.1.9",
+            "1.3.0"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 347,
+          "testMs": 6.341875000000002
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.1.9",
+            "1.1.9",
+            "1.3.0",
+            "1.2.1",
+            "1.1.9",
+            "1.1.9",
+            "1.3.0"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 446,
+          "testMs": 11.622333999999995
+        }
+      ]
+    },
+    {
+      "id": "tilde",
+      "seed": 45,
+      "version": "before",
+      "rows": [
+        {
+          "index": 1,
+          "engine": "tanstack",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0-alpha",
+            "1.2.0-alpha",
+            "1.2.1-alpha",
+            "1.1.9",
+            "1.2.9",
+            "1.1.9",
+            "1.2.0-alpha",
+            "1.1.9"
+          ],
+          "actual": [
+            false,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 426,
+          "testMs": 9.996542000000005
+        },
+        {
+          "index": 1,
+          "engine": "tenkei",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0-alpha",
+            "1.2.0-alpha",
+            "1.2.1-alpha",
+            "1.1.9",
+            "1.2.9",
+            "1.1.9",
+            "1.2.0-alpha",
+            "1.1.9"
+          ],
+          "actual": [
+            false,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 411,
+          "testMs": 11.826375000000013
+        }
+      ]
+    },
+    {
+      "id": "tilde",
+      "seed": 45,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0-alpha",
+            "1.2.0-alpha",
+            "1.2.1-alpha",
+            "1.1.9",
+            "1.2.9",
+            "1.1.9",
+            "1.2.0-alpha",
+            "1.1.9"
+          ],
+          "actual": [
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false
+          ],
+          "expected": [
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 410,
+          "testMs": 9.795417000000015
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0-alpha",
+            "1.2.0-alpha",
+            "1.2.1-alpha",
+            "1.1.9",
+            "1.2.9",
+            "1.1.9",
+            "1.2.0-alpha",
+            "1.1.9"
+          ],
+          "actual": [
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false
+          ],
+          "expected": [
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 419,
+          "testMs": 8.396792000000005
+        }
+      ]
+    },
+    {
+      "id": "tilde",
+      "seed": 46,
+      "version": "before",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.2.0",
+            "1.2.0",
+            "1.2.9",
+            "1.2.9",
+            "1.2.9",
+            "1.2.1-alpha",
+            "1.2.0",
+            "1.2.1"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 403,
+          "testMs": 8.432665999999983
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.2.0",
+            "1.2.0",
+            "1.2.9",
+            "1.2.9",
+            "1.2.9",
+            "1.2.1-alpha",
+            "1.2.0",
+            "1.2.1"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 342,
+          "testMs": 6.454000000000008
+        }
+      ]
+    },
+    {
+      "id": "tilde",
+      "seed": 46,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.2.0",
+            "1.2.0",
+            "1.2.9",
+            "1.2.9",
+            "1.2.9",
+            "1.2.1-alpha",
+            "1.2.0",
+            "1.2.1"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 443,
+          "testMs": 5.993832999999995
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "tilde",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.2.0",
+            "1.2.0",
+            "1.2.9",
+            "1.2.9",
+            "1.2.9",
+            "1.2.1-alpha",
+            "1.2.0",
+            "1.2.1"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 383,
+          "testMs": 7.767084000000011
+        }
+      ]
+    },
+    {
+      "id": "caret",
+      "seed": 42,
+      "version": "before",
+      "rows": [
+        {
+          "index": 2,
+          "engine": "tenkei",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0-alpha",
+            "0.1.9",
+            "0.2.0-alpha",
+            "0.2.0",
+            "0.3.0-alpha",
+            "0.2.9",
+            "0.2.0",
+            "0.2.1"
+          ],
+          "actual": [
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 375,
+          "testMs": 10.802416999999991
+        },
+        {
+          "index": 2,
+          "engine": "tanstack",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0-alpha",
+            "0.1.9",
+            "0.2.0-alpha",
+            "0.2.0",
+            "0.3.0-alpha",
+            "0.2.9",
+            "0.2.0",
+            "0.2.1"
+          ],
+          "actual": [
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 331,
+          "testMs": 9.063625000000002
+        }
+      ]
+    },
+    {
+      "id": "caret",
+      "seed": 42,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0-alpha",
+            "0.1.9",
+            "0.2.0-alpha",
+            "0.2.0",
+            "0.3.0-alpha",
+            "0.2.9",
+            "0.2.0",
+            "0.2.1"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 360,
+          "testMs": 6.392583000000002
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0-alpha",
+            "0.1.9",
+            "0.2.0-alpha",
+            "0.2.0",
+            "0.3.0-alpha",
+            "0.2.9",
+            "0.2.0",
+            "0.2.1"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 378,
+          "testMs": 9.648167
+        }
+      ]
+    },
+    {
+      "id": "caret",
+      "seed": 43,
+      "version": "before",
+      "rows": [
+        {
+          "index": 1,
+          "engine": "tanstack",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0",
+            "0.2.0-alpha",
+            "0.1.9",
+            "0.3.0",
+            "0.2.1-alpha",
+            "0.2.0-alpha",
+            "0.2.9",
+            "0.2.1-alpha"
+          ],
+          "actual": [
+            false,
+            true,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 418,
+          "testMs": 10.674624999999992
+        },
+        {
+          "index": 1,
+          "engine": "tenkei",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0",
+            "0.2.0-alpha",
+            "0.1.9",
+            "0.3.0",
+            "0.2.1-alpha",
+            "0.2.0-alpha",
+            "0.2.9",
+            "0.2.1-alpha"
+          ],
+          "actual": [
+            false,
+            true,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 436,
+          "testMs": 14.717500000000001
+        }
+      ]
+    },
+    {
+      "id": "caret",
+      "seed": 43,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0",
+            "0.2.0-alpha",
+            "0.1.9",
+            "0.3.0",
+            "0.2.1-alpha",
+            "0.2.0-alpha",
+            "0.2.9",
+            "0.2.1-alpha"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 565,
+          "testMs": 17.066374999999994
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0",
+            "0.2.0-alpha",
+            "0.1.9",
+            "0.3.0",
+            "0.2.1-alpha",
+            "0.2.0-alpha",
+            "0.2.9",
+            "0.2.1-alpha"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 707,
+          "testMs": 14.966957999999977
+        }
+      ]
+    },
+    {
+      "id": "caret",
+      "seed": 44,
+      "version": "before",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0",
+            "0.1.9",
+            "0.1.9",
+            "0.3.0",
+            "0.2.1",
+            "0.1.9",
+            "0.1.9",
+            "0.3.0"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 753,
+          "testMs": 16.07458300000002
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0",
+            "0.1.9",
+            "0.1.9",
+            "0.3.0",
+            "0.2.1",
+            "0.1.9",
+            "0.1.9",
+            "0.3.0"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 856,
+          "testMs": 13.336291000000017
+        }
+      ]
+    },
+    {
+      "id": "caret",
+      "seed": 44,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0",
+            "0.1.9",
+            "0.1.9",
+            "0.3.0",
+            "0.2.1",
+            "0.1.9",
+            "0.1.9",
+            "0.3.0"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 564,
+          "testMs": 6.954666000000003
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0",
+            "0.1.9",
+            "0.1.9",
+            "0.3.0",
+            "0.2.1",
+            "0.1.9",
+            "0.1.9",
+            "0.3.0"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 429,
+          "testMs": 9.887833
+        }
+      ]
+    },
+    {
+      "id": "caret",
+      "seed": 45,
+      "version": "before",
+      "rows": [
+        {
+          "index": 1,
+          "engine": "tanstack",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0-alpha",
+            "0.2.0-alpha",
+            "0.2.1-alpha",
+            "0.1.9",
+            "0.2.9",
+            "0.1.9",
+            "0.2.0-alpha",
+            "0.1.9"
+          ],
+          "actual": [
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 430,
+          "testMs": 10.21354199999999
+        },
+        {
+          "index": 1,
+          "engine": "tenkei",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0-alpha",
+            "0.2.0-alpha",
+            "0.2.1-alpha",
+            "0.1.9",
+            "0.2.9",
+            "0.1.9",
+            "0.2.0-alpha",
+            "0.1.9"
+          ],
+          "actual": [
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 418,
+          "testMs": 11.183707999999996
+        }
+      ]
+    },
+    {
+      "id": "caret",
+      "seed": 45,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0-alpha",
+            "0.2.0-alpha",
+            "0.2.1-alpha",
+            "0.1.9",
+            "0.2.9",
+            "0.1.9",
+            "0.2.0-alpha",
+            "0.1.9"
+          ],
+          "actual": [
+            false,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 416,
+          "testMs": 9.331000000000017
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.3.0-alpha",
+            "0.2.0-alpha",
+            "0.2.1-alpha",
+            "0.1.9",
+            "0.2.9",
+            "0.1.9",
+            "0.2.0-alpha",
+            "0.1.9"
+          ],
+          "actual": [
+            false,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 372,
+          "testMs": 5.784665999999987
+        }
+      ]
+    },
+    {
+      "id": "caret",
+      "seed": 46,
+      "version": "before",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.2.0",
+            "0.2.0",
+            "0.2.9",
+            "0.2.9",
+            "0.2.9",
+            "0.2.1-alpha",
+            "0.2.0",
+            "0.2.1"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 360,
+          "testMs": 8.530957999999998
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.2.0",
+            "0.2.0",
+            "0.2.9",
+            "0.2.9",
+            "0.2.9",
+            "0.2.1-alpha",
+            "0.2.0",
+            "0.2.1"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 406,
+          "testMs": 6.6370000000000005
+        }
+      ]
+    },
+    {
+      "id": "caret",
+      "seed": 46,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.2.0",
+            "0.2.0",
+            "0.2.9",
+            "0.2.9",
+            "0.2.9",
+            "0.2.1-alpha",
+            "0.2.0",
+            "0.2.1"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 395,
+          "testMs": 7.209666999999996
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "caret",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "0.2.0",
+            "0.2.0",
+            "0.2.9",
+            "0.2.9",
+            "0.2.9",
+            "0.2.1-alpha",
+            "0.2.0",
+            "0.2.1"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 439,
+          "testMs": 9.587917000000004
+        }
+      ]
+    },
+    {
+      "id": "xrange",
+      "seed": 42,
+      "version": "before",
+      "rows": [
+        {
+          "index": 3,
+          "engine": "tenkei",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x",
+            "1.2.3",
+            "1.2.x",
+            "1.x.3",
+            "1.x",
+            "x.x.2",
+            "1.x.3",
+            "*.2.3"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 457,
+          "testMs": 13.563708999999989
+        },
+        {
+          "index": 3,
+          "engine": "tanstack",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x",
+            "1.2.3",
+            "1.2.x",
+            "1.x.3",
+            "1.x",
+            "x.x.2",
+            "1.x.3",
+            "*.2.3"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 631,
+          "testMs": 15.365291999999982
+        }
+      ]
+    },
+    {
+      "id": "xrange",
+      "seed": 42,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x",
+            "1.2.3",
+            "1.2.x",
+            "1.x.3",
+            "1.x",
+            "x.x.2",
+            "1.x.3",
+            "*.2.3"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 542,
+          "testMs": 11.258125000000007
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x",
+            "1.2.3",
+            "1.2.x",
+            "1.x.3",
+            "1.x",
+            "x.x.2",
+            "1.x.3",
+            "*.2.3"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 577,
+          "testMs": 12.520208999999994
+        }
+      ]
+    },
+    {
+      "id": "xrange",
+      "seed": 43,
+      "version": "before",
+      "rows": [
+        {
+          "index": 6,
+          "engine": "tanstack",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "x",
+            "1.2.x",
+            "1.2.3",
+            "x",
+            "1.x.x",
+            "1.2.x",
+            "x.x.2",
+            "1.x.x"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 563,
+          "testMs": 12.368666999999988
+        },
+        {
+          "index": 6,
+          "engine": "tenkei",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "x",
+            "1.2.x",
+            "1.2.3",
+            "x",
+            "1.x.x",
+            "1.2.x",
+            "x.x.2",
+            "1.x.x"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 595,
+          "testMs": 15.994458000000009
+        }
+      ]
+    },
+    {
+      "id": "xrange",
+      "seed": 43,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "x",
+            "1.2.x",
+            "1.2.3",
+            "x",
+            "1.x.x",
+            "1.2.x",
+            "x.x.2",
+            "1.x.x"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 466,
+          "testMs": 9.707333000000006
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "x",
+            "1.2.x",
+            "1.2.3",
+            "x",
+            "1.x.x",
+            "1.2.x",
+            "x.x.2",
+            "1.x.x"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 383,
+          "testMs": 6.445208000000008
+        }
+      ]
+    },
+    {
+      "id": "xrange",
+      "seed": 44,
+      "version": "before",
+      "rows": [
+        {
+          "index": 4,
+          "engine": "tenkei",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "x",
+            "1.2.3",
+            "1.2.3",
+            "x",
+            "*.2.3",
+            "1.2.3",
+            "1.2.3",
+            "x"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 441,
+          "testMs": 11.450166999999993
+        },
+        {
+          "index": 4,
+          "engine": "tanstack",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "x",
+            "1.2.3",
+            "1.2.3",
+            "x",
+            "*.2.3",
+            "1.2.3",
+            "1.2.3",
+            "x"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 390,
+          "testMs": 9.573542000000003
+        }
+      ]
+    },
+    {
+      "id": "xrange",
+      "seed": 44,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "x",
+            "1.2.3",
+            "1.2.3",
+            "x",
+            "*.2.3",
+            "1.2.3",
+            "1.2.3",
+            "x"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 340,
+          "testMs": 5.843541999999999
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "x",
+            "1.2.3",
+            "1.2.3",
+            "x",
+            "*.2.3",
+            "1.2.3",
+            "1.2.3",
+            "x"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 407,
+          "testMs": 8.966250000000002
+        }
+      ]
+    },
+    {
+      "id": "xrange",
+      "seed": 45,
+      "version": "before",
+      "rows": [
+        {
+          "index": 4,
+          "engine": "tanstack",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x",
+            "1.2.x",
+            "1.x.x",
+            "1.2.3",
+            "x.x.2",
+            "1.2.3",
+            "1.2.x",
+            "1.2.3"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 352,
+          "testMs": 9.748208999999989
+        },
+        {
+          "index": 4,
+          "engine": "tenkei",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x",
+            "1.2.x",
+            "1.x.x",
+            "1.2.3",
+            "x.x.2",
+            "1.2.3",
+            "1.2.x",
+            "1.2.3"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 391,
+          "testMs": 10.803832999999997
+        }
+      ]
+    },
+    {
+      "id": "xrange",
+      "seed": 45,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x",
+            "1.2.x",
+            "1.x.x",
+            "1.2.3",
+            "x.x.2",
+            "1.2.3",
+            "1.2.x",
+            "1.2.3"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 351,
+          "testMs": 8.125584000000003
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x",
+            "1.2.x",
+            "1.x.x",
+            "1.2.3",
+            "x.x.2",
+            "1.2.3",
+            "1.2.x",
+            "1.2.3"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 325,
+          "testMs": 5.325665999999998
+        }
+      ]
+    },
+    {
+      "id": "xrange",
+      "seed": 46,
+      "version": "before",
+      "rows": [
+        {
+          "index": 0,
+          "engine": "tenkei",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x.3",
+            "1.x.3",
+            "x.x.2",
+            "x.x.2",
+            "x.x.2",
+            "1.x.x",
+            "1.x.3",
+            "*.2.3"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 393,
+          "testMs": 12.520582999999988
+        },
+        {
+          "index": 0,
+          "engine": "tanstack",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x.3",
+            "1.x.3",
+            "x.x.2",
+            "x.x.2",
+            "x.x.2",
+            "1.x.x",
+            "1.x.3",
+            "*.2.3"
+          ],
+          "actual": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 398,
+          "testMs": 12.733792000000022
+        }
+      ]
+    },
+    {
+      "id": "xrange",
+      "seed": 46,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x.3",
+            "1.x.3",
+            "x.x.2",
+            "x.x.2",
+            "x.x.2",
+            "1.x.x",
+            "1.x.3",
+            "*.2.3"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 390,
+          "testMs": 6.491917000000001
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "xrange",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.x.3",
+            "1.x.3",
+            "x.x.2",
+            "x.x.2",
+            "x.x.2",
+            "1.x.x",
+            "1.x.3",
+            "*.2.3"
+          ],
+          "actual": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false
+          ],
+          "expected": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 462,
+          "testMs": 11.954042000000015
+        }
+      ]
+    },
+    {
+      "id": "subset",
+      "seed": 42,
+      "version": "before",
+      "rows": [
+        {
+          "index": 2,
+          "engine": "tenkei",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.2",
+            "1.2.3-alpha",
+            "1.2.3",
+            "1.3.0",
+            "1.3.0-alpha",
+            "1.2.3",
+            "1.2.4"
+          ],
+          "actual": [
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 478,
+          "testMs": 15.233334000000013
+        },
+        {
+          "index": 2,
+          "engine": "tanstack",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.2",
+            "1.2.3-alpha",
+            "1.2.3",
+            "1.3.0",
+            "1.3.0-alpha",
+            "1.2.3",
+            "1.2.4"
+          ],
+          "actual": [
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true
+          ],
+          "status": "failed",
+          "wallMs": 467,
+          "testMs": 12.734375
+        }
+      ]
+    },
+    {
+      "id": "subset",
+      "seed": 42,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.2",
+            "1.2.3-alpha",
+            "1.2.3",
+            "1.3.0",
+            "1.3.0-alpha",
+            "1.2.3",
+            "1.2.4"
+          ],
+          "actual": [
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 496,
+          "testMs": 8.295209
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.2",
+            "1.2.3-alpha",
+            "1.2.3",
+            "1.3.0",
+            "1.3.0-alpha",
+            "1.2.3",
+            "1.2.4"
+          ],
+          "actual": [
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 467,
+          "testMs": 10.255875000000003
+        }
+      ]
+    },
+    {
+      "id": "subset",
+      "seed": 43,
+      "version": "before",
+      "rows": [
+        {
+          "index": 1,
+          "engine": "tanstack",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.4.0",
+            "1.2.3-alpha",
+            "1.2.2",
+            "1.4.0",
+            "1.2.4-alpha",
+            "1.2.3-alpha",
+            "1.3.0-alpha",
+            "1.2.4-alpha"
+          ],
+          "actual": [
+            true,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 393,
+          "testMs": 12.209416000000004
+        },
+        {
+          "index": 1,
+          "engine": "tenkei",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.4.0",
+            "1.2.3-alpha",
+            "1.2.2",
+            "1.4.0",
+            "1.2.4-alpha",
+            "1.2.3-alpha",
+            "1.3.0-alpha",
+            "1.2.4-alpha"
+          ],
+          "actual": [
+            true,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 428,
+          "testMs": 13.747208999999998
+        }
+      ]
+    },
+    {
+      "id": "subset",
+      "seed": 43,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.4.0",
+            "1.2.3-alpha",
+            "1.2.2",
+            "1.4.0",
+            "1.2.4-alpha",
+            "1.2.3-alpha",
+            "1.3.0-alpha",
+            "1.2.4-alpha"
+          ],
+          "actual": [
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 409,
+          "testMs": 9.850959000000017
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.4.0",
+            "1.2.3-alpha",
+            "1.2.2",
+            "1.4.0",
+            "1.2.4-alpha",
+            "1.2.3-alpha",
+            "1.3.0-alpha",
+            "1.2.4-alpha"
+          ],
+          "actual": [
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 360,
+          "testMs": 6.48058300000001
+        }
+      ]
+    },
+    {
+      "id": "subset",
+      "seed": 44,
+      "version": "before",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.4.0",
+            "1.2.2",
+            "1.2.2",
+            "1.4.0",
+            "1.2.4",
+            "1.2.2",
+            "1.2.2",
+            "1.4.0"
+          ],
+          "actual": [
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            true
+          ],
+          "expected": [
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 389,
+          "testMs": 10.160791999999987
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.4.0",
+            "1.2.2",
+            "1.2.2",
+            "1.4.0",
+            "1.2.4",
+            "1.2.2",
+            "1.2.2",
+            "1.4.0"
+          ],
+          "actual": [
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            true
+          ],
+          "expected": [
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 342,
+          "testMs": 6.4823749999999905
+        }
+      ]
+    },
+    {
+      "id": "subset",
+      "seed": 44,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.4.0",
+            "1.2.2",
+            "1.2.2",
+            "1.4.0",
+            "1.2.4",
+            "1.2.2",
+            "1.2.2",
+            "1.4.0"
+          ],
+          "actual": [
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            true
+          ],
+          "expected": [
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 335,
+          "testMs": 6.308916999999994
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.4.0",
+            "1.2.2",
+            "1.2.2",
+            "1.4.0",
+            "1.2.4",
+            "1.2.2",
+            "1.2.2",
+            "1.4.0"
+          ],
+          "actual": [
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            true
+          ],
+          "expected": [
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 427,
+          "testMs": 9.877958999999976
+        }
+      ]
+    },
+    {
+      "id": "subset",
+      "seed": 45,
+      "version": "before",
+      "rows": [
+        {
+          "index": 1,
+          "engine": "tanstack",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.3-alpha",
+            "1.2.4-alpha",
+            "1.2.2",
+            "1.3.0-alpha",
+            "1.2.2",
+            "1.2.3-alpha",
+            "1.2.2"
+          ],
+          "actual": [
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 379,
+          "testMs": 12.552375000000012
+        },
+        {
+          "index": 1,
+          "engine": "tenkei",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.3-alpha",
+            "1.2.4-alpha",
+            "1.2.2",
+            "1.3.0-alpha",
+            "1.2.2",
+            "1.2.3-alpha",
+            "1.2.2"
+          ],
+          "actual": [
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false
+          ],
+          "status": "failed",
+          "wallMs": 413,
+          "testMs": 14.109375
+        }
+      ]
+    },
+    {
+      "id": "subset",
+      "seed": 45,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.3-alpha",
+            "1.2.4-alpha",
+            "1.2.2",
+            "1.3.0-alpha",
+            "1.2.2",
+            "1.2.3-alpha",
+            "1.2.2"
+          ],
+          "actual": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 462,
+          "testMs": 12.033874999999995
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.3.0",
+            "1.2.3-alpha",
+            "1.2.4-alpha",
+            "1.2.2",
+            "1.3.0-alpha",
+            "1.2.2",
+            "1.2.3-alpha",
+            "1.2.2"
+          ],
+          "actual": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false
+          ],
+          "status": "passed",
+          "wallMs": 438,
+          "testMs": 8.510999999999996
+        }
+      ]
+    },
+    {
+      "id": "subset",
+      "seed": 46,
+      "version": "before",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.2.3",
+            "1.2.3",
+            "1.3.0-alpha",
+            "1.3.0-alpha",
+            "1.3.0-alpha",
+            "1.2.4-alpha",
+            "1.2.3",
+            "1.2.4"
+          ],
+          "actual": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 493,
+          "testMs": 13.128625
+        },
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.2.3",
+            "1.2.3",
+            "1.3.0-alpha",
+            "1.3.0-alpha",
+            "1.3.0-alpha",
+            "1.2.4-alpha",
+            "1.2.3",
+            "1.2.4"
+          ],
+          "actual": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 419,
+          "testMs": 7.614375000000024
+        }
+      ]
+    },
+    {
+      "id": "subset",
+      "seed": 46,
+      "version": "after",
+      "rows": [
+        {
+          "index": null,
+          "engine": "tanstack",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.2.3",
+            "1.2.3",
+            "1.3.0-alpha",
+            "1.3.0-alpha",
+            "1.3.0-alpha",
+            "1.2.4-alpha",
+            "1.2.3",
+            "1.2.4"
+          ],
+          "actual": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 462,
+          "testMs": 8.646333999999996
+        },
+        {
+          "index": null,
+          "engine": "tenkei",
+          "predicate": "subset",
+          "budget": {
+            "runs": 1,
+            "operations": 8,
+            "path": "0",
+            "shrink": false
+          },
+          "calls": 1,
+          "checks": 1,
+          "executions": 8,
+          "clock": "none",
+          "input": [
+            "1.2.3",
+            "1.2.3",
+            "1.3.0-alpha",
+            "1.3.0-alpha",
+            "1.3.0-alpha",
+            "1.2.4-alpha",
+            "1.2.3",
+            "1.2.4"
+          ],
+          "actual": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true
+          ],
+          "expected": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true
+          ],
+          "status": "passed",
+          "wallMs": 425,
+          "testMs": 12.814084000000008
+        }
+      ]
+    }
+  ]
+}

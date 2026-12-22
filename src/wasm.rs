@@ -84,3 +84,10 @@ pub fn action_paths(actions: usize, depth: usize, limit: usize) -> Result<String
     let paths = crate::conformance::action_paths(actions, depth, limit).map_err(JsError::new)?;
     Ok(serde_json::to_string(&paths)?)
 }
+
+#[wasm_bindgen(js_name = classifyPairedRegression)]
+pub fn classify_paired_regression(source: &str) -> Result<String, JsError> {
+    let pair: crate::verification::paired::PairedRegression = serde_json::from_str(source)?;
+    let detection = pair.classify().map_err(JsError::new)?;
+    Ok(serde_json::to_string(&detection)?)
+}
