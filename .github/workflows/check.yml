@@ -239,6 +239,11 @@ jobs:
       - run: ./scripts/check-anneal.sh
       - run: ./scripts/check-oracle-starter.sh --anneal
       - run: npm run oracle:stock
+      - name: Check matched asynchronous regressions
+        run: |
+          npm ci --prefix benchmarks/oracles --ignore-scripts
+          npm ci --prefix benchmarks/oracles/history-cases/equal --ignore-scripts
+          node benchmarks/oracles/history-async.mjs --check
   mutations:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
