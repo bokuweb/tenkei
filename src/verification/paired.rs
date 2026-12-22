@@ -1,5 +1,8 @@
 //! Audit a fixed replay against a known regression and its repaired release.
-use serde::{Deserialize, Serialize};
+mod schedule;
+
+pub use schedule::ReplaySchedule;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -11,6 +14,12 @@ pub struct ReplayBudget {
     pub shrink: bool,
 }
 
+fn deserialize_non_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
 /// The expected and observed arrays contain one JSON result per operation.
 /// Clock and predicate identify shared implementations supplied by the caller.
 #[derive(Clone, Debug, Deserialize)]
@@ -19,6 +28,8 @@ pub struct ReplayEvidence {
     pub seed: i64,
     pub input: Vec<Value>,
     pub clock: String,
+    #[serde(default, deserialize_with = "deserialize_non_null")]
+    pub schedule: Option<ReplaySchedule>,
     pub predicate: String,
     pub budget: ReplayBudget,
     pub calls: usize,
@@ -117,6 +128,22 @@ impl PairedRegression {
                     _ => return Err("Verdict lacks matching evidence"),
                 }
             }
+            if pair.baseline.schedule != pair.candidate.schedule {
+                return Err("Different schedules on the same release");
+            }
+            match (reference.clock.as_str(), &pair.baseline.schedule) {
+                ("none", None) => {}
+                ("none", Some(_)) => return Err("Unexpected schedule without a clock"),
+                (_, None) => return Err("Missing clock schedule"),
+                (_, Some(schedule)) => {
+                    if Some(schedule.budget())
+                        != reference.schedule.as_ref().map(ReplaySchedule::budget)
+                    {
+                        return Err("Different schedule budget");
+                    }
+                    schedule.validate(budget.operations)?;
+                }
+            }
             if pair.baseline.actual != pair.candidate.actual {
                 return Err("Different observations on the same release");
             }
@@ -138,11 +165,14 @@ impl PairedRegression {
 }
 
 #[cfg(test)]
+mod schedule_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
-    fn trial() -> PairedRegression {
+    pub(super) fn trial() -> PairedRegression {
         let control: ReplayEvidence = serde_json::from_value(json!({
             "seed":42, "input":[1,2], "clock":"none", "predicate":"even",
             "budget":{"runs":1, "operations":2, "path":"0", "shrink":false},
