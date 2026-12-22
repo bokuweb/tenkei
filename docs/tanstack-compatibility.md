@@ -102,6 +102,8 @@ node benchmarks/oracles/oss-mutations.mjs --check
 
 [React Paginate と React Table](../benchmarks/oracles/oss-jsx.md)では、Rust の解析器が JavaScript として読めなかった `.js` を JSX として再試行するようにした。元の拡張子のまま 453 件のキー、位置、実行結果が一致し、サーバー描画で両者とも 167 件を検出した。さらに公開版のページ番号の重複と最終ページの例外を両者が再現し、各修正版では再現しなかった。
 
+[操作と警告の追加検査](../benchmarks/oracles/oss-jsx.md#描画だけでは未到達だった-148-件)では、描画で未到達だった 148 件すべてに到達し、両者とも 106 件を検出した。React Test Renderer 上の結果で、実ブラウザーの挙動は未検証。
+
 Vitest の `--sample` は [Rust の OracleSurvey](../src/mutation/oracle.rs) で自動生成した変異だけを抽出する。複数ファイルを指定した順に乱数列を引き継ぎ、法則の seed は選択に使わない。同じ候補列で上流と照合した。各ツールが作る候補列が異なれば選択結果も異なる。Node ランナーと明示的な `--sample-seed` は従来の選択方式を維持する。
 
 ```sh

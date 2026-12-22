@@ -110,3 +110,31 @@ Node.js 24.24.0、macOS arm64、release Wasm で 1 回ウォームアップ後�
 `node benchmarks/oracles/oss-plan-profile.mjs` で現在のビルドを測れる。
 複数のビルドを比較する場合は `tenkei.js` と `tenkei_bg.wasm` のある各ディレクトリを引数に渡す。
 18 履歴での短縮は確認できず、変異が重なる履歴での改善幅は未測定。
+
+## 検出の理由を残す
+
+`planMutationReplays` の各 outcome に任意の `observations` を渡すと、
+同じ変異を同じランナーが検出してもラベルの異なる履歴を別々に残す。
+例えば `observations: { oracles: "effects", tenkei: "effects" }` は両者とも通知だけが変わったことを示す。
+ラベルは呼び出し側が定義する。省略時は従来通り検出集合だけを比較する。
+
+[詳細な選択結果](oss-plan-observations.json)では、1,206 組の全実行から、例外名、戻り値の変化、通知の変化を区別して 190 組を選び直した。
+検出集合だけの 179 組より 11 組多い。例えば eventemitter3 M36 では `listeners` が TypeError になり、
+`remove-all` では戻り値だけが変わった。選んだ組を再実行して全ラベルを照合した。
+異なる値への変化でもラベルが同じなら統合される。全トレースを保持する設定ではない。
+
+## 到達しても見逃した 8 件の再検査
+
+[追加実験](oss-misses.mjs)は 8 件を初回の結果から照合する。両者の判定は一致した。
+
+- eventemitter3 M29 と M34 は旧環境を模した VM に列挙可能な継承プロパティを追加すると、列挙結果や例外に差が出た。
+- M68 はリスナー解除に渡す引数、M102 は複数リスナーへの引数配列の同一性に差が出た。
+- p-queue M54 と M55 は 202 件登録して 102 件取り出し、VM 内で配列を詰めるタイミングを観測すると差が出た。
+- p-queue M31 の検索条件では false と undefined はどちらも偽として扱われる。qs M273 は 6 種類のフィルター入力でも差が出なかった。
+
+内部動作の差 4 件は公開 API の不具合として集計しない。最後の 2 件の等価性は証明していない。
+
+```sh
+node benchmarks/oracles/oss-plan.mjs --observations --check
+node benchmarks/oracles/oss-misses.mjs
+```

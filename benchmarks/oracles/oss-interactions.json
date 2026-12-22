@@ -1,0 +1,555 @@
+{
+  "renderer": "17.0.2",
+  "oracles": "0.0.7",
+  "react": "17.0.2",
+  "typescript": "5.9.3",
+  "timeout": 1000,
+  "subjects": [
+    {
+      "name": "react-paginate",
+      "inputs": [
+        "navigate",
+        "jump",
+        "controlled",
+        "empty",
+        "gap",
+        "cancel",
+        "redirect"
+      ],
+      "version": "8.3.0",
+      "expected": [
+        [
+          [
+            "change",
+            5
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "5",
+            "6*",
+            "7",
+            "Jump forward",
+            "11",
+            "Next page"
+          ],
+          [
+            "active",
+            5
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            null,
+            5,
+            null,
+            "click",
+            false,
+            false,
+            false,
+            true
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "5",
+            "6*",
+            "7",
+            "Jump forward",
+            "11",
+            "Next page"
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            null,
+            5,
+            6,
+            "click",
+            false,
+            true,
+            false,
+            false
+          ],
+          [
+            "change",
+            6
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "6",
+            "7*",
+            "8",
+            "Jump forward",
+            "11",
+            "Next page"
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            null,
+            6,
+            5,
+            "click",
+            true,
+            false,
+            false,
+            false
+          ],
+          [
+            "change",
+            5
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "5",
+            "6*",
+            "7",
+            "Jump forward",
+            "11",
+            "Next page"
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            null,
+            5,
+            0,
+            "click",
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            "change",
+            0
+          ],
+          [
+            "links",
+            "Previous page",
+            "1*",
+            "2",
+            "3",
+            "Jump forward",
+            "11",
+            "Next page"
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            null,
+            0,
+            null,
+            "click",
+            true,
+            false,
+            false,
+            false
+          ],
+          [
+            "links",
+            "Previous page",
+            "1*",
+            "2",
+            "3",
+            "Jump forward",
+            "11",
+            "Next page"
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            null,
+            0,
+            10,
+            "click",
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            "change",
+            10
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "9",
+            "10",
+            "11*",
+            "Next page"
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            null,
+            10,
+            null,
+            "click",
+            false,
+            true,
+            false,
+            false
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "9",
+            "10",
+            "11*",
+            "Next page"
+          ]
+        ],
+        [
+          [
+            "change",
+            5
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "5",
+            "6*",
+            "7",
+            "Jump forward",
+            "11",
+            "Next page"
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            7,
+            5,
+            8,
+            "click",
+            false,
+            false,
+            true,
+            false
+          ],
+          [
+            "change",
+            8
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "8",
+            "9*",
+            "10",
+            "11",
+            "Next page"
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            1,
+            8,
+            5,
+            "click",
+            false,
+            false,
+            true,
+            false
+          ],
+          [
+            "change",
+            5
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "5",
+            "6*",
+            "7",
+            "Jump forward",
+            "11",
+            "Next page"
+          ]
+        ],
+        [
+          [
+            "links",
+            "Previous page",
+            "1",
+            "2*",
+            "3",
+            "4",
+            "Jump forward",
+            "11",
+            "Next page"
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "2",
+            "3",
+            "4*",
+            "5",
+            "Jump forward",
+            "11",
+            "Next page"
+          ]
+        ],
+        [
+          "count:0"
+        ],
+        [
+          [
+            "change",
+            3
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "4*",
+            "5",
+            "6",
+            "Next page"
+          ]
+        ],
+        [
+          [
+            "change",
+            5
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "5",
+            "6*",
+            "7",
+            "Jump forward",
+            "11",
+            "Next page"
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            null,
+            5,
+            6,
+            "click",
+            false,
+            true,
+            false,
+            false
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "5",
+            "6*",
+            "7",
+            "Jump forward",
+            "11",
+            "Next page"
+          ]
+        ],
+        [
+          [
+            "change",
+            5
+          ],
+          [
+            "links",
+            "Previous page",
+            "1",
+            "Jump backward",
+            "5",
+            "6*",
+            "7",
+            "Jump forward",
+            "11",
+            "Next page"
+          ],
+          [
+            "prevent"
+          ],
+          [
+            "click",
+            null,
+            5,
+            6,
+            "click",
+            false,
+            true,
+            false,
+            false
+          ],
+          [
+            "change",
+            0
+          ],
+          [
+            "links",
+            "Previous page",
+            "1*",
+            "2",
+            "3",
+            "Jump forward",
+            "11",
+            "Next page"
+          ]
+        ]
+      ],
+      "files": [
+        {
+          "file": "react_components/PaginationBoxView.js",
+          "sha256": "e1753ec16f030b9be7941dde77713a7786a0b931f55f42a5c4c1422fc5c1ce65",
+          "matched": 374,
+          "tenkei": 536,
+          "counts": {
+            "both": 90,
+            "oraclesOnly": 0,
+            "tenkeiOnly": 0,
+            "neither": 56
+          },
+          "groups": {
+            "both": [83,84,85,86,87,88,113,114,115,116,117,124,125,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,154,155,156,157,160,163,165,166,167,168,169,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,195,196,197,198,216,218,219,220,222,224,226,228,229,230,231,233,235,236,237,238,296,344,345,354],
+            "oraclesOnly": [],
+            "tenkeiOnly": [],
+            "neither": [77,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,118,119,120,121,122,123,126,127,128,129,130,131,132,153,161,162,164,170,171,194,217,221,223,225,227,232,234,295,317,342,343]
+          },
+          "unreached": [77,91,96,103,104,111,112,122,123,132,162,170,223,317],
+          "exceptions": {
+            "oracles": [113,115,177,354],
+            "tenkei": [113,115,177,354]
+          },
+          "differences": [],
+          "tested": 146
+        }
+      ]
+    },
+    {
+      "name": "@tanstack/react-table",
+      "inputs": [
+        "sort"
+      ],
+      "version": "8.21.3",
+      "expected": [
+        [
+          [
+            "state"
+          ],
+          "[{\"id\":\"x\",\"desc\":true}]"
+        ]
+      ],
+      "files": [
+        {
+          "file": "src/index.tsx",
+          "sha256": "84d8a1fb7690d2c864c8c75ac704548d045e362f5e9a893cd4d1ce570ea13b63",
+          "matched": 35,
+          "tenkei": 48,
+          "counts": {
+            "both": 2,
+            "oraclesOnly": 0,
+            "tenkeiOnly": 0,
+            "neither": 0
+          },
+          "groups": {
+            "both": [33,34],
+            "oraclesOnly": [],
+            "tenkeiOnly": [],
+            "neither": []
+          },
+          "unreached": [],
+          "exceptions": {
+            "oracles": [],
+            "tenkei": []
+          },
+          "differences": [],
+          "tested": 2
+        }
+      ]
+    }
+  ],
+  "timing": {
+    "node": "v24.24.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "runsMs": {
+      "react_components/PaginationBoxView.js": {
+        "oracles": [
+          426.03,
+          431.88,
+          422.91,
+          442.52,
+          384.21
+        ],
+        "tenkei": [
+          264.49,
+          189.89,
+          137.86,
+          126.56,
+          122.53
+        ]
+      },
+      "src/index.tsx": {
+        "oracles": [
+          0.97,
+          0.63,
+          0.72,
+          0.55,
+          0.55
+        ],
+        "tenkei": [
+          0.89,
+          0.63,
+          0.69,
+          0.57,
+          0.53
+        ]
+      }
+    }
+  }
+}

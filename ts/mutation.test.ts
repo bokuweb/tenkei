@@ -344,3 +344,19 @@ test("replay plans preserve missed, asymmetric and shared detections separately"
     ...[0, -1, 1.5, 2 ** 32].map(site => ({ targets: [site], histories: [] })),
   ]) assert.throws(() => planMutationReplays(wasm, invalid));
 });
+
+test("replay observations retain distinct failure modes without splitting reordered labels", () => {
+  const row = (id: string, observations: Record<string, string>) => ({
+    id, outcomes: [{ site: 1, detectedBy: ["x", "y"], observations }],
+  });
+  const plan = planMutationReplays(wasm, {
+    targets: [1],
+    histories: [
+      row("a", { x: "effects", y: "value" }),
+      row("b", { y: "value", x: "effects" }),
+      row("c", { x: "throws:TypeError", y: "value" }),
+    ],
+  });
+  assert.deepEqual(plan.selected, [{ id: "a", sites: [1] }, { id: "c", sites: [1] }]);
+  assert.throws(() => planMutationReplays(wasm, { targets: [1], histories: [row("bad", { x: " " })] }));
+});

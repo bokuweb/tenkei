@@ -1,0 +1,132 @@
+{
+  "renderer": "17.0.2",
+  "oracles": "0.0.7",
+  "react": "17.0.2",
+  "typescript": "5.9.3",
+  "timeout": 1000,
+  "subjects": [
+    {
+      "name": "react-paginate",
+      "inputs": [
+        "warnings",
+        "last-jump",
+        "no-range"
+      ],
+      "version": "8.3.0",
+      "expected": [
+        [
+          "(react-paginate): Both initialPage (4) and forcePage (5) props are provided, which is discouraged. Use exclusively forcePage prop for a controlled component.\nSee https://reactjs.org/docs/forms.html#controlled-components",
+          4,
+          "DEPRECATED (react-paginate): The extraAriaContext prop is deprecated. You should now use the ariaLabelBuilder instead.",
+          "(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (4 > 2).",
+          "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (5 > 2).",
+          "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (6 > 2.5).",
+          "(react-paginate): The pageCount prop value provided is not an integer (3.5). Did you forget a Math.ceil()?",
+          "(react-paginate): Both initialPage (4) and forcePage (5) props are provided, which is discouraged. Use exclusively forcePage prop for a controlled component.\nSee https://reactjs.org/docs/forms.html#controlled-components",
+          4,
+          "DEPRECATED (react-paginate): The extraAriaContext prop is deprecated. You should now use the ariaLabelBuilder instead.",
+          "(react-paginate): The pageCount prop value provided is not an integer (3.5). Did you forget a Math.ceil()?",
+          "(react-paginate): The initialPage prop provided is greater than the maximum page index from pageCount prop (4 > 2.5).",
+          "(react-paginate): The forcePage prop provided is greater than the maximum page index from pageCount prop (5 > 2.5).",
+          [
+            "Previous page",
+            "1 pages",
+            "2 pages",
+            "3 pages",
+            "4 pages",
+            "Next page"
+          ]
+        ],
+        [
+          7,
+          [
+            "Previous page",
+            "Page 6",
+            "Page 7",
+            "Page 8 is your current page",
+            "Page 9",
+            "Page 10",
+            "Jump forward",
+            "Next page"
+          ],
+          10,
+          false
+        ],
+        [
+          7,
+          [
+            "Previous page",
+            "Page 8 is your current page",
+            "Next page"
+          ]
+        ]
+      ],
+      "files": [
+        {
+          "file": "react_components/PaginationBoxView.js",
+          "sha256": "e1753ec16f030b9be7941dde77713a7786a0b931f55f42a5c4c1422fc5c1ce65",
+          "matched": 374,
+          "tenkei": 536,
+          "counts": {
+            "both": 14,
+            "oraclesOnly": 0,
+            "tenkeiOnly": 0,
+            "neither": 0
+          },
+          "groups": {
+            "both": [77,91,96,103,104,111,112,122,123,132,162,170,223,317],
+            "oraclesOnly": [],
+            "tenkeiOnly": [],
+            "neither": []
+          },
+          "unreached": [],
+          "exceptions": {
+            "oracles": [],
+            "tenkei": []
+          },
+          "differences": [],
+          "tested": 14
+        }
+      ]
+    },
+    {
+      "name": "@tanstack/react-table",
+      "inputs": [
+        "sort"
+      ],
+      "version": "8.21.3",
+      "expected": [
+        [
+          [
+            "state"
+          ],
+          "[{\"id\":\"x\",\"desc\":true}]"
+        ]
+      ],
+      "files": []
+    }
+  ],
+  "timing": {
+    "node": "v24.24.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "runsMs": {
+      "react_components/PaginationBoxView.js": {
+        "oracles": [
+          17.76,
+          14.69,
+          14.33,
+          13.99,
+          17.05
+        ],
+        "tenkei": [
+          16.33,
+          7.6,
+          6.83,
+          7.05,
+          8.9
+        ]
+      }
+    }
+  }
+}
