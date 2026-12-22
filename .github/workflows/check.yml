@@ -244,6 +244,8 @@ jobs:
           npm ci --prefix benchmarks/oracles --ignore-scripts
           npm ci --prefix benchmarks/oracles/history-cases/equal --ignore-scripts
           node benchmarks/oracles/history-async.mjs --check
+          cargo test --locked --test tokio_delivery -- --ignored
+          node benchmarks/oracles/history-delivery.mjs --check
   mutations:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
