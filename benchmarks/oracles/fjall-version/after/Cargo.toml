@@ -5,10 +5,15 @@ name = "fjall-version"
 version = "0.0.0"
 edition = "2021"
 publish = false
+default-run = "fjall-version"
 
 [[bin]]
 name = "fjall-version"
 path = "../main.rs"
+
+[[bin]]
+name = "fjall-serial"
+path = "../serial.rs"
 
 [dependencies]
 fjall = { git = "https://github.com/fjall-rs/fjall.git", rev = "75afff379c8466541d112f59a18d0e091f9652c3", default-features = false }
