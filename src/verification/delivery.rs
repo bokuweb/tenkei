@@ -12,6 +12,10 @@
 //! the positive operation budget. Each notification has a `checkpoint` name,
 //! JSON `value`, and boolean `ok`. Use `index: null` if the check did not report a violation.
 //!
+//! If both runners wait for a common barrier, set `joined` to the expected
+//! checkpoint names in order, including repeats. All four checks must then
+//! see every publication. Omit `joined` to allow a check to return early.
+//!
 //! The driver supplies event labels, checkpoint values, and predicate results.
 //! The audit checks their consistency. It cannot verify the driver's clock,
 //! when it took the snapshot, or the predicate implementation.
@@ -104,8 +108,20 @@ pub struct Pair<T> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeliveryReplay {
+    #[serde(default, deserialize_with = "deserialize_joined")]
+    joined: Option<Vec<String>>,
     before: Pair<Row>,
     after: Pair<Row>,
+}
+
+fn deserialize_joined<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    let names = Vec::<String>::deserialize(d)?;
+    if names.is_empty() || names.iter().any(|name| name.trim().is_empty()) {
+        return Err(serde::de::Error::custom("Expected named checkpoints"));
+    }
+    Ok(Some(names))
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -160,13 +176,25 @@ impl Row {
 }
 
 impl Pair<Row> {
-    fn audit(&self, reference: &Row) -> Result<Pair<Outcome>, &'static str> {
+    fn audit(
+        &self,
+        reference: &Row,
+        joined: Option<&[String]>,
+    ) -> Result<Pair<Outcome>, &'static str> {
         let publications = &self.baseline.published;
         if publications.is_empty() || publications.iter().any(|p| p.checkpoint.trim().is_empty()) {
             return Err("Expected named publications");
         }
         if publications != &self.candidate.published {
             return Err("Different publications on the same release");
+        }
+        if let Some(expected) = joined {
+            if publications.iter().map(|p| &p.checkpoint).ne(expected) {
+                return Err("Unexpected checkpoint sequence at the barrier");
+            }
+            if self.baseline.seen != *publications || self.candidate.seen != *publications {
+                return Err("Incomplete observations at the barrier");
+            }
         }
         let first = publications.iter().position(|p| !p.ok);
         Ok(Pair {
@@ -194,8 +222,8 @@ impl DeliveryReplay {
             return Err("Missing clock or predicate");
         }
         validate_events(&reference.events, budget.operations)?;
-        let before = self.before.audit(reference)?;
-        let after = self.after.audit(reference)?;
+        let before = self.before.audit(reference, self.joined.as_deref())?;
+        let after = self.after.audit(reference, self.joined.as_deref())?;
         use Outcome::*;
         if after.baseline != Clean {
             return Err("Repaired release published a violation");
@@ -244,6 +272,87 @@ mod tests {
     fn audit(input: Value) -> Result<Value, &'static str> {
         let replay: DeliveryReplay = serde_json::from_value(input).map_err(|_| "Invalid replay")?;
         Ok(serde_json::to_value(replay.audit()?).unwrap())
+    }
+
+    fn joined_replay() -> Value {
+        let mut input = replay();
+        input["joined"] = json!(["start", "finish"]);
+        for release in ["before", "after"] {
+            for engine in ["baseline", "candidate"] {
+                let row = &mut input[release][engine];
+                row["seen"] = row["published"].clone();
+            }
+        }
+        input
+    }
+
+    #[test]
+    fn joined_requires_a_visible_miss_for_a_candidate_only_detection() {
+        let mut input = joined_replay();
+        assert_eq!(
+            audit(input.clone()).unwrap(),
+            json!({
+                "detection":"candidateOnly",
+                "before":{"baseline":"missed", "candidate":"detected"},
+                "after":{"baseline":"clean", "candidate":"clean"}
+            })
+        );
+        input["before"]["baseline"]["seen"]
+            .as_array_mut()
+            .unwrap()
+            .pop();
+        assert!(audit(input.clone()).is_err());
+        input.as_object_mut().unwrap().remove("joined");
+        assert_eq!(audit(input).unwrap()["before"]["baseline"], "late");
+    }
+
+    #[test]
+    fn joined_rejects_partial_observations_on_the_repair() {
+        for engine in ["baseline", "candidate"] {
+            let mut input = joined_replay();
+            input["after"][engine]["seen"].as_array_mut().unwrap().pop();
+            assert!(audit(input).is_err());
+        }
+    }
+
+    #[test]
+    fn joined_rejects_dropped_or_reordered_checkpoints_even_when_runners_agree() {
+        for release in ["before", "after"] {
+            for drop_last in [true, false] {
+                let mut input = joined_replay();
+                input["before"] = input["after"].clone();
+                for engine in ["baseline", "candidate"] {
+                    let row = &mut input[release][engine];
+                    let events = row["published"].as_array_mut().unwrap();
+                    if drop_last {
+                        events.pop();
+                    } else {
+                        events.reverse();
+                    }
+                    row["seen"] = row["published"].clone();
+                }
+                assert!(audit(input).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn joined_requires_nonempty_names_and_preserves_repeats() {
+        for joined in [Value::Null, json!([]), json!(["start", " "])] {
+            let mut input = joined_replay();
+            input["joined"] = joined;
+            assert!(audit(input).is_err());
+        }
+        let mut input = joined_replay();
+        input["joined"] = json!(["start", "start"]);
+        for release in ["before", "after"] {
+            for engine in ["baseline", "candidate"] {
+                for field in ["published", "seen"] {
+                    input[release][engine][field][1]["checkpoint"] = json!("start");
+                }
+            }
+        }
+        assert_eq!(audit(input).unwrap()["detection"], "candidateOnly");
     }
 
     #[test]
