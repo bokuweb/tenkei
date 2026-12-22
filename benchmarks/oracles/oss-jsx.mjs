@@ -205,6 +205,12 @@ function measure(subject, originals, expected, file, text, subset) {
   return { result, runs };
 }
 
+if (process.argv.includes("--stale")) {
+  const { checkSavedHandler } = await import("./oss-stale.mjs");
+  checkSavedHandler({ prepare, pages, compile, observe, mutationSwitch });
+  process.exit(0);
+}
+
 const report = {
   ...(interactive ? { renderer: require("react-test-renderer/package.json").version } : {}),
   oracles: JSON.parse(readFileSync(new URL("./node_modules/@tanstack/oracles/package.json", import.meta.url))).version,

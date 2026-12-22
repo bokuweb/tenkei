@@ -1,0 +1,66 @@
+{
+  "version": "8.3.0",
+  "file": "react_components/PaginationBoxView.js",
+  "sha256": "e1753ec16f030b9be7941dde77713a7786a0b931f55f42a5c4c1422fc5c1ce65",
+  "sites": [
+    {
+      "number": 164,
+      "line": 234,
+      "original": "backwardJump < 0",
+      "replacement": "((backwardJump) <= (0))"
+    },
+    {
+      "number": 194,
+      "line": 287,
+      "original": "selected < index",
+      "replacement": "((selected) <= (index))"
+    },
+    {
+      "number": 217,
+      "line": 305,
+      "original": "pageIndex < this.props.pageCount",
+      "replacement": "((pageIndex) <= (this.props.pageCount))"
+    },
+    {
+      "number": 342,
+      "line": 514,
+      "original": "type: 'page'",
+      "replacement": "...{}"
+    },
+    {
+      "number": 343,
+      "line": 515,
+      "original": "index: pageElement.index",
+      "replacement": "...{}"
+    }
+  ],
+  "M164": {
+    "feasible": "sat",
+    "counterexample": "unsat",
+    "controlCounterexample": "sat"
+  },
+  "M194": {
+    "feasible": "sat",
+    "counterexample": "unsat",
+    "controlCounterexample": "sat"
+  },
+  "M217": {
+    "feasible": "sat",
+    "counterexample": "unsat",
+    "controlCounterexample": "sat"
+  },
+  "projection": [
+    {
+      "number": 342,
+      "dropped": "type",
+      "read": "display",
+      "controlPasses": false
+    },
+    {
+      "number": 343,
+      "dropped": "index",
+      "read": "display",
+      "controlPasses": false
+    }
+  ]
+}
