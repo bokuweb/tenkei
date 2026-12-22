@@ -1,0 +1,945 @@
+{
+  "versions": {
+    "oracles": "0.0.7",
+    "vitest": "4.1.12",
+    "queue": [
+      "9.3.0",
+      "9.3.5"
+    ],
+    "tokio": [
+      "1.50.0",
+      "1.51.0"
+    ]
+  },
+  "trials": [
+    {
+      "scenario": "inside",
+      "view": "result",
+      "before": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "effect": 0
+          },
+          {
+            "notify": {
+              "source": 0,
+              "target": 0
+            }
+          },
+          {
+            "effect": 1
+          },
+          {
+            "notify": {
+              "source": 1,
+              "target": 1
+            }
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "writes",
+                "value": [
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "writes": [
+          0,
+          1
+        ],
+        "violations": [
+          {
+            "index": 4,
+            "kind": "afterCancel"
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "after": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "notify": {
+              "source": 0,
+              "target": 0
+            }
+          },
+          {
+            "effect": 1
+          },
+          {
+            "notify": {
+              "source": 1,
+              "target": 1
+            }
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "writes",
+                "value": [
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "writes": [
+          1
+        ],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "outside",
+      "view": "result",
+      "before": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "notify": {
+              "source": 0,
+              "target": 0
+            }
+          },
+          {
+            "effect": 1
+          },
+          {
+            "notify": {
+              "source": 1,
+              "target": 1
+            }
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "writes",
+                "value": [
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "writes": [
+          1
+        ],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "after": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "notify": {
+              "source": 0,
+              "target": 0
+            }
+          },
+          {
+            "effect": 1
+          },
+          {
+            "notify": {
+              "source": 1,
+              "target": 1
+            }
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "writes",
+                "value": [
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "writes": [
+          1
+        ],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "inside",
+      "view": "ledger",
+      "before": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "effect": 0
+          },
+          {
+            "notify": {
+              "source": 0,
+              "target": 0
+            }
+          },
+          {
+            "effect": 1
+          },
+          {
+            "notify": {
+              "source": 1,
+              "target": 1
+            }
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "writes",
+                "value": [
+                  0,
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "writes": [
+          0,
+          1
+        ],
+        "violations": [
+          {
+            "index": 4,
+            "kind": "afterCancel"
+          }
+        ],
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "after": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "notify": {
+              "source": 0,
+              "target": 0
+            }
+          },
+          {
+            "effect": 1
+          },
+          {
+            "notify": {
+              "source": 1,
+              "target": 1
+            }
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "writes",
+                "value": [
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "writes": [
+          1
+        ],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "outside",
+      "view": "ledger",
+      "before": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "notify": {
+              "source": 0,
+              "target": 0
+            }
+          },
+          {
+            "effect": 1
+          },
+          {
+            "notify": {
+              "source": 1,
+              "target": 1
+            }
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "writes",
+                "value": [
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "writes": [
+          1
+        ],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "after": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "notify": {
+              "source": 0,
+              "target": 0
+            }
+          },
+          {
+            "effect": 1
+          },
+          {
+            "notify": {
+              "source": 1,
+              "target": 1
+            }
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "writes",
+                "value": [
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "writes": [
+          1
+        ],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "redirect",
+      "view": "ledger",
+      "before": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "notify": {
+              "source": 0,
+              "target": 1
+            }
+          },
+          {
+            "effect": 1
+          },
+          {
+            "notify": {
+              "source": 1,
+              "target": 1
+            }
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "outcome",
+                "value": "cancelled"
+              },
+              {
+                "checkpoint": "writes",
+                "value": [
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "writes": [
+          1
+        ],
+        "violations": [
+          {
+            "index": 4,
+            "kind": "crossHistory"
+          }
+        ],
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "after": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "notify": {
+              "source": 0,
+              "target": 1
+            }
+          },
+          {
+            "effect": 1
+          },
+          {
+            "notify": {
+              "source": 1,
+              "target": 1
+            }
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "outcome",
+                "value": "cancelled"
+              },
+              {
+                "checkpoint": "writes",
+                "value": [
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "writes": [
+          1
+        ],
+        "violations": [
+          {
+            "index": 4,
+            "kind": "crossHistory"
+          }
+        ],
+        "tanstack": "failed",
+        "tenkei": "failed"
+      }
+    },
+    {
+      "scenario": "poll",
+      "view": "permit",
+      "before": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "permit",
+                "value": false
+              }
+            ]
+          }
+        ],
+        "writes": [],
+        "violations": [],
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "after": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "permit",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "writes": [],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "enable",
+      "view": "permit",
+      "before": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "permit",
+                "value": false
+              }
+            ]
+          }
+        ],
+        "writes": [],
+        "violations": [],
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "after": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "permit",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "writes": [],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "drop",
+      "view": "permit",
+      "before": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "permit",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "writes": [],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "after": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "permit",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "writes": [],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "scenario": "registered",
+      "view": "permit",
+      "before": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "permit",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "writes": [],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "after": {
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          }
+        ],
+        "seen": [
+          {
+            "name": "owner",
+            "trace": []
+          },
+          {
+            "name": "successor",
+            "trace": [
+              {
+                "checkpoint": "permit",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "writes": [],
+        "violations": [],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    }
+  ]
+}

@@ -246,6 +246,8 @@ jobs:
           node benchmarks/oracles/history-async.mjs --check
           cargo test --locked --test tokio_delivery -- --ignored
           node benchmarks/oracles/history-delivery.mjs --check
+          cargo test --locked --test tokio_notify -- --ignored
+          node benchmarks/oracles/history-isolation.mjs --check
   mutations:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
