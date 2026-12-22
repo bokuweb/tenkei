@@ -91,3 +91,10 @@ pub fn classify_paired_regression(source: &str) -> Result<String, JsError> {
     let detection = pair.classify().map_err(JsError::new)?;
     Ok(serde_json::to_string(&detection)?)
 }
+
+#[wasm_bindgen(js_name = auditDelivery)]
+pub fn audit_delivery(source: &str) -> Result<String, JsError> {
+    let replay: crate::verification::delivery::DeliveryReplay = serde_json::from_str(source)?;
+    let report = replay.audit().map_err(JsError::new)?;
+    Ok(serde_json::to_string(&report)?)
+}

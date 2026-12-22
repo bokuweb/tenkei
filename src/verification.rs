@@ -1,3 +1,4 @@
+pub mod delivery;
 pub mod paired;
 
 use serde::{Deserialize, Serialize};
