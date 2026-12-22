@@ -59,7 +59,7 @@ export type PortableOracleApi = Pick<typeof import("./oracles.ts"),
   differs: (...args: Parameters<typeof import("./oracles.ts").differs>) => Verdict | undefined;
   withinTurns: (promise: Promise<unknown>, turns: number) => Promise<boolean>;
   useOracleClock: (options?: { maxTimers?: number }) => { release: () => void };
-  oracleProperty: <const H, E, P = H>(options: OraclePropertyOptions<H, E, P>) => void;
+  oracleProperty: <const H, E, P = H>(options: Omit<OraclePropertyOptions<H, E, P>, "observeUntil">) => void;
   // Each package uses a private symbol for the route marker.
   oracleFixedSeed: <T extends object = object>(seed: number, parameters?: T) => T & { seed: number };
   oracleRandomParameters: {

@@ -53,6 +53,25 @@ if (scenario === "probe" || scenario === "missing-probe") {
     },
     check: (_, trace, remaining) => differs("view", "stock.capacity", trace[0].value, { remaining }) ?? pass,
   });
+} else if (scenario === "notify" || scenario === "notify-error") {
+  let completion: Promise<void>;
+  oracleProperty<number, number>({
+    id: "order.delivery",
+    law: { statement: "Deliver the submitted order", authority: "queue", limits: "two orders" },
+    histories: [1, 2],
+    driver(id, publish) {
+      completion = new Promise<void>((resolve, reject) => setImmediate(() => {
+        if (scenario === "notify-error") reject(new Error("delivery rejected"));
+        else {
+          publish("delivered", id);
+          resolve();
+        }
+      }));
+    },
+    observeUntil: () => completion,
+    model: id => id,
+    check: (_, trace, id) => differs("delivered", "order.delivery", trace.map(o => o.value), [id]) ?? pass,
+  });
 } else if (scenario === "repeat") {
   let calls = 0;
   oracleProperty<number, number>({
@@ -94,6 +113,13 @@ if (scenario === "probe" || scenario === "missing-probe") {
     }] : [],
   });
 } else {
+  test("observeUntil waits for each delivery and propagates rejected completion", () => {
+    const ok = run("notify");
+    assert.equal(ok.status, 0, ok.output);
+    const failed = run("notify-error");
+    assert.equal(failed.status, 1, failed.output);
+    assert.match(failed.output, /delivery rejected/);
+  });
   const shared = { pending: true };
   const other = { pending: true };
   const cycle: { item?: unknown } = {};
