@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "redb-peer"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "redb-peer"
+path = "../main.rs"
+
+[dependencies]
+redb = { git = "https://github.com/cberner/redb.git", rev = "f3ce110893bcde70b2df2555fd79fbb5943f6ec3", features = ["experimental-multiprocess"] }
+serde_json = "1"
+tempfile = "3"
