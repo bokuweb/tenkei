@@ -51,7 +51,7 @@ api.oracleProperty({
       publish(checkpoint, value, ok) {
         record.phases.push(phase);
         record.published.push(structuredClone({ checkpoint, value, ok }));
-        emit(checkpoint, { value, ok });
+        emit(checkpoint, value);
       },
     });
     done = (worker ? result.finished : Promise.all([result, turn()])).then(() => { record.events.push("end"); });
@@ -61,15 +61,22 @@ api.oracleProperty({
     return result;
   },
   ...(local && mode === "observe" ? { observeUntil: () => done } : {}),
-  model: () => true,
+  model: () => subject.expected,
   check(plan, trace, expected) {
     assert.deepEqual(plan, input);
     record.checks++;
     phase = "afterCheck";
-    record.seen = trace.map(({ checkpoint, value }) => ({ checkpoint, ...value }));
-    const index = record.seen.findIndex(o => o.ok !== expected);
-    if (index < 0) return api.pass;
-    record.index = index;
-    return api.violation(record.seen[index].checkpoint, "Unexpected result", id, { actual: false, expected });
+    record.seen = trace.map(({ checkpoint, value }, i) => {
+      assert.equal(checkpoint, expected[i][0]);
+      return { checkpoint, value, ok: record.published[i].ok };
+    });
+    for (const [i, { checkpoint, value }] of trace.entries()) {
+      const difference = api.differs(checkpoint, id, value, expected[i][1]);
+      if (difference) {
+        record.index = i;
+        return difference;
+      }
+    }
+    return api.pass;
   },
 });
