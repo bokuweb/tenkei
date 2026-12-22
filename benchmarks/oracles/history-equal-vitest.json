@@ -1,0 +1,226 @@
+{
+  "versions": {
+    "node": "v24.24.0",
+    "oracles": "0.0.7",
+    "vitest": "4.1.12",
+    "fastCheck": "4.10.2",
+    "before": "9.3.5",
+    "after": "10.0.0"
+  },
+  "seed": 42,
+  "path": "0",
+  "runs": 1,
+  "repeats": 1,
+  "trials": [
+    {
+      "input": [
+        0,
+        99,
+        100
+      ],
+      "version": "after",
+      "rows": [
+        {
+          "engine": "tenkei",
+          "clock": "vitest",
+          "starts": [
+            0,
+            100,
+            200
+          ],
+          "wallMs": [
+            1553
+          ],
+          "testMs": [
+            27.62066600000003
+          ],
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "input": [
+        0,
+        99,
+        100
+      ],
+      "version": "before",
+      "rows": [
+        {
+          "engine": "tenkei",
+          "clock": "vitest",
+          "starts": [
+            0,
+            100,
+            101
+          ],
+          "wallMs": [
+            1232
+          ],
+          "testMs": [
+            27.145999999999958
+          ],
+          "status": "failed",
+          "index": 2
+        }
+      ]
+    },
+    {
+      "input": [
+        0,
+        99,
+        101
+      ],
+      "version": "after",
+      "rows": [
+        {
+          "engine": "tenkei",
+          "clock": "vitest",
+          "starts": [
+            0,
+            100,
+            200
+          ],
+          "wallMs": [
+            1221
+          ],
+          "testMs": [
+            27.750374999999963
+          ],
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "input": [
+        0,
+        99,
+        101
+      ],
+      "version": "before",
+      "rows": [
+        {
+          "engine": "tenkei",
+          "clock": "vitest",
+          "starts": [
+            0,
+            100,
+            200
+          ],
+          "wallMs": [
+            1671
+          ],
+          "testMs": [
+            173.939208
+          ],
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "input": [
+        0,
+        100,
+        100
+      ],
+      "version": "after",
+      "rows": [
+        {
+          "engine": "tenkei",
+          "clock": "vitest",
+          "starts": [
+            0,
+            100,
+            200
+          ],
+          "wallMs": [
+            3046
+          ],
+          "testMs": [
+            117.32437499999992
+          ],
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "input": [
+        0,
+        100,
+        100
+      ],
+      "version": "before",
+      "rows": [
+        {
+          "engine": "tenkei",
+          "clock": "vitest",
+          "starts": [
+            0,
+            101,
+            201
+          ],
+          "wallMs": [
+            2607
+          ],
+          "testMs": [
+            18.700166999999965
+          ],
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "input": [
+        0,
+        100,
+        101
+      ],
+      "version": "after",
+      "rows": [
+        {
+          "engine": "tenkei",
+          "clock": "vitest",
+          "starts": [
+            0,
+            100,
+            200
+          ],
+          "wallMs": [
+            2986
+          ],
+          "testMs": [
+            19.670708000000104
+          ],
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "input": [
+        0,
+        100,
+        101
+      ],
+      "version": "before",
+      "rows": [
+        {
+          "engine": "tenkei",
+          "clock": "vitest",
+          "starts": [
+            0,
+            101,
+            101
+          ],
+          "wallMs": [
+            3387
+          ],
+          "testMs": [
+            148.23399999999992
+          ],
+          "status": "failed",
+          "index": 2
+        }
+      ]
+    }
+  ]
+}

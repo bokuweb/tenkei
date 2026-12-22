@@ -362,3 +362,20 @@ export function createAggregateWork(
     },
   };
 }
+
+/** Use one source revision per plan. Omit unreached sites from each history. */
+export type MutationCoverage = {
+  targets: readonly number[];
+  histories: readonly {
+    id: string;
+    outcomes: readonly { site: number; detectedBy: readonly string[] }[];
+  }[];
+};
+
+/** Select histories that retain every distinct set of detectors at each site. */
+export function planMutationReplays(
+  bindings: { planMutationReplays(input: string): string },
+  coverage: MutationCoverage,
+): { selected: { id: string; sites: number[] }[]; unreached: number[] } {
+  return JSON.parse(bindings.planMutationReplays(JSON.stringify(coverage)));
+}

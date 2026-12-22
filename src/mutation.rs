@@ -15,6 +15,7 @@ mod descendant;
 mod oracle;
 mod oracle_key;
 mod progress;
+mod replay_plan;
 mod scoped;
 
 use crate::evidence::ObservationRoute;
@@ -35,6 +36,9 @@ pub use oracle_key::OracleKeyIndex;
 pub use progress::{
     NO_PROGRESS_IDLE_MS, PROGRESS_CUT_ENV, PROGRESS_CUT_EXIT_CODE, PROGRESS_PLAN_ENV,
     ProcessProgressCut, ProgressCut, ProgressPlan, progress_routes, validates_progress_cut,
+};
+pub use replay_plan::{
+    MutationCoverage, MutationHistory, MutationOutcome, MutationReplay, MutationReplayPlan,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use scoped::with_bounded_mutation_switch;

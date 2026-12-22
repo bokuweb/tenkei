@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isDeepStrictEqual } from "node:util";
-import { Script } from "node:vm";
+import { Script, createContext } from "node:vm";
 import ts from "typescript";
 import { loadTenkei } from "../../npm/dist/npm/node.js";
 import { catalog, compareFile, reference } from "./generated-keys.mjs";
@@ -98,11 +98,11 @@ const metadata = name => JSON.parse(read(name + "/package.json"));
 const timeout = 500;
 const wasm = await loadTenkei();
 
-function compile(text, subject) {
+function compile(text, path) {
   // The two ESM files export a single class. Bind the original lower-bound helper.
   const body = text.replace("import lowerBound from './lower-bound.js';", "")
     .replace("export default class ", "module.exports = class ");
-  return new Script(`"use strict";\n${body}\n;drive(module.exports, effects)`, { filename: subject.path });
+  return new Script(`"use strict";\n${body}\n;drive(module.exports, effects, Date)`, { filename: path });
 }
 
 function observe(script, subject, hooks) {
@@ -113,7 +113,13 @@ function observe(script, subject, hooks) {
   };
   let value;
   try {
-    value = script.runInNewContext(context, { timeout });
+    if (subject.legacyEvents) {
+      createContext(context);
+      new Script("delete Object.create; delete Object.getOwnPropertySymbols").runInContext(context);
+      value = script.runInContext(context, { timeout });
+    } else {
+      value = script.runInNewContext(context, { timeout });
+    }
   } catch (error) {
     if (error.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") throw error;
     return { error: error.name, effects };
@@ -121,8 +127,8 @@ function observe(script, subject, hooks) {
   return structuredClone({ value, effects });
 }
 
-function measure(subject) {
-  const { path, expected } = subject;
+export function prepare(path) {
+  const require = createRequire(new URL("./node_modules/" + path, import.meta.url));
   const source = "src/" + path;
   const { name, version } = metadata(path.split("/")[0]);
   const text = read(path);
@@ -131,14 +137,8 @@ function measure(subject) {
   const upstream = reference(source, text);
   const edits = new Map(catalog(wasm, source, text).map(edit => [edit.key, edit]));
   const { code } = instrument(ts, source, text, source);
-  const switched = compile(code, subject);
-  const reached = new Set();
-  const hooks = active => mutationSwitch({
-    active, hit(id) { if (active === null) reached.add(id); }, infect() {}, outcome() {},
-  });
-  assert.deepEqual(observe(compile(text, subject), subject), expected, path);
-  assert.deepEqual(observe(switched, subject, hooks(null)), expected, path);
-
+  const switched = compile(code, path);
+  const original = compile(text, path);
   const pairs = [];
   const unpaired = [];
   for (const [index, mutant] of upstream.entries()) {
@@ -153,11 +153,26 @@ function measure(subject) {
     pairs.push({ mutant, changed });
   }
 
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  return { name, version, path, sha256, require, switched, original, pairs, upstream, unpaired, unexpected };
+}
+
+export function measure(file, history, pairs = file.pairs) {
+  const { path, switched, original } = file;
+  const subject = { ...history, require: file.require };
+  const { expected } = subject;
+  const reached = new Set();
+  const hooks = active => mutationSwitch({
+    active, hit(id) { if (active === null) reached.add(id); }, infect() {}, outcome() {},
+  });
+  assert.deepEqual(observe(original, subject), expected, path);
+  assert.deepEqual(observe(switched, subject, hooks(null)), expected, path);
+
   function execute(engine) {
     const start = performance.now();
     const outcomes = pairs.map(({ mutant, changed }) => engine === "oracles"
       ? observe(switched, subject, hooks(mutant.number))
-      : observe(compile(changed, subject), subject));
+      : observe(compile(changed, path), subject));
     return { ms: +(performance.now() - start).toFixed(2), outcomes };
   }
   const runs = { oracles: [], tenkei: [] };
@@ -189,8 +204,9 @@ function measure(subject) {
       effectsOnly.push(number);
     }
   }
+  const { name, version, sha256, upstream, unpaired, unexpected } = file;
   const result = {
-    name, version, path, sha256: createHash("sha256").update(bytes).digest("hex"),
+    name, version, path, sha256,
     upstream: upstream.length, paired: pairs.length, unpaired, unexpected, unreached, effectsOnly,
     counts: Object.fromEntries(Object.entries(groups).map(([key, ids]) => [key, ids.length])),
     exceptions: {
@@ -205,10 +221,10 @@ function measure(subject) {
     const replay = { ...subject, run };
     const { mutant, changed } = pairs.find(p => p.mutant.number === number);
     assert.ok(groups.neither.includes(number));
-    assert.deepEqual(observe(compile(text, replay), replay), expected);
+    assert.deepEqual(observe(original, replay), expected);
     assert.deepEqual(observe(switched, replay, hooks(null)), expected);
     const oracles = observe(switched, replay, hooks(number));
-    const tenkei = observe(compile(changed, replay), replay);
+    const tenkei = observe(compile(changed, path), replay);
     assert.deepEqual(oracles, { value: [true, true], effects: [1, 2] });
     assert.deepEqual(tenkei, oracles);
     result.followup = { number, key: mutant.key, expected, oracles, tenkei };
@@ -216,21 +232,26 @@ function measure(subject) {
   return { result, runs };
 }
 
-const report = {
-  oracles: metadata("@tanstack/oracles").version, typescript: ts.version,
-  timeoutMs: timeout, files: [], timing: { node: process.version, platform: process.platform, arch: process.arch, runsMs: {} },
-};
-for (const subject of subjects) {
-  const require = createRequire(new URL("./node_modules/" + subject.path, import.meta.url));
-  const { result, runs } = measure({ ...subject, require });
-  report.files.push(result);
-  report.timing.runsMs[subject.path] = runs;
+export function newReport() {
+  return {
+    oracles: metadata("@tanstack/oracles").version, typescript: ts.version,
+    timeoutMs: timeout, files: [], timing: { node: process.version, platform: process.platform, arch: process.arch, runsMs: {} },
+  };
 }
-if (process.argv.includes("--check")) {
-  const saved = JSON.parse(readFileSync(new URL("./oss-mutations.json", import.meta.url), "utf8"));
-  assert.deepEqual({ ...report, timing: null }, { ...saved, timing: null });
-  console.log("Verified", report.files.reduce((n, f) => n + f.paired, 0), "paired mutations");
-} else {
-  // Keep mutant ID lists on one line.
-  console.log(JSON.stringify(report, null, 2).replace(/\[[\s\d,]+\]/g, list => list.replace(/\s+/g, "")));
+
+if (import.meta.main) {
+  const report = newReport();
+  for (const subject of subjects) {
+    const { result, runs } = measure(prepare(subject.path), subject);
+    report.files.push(result);
+    report.timing.runsMs[subject.path] = runs;
+  }
+  if (process.argv.includes("--check")) {
+    const saved = JSON.parse(readFileSync(new URL("./oss-mutations.json", import.meta.url), "utf8"));
+    assert.deepEqual({ ...report, timing: null }, { ...saved, timing: null });
+    console.log("Verified", report.files.reduce((n, f) => n + f.paired, 0), "paired mutations");
+  } else {
+    // Keep mutant ID lists on one line.
+    console.log(JSON.stringify(report, null, 2).replace(/\[[\s\d,]+\]/g, list => list.replace(/\s+/g, "")));
+  }
 }

@@ -1,0 +1,274 @@
+{
+  "oracles": "0.0.7",
+  "react": "17.0.2",
+  "typescript": "5.9.3",
+  "timeout": 1000,
+  "subjects": [
+    {
+      "name": "react-paginate",
+      "version": "8.3.0",
+      "expected": [
+        "",
+        "<ul role=\"navigation\" aria-label=\"Pagination\"><li class=\"previous disabled\"><a class=\" \" tabindex=\"-1\" role=\"button\" aria-disabled=\"true\" aria-label=\"Previous page\" rel=\"prev\">Previous</a></li><li class=\"selected\"><a rel=\"canonical\" role=\"button\" tabindex=\"-1\" aria-label=\"Page 1 is your current page\" aria-current=\"page\">1</a></li><li class=\"next disabled\"><a class=\" \" tabindex=\"-1\" role=\"button\" aria-disabled=\"true\" aria-label=\"Next page\" rel=\"next\">Next</a></li></ul>",
+        "<ul role=\"navigation\" aria-label=\"Pagination\"><li class=\"previous\"><a class=\"\" tabindex=\"0\" role=\"button\" aria-disabled=\"false\" aria-label=\"Previous page\" rel=\"prev\">Previous</a></li><li class=\"selected\"><a rel=\"canonical\" role=\"button\" tabindex=\"-1\" aria-label=\"Page 2 is your current page\" aria-current=\"page\">2</a></li><li class=\"next disabled\"><a class=\" \" tabindex=\"-1\" role=\"button\" aria-disabled=\"true\" aria-label=\"Next page\" rel=\"next\">Next</a></li></ul>",
+        "<ul role=\"navigation\" aria-label=\"Pagination\"><li class=\"previous\"><a class=\"\" href=\"/page/5\" tabindex=\"0\" role=\"button\" aria-disabled=\"false\" aria-label=\"Previous page\" rel=\"prev\">Previous</a></li><li class=\"item\"><a class=\"link\" href=\"/page/1\" tabindex=\"0\" aria-label=\"Page 1\">#1</a></li><li class=\"break\"><a role=\"button\" tabindex=\"0\" aria-label=\"Jump backward\">...</a></li><li class=\"item\"><a rel=\"prev\" class=\"link\" href=\"/page/5\" tabindex=\"0\" aria-label=\"Page 5\">#5</a></li><li class=\"item selected\"><a rel=\"canonical\" class=\"link current\" href=\"/page/6\" tabindex=\"-1\" aria-label=\"Page 6 is your current page\" aria-current=\"page\">#6</a></li><li class=\"item\"><a rel=\"next\" class=\"link\" href=\"/page/7\" tabindex=\"0\" aria-label=\"Page 7\">#7</a></li><li class=\"break\"><a role=\"button\" tabindex=\"0\" aria-label=\"Jump forward\">...</a></li><li class=\"item\"><a class=\"link\" href=\"/page/11\" tabindex=\"0\" aria-label=\"Page 11\">#11</a></li><li class=\"next\"><a class=\"\" href=\"/page/7\" tabindex=\"0\" role=\"button\" aria-disabled=\"false\" aria-label=\"Next page\" rel=\"next\">Next</a></li></ul>"
+      ],
+      "files": [
+        {
+          "file": "react_components/PageView.js",
+          "sha256": "e32de978d1e55a9d53464892ea98a2b6d5af25fbd7a841ed16fbf1dab5ff17b6",
+          "matched": 30,
+          "tenkei": 54,
+          "counts": {
+            "both": 14,
+            "oraclesOnly": 0,
+            "tenkeiOnly": 0,
+            "neither": 16
+          },
+          "groups": {
+            "both": [1,2,3,4,5,6,7,9,10,12,13,14,15,17],
+            "oraclesOnly": [],
+            "tenkeiOnly": [],
+            "neither": [8,11,16,18,19,20,21,22,23,24,25,26,27,28,29,30]
+          },
+          "unreached": [],
+          "exceptions": {
+            "oracles": [14],
+            "tenkei": [14]
+          },
+          "differences": [],
+          "followup": {
+            "key": "react_components/PageView.js#PageView:value-undefined:return ( < li className = { pageClassName } > < a rel = { rel } role = { ! href ? 'button' : undefined } className = { pageLinkClassName } href = { href } tabIndex = { selected ? '-1' : '0' } aria - label = { ariaLabel } aria - current = { ariaCurrent } onKeyPress = { pageSelectedHandler } { ... getEventListener ( pageSelectedHandler ) } > { pageLabelBuilder ( page ) } < / a > < / li > ) ;",
+            "number": 16,
+            "expected": [1],
+            "oracles": [0],
+            "tenkei": [0]
+          }
+        },
+        {
+          "file": "react_components/BreakView.js",
+          "sha256": "8476c543ccfe0e4fe4b6f8c4b89b1fcea2f28cd7fdbf38fdbb0fce5a62311db1",
+          "matched": 10,
+          "tenkei": 11,
+          "counts": {
+            "both": 2,
+            "oraclesOnly": 0,
+            "tenkeiOnly": 0,
+            "neither": 8
+          },
+          "groups": {
+            "both": [1,2],
+            "oraclesOnly": [],
+            "tenkeiOnly": [],
+            "neither": [3,4,5,6,7,8,9,10]
+          },
+          "unreached": [],
+          "exceptions": {
+            "oracles": [2],
+            "tenkei": [2]
+          },
+          "differences": []
+        },
+        {
+          "file": "react_components/utils.js",
+          "sha256": "712f3a37c594efa51787b809d5997df636ca50303995bd40234bc4b2aed0f903",
+          "matched": 4,
+          "tenkei": 7,
+          "counts": {
+            "both": 4,
+            "oraclesOnly": 0,
+            "tenkeiOnly": 0,
+            "neither": 0
+          },
+          "groups": {
+            "both": [1,2,3,4],
+            "oraclesOnly": [],
+            "tenkeiOnly": [],
+            "neither": []
+          },
+          "unreached": [],
+          "exceptions": {
+            "oracles": [],
+            "tenkei": []
+          },
+          "differences": []
+        },
+        {
+          "file": "react_components/PaginationBoxView.js",
+          "sha256": "e1753ec16f030b9be7941dde77713a7786a0b931f55f42a5c4c1422fc5c1ce65",
+          "matched": 374,
+          "tenkei": 536,
+          "counts": {
+            "both": 125,
+            "oraclesOnly": 0,
+            "tenkeiOnly": 0,
+            "neither": 249
+          },
+          "groups": {
+            "both": [48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,66,69,78,79,80,82,199,200,201,203,204,206,208,209,210,212,214,215,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,255,256,257,259,260,263,264,265,266,267,270,273,274,275,276,277,278,279,280,283,284,285,286,287,288,291,292,293,294,297,298,299,302,305,306,307,308,309,310,311,312,313,314,320,323,324,325,327,328,330,340,341,346,347,348,349,351,352,353,355,356,357,358,359,360,361,362,363,364,365,366,368,369,371,372,373],
+            "oraclesOnly": [],
+            "tenkeiOnly": [],
+            "neither": [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,64,65,67,68,70,71,72,73,74,75,76,77,81,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,202,205,207,211,213,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,254,258,261,262,268,269,271,272,281,282,289,290,295,296,300,301,303,304,315,316,317,318,319,321,322,326,329,331,332,333,334,335,336,337,338,339,342,343,344,345,350,354,367,370,374]
+          },
+          "unreached": [77,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,295,296,317,342,343,344,345,354],
+          "exceptions": {
+            "oracles": [60,66,200,201,212,214,215,310,311,312,314,327,328,330,348,353,366],
+            "tenkei": [60,66,200,201,212,214,215,310,311,312,314,327,328,330,348,353,366]
+          },
+          "differences": []
+        },
+        {
+          "file": "react_components/index.js",
+          "sha256": "c9f8ab5e81df5b2fb8219cb3341c8070ca143492f6b0cab5c3b60c09392c9d9a",
+          "matched": 0,
+          "tenkei": 0,
+          "counts": {
+            "both": 0,
+            "oraclesOnly": 0,
+            "tenkeiOnly": 0,
+            "neither": 0
+          },
+          "groups": {
+            "both": [],
+            "oraclesOnly": [],
+            "tenkeiOnly": [],
+            "neither": []
+          },
+          "unreached": [],
+          "exceptions": {
+            "oracles": [],
+            "tenkei": []
+          },
+          "differences": []
+        }
+      ]
+    },
+    {
+      "name": "@tanstack/react-table",
+      "version": "8.21.3",
+      "expected": [
+        "<td>plain</td>",
+        "<td><strong>A&amp;B</strong></td>",
+        "<td><strong>A&amp;B</strong></td>",
+        "<td></td>"
+      ],
+      "files": [
+        {
+          "file": "src/index.tsx",
+          "sha256": "84d8a1fb7690d2c864c8c75ac704548d045e362f5e9a893cd4d1ce570ea13b63",
+          "matched": 35,
+          "tenkei": 48,
+          "counts": {
+            "both": 22,
+            "oraclesOnly": 0,
+            "tenkeiOnly": 0,
+            "neither": 13
+          },
+          "groups": {
+            "both": [1,2,3,4,5,6,8,9,14,16,17,18,20,21,22,26,27,28,29,30,31,35],
+            "oraclesOnly": [],
+            "tenkeiOnly": [],
+            "neither": [7,10,11,12,13,15,19,23,24,25,32,33,34]
+          },
+          "unreached": [33,34],
+          "exceptions": {
+            "oracles": [2,3,4,5,9,14,16,17,18,20,21,22,26,27,28,29,30,31,35],
+            "tenkei": [2,3,4,5,9,14,16,17,18,20,21,22,26,27,28,29,30,31,35]
+          },
+          "differences": []
+        }
+      ]
+    }
+  ],
+  "timing": {
+    "node": "v24.24.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "runsMs": {
+      "react_components/PageView.js": {
+        "oracles": [
+          58.66,
+          43.03,
+          34.44,
+          38.35,
+          38.34
+        ],
+        "tenkei": [
+          47.66,
+          43.42,
+          42.77,
+          47.63,
+          41.46
+        ]
+      },
+      "react_components/BreakView.js": {
+        "oracles": [
+          13.19,
+          14.48,
+          18.38,
+          12.9,
+          10.94
+        ],
+        "tenkei": [
+          13.09,
+          13.58,
+          13.57,
+          15.08,
+          16.33
+        ]
+      },
+      "react_components/utils.js": {
+        "oracles": [
+          12.43,
+          4.68,
+          4.66,
+          4.63,
+          4.28
+        ],
+        "tenkei": [
+          5,
+          4.19,
+          4.63,
+          4.64,
+          4.22
+        ]
+      },
+      "react_components/PaginationBoxView.js": {
+        "oracles": [
+          892.3,
+          1440.27,
+          885.34,
+          813.11,
+          1241.89
+        ],
+        "tenkei": [
+          835.67,
+          525.33,
+          617.94,
+          674.31,
+          666.6
+        ]
+      },
+      "react_components/index.js": {
+        "oracles": [0,0,0,0,0],
+        "tenkei": [0,0,0,0,0]
+      },
+      "src/index.tsx": {
+        "oracles": [
+          133.43,
+          56.33,
+          97.66,
+          70.11,
+          93.84
+        ],
+        "tenkei": [
+          240.14,
+          49.2,
+          61.14,
+          52.2,
+          74.28
+        ]
+      }
+    }
+  }
+}

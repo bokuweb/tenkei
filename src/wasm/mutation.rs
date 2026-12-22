@@ -366,3 +366,10 @@ impl AggregateWork {
         Ok(self.0.charge(work_count(calls)?))
     }
 }
+
+#[wasm_bindgen(js_name = planMutationReplays)]
+pub fn plan_mutation_replays(input: &str) -> Result<String, JsError> {
+    let coverage: crate::mutation::MutationCoverage = serde_json::from_str(input)?;
+    let plan = coverage.replay_plan().map_err(JsError::new)?;
+    Ok(serde_json::to_string(&plan)?)
+}

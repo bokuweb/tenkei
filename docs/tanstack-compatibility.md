@@ -22,6 +22,8 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [p-queue の固定時間枠](../benchmarks/oracles/history-immutable.md)をまたぐ 3 ジョブを使った。開始時刻を照合する同じ判定では、旧版の遅れを両者とも通常の生成で 1/5 seed、境界直後に最後のジョブを置くと 4/5 seed で検出した。件数だけなら両者とも 0/5。入力・観測値を変更しない共通の法則では片方だけが検出した例はなかった。
 
+[p-queue 9.3.5 の時間枠の上限違反](../benchmarks/oracles/history-equal.md)では、入力を変更せず、同一の判定を使った。100 ms ごとに開始できるのは 1 件とした。登録が 0、100、100 ms のときは Tenkei core だけが、0、100、101 ms のときは Oracles だけが違反を再現した。両者が再現した場合と、どちらも上限を守った場合も各 1 件あった。修正版 10.0.0 では両者とも違反 0/4 件。入れ子の 0 ms タイマーを処理する時刻が違い、同じ時計では判定も一致した。Tenkei core に Vitest アダプターの時計を組み合わせても Oracles と同じ結果になった。
+
 Tenkei では開始時刻を判定に書かずに、[仮想時計に期限を指定](../benchmarks/oracles/window-deadline.test.mjs)できる。100 ms ごとに 2 件まで開始できるキューに 0、99、101 ms で登録すると、9.3.0 は最後のジョブを 199 ms に、9.3.5 は 101 ms に開始する。
 
 ```ts
@@ -95,6 +97,10 @@ node --test benchmarks/oracles/jsx-keys.test.mjs
 node benchmarks/oracles/oss-mutations.mjs --check
 (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run window-deadline.test.mjs)
 ```
+
+[追加の 18 履歴](../benchmarks/oracles/oss-reach.md)では、初回未到達の 153 件中 151 件に到達し、両者とも 143 件を検出した。旧環境向けの 2 件は別の VM 条件で両者とも検出した。追加履歴は変異箇所を確認してから選んだ。
+
+[React Paginate と React Table](../benchmarks/oracles/oss-jsx.md)では、Rust の解析器が JavaScript として読めなかった `.js` を JSX として再試行するようにした。元の拡張子のまま 453 件のキー、位置、実行結果が一致し、サーバー描画で両者とも 167 件を検出した。さらに公開版のページ番号の重複と最終ページの例外を両者が再現し、各修正版では再現しなかった。
 
 Vitest の `--sample` は [Rust の OracleSurvey](../src/mutation/oracle.rs) で自動生成した変異だけを抽出する。複数ファイルを指定した順に乱数列を引き継ぎ、法則の seed は選択に使わない。同じ候補列で上流と照合した。各ツールが作る候補列が異なれば選択結果も異なる。Node ランナーと明示的な `--sample-seed` は従来の選択方式を維持する。
 

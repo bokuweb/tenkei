@@ -129,6 +129,15 @@ jobs:
           node --test benchmarks/oracles/generated-keys.test.mjs benchmarks/oracles/observation.test.mjs
           node --test benchmarks/oracles/jsx-keys.test.mjs
           node benchmarks/oracles/oss-mutations.mjs --check
+          node benchmarks/oracles/oss-plan.mjs --check
+          node benchmarks/oracles/oss-legacy.mjs
+          npm ci --prefix benchmarks/oracles/oss-jsx-deps --ignore-scripts
+          node benchmarks/oracles/oss-jsx.mjs --check
+          node benchmarks/oracles/oss-jsx-history.mjs --check
+          npm ci --prefix benchmarks/oracles/history-cases/equal --ignore-scripts
+          (cd benchmarks/oracles && MEASURE_PACKAGE=1 node_modules/.bin/vitest run history-equal-clock.test.mjs)
+          node benchmarks/oracles/history-equal.mjs --quick
+          node benchmarks/oracles/history-equal.mjs --vitest --quick
           node benchmarks/oracles/compare.mjs target/oracles/comparison/results.json
           mkdir -p target/oracles/seed target/oracles/dates
           node benchmarks/oracles/seed-run.mjs target/oracles/seed/results.json
