@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "cache-invalidation"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "cache-invalidation"
+path = "../main.rs"
+
+[dependencies]
+quick_cache = { git = "https://github.com/arthurprs/quick-cache.git", rev = "9b96c116e7c3bc47a202997cb97c53ff45e49e86", default-features = false }
+serde_json = "1"
