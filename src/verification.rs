@@ -1,6 +1,7 @@
 pub mod delivery;
 pub mod isolation;
 pub mod paired;
+pub mod serial;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
