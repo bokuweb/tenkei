@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { createCampaign } from "./campaign.ts";
 import type { CampaignBindings } from "./campaign.ts";
 import { setImmediate as nextImmediate } from "node:timers/promises";
-import { windowBoundarySchedule, OracleClockDeadlineError, OracleQueueTimeoutError, OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns, waitForIdle, settleQueue } from "./clock.ts";
+import { useOracleClock, windowBoundarySchedule, OracleClockDeadlineError, OracleQueueTimeoutError, OracleClockIdleError, OracleClockLimitError, withOracleClock, withinTurns, waitForIdle, settleQueue } from "./clock.ts";
 
 const realTimers = [Date, setTimeout, clearTimeout, setInterval, clearInterval] as const;
 
@@ -276,5 +276,43 @@ test("the virtual deadline includes ties and stops before a late effect", async 
   await assert.rejects(run(11, 10), OracleClockDeadlineError);
   await assert.rejects(run(0, -1), RangeError);
   assert.deepEqual(seen, [1000, 1010]);
+  assertTimersRestored();
+});
+
+test("nested timers can move to the next millisecond without moving root timers", async () => {
+  for (const nestedZeroDelayMs of [undefined, 0, 1] as const) {
+    const clock = useOracleClock({ now: 1000, nestedZeroDelayMs });
+    const times: number[] = [];
+    try {
+      setTimeout(async () => {
+        times.push(Date.now());
+        await Promise.resolve();
+        setTimeout(() => times.push(Date.now()), 0);
+      }, 0);
+      setTimeout(() => times.push(Date.now()), 0);
+      await clock.advanceBy(0);
+      assert.deepEqual(times, nestedZeroDelayMs ? [1000, 1000] : [1000, 1000, 1000]);
+      setTimeout(() => times.push(Date.now()), 0);
+      await clock.advanceBy(0);
+      assert.equal(times.length, nestedZeroDelayMs ? 3 : 4);
+      await clock.advanceBy(1);
+      assert.deepEqual(times, [1000, 1000, 1000, 1000 + (nestedZeroDelayMs ?? 0)]);
+    } finally {
+      clock.release();
+    }
+    assertTimersRestored();
+  }
+});
+
+test("the deadline excludes a deferred nested callback", async () => {
+  const seen: number[] = [];
+  await assert.rejects(withOracleClock(() => new Promise<void>(resolve => {
+    setTimeout(() => {
+      seen.push(Date.now());
+      setTimeout(() => { seen.push(Date.now()); resolve(); }, 0);
+    }, 5);
+  }), { nestedZeroDelayMs: 1, maxElapsedMs: 5 }), OracleClockDeadlineError);
+  assert.deepEqual(seen, [5]);
+  assert.throws(() => useOracleClock({ nestedZeroDelayMs: 2 as 1 }), /nestedZeroDelayMs/);
   assertTimersRestored();
 });

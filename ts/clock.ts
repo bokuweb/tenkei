@@ -23,6 +23,8 @@ export type OracleClockOptions = {
   now?: number;
   /** Maximum number of timer callbacks run while the body is pending. */
   maxTimers?: number;
+  /** Minimum delay for zero-delay timers armed during a virtual timer's host turn. Defaults to 0. */
+  nestedZeroDelayMs?: 0 | 1;
   /** Optional limit on consecutive host turns spent waiting without virtual timers. */
   maxIdleTurns?: number;
   /** Inclusive virtual deadline for withOracleClock, relative to now. */
@@ -187,7 +189,7 @@ export function withinTurns(promise: PromiseLike<unknown>, turns: number): Promi
 }
 
 function installClock(
-  { now = 0, maxTimers = 1000 }: OracleClockOptions,
+  { now = 0, maxTimers = 1000, nestedZeroDelayMs = 0 }: OracleClockOptions,
   scheduled: () => void,
   failed: (error: unknown) => void,
 ) {
@@ -197,11 +199,15 @@ function installClock(
   if (!Number.isSafeInteger(maxTimers) || maxTimers < 0) {
     throw new RangeError("Oracle clock maxTimers must be a nonnegative safe integer");
   }
+  if (nestedZeroDelayMs !== 0 && nestedZeroDelayMs !== 1) {
+    throw new RangeError("Oracle clock nestedZeroDelayMs must be 0 or 1");
+  }
   if (inUse) throw new Error("An ambient oracle clock scope is already active");
 
   const original = ambientMethods.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
   const timers = new wasm.OracleClock(BigInt(maxTimers));
   let timerId = 0;
+  let inTimerTurn = false;
   let releasedAt: bigint | undefined;
   const elapsed = () => releasedAt ?? timers.elapsed();
   const time = () => now + Number(elapsed());
@@ -240,7 +246,7 @@ function installClock(
     };
     function arm() {
       if (releasedAt !== undefined) return;
-      timers.schedule(id, wait, repeat, () => {
+      timers.schedule(id, inTimerTurn && wait === 0 ? nestedZeroDelayMs : wait, repeat, () => {
         const result = callback.apply(handle, args);
         void Promise.resolve(result).catch(failed);
       });
@@ -270,6 +276,7 @@ function installClock(
     release,
     elapsed,
     pending: () => timers.pending(),
+    endTurn() { inTimerTurn = false; },
     next(until?: bigint) {
       if (releasedAt !== undefined) throw new Error("The oracle clock was released");
       let fire;
@@ -280,6 +287,7 @@ function installClock(
         throw error;
       }
       if (!fire) return false;
+      inTimerTurn = true;
       fire();
       return true;
     },
@@ -299,6 +307,7 @@ export function useOracleClock(options: Omit<OracleClockOptions, "maxIdleTurns" 
       while (!failure && clock.next(until)) await nextHostTurn();
       if (failure) throw failure.error;
     } finally {
+      clock.endTurn();
       advancing = false;
     }
   }
@@ -355,6 +364,7 @@ export async function withOracleClock<T>(
         idleTurns++;
       }
       await nextHostTurn();
+      clock.endTurn();
     }
     if (state.completion.kind === "threw") throw state.completion.error;
     return state.completion.value;
