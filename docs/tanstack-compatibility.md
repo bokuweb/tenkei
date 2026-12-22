@@ -26,6 +26,8 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [4 ジョブの比較](../benchmarks/oracles/history-equal.md#4-ジョブで同じ上限違反を調べる)は各 8 履歴で Oracles が 6 件、Tenkei core が 4 件で再現した。Tenkei の `nestedZeroDelayMs: 1` でも 6 件になり、既定値 0 と両方で試すと 7 件で再現した。両方を試す場合は予算が 2 倍になる。
 
+[同じキーを使う 3 履歴](../benchmarks/oracles/history-key-reuse.md)では、quick_cache と p-queue の実バグ 2 件を 4 通りで再現した。双方が最終値で 2/4 例、書き込み列で 4/4 例を検出した。Rust の世代監査は別集計とした。
+
 [連続する 2 履歴](../benchmarks/oracles/history-isolation.md)では、同じ待機条件で Tokio の通知消失と p-queue のキャンセル後の書き込みを両者が検出した。後者は次のジョブの戻り値だけでは双方が見逃した。Rust の追加監査は書き込みの発生元を記録した場合に有効で、単独検出には数えない。
 
 [テスト終了前後の通知](../benchmarks/oracles/history-delivery.md)では Tokio の不具合 3 件（4 履歴）を両者と Rust ネイティブの Tenkei が検出した。全通知の順序と待機を揃えた比較では双方が 6 件すべてを検出した。p-queue と p-limit の 3 件は通知が判定後に届き、既定では双方が見逃した。Tenkei にだけ `observeUntil` を指定すると 3 件とも単独検出し、ドライバー内で両者が待つと双方が検出した。この拡張は `PortableOracleApi` の対象から外している。

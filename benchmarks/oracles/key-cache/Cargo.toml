@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "key-cache"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "key-cache"
+path = "main.rs"
+
+[dependencies]
+quick_cache = "=0.6.24"
+serde_json = "1"

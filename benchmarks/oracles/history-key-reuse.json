@@ -1,0 +1,1390 @@
+{
+  "versions": {
+    "oracles": "0.0.7",
+    "vitest": "4.1.12",
+    "queue": [
+      "9.3.0",
+      "9.3.5"
+    ],
+    "application": "0.6.24",
+    "cache": [
+      "9b96c116e7c3bc47a202997cb97c53ff45e49e86",
+      "e7209f1031b0d43b542d07a3d92f2dfd4590a524"
+    ]
+  },
+  "trials": [
+    {
+      "subject": "queue",
+      "scenario": "late",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2,
+            "final": 0
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "write": {
+              "owner": 0,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": [
+          {
+            "index": 8,
+            "kind": "afterCancel"
+          },
+          {
+            "index": 8,
+            "kind": "staleWrite"
+          }
+        ]
+      },
+      "final": {
+        "observed": 0,
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          },
+          {
+            "owner": 0,
+            "value": 0
+          }
+        ],
+        "tanstack": "failed",
+        "tenkei": "failed"
+      }
+    },
+    {
+      "subject": "queue",
+      "scenario": "late",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2,
+            "final": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "queue",
+      "scenario": "recovered",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2,
+            "final": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 0,
+              "key": "1"
+            }
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": [
+          {
+            "index": 7,
+            "kind": "afterCancel"
+          },
+          {
+            "index": 7,
+            "kind": "staleWrite"
+          }
+        ]
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 0,
+            "value": 0
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "failed",
+        "tenkei": "failed"
+      }
+    },
+    {
+      "subject": "queue",
+      "scenario": "recovered",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2,
+            "final": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "queue",
+      "scenario": "same-value",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2,
+            "final": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "write": {
+              "owner": 0,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": [
+          {
+            "index": 8,
+            "kind": "afterCancel"
+          },
+          {
+            "index": 8,
+            "kind": "staleWrite"
+          }
+        ]
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          },
+          {
+            "owner": 0,
+            "value": 2
+          }
+        ],
+        "tanstack": "failed",
+        "tenkei": "failed"
+      }
+    },
+    {
+      "subject": "queue",
+      "scenario": "same-value",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2,
+            "final": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "queue",
+      "scenario": "guarded",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2,
+            "final": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "queue",
+      "scenario": "guarded",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2,
+            "final": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "queue",
+      "scenario": "outside",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2,
+            "final": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "queue",
+      "scenario": "outside",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2,
+            "final": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "cancel": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "application",
+      "scenario": "guard-insert",
+      "version": "application",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "final": 2,
+            "lateKey": null,
+            "value": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "application",
+      "scenario": "drop",
+      "version": "application",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "final": 2,
+            "lateKey": null,
+            "value": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "application",
+      "scenario": "naive",
+      "version": "application",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "final": 0,
+            "lateKey": "1",
+            "value": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "write": {
+              "owner": 0,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": [
+          {
+            "index": 7,
+            "kind": "staleWrite"
+          }
+        ]
+      },
+      "final": {
+        "observed": 0,
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          },
+          {
+            "owner": 0,
+            "value": 0
+          }
+        ],
+        "tanstack": "failed",
+        "tenkei": "failed"
+      }
+    },
+    {
+      "subject": "application",
+      "scenario": "different-key",
+      "version": "application",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": 1
+          },
+          {
+            "final": 2,
+            "lateKey": "2",
+            "value": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "write": {
+              "owner": 1,
+              "key": "1"
+            }
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "write": {
+              "owner": 0,
+              "key": "2"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 1,
+            "value": 1
+          },
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "cache",
+      "scenario": "overweight",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": null
+          },
+          {
+            "final": 7,
+            "lateKey": "1",
+            "reader": 7,
+            "value": null
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "invalidate": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "write": {
+              "owner": 0,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": [
+          {
+            "index": 6,
+            "kind": "staleWrite"
+          }
+        ]
+      },
+      "final": {
+        "observed": 7,
+        "tanstack": "failed",
+        "tenkei": "failed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 2,
+            "value": null
+          },
+          {
+            "owner": 0,
+            "value": 7
+          }
+        ],
+        "tanstack": "failed",
+        "tenkei": "failed"
+      }
+    },
+    {
+      "subject": "cache",
+      "scenario": "overweight",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": null
+          },
+          {
+            "final": null,
+            "lateKey": null,
+            "reader": null,
+            "value": null
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "invalidate": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": null,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 2,
+            "value": null
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "cache",
+      "scenario": "normal",
+      "version": "before",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": null
+          },
+          {
+            "final": 2,
+            "lateKey": null,
+            "reader": 2,
+            "value": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    },
+    {
+      "subject": "cache",
+      "scenario": "normal",
+      "version": "after",
+      "evidence": {
+        "rows": [
+          {
+            "value": null
+          },
+          {
+            "value": null
+          },
+          {
+            "final": 2,
+            "lateKey": null,
+            "reader": 2,
+            "value": 2
+          }
+        ],
+        "events": [
+          {
+            "start": 0
+          },
+          {
+            "end": 0
+          },
+          {
+            "start": 1
+          },
+          {
+            "end": 1
+          },
+          {
+            "start": 2
+          },
+          {
+            "write": {
+              "owner": 2,
+              "key": "1"
+            }
+          },
+          {
+            "end": 2
+          }
+        ],
+        "violations": []
+      },
+      "final": {
+        "observed": 2,
+        "tanstack": "passed",
+        "tenkei": "passed"
+      },
+      "sequence": {
+        "observed": [
+          {
+            "owner": 2,
+            "value": 2
+          }
+        ],
+        "tanstack": "passed",
+        "tenkei": "passed"
+      }
+    }
+  ]
+}
