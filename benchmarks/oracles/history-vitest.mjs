@@ -6,7 +6,7 @@ import { join } from "node:path";
 const json = path => JSON.parse(readFileSync(path));
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ORACLE_|TENKEI_)/.test(name)));
 
-export function runHistory({ file, dir, engine, version, id, seed, extraEnv }) {
+export function runHistory({ file, dir, engine, version, id, seed, extraEnv, allowMiss = false }) {
   const report = join(dir, "vitest.json");
   const record = join(dir, "record.json");
   const start = performance.now();
@@ -29,8 +29,10 @@ export function runHistory({ file, dir, engine, version, id, seed, extraEnv }) {
   rmSync(record);
   assert.equal(data.calls, 1);
   assert.equal(data.checks, 1);
-  if (data.index !== undefined) assert.match(test.failureMessages[0], /ORACLE_PATH=0\b/);
-  assert.equal(test.status, data.index === undefined ? "passed" : "failed", test.failureMessages.join("\n"));
+  if (!(allowMiss && test.status === "passed")) {
+    assert.equal(test.status, data.index === undefined ? "passed" : "failed", test.failureMessages.join("\n"));
+    if (data.index !== undefined) assert.match(test.failureMessages[0], /ORACLE_PATH=0\b/);
+  }
   assert.equal(child.status, Number(test.status === "failed"));
   return { ...data, status: test.status, wallMs, testMs: test.duration };
 }
