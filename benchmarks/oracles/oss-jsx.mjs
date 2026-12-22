@@ -11,6 +11,7 @@ import { catalog, compareFile, reference } from "./generated-keys.mjs";
 import mutationSwitch from "./node_modules/@tanstack/oracles/oracle-gaps/mutation-switch.cjs";
 import { instrument } from "./node_modules/@tanstack/oracles/oracle-gaps/schemata.mjs";
 
+const focus = process.argv.includes("--focus");
 const edge = process.argv.includes("--edge");
 const interactive = edge || process.argv.includes("--interactions");
 const baseline = interactive && JSON.parse(readFileSync(new URL(edge ? "./oss-interactions.json" : "./oss-jsx.json", import.meta.url)));
@@ -69,7 +70,7 @@ const subjects = [
   },
 ];
 
-function compile(fileName, text) {
+function transpile(fileName, text) {
   const { outputText, diagnostics } = ts.transpileModule(text, {
     fileName, reportDiagnostics: true,
     compilerOptions: {
@@ -78,7 +79,11 @@ function compile(fileName, text) {
     },
   });
   assert.deepEqual(diagnostics.map(d => d.messageText), [], fileName);
-  return new Script("(function(exports, require){\n" + outputText + "\n})", { filename: fileName });
+  return "(function(exports, require){\n" + outputText + "\n})";
+}
+
+function compile(fileName, text) {
+  return new Script(transpile(fileName, text), { filename: fileName });
 }
 
 const run = new Script("draw(load(entry))");
@@ -107,29 +112,35 @@ function observe(subject, scripts, hooks) {
   return run.runInContext(context, { timeout });
 }
 
-function measure(subject, originals, expected, file, text, subset) {
+function prepare(file, text, subset) {
   const { sites, unexpected, tenkei } = compareFile(wasm, file, text);
   assert.deepEqual(unexpected, []);
   assert.deepEqual(sites.filter(s => !s.matched || s.invalid), []);
   let mutants = reference(file, text);
   if (subset) {
     assert.equal(sha256(text), subset.sha256);
-    mutants = mutants.filter(m => subset.unreached.includes(m.number));
-    assert.deepEqual(mutants.map(m => m.number), subset.unreached);
+    mutants = mutants.filter(m => subset.numbers.includes(m.number));
+    assert.deepEqual(mutants.map(m => m.number), subset.numbers);
   }
   const edits = new Map(catalog(wasm, file, text).map(e => [e.key, e]));
-  const switched = { ...originals, [file]: compile(file, instrument(ts, file, text, file).code) };
+  const switchedText = instrument(ts, file, text, file).code;
+  const bytes = Buffer.from(text);
+  const changes = mutants.map(({ key }) => {
+    const { start, end, replacement } = edits.get(key);
+    return bytes.subarray(0, start).toString() + replacement + bytes.subarray(end).toString();
+  });
+  return { sites, tenkei, mutants, switchedText, changes };
+}
+
+function measure(subject, originals, expected, file, text, subset) {
+  const { sites, tenkei, mutants, switchedText, changes } = prepare(file, text, subset);
+  const switched = { ...originals, [file]: compile(file, switchedText) };
   const reached = new Set();
   const hooks = active => mutationSwitch({
     active, hit(id) { if (active === null) reached.add(id); }, infect() {}, outcome() {},
   });
   assert.deepEqual(observe(subject, switched, hooks(null)), expected);
-  const bytes = Buffer.from(text);
-  const scripts = mutants.map(({ key }) => {
-    const { start, end, replacement } = edits.get(key);
-    const changed = bytes.subarray(0, start).toString() + replacement + bytes.subarray(end).toString();
-    return { ...originals, [file]: compile(file, changed) };
-  });
+  const scripts = changes.map(code => ({ ...originals, [file]: compile(file, code) }));
 
   const runs = { oracles: [], tenkei: [] };
   const samples = {};
@@ -197,10 +208,15 @@ function measure(subject, originals, expected, file, text, subset) {
 const report = {
   ...(interactive ? { renderer: require("react-test-renderer/package.json").version } : {}),
   oracles: JSON.parse(readFileSync(new URL("./node_modules/@tanstack/oracles/package.json", import.meta.url))).version,
-  react: React.version, typescript: ts.version, timeout, subjects: [],
+  react: React.version, typescript: ts.version, ...(focus ? {} : { timeout }), subjects: [],
   timing: { node: process.version, platform: process.platform, arch: process.arch, runsMs: {} },
 };
-for (const subject of subjects) {
+if (focus) {
+  assert.ok(!interactive);
+  const { measureFocus } = await import("./oss-focus.mjs");
+  Object.assign(report, await measureFocus({ pages, prepare, transpile, read, verify, mutationSwitch }));
+}
+for (const subject of focus ? [] : subjects) {
   if (interactive) Object.assign(subject, interactions(subject.name, edge));
   const { name, inputs, sources, draw } = subject;
   const previous = interactive && baseline.subjects.find(s => s.name === name);
@@ -211,10 +227,11 @@ for (const subject of subjects) {
   assert.deepEqual(observe(subject, originals), expected);
   const files = [];
   for (const [file, text] of Object.entries(sources)) {
-    const subset = interactive && previous.files.find(f => f.file === file);
-    if (interactive && !subset?.unreached.length) continue;
+    const prior = interactive && previous.files.find(f => f.file === file);
+    if (interactive && !prior?.unreached.length) continue;
+    const subset = prior && { sha256: prior.sha256, numbers: prior.unreached };
     const { result, runs } = measure(subject, originals, expected, file, text, subset);
-    if (interactive) result.tested = subset.unreached.length;
+    if (interactive) result.tested = subset.numbers.length;
     files.push(result);
     report.timing.runsMs[file] = runs;
   }
@@ -224,7 +241,7 @@ if (interactive) {
   assert.equal(report.subjects.flatMap(s => s.files).reduce((n, f) => n + f.tested, 0), edge ? 14 : 148);
 }
 if (verify) {
-  const path = edge ? "./oss-edge.json" : interactive ? "./oss-interactions.json" : "./oss-jsx.json";
+  const path = focus ? "./oss-focus.json" : edge ? "./oss-edge.json" : interactive ? "./oss-interactions.json" : "./oss-jsx.json";
   const saved = JSON.parse(readFileSync(new URL(path, import.meta.url)));
   assert.deepEqual({ ...report, timing: null }, { ...saved, timing: null });
   console.log("Verified JSX and TSX mutations");

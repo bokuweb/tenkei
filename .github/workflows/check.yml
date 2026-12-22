@@ -131,17 +131,23 @@ jobs:
           node benchmarks/oracles/oss-mutations.mjs --check
           node benchmarks/oracles/oss-plan.mjs --check
           node benchmarks/oracles/oss-plan.mjs --observations --check
+          node benchmarks/oracles/oss-plan.mjs --effects --check
           node benchmarks/oracles/oss-legacy.mjs
           node benchmarks/oracles/oss-misses.mjs
           npm ci --prefix benchmarks/oracles/oss-jsx-deps --ignore-scripts
           node benchmarks/oracles/oss-jsx.mjs --check
           node benchmarks/oracles/oss-jsx.mjs --interactions --check
           node benchmarks/oracles/oss-jsx.mjs --edge --check
+          npm ci --prefix benchmarks/oracles/oss-focus-deps --ignore-scripts
+          node benchmarks/oracles/oss-focus-deps/node_modules/playwright-core/cli.js install chromium --only-shell
+          node benchmarks/oracles/oss-jsx.mjs --focus --check
           node benchmarks/oracles/oss-jsx-history.mjs --check
           npm ci --prefix benchmarks/oracles/history-cases/equal --ignore-scripts
           (cd benchmarks/oracles && MEASURE_PACKAGE=1 node_modules/.bin/vitest run history-equal-clock.test.mjs)
           node benchmarks/oracles/history-equal.mjs --quick
           node benchmarks/oracles/history-equal.mjs --vitest --quick
+          node benchmarks/oracles/history-four.mjs --check
+          node benchmarks/oracles/history-readonly.mjs --check
           node benchmarks/oracles/compare.mjs target/oracles/comparison/results.json
           mkdir -p target/oracles/seed target/oracles/dates
           node benchmarks/oracles/seed-run.mjs target/oracles/seed/results.json

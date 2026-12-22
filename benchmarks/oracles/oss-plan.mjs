@@ -5,9 +5,11 @@ import { replay } from "./oss-reach.mjs";
 
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
 const wasm = await loadTenkei();
-const detailed = process.argv.includes("--observations");
+const traceEffects = process.argv.includes("--effects");
+const detailed = traceEffects || process.argv.includes("--observations");
+const options = { detailed, traceEffects };
 const saved = read("./oss-reach.json").files;
-const files = detailed ? replay(undefined, { detailed }).files : saved;
+const files = detailed ? replay(undefined, options).files : saved;
 if (detailed) {
   for (const [i, file] of files.entries()) {
     const histories = file.histories.map(({ observations, ...row }) => row);
@@ -39,7 +41,7 @@ for (const file of files) {
 // Compare fresh executions to the full corpus, independently of the planner.
 const observations = rows => new Set(rows.flatMap(row =>
   history(row).outcomes.map(outcome => JSON.stringify(outcome))));
-const rerun = replay(selection, { detailed });
+const rerun = replay(selection, options);
 assert.deepEqual(rerun.files.map(f => f.path), files.map(f => f.path));
 for (const [i, file] of files.entries()) {
   const actual = rerun.files[i];
@@ -64,7 +66,7 @@ if (detailed) {
   ]));
 }
 if (process.argv.includes("--check")) {
-  const { timing, ...expected } = read(detailed ? "./oss-plan-observations.json" : "./oss-plan.json");
+  const { timing, ...expected } = read(traceEffects ? "./oss-plan-effects.json" : detailed ? "./oss-plan-observations.json" : "./oss-plan.json");
   assert.deepEqual(result, expected);
   console.log("Verified selected OSS histories", Object.values(selection).flat().reduce((n, r) => n + r.sites.length, 0));
 } else {

@@ -12,6 +12,7 @@ mod aggregate_work;
 mod call_budget;
 mod classification;
 mod descendant;
+mod effects;
 mod oracle;
 mod oracle_key;
 mod progress;
@@ -31,6 +32,7 @@ pub use classification::{
     RuntimeWorkDiagnostic, RuntimeWorkPolicy, classify_runtime, index_runtime_evidence,
 };
 pub use descendant::{DescendantCounts, DescendantMergeError};
+pub use effects::EffectDifference;
 pub use oracle::{OracleSurvey, judge_oracle_runs};
 pub use oracle_key::OracleKeyIndex;
 pub use progress::{

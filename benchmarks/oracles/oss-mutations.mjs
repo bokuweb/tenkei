@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { isDeepStrictEqual } from "node:util";
 import { Script, createContext } from "node:vm";
 import ts from "typescript";
-import { loadTenkei } from "../../npm/dist/npm/node.js";
+import { loadTenkei, mutationEffectDifference } from "../../npm/dist/npm/node.js";
 import { catalog, compareFile, reference } from "./generated-keys.mjs";
 import mutationSwitch from "./node_modules/@tanstack/oracles/oracle-gaps/mutation-switch.cjs";
 import { instrument } from "./node_modules/@tanstack/oracles/oracle-gaps/schemata.mjs";
@@ -158,7 +158,20 @@ export function prepare(path) {
   return { name, version, path, sha256, require, switched, original, pairs, upstream, unpaired, unexpected };
 }
 
-export function measure(file, history, pairs = file.pairs) {
+// Intern both traces together, so undefined, null and non-finite numbers
+// retain the same distinctions used by the original observation check.
+function effectLabel(expected, actual) {
+  const events = [];
+  function token(event) {
+    const i = events.findIndex(e => isDeepStrictEqual(e, event));
+    return String(i < 0 ? events.push(event) - 1 : i);
+  }
+  const diff = mutationEffectDifference(wasm, expected.map(token), actual.map(token));
+  assert.ok(diff);
+  return `effects@${diff.first}(-${diff.missing},+${diff.extra})`;
+}
+
+export function measure(file, history, pairs = file.pairs, { traceEffects = false } = {}) {
   const { path, switched, original } = file;
   const subject = { ...history, require: file.require };
   const { expected } = subject;
@@ -239,7 +252,9 @@ export function measure(file, history, pairs = file.pairs) {
       const changes = [];
       if (actual.error !== expected.error) changes.push(actual.error ? "throws:" + actual.error : "returned");
       if (!isDeepStrictEqual(actual.value, expected.value)) changes.push("value");
-      if (!isDeepStrictEqual(actual.effects, expected.effects)) changes.push("effects");
+      if (!isDeepStrictEqual(actual.effects, expected.effects)) {
+        changes.push(traceEffects ? effectLabel(expected.effects, actual.effects) : "effects");
+      }
       observations[number][engine] = changes.join("+") || "unchanged";
     }
   }

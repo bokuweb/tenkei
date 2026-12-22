@@ -1,0 +1,314 @@
+{
+  "oracles": "0.0.7",
+  "before": "9.3.5",
+  "after": "10.0.0",
+  "seed": 42,
+  "path": "0",
+  "runs": 1,
+  "trials": [
+    {
+      "input": [0,99,199,200],
+      "release": "before",
+      "tanstack": {
+        "starts": [0,100,200,201],
+        "index": 3,
+        "status": "failed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,200],
+        "index": 3,
+        "status": "failed"
+      },
+      "deferred": {
+        "starts": [0,100,200,201],
+        "index": 3,
+        "status": "failed"
+      }
+    },
+    {
+      "input": [0,99,199,200],
+      "release": "after",
+      "tanstack": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      }
+    },
+    {
+      "input": [0,99,199,201],
+      "release": "before",
+      "tanstack": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      }
+    },
+    {
+      "input": [0,99,199,201],
+      "release": "after",
+      "tanstack": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      }
+    },
+    {
+      "input": [0,99,200,200],
+      "release": "before",
+      "tanstack": {
+        "starts": [0,100,201,301],
+        "index": -1,
+        "status": "passed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,200],
+        "index": 3,
+        "status": "failed"
+      },
+      "deferred": {
+        "starts": [0,100,201,301],
+        "index": -1,
+        "status": "passed"
+      }
+    },
+    {
+      "input": [0,99,200,200],
+      "release": "after",
+      "tanstack": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      }
+    },
+    {
+      "input": [0,99,200,201],
+      "release": "before",
+      "tanstack": {
+        "starts": [0,100,201,201],
+        "index": 3,
+        "status": "failed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,100,201,201],
+        "index": 3,
+        "status": "failed"
+      }
+    },
+    {
+      "input": [0,99,200,201],
+      "release": "after",
+      "tanstack": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      }
+    },
+    {
+      "input": [0,100,199,200],
+      "release": "before",
+      "tanstack": {
+        "starts": [0,101,201,202],
+        "index": 3,
+        "status": "failed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,200],
+        "index": 3,
+        "status": "failed"
+      },
+      "deferred": {
+        "starts": [0,101,201,202],
+        "index": 3,
+        "status": "failed"
+      }
+    },
+    {
+      "input": [0,100,199,200],
+      "release": "after",
+      "tanstack": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      }
+    },
+    {
+      "input": [0,100,199,201],
+      "release": "before",
+      "tanstack": {
+        "starts": [0,101,201,202],
+        "index": 3,
+        "status": "failed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,101,201,202],
+        "index": 3,
+        "status": "failed"
+      }
+    },
+    {
+      "input": [0,100,199,201],
+      "release": "after",
+      "tanstack": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      }
+    },
+    {
+      "input": [0,100,200,200],
+      "release": "before",
+      "tanstack": {
+        "starts": [0,101,201,202],
+        "index": 3,
+        "status": "failed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,200],
+        "index": 3,
+        "status": "failed"
+      },
+      "deferred": {
+        "starts": [0,101,201,202],
+        "index": 3,
+        "status": "failed"
+      }
+    },
+    {
+      "input": [0,100,200,200],
+      "release": "after",
+      "tanstack": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      }
+    },
+    {
+      "input": [0,100,200,201],
+      "release": "before",
+      "tanstack": {
+        "starts": [0,101,201,202],
+        "index": 3,
+        "status": "failed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,101,201,202],
+        "index": 3,
+        "status": "failed"
+      }
+    },
+    {
+      "input": [0,100,200,201],
+      "release": "after",
+      "tanstack": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "tenkei": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      },
+      "deferred": {
+        "starts": [0,100,200,300],
+        "index": -1,
+        "status": "passed"
+      }
+    }
+  ]
+}

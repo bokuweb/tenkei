@@ -6,7 +6,7 @@ import { histories } from "./oss-reach-histories.mjs";
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
 const baseline = read("./oss-mutations.json");
 // Keys are source paths in oss-mutations.json. Omitted paths run no histories.
-export function replay(selection, { detailed = false } = {}) {
+export function replay(selection, { detailed = false, traceEffects = false } = {}) {
   for (const path of Object.keys(selection ?? {})) {
     assert.ok(baseline.files.some(f => f.path === path), `Unknown source: ${path}`);
   }
@@ -30,7 +30,7 @@ export function replay(selection, { detailed = false } = {}) {
       const chosen = pairs.filter(({ mutant }) => sites.includes(mutant.number));
       assert.deepEqual(chosen.map(({ mutant }) => mutant.number), sites);
       assert.ok(!Object.hasOwn(times, id));
-      const { result, runs, observations } = measure(file, history, chosen);
+      const { result, runs, observations } = measure(file, history, chosen, { traceEffects });
       const reached = sites.filter(n => !result.unreached.includes(n));
       for (const n of reached) remaining.delete(n);
       const { both, oraclesOnly, tenkeiOnly } = result.groups;

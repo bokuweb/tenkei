@@ -373,3 +373,12 @@ pub fn plan_mutation_replays(input: &str) -> Result<String, JsError> {
     let plan = coverage.replay_plan().map_err(JsError::new)?;
     Ok(serde_json::to_string(&plan)?)
 }
+
+#[wasm_bindgen(js_name = mutationEffectDifference)]
+pub fn mutation_effect_difference(expected: &str, actual: &str) -> Result<String, JsError> {
+    let expected: Vec<String> = serde_json::from_str(expected)?;
+    let actual: Vec<String> = serde_json::from_str(actual)?;
+    Ok(serde_json::to_string(
+        &crate::mutation::EffectDifference::between(&expected, &actual),
+    )?)
+}

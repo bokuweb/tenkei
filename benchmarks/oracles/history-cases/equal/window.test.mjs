@@ -10,7 +10,7 @@ const loadLocal = () => import("../../../../npm/dist/npm/oracle-core.js");
 const loadUpstream = () => import("@tanstack/oracles");
 const api = await (local ? loadLocal() : loadUpstream());
 const clockApi = await (clockName === "vitest" ? import("../../../../npm/dist/npm/vitest.js")
-  : clockName === "tenkei" ? loadLocal() : loadUpstream());
+  : clockName === "tenkei" || clockName === "deferred" ? loadLocal() : loadUpstream());
 const Queue = process.env.VERSION === "before" ? Old : Fixed;
 const id = "window";
 const epoch = 1000;
@@ -24,7 +24,7 @@ api.oracleProperty({
   law: {
     statement: "Start at most one job per fixed 100 ms window",
     authority: "p-queue intervalCap, fixed window mode",
-    limits: "Three instant jobs with the first job at time zero",
+    limits: "Three or four instant jobs with the first job at time zero",
   },
   histories: {
     arbitrary: local ? api.fastCheckCampaign(params => fc.sample(source, params)) : source,
@@ -33,7 +33,9 @@ api.oracleProperty({
   async driver(input, publish) {
     record.calls++;
     record.input = input.slice();
-    const clock = clockApi.useOracleClock({ now: epoch, maxTimers: 20 });
+    const options = { now: epoch, maxTimers: 20 };
+    if (clockName === "deferred") options.nestedZeroDelayMs = 1;
+    const clock = clockApi.useOracleClock(options);
     try {
       if (clockName === "tanstack") vi.setSystemTime(epoch);
       const queue = new Queue({ intervalCap: 1, interval });

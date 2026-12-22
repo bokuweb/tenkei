@@ -14,6 +14,7 @@ import {
   calibrateRuntimeCallBudgets,
   matchRuntimeCallCut,
   planMutationReplays,
+  mutationEffectDifference,
   classifyRuntimeEvidence,
   createAggregateWork,
   createMutationSwitch,
@@ -359,4 +360,13 @@ test("replay observations retain distinct failure modes without splitting reorde
   });
   assert.deepEqual(plan.selected, [{ id: "a", sites: [1] }, { id: "c", sites: [1] }]);
   assert.throws(() => planMutationReplays(wasm, { targets: [1], histories: [row("bad", { x: " " })] }));
+});
+
+test("effect differences distinguish order, missing callbacks and extra calls", () => {
+  const expected = ["a", "b", "a"];
+  assert.equal(mutationEffectDifference(wasm, expected, expected), null);
+  assert.deepEqual(mutationEffectDifference(wasm, expected, ["a", "a", "b"]), { first: 1, missing: 0, extra: 0 });
+  assert.deepEqual(mutationEffectDifference(wasm, expected, ["a", "b"]), { first: 2, missing: 1, extra: 0 });
+  assert.deepEqual(mutationEffectDifference(wasm, expected, ["a", "a", "a"]), { first: 1, missing: 1, extra: 1 });
+  assert.deepEqual(mutationEffectDifference(wasm, [], ["a"]), { first: 0, missing: 0, extra: 1 });
 });

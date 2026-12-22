@@ -138,3 +138,28 @@ Node.js 24.24.0、macOS arm64、release Wasm で 1 回ウォームアップ後�
 node benchmarks/oracles/oss-plan.mjs --observations --check
 node benchmarks/oracles/oss-misses.mjs
 ```
+
+## 通知の順序と回数を区別する
+
+[通知の差を含む再生結果](oss-plan-effects.json)では 1,206 組から 191 組を選んだ。
+例外名や値・通知の変化だけを見ると 190 組だった。増えた 1 組は qs の M77。
+`filtered-dates` は 1 回、`encoder` は 2 回の通知が失われる。どちらも TypeError を報告するため従来は区別できなかった。
+
+Rust の `EffectDifference::between` と TypeScript の `mutationEffectDifference` は、
+期待する通知列と実際の通知列から最初の相違位置、欠落数、余分な回数を返す。
+位置は 0 始まりで、同一の通知が繰り返されても各回を数える。要素の置換は欠落と追加を 1 件ずつ数える。
+差があるのに両方の件数が 0 なら順序だけが異なる。完全に一致すれば Rust は `None`、TypeScript は `null` を返す。
+
+```ts
+import { loadTenkei, mutationEffectDifference } from "tenkei";
+
+const wasm = await loadTenkei();
+const diff = mutationEffectDifference(wasm, ["open", "read", "close"], ["open", "close", "read"]);
+// { first: 1, missing: 0, extra: 0 }
+```
+
+```sh
+node benchmarks/oracles/oss-plan.mjs --effects --check
+```
+
+最初の相違位置と件数が同じ変化は統合され得る。変更後の通知列そのものを保存する場合は各履歴の全実行が必要になる。
