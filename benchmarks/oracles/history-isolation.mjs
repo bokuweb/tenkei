@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { runSeries } from "./history-series.mjs";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,7 +9,6 @@ process.chdir(import.meta.dirname);
 const wasm = await loadTenkei();
 const json = path => JSON.parse(readFileSync(path));
 const pkg = name => json("node_modules/" + name + "/package.json").version;
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORACLE_|TENKEI_)/.test(k)));
 const versions = {
   oracles: pkg("@tanstack/oracles"), vitest: pkg("vitest"),
   queue: [pkg("queueold"), pkg("queuefixed")],
@@ -21,27 +20,11 @@ const local = pathToFileURL(join(dir, "dist/npm/vitest.js")).href;
 const trials = [];
 
 function run(engine, version, scenario, view) {
-  const file = join(dir, [engine, version, scenario, view].join("-"));
-  const child = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run",
-    "history-cases/isolation.test.mjs", "-t", " (owner|successor)$",
-    "--reporter=json", "--outputFile=" + file], {
-    env: { ...env, LOCAL_API: local, ENGINE: engine, VERSION: version,
-      SCENARIO: scenario, VIEW: view, RECORD: file + ".trace" },
-    encoding: "utf8", timeout: 30000,
+  const row = runSeries({
+    dir, local, wasm, suite: "isolation", labels: ["owner", "successor"], engine, version, scenario, view,
   });
-  assert.ok([0, 1].includes(child.status), child.error?.message ?? child.stderr);
-  const tests = json(file).testResults.flatMap(t => t.assertionResults).filter(t => t.status !== "skipped");
-  assert.deepEqual(tests.map(t => t.title), ["owner", "successor"]);
-  assert.equal(tests[0].status, "passed");
-  const result = tests[1];
-  assert.ok(["passed", "failed"].includes(result.status));
-  assert.equal(child.status, Number(result.status === "failed"));
-  if (child.status) assert.match(result.failureMessages.join("\n"), /ownership/);
-  const trace = json(file + ".trace");
-  assert.deepEqual(trace.seen.map(s => s.name), ["owner", "successor"]);
-  assert.deepEqual(trace.seen[0].trace, []);
-  const violations = JSON.parse(wasm.auditIsolation(JSON.stringify(trace.events)));
-  return { trace, violations, status: result.status };
+  assert.deepEqual(row.trace.seen[0].trace, []);
+  return row;
 }
 
 try {
