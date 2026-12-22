@@ -98,3 +98,11 @@ pub fn audit_delivery(source: &str) -> Result<String, JsError> {
     let report = replay.audit().map_err(JsError::new)?;
     Ok(serde_json::to_string(&report)?)
 }
+
+#[wasm_bindgen(js_name = auditIsolation)]
+pub fn audit_isolation(source: &str) -> Result<String, JsError> {
+    use crate::verification::isolation::{Event, audit};
+    let events: Vec<Event> = serde_json::from_str(source)?;
+    let violations = audit(&events).map_err(JsError::new)?;
+    Ok(serde_json::to_string(&violations)?)
+}
