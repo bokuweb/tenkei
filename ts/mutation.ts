@@ -368,11 +368,16 @@ export type MutationCoverage = {
   targets: readonly number[];
   histories: readonly {
     id: string;
-    outcomes: readonly { site: number; detectedBy: readonly string[] }[];
+    outcomes: readonly {
+      site: number;
+      detectedBy: readonly string[];
+      /** Optional labels per runner, e.g. "throws:TypeError" or "effects". */
+      observations?: Readonly<Record<string, string>>;
+    }[];
   }[];
 };
 
-/** Select histories that retain every distinct set of detectors at each site. */
+/** Select histories that retain distinct detectors and observation labels at each site. */
 export function planMutationReplays(
   bindings: { planMutationReplays(input: string): string },
   coverage: MutationCoverage,

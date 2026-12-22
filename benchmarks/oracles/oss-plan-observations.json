@@ -1,0 +1,974 @@
+{
+  "selection": {
+    "yocto-queue/index.js": [],
+    "queuefixed/dist/priority-queue.js": [
+      {
+        "id": "remove-callback",
+        "sites": [31,32,38,39,43]
+      },
+      {
+        "id": "drain-prefix",
+        "sites": [54,55]
+      }
+    ],
+    "eventemitter3/index.js": [
+      {
+        "id": "payloads",
+        "sites": [69,70,71,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,98,100,101,102,103,104,105,106,107,108,109]
+      },
+      {
+        "id": "listeners",
+        "sites": [20,29,30,31,32,34,35,36,37,38,40,41,42,43,44,45,46,47,48,49,53,57]
+      },
+      {
+        "id": "remove-all",
+        "sites": [35,36,37,121,125,126,157,158,159,160,161,162]
+      },
+      {
+        "id": "remove-context",
+        "sites": [138,150,155]
+      },
+      {
+        "id": "once",
+        "sites": [67,68]
+      }
+    ],
+    "qsfixed/lib/stringify.js": [
+      {
+        "id": "comma",
+        "sites": [39,40,77,78,80,81,82,83,84,85,86,87,88,89,90,112,113,114,115,124,125,126,127,128,129,130,131,132,142,143,148,149,150,156,175,185,217,225,238,239,273,274,275]
+      },
+      {
+        "id": "dots-sort",
+        "sites": [81,83,94,95,96,97,98,99,137,138,162,190,229,290]
+      },
+      {
+        "id": "utf8-comma",
+        "sites": [84,87,90,119,125,126,127,130,204,305,306,307]
+      },
+      {
+        "id": "charset",
+        "sites": [204,205,209,210,211,212,305,306]
+      },
+      {
+        "id": "defaults",
+        "sites": [39,40,78,79,94,95,180,281]
+      },
+      {
+        "id": "filtered-dates",
+        "sites": [77,78,79,80,82,83,217]
+      },
+      {
+        "id": "shared-object",
+        "sites": [65,66,67,68,230,231]
+      },
+      {
+        "id": "array-keys",
+        "sites": [5,10,217,274,275]
+      },
+      {
+        "id": "cycle",
+        "sites": [65,66,67,68]
+      },
+      {
+        "id": "unknown-format",
+        "sites": [209,210,211,212]
+      },
+      {
+        "id": "encoder",
+        "sites": [97,197]
+      }
+    ]
+  },
+  "observations": {
+    "yocto-queue/index.js": {},
+    "queuefixed/dist/priority-queue.js": {
+      "remove-callback": {
+        "31": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "32": {
+          "oracles": "throws:TypeError+value+effects",
+          "tenkei": "throws:TypeError+value+effects"
+        },
+        "38": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "39": {
+          "oracles": "value+effects",
+          "tenkei": "value+effects"
+        },
+        "43": {
+          "oracles": "value",
+          "tenkei": "value"
+        }
+      },
+      "drain-prefix": {
+        "54": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "55": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        }
+      }
+    },
+    "eventemitter3/index.js": {
+      "payloads": {
+        "69": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "70": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "71": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "75": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "76": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "77": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "78": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "79": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "80": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "81": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "82": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "83": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "84": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "85": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "86": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "87": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "88": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "89": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "90": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "91": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "98": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "100": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "101": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "102": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "103": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "104": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "105": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "106": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "107": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "108": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "109": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        }
+      },
+      "listeners": {
+        "20": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "29": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "30": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "31": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "32": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "34": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "35": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "36": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "37": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "38": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "40": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "41": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "42": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "43": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "44": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "45": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "46": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "47": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "48": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "49": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "53": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "57": {
+          "oracles": "value",
+          "tenkei": "value"
+        }
+      },
+      "remove-all": {
+        "35": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "36": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "37": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "121": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "125": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "126": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "157": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "158": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "159": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "160": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "161": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "162": {
+          "oracles": "value",
+          "tenkei": "value"
+        }
+      },
+      "remove-context": {
+        "138": {
+          "oracles": "value+effects",
+          "tenkei": "value+effects"
+        },
+        "150": {
+          "oracles": "value+effects",
+          "tenkei": "value+effects"
+        },
+        "155": {
+          "oracles": "value+effects",
+          "tenkei": "value+effects"
+        }
+      },
+      "once": {
+        "67": {
+          "oracles": "value+effects",
+          "tenkei": "value+effects"
+        },
+        "68": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        }
+      }
+    },
+    "qsfixed/lib/stringify.js": {
+      "comma": {
+        "39": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "40": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "77": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "78": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "80": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "81": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "82": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "83": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "84": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "85": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "86": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "87": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "88": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "89": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "90": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "112": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "113": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "114": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "115": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "124": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "125": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "126": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "127": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "128": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "129": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "130": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "131": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "132": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "142": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "143": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "148": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "149": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "150": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "156": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "175": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "185": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "217": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "225": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "238": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "239": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "273": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "274": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "275": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        }
+      },
+      "dots-sort": {
+        "81": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "83": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "94": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "95": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "96": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "97": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "98": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "99": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "137": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "138": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "162": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "190": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "229": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "290": {
+          "oracles": "value",
+          "tenkei": "value"
+        }
+      },
+      "utf8-comma": {
+        "84": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "87": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "90": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "119": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "125": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "126": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "127": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "130": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "204": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "305": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "306": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "307": {
+          "oracles": "value",
+          "tenkei": "value"
+        }
+      },
+      "charset": {
+        "204": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "205": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "209": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "210": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "211": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "212": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "305": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "306": {
+          "oracles": "value",
+          "tenkei": "value"
+        }
+      },
+      "defaults": {
+        "39": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "40": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "78": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "79": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "94": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "95": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "180": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "281": {
+          "oracles": "value",
+          "tenkei": "value"
+        }
+      },
+      "filtered-dates": {
+        "77": {
+          "oracles": "throws:TypeError+value+effects",
+          "tenkei": "throws:TypeError+value+effects"
+        },
+        "78": {
+          "oracles": "value+effects",
+          "tenkei": "value+effects"
+        },
+        "79": {
+          "oracles": "value+effects",
+          "tenkei": "value+effects"
+        },
+        "80": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "82": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "83": {
+          "oracles": "effects",
+          "tenkei": "effects"
+        },
+        "217": {
+          "oracles": "value+effects",
+          "tenkei": "value+effects"
+        }
+      },
+      "shared-object": {
+        "65": {
+          "oracles": "throws:RangeError+value",
+          "tenkei": "throws:RangeError+value"
+        },
+        "66": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "67": {
+          "oracles": "throws:RangeError+value",
+          "tenkei": "throws:RangeError+value"
+        },
+        "68": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "230": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "231": {
+          "oracles": "value",
+          "tenkei": "value"
+        }
+      },
+      "array-keys": {
+        "5": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "10": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "217": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "274": {
+          "oracles": "value",
+          "tenkei": "value"
+        },
+        "275": {
+          "oracles": "value",
+          "tenkei": "value"
+        }
+      },
+      "cycle": {
+        "65": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "66": {
+          "oracles": "returned+value",
+          "tenkei": "returned+value"
+        },
+        "67": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "68": {
+          "oracles": "returned+value",
+          "tenkei": "returned+value"
+        }
+      },
+      "unknown-format": {
+        "209": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        },
+        "210": {
+          "oracles": "returned+value",
+          "tenkei": "returned+value"
+        },
+        "211": {
+          "oracles": "returned+value",
+          "tenkei": "returned+value"
+        },
+        "212": {
+          "oracles": "unchanged",
+          "tenkei": "unchanged"
+        }
+      },
+      "encoder": {
+        "97": {
+          "oracles": "throws:TypeError+value",
+          "tenkei": "throws:TypeError+value"
+        },
+        "197": {
+          "oracles": "throws:TypeError+value+effects",
+          "tenkei": "throws:TypeError+value+effects"
+        }
+      }
+    }
+  },
+  "timing": {
+    "node": "v24.24.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "runsMs": {
+      "yocto-queue/index.js": {},
+      "queuefixed/dist/priority-queue.js": {
+        "remove-callback": {
+          "oracles": [1.47,1.22,1.2,1.19,1.16],
+          "tenkei": [1.5,1.1,1.23,1.11,1.22]
+        },
+        "drain-prefix": {
+          "oracles": [1.27,1.12,1.12,1.17,2.52],
+          "tenkei": [0.9,0.5,0.49,0.9,0.64]
+        }
+      },
+      "eventemitter3/index.js": {
+        "payloads": {
+          "oracles": [13.02,12.12,15.13,9.83,9.49],
+          "tenkei": [11.97,8.92,12.01,8.17,8.99]
+        },
+        "listeners": {
+          "oracles": [6.16,6.51,8.76,7.46,17.44],
+          "tenkei": [14.38,7.34,6.97,13.22,11.1]
+        },
+        "remove-all": {
+          "oracles": [3.28,3.23,2.91,3.87,2.98],
+          "tenkei": [5,3.49,2.93,3.07,2.93]
+        },
+        "remove-context": {
+          "oracles": [0.88,0.87,0.88,0.94,1.22],
+          "tenkei": [1.48,0.78,0.9,0.87,0.83]
+        },
+        "once": {
+          "oracles": [0.48,0.51,0.46,1.29,1.54],
+          "tenkei": [0.83,0.45,0.74,0.59,1.47]
+        }
+      },
+      "qsfixed/lib/stringify.js": {
+        "comma": {
+          "oracles": [20.05,18.49,19.2,18.77,25.31],
+          "tenkei": [14.98,15.04,12.56,13.38,14.82]
+        },
+        "dots-sort": {
+          "oracles": [5.84,5.36,4.88,5.53,7.27],
+          "tenkei": [4.3,6.69,6.14,4.2,4.01]
+        },
+        "utf8-comma": {
+          "oracles": [4.39,5.13,8.88,5.13,7.08],
+          "tenkei": [4.52,3.84,10.69,4.65,7.88]
+        },
+        "charset": {
+          "oracles": [3.93,2.24,2.17,7.01,6.01],
+          "tenkei": [2.7,2,2.6,4.78,4.49]
+        },
+        "defaults": {
+          "oracles": [2.92,2.62,2.59,2.4,4.01],
+          "tenkei": [2.33,2.4,2.18,2.09,2.16]
+        },
+        "filtered-dates": {
+          "oracles": [4.08,2.71,4.76,2.46,2.54],
+          "tenkei": [5.4,5.64,1.96,1.86,2.1]
+        },
+        "shared-object": {
+          "oracles": [3.28,2.24,2.25,2.45,2.24],
+          "tenkei": [1.64,1.74,2.92,2.14,1.61]
+        },
+        "array-keys": {
+          "oracles": [2.16,2.69,2.35,2.38,2.43],
+          "tenkei": [1.4,1.92,1.51,1.63,1.79]
+        },
+        "cycle": {
+          "oracles": [1.88,1.86,1.73,1.59,1.53],
+          "tenkei": [1.13,1.14,1.22,1.06,1.01]
+        },
+        "unknown-format": {
+          "oracles": [1.11,1.11,1.15,1.05,2.09],
+          "tenkei": [1.05,1.01,0.99,0.94,1.65]
+        },
+        "encoder": {
+          "oracles": [1.03,1,0.99,1.14,1.05],
+          "tenkei": [0.67,0.85,1.34,0.72,1.87]
+        }
+      }
+    }
+  }
+}

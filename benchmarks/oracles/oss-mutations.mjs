@@ -113,9 +113,10 @@ function observe(script, subject, hooks) {
   };
   let value;
   try {
-    if (subject.legacyEvents) {
+    if (subject.legacyEvents || subject.setup) {
       createContext(context);
-      new Script("delete Object.create; delete Object.getOwnPropertySymbols").runInContext(context);
+      if (subject.legacyEvents) new Script("delete Object.create; delete Object.getOwnPropertySymbols").runInContext(context);
+      subject.setup?.runInContext(context, { timeout });
       value = script.runInContext(context, { timeout });
     } else {
       value = script.runInNewContext(context, { timeout });
@@ -229,7 +230,20 @@ export function measure(file, history, pairs = file.pairs) {
     assert.deepEqual(tenkei, oracles);
     result.followup = { number, key: mutant.key, expected, oracles, tenkei };
   }
-  return { result, runs };
+  const observations = {};
+  for (const [i, { mutant: { number } }] of pairs.entries()) {
+    if (!reached.has(number)) continue;
+    observations[number] = {};
+    for (const engine of ["oracles", "tenkei"]) {
+      const actual = sample[engine][i];
+      const changes = [];
+      if (actual.error !== expected.error) changes.push(actual.error ? "throws:" + actual.error : "returned");
+      if (!isDeepStrictEqual(actual.value, expected.value)) changes.push("value");
+      if (!isDeepStrictEqual(actual.effects, expected.effects)) changes.push("effects");
+      observations[number][engine] = changes.join("+") || "unchanged";
+    }
+  }
+  return { result, runs, observations };
 }
 
 export function newReport() {

@@ -11,6 +11,9 @@ use std::{
 pub struct MutationOutcome {
     pub site: NonZeroU32,
     pub detected_by: BTreeSet<String>,
+    /// Optional observation labels by runner, including misses.
+    #[serde(default)]
+    pub observations: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,9 +73,17 @@ impl MutationCoverage {
                 if outcome
                     .detected_by
                     .iter()
+                    .chain(outcome.observations.keys())
                     .any(|name| name.trim().is_empty())
                 {
                     return Err("Empty detector name");
+                }
+                if outcome
+                    .observations
+                    .values()
+                    .any(|label| label.trim().is_empty())
+                {
+                    return Err("Empty observation label");
                 }
                 unreached.remove(&outcome.site);
                 witnesses.entry(outcome).or_default().push(index);
@@ -143,6 +154,27 @@ mod tests {
     }
 
     #[test]
+    fn preserve_distinct_observations_for_the_same_detectors() {
+        let coverage: MutationCoverage = serde_json::from_str(r#"{
+            "targets":[1],
+            "histories":[
+              {"id":"effect","outcomes":[{"site":1,"detectedBy":["a"],"observations":{"a":"callback"}}]},
+              {"id":"error","outcomes":[{"site":1,"detectedBy":["a"],"observations":{"a":"TypeError"}}]},
+              {"id":"repeat","outcomes":[{"site":1,"detectedBy":["a"],"observations":{"a":"TypeError"}}]},
+              {"id":"unknown","outcomes":[{"site":1,"detectedBy":["a"]}]}
+            ]
+        }"#).unwrap();
+        let plan = coverage.replay_plan().unwrap();
+        assert_eq!(
+            plan.selected
+                .iter()
+                .map(|r| r.id.as_str())
+                .collect::<Vec<_>>(),
+            ["effect", "error", "unknown"]
+        );
+    }
+
+    #[test]
     fn an_empty_history_does_not_claim_reach() {
         let coverage: MutationCoverage =
             serde_json::from_str(r#"{"targets":[1],"histories":[{"id":"empty","outcomes":[]}]}"#)
@@ -170,7 +202,11 @@ mod tests {
                             .filter(|(i, _)| (state - 1) & (1 << i) != 0)
                             .map(|(_, name)| name.to_owned())
                             .collect();
-                        outcomes.push(MutationOutcome { site, detected_by });
+                        outcomes.push(MutationOutcome {
+                            site,
+                            detected_by,
+                            observations: BTreeMap::new(),
+                        });
                     }
                 }
                 MutationHistory {
