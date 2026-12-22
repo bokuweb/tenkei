@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "tokio-delivery"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "tokio-delivery"
+path = "../main.rs"
+
+[dependencies]
+tokio = { version = "=1.52.3", features = ["sync"] }

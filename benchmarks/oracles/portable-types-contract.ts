@@ -27,3 +27,10 @@ export const seed: number = api.oraclePropertyOptions(3).seed;
 export const kind: "pass" = api.pass.kind;
 export const difference: string = api.violation("end", "missing").difference;
 export const advance: Promise<void> = api.useOracleClock().advanceBy(10);
+
+export function completionSignal(options: api.OraclePropertyOptions<number, number>) {
+  const observeUntil = async (_plan: number) => {};
+  api.oracleProperty({ ...options, observeUntil });
+  // @ts-expect-error Only direct Tenkei registrations can wait on a completion signal.
+  adapter.oracleProperty({ ...options, observeUntil });
+}

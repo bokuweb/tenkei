@@ -338,6 +338,8 @@ export type OraclePropertyOptions<H, E, P = H> = {
   resolve?: (history: H) => P;
   model: (plan: P, trace: readonly Observation[]) => E;
   driver: Driver<P>;
+  /** Await a per-history completion signal after a successful driver, before judging its observations. */
+  observeUntil?: (plan: P) => Promise<void>;
   check: (plan: P, observations: readonly Observation[], expected: E) => Verdict;
   reached?: (plan: P, trace: readonly Observation[], expected: E) => Iterable<string>;
   predict?: (plan: P) => Readonly<Record<string, boolean>>;
@@ -603,8 +605,13 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
       let driverFailure: Difference | undefined;
       try {
         if (!clean) {
-          if (select) await probeWindows.run(window, driver, planForCall(), observe);
-          else await driver(planForCall(), observe);
+          const driverPlan = planForCall();
+          if (select) await probeWindows.run(window, driver, driverPlan, observe);
+          else await driver(driverPlan, observe);
+          if (options.observeUntil) {
+            if (select) await probeWindows.run(window, options.observeUntil, driverPlan);
+            else await options.observeUntil(driverPlan);
+          }
         }
         if (forced && calibration) window.calls.set(forced.probe, forced.entered);
       } catch (cause) {
