@@ -215,6 +215,20 @@ test("stop never signals a process it cannot tie to the run", posix, async t => 
   assert.match(f.run(["stop", "--pid", String(other.pid + 1), "--log", log], 2).stderr, /is not the run of/);
 });
 
+test("stop without a log leaves a process that only mentions oracle-gaps", posix, async t => {
+  const f = fixture(t);
+  f.write("oracle-gaps-notes", "");
+  const cli = tenkei.join(" ");
+  for (const [command, args] of [["tail", ["-f", "oracle-gaps-notes"]],
+    [process.execPath, ["-e", "setInterval(() => {}, 1000)", cli]], [process.execPath, [...tenkei, "watch", "--log", "none"]]]) {
+    const other = spawn(command, args, { cwd: f.cwd, detached: true, stdio: "ignore" });
+    f.started.push(other.pid);
+    await until(() => running(other.pid), "the bystander");
+    assert.match(f.run(["stop", "--pid", String(other.pid)], 1).stderr, /was not signalled/);
+    assert.ok(running(other.pid));
+  }
+});
+
 test("stop without a log leaves a group whose leader is gone", posix, async t => {
   const f = fixture(t);
   const leader = spawn(process.execPath, ["-e", `

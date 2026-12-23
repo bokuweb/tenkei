@@ -116,6 +116,30 @@ for (const [engine, bin, entry] of engines) {
     }
   });
 
+  test(engine + " credits a law beside the owner in the same file", t => {
+    const { cwd, write } = project(t);
+    const [first, second] = [
+      oracle(entry, { id: "weak", owns: ["price.ts#label"], call: "0", expected: "() => 0" }),
+      oracle(entry, { id: "strong", owns: ["tax.ts#rate"] }),
+    ];
+    write("price.oracle.test.ts", first + second.replace(/^ *import .*$/gm, ""));
+    const { status, text, rows } = run(cwd, bin, ["--source", "price.ts", ...selection(["total", "part", "label", "method"])]);
+    assert.equal(status, 0, text);
+    // Upstream runs no law for code outside the static call trees of the listed functions.
+    const found = engine === "tenkei" ? "killed" : "uncovered";
+    assert.deepEqual(rows, { total: found, part: found, label: "survived", method: "uncovered" });
+  });
+
+  test(engine + " obliges the function an authored mutant changes, whatever text surrounds it", t => {
+    const { cwd, write } = project(t);
+    write("price.oracle.test.ts", oracle(entry, { owns: ["price.ts#label"] }));
+    write("mutants/wide.json", JSON.stringify({ id: "wide", author: "orders", intent: "ownership", source: "price.ts",
+      find: "export function label(n: number) { return n * 7; }", replace: "export function label(n: number) { return n * 8; }" }));
+    const { status, text, rows } = run(cwd, bin, ["--source", "price.ts", ...selection(["wide"])]);
+    assert.equal(status, 0, text);
+    assert.deepEqual(rows, { wide: "survived" });
+  });
+
   test(engine + " runs oracles once with --no-mutants", t => {
     const { cwd, write } = project(t);
     write("price.oracle.test.ts", oracle(entry, { owns: ["price.ts"] }));
@@ -146,5 +170,24 @@ for (const [engine, bin, entry] of engines) {
     const { status, text } = run(cwd, bin, ["--source", "price.ts", ...selection(["total"])]);
     t.diagnostic(engine + " exit " + status + " " + text.slice(0, 300).replaceAll("\n", " | "));
     assert.equal(status, 2);
+  });
+}
+
+// Node and Vitest report failures differently, so each runner needs its own case.
+for (const runner of ["node", "vitest"]) {
+  test("tenkei refuses a plain test failure beside a failing law on " + runner, t => {
+    const { cwd, write } = project(t);
+    const entry = runner === "node" ? "../../../npm/dist/npm/oracles.js" : engines[1][2];
+    const file = (id, extra) => oracle(entry, { id, ...extra });
+    write("price.oracle.test.ts", `import { test } from "${runner === "node" ? "node:test" : "vitest"}";\n` +
+      file("total", { owns: ["price.ts#total"] }) +
+      file("wrong", { owns: ["tax.ts"], expected: "() => -1" }).replace(/^ *import .*$/gm, "") +
+      'test("plain", () => { throw Error("plain failure"); });');
+    const args = runner === "node" ? ["oracle-gaps", "--test", "price.oracle.test.ts"]
+      : ["oracle-gaps", "--config", "vitest.config.mjs", "--pool", "threads"];
+    const child = spawnSync(process.execPath, [resolve(base, "../../npm/cli.js"), ...args, "--source", "price.ts", "--seed", "42", "--no-store"],
+      { cwd, encoding: "utf8", timeout: 300000 });
+    assert.equal(child.status, 2, child.stdout + child.stderr);
+    assert.match(child.stderr, /Baseline failed for .*price\.oracle\.test\.ts/);
   });
 }

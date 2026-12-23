@@ -163,10 +163,18 @@ async function end(pid: number) {
     if (await gone(-pid)) break;
   }
   // A live pid without its own group is not a run this command started.
-  return !alive(-pid) && !alive(pid);
+  // An ended run stays a zombie until its parent collects it.
+  return !alive(-pid) && !alive(pid) || !!inspect(pid)?.exited;
 }
 
-async function stop(args: string[]) {
+/** The command line that start gives a run. */
+function isRun(command: string, cli: string) {
+  const prefix = `${process.execPath} ${cli} oracle-gaps`;
+  const line = (windows ? command.replaceAll('"', "") : command).trim() + " ";
+  return line.startsWith(prefix + " ") && !/^ (start|watch|stop) /.test(line.slice(prefix.length));
+}
+
+async function stop(args: string[], cli: string) {
   const options = parseOptions("stop", args, ["pid", "log"]);
   // Signalling group 0 or 1 would reach the caller's own group or every process.
   let pid = whole(options.pid, "--pid", 2);
@@ -185,7 +193,7 @@ async function stop(args: string[]) {
   const reused = !!run?.started && !!info && info.started !== run.started;
   if (!reused) {
     const ours = info
-      ? info.exited || (run ? info.started === run.started : info.command.includes("oracle-gaps"))
+      ? run ? info.started === run.started : !info.exited && isRun(info.command, cli)
       // Without a log, a group left under this number may belong to anyone.
       : !alive(pid) && (!!run || windows || !alive(-pid));
     if (!ours || !await end(pid)) {
@@ -199,5 +207,5 @@ async function stop(args: string[]) {
 
 export async function runBackground([command, ...args]: string[], cli: string) {
   if (command === "start") return start(args, cli);
-  return command === "watch" ? watch(args) : stop(args);
+  return command === "watch" ? watch(args) : stop(args, cli);
 }

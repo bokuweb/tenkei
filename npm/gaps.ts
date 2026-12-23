@@ -91,13 +91,14 @@ async function execute(settings: Settings, file: string, project: string | undef
       if (!settings.vitest) args.unshift("--import", hook.href);
       env.TENKEI_PATCH = patchFile;
     }
-    const run = await new Promise<{ passed: boolean; timeout: boolean; output: string }>((done, reject) => {
+    const run = await new Promise<{ passed: boolean; timeout: boolean; output: string; failed: number }>((done, reject) => {
       execFile(process.execPath, args, {
         cwd: settings.pkg, env, timeout: settings.timeout, killSignal: "SIGKILL", maxBuffer: 8 << 20,
       }, (error, stdout, stderr) => {
         if (typeof error?.code === "string") return reject(error);
         const timeout = !!error?.killed || existsSync(eventLog + ".timeout") || /failureType: 'testTimeoutFailure'/.test(stdout);
-        done({ passed: !error, timeout, output: stdout + stderr });
+        const failed = stdout.match(/^# fail \d+$/gm)?.at(-1);
+        done({ passed: !error, timeout, output: stdout + stderr, failed: failed ? Number(failed.slice(7)) : 0 });
       });
     });
     const events = readLog<LawEvent>(eventLog);
@@ -107,7 +108,10 @@ async function execute(settings: Settings, file: string, project: string | undef
       }
     }
     const work = count && existsSync(eventLog + ".work") ? readLog<WorkEvidence>(eventLog + ".work") : [];
-    return { ...run, events, work, ordinaryFailure: !run.timeout && existsSync(eventLog + ".ordinary"), loaded: existsSync(patchFile + ".loaded") };
+    // Each law is one Node test. A Vitest law can own several, so that runner marks other failures.
+    const laws = new Set(events.filter(event => event.kind === "failed").map(event => event.id));
+    const otherFailure = settings.vitest ? existsSync(eventLog + ".other") : !ordinary && run.failed > laws.size;
+    return { ...run, events, work, otherFailure, ordinaryFailure: !run.timeout && existsSync(eventLog + ".ordinary"), loaded: existsSync(patchFile + ".loaded") };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -126,10 +130,27 @@ function ownsEntry(pkg: string, law: string, entry: string): OwnsEntry {
   return { source: local(pkg, path), name: at < 0 ? undefined : entry.slice(at + 1) };
 }
 
+/** The bytes an edit changes. An authored `find` can start or end outside the function it changes. */
+function changed({ operator, original, replacement, start, end }: Candidate) {
+  if (operator !== "authored") return { start, end };
+  const before = Buffer.from(original);
+  const after = Buffer.from(replacement);
+  const limit = Math.min(before.length, after.length);
+  let head = 0;
+  while (head < limit && before[head] === after[head]) head++;
+  let tail = 0;
+  while (tail < limit - head && before.at(-1 - tail) === after.at(-1 - tail)) tail++;
+  return { start: start + head, end: end - tail };
+}
+
 /** Whether an entry lists the innermost unit at an edit. Module data does not list the functions it holds. */
-function lists(entry: OwnsEntry, units: Unit[], { source, start, end }: Candidate) {
-  if (entry.source !== source) return false;
+function lists(entry: OwnsEntry, units: Unit[], edit: Candidate) {
+  if (entry.source !== edit.source) return false;
   if (entry.name === undefined) return true;
+  const { start, end } = changed(edit);
+  // An authored edit that reaches over a boundary changes every function it touches.
+  if (edit.operator === "authored" && units.some(unit => unit.name === entry.name && unit.start < end && start < unit.end &&
+      (start < unit.start || unit.end < end))) return true;
   const enclosing = units.filter(unit => unit.start <= start && end <= unit.end);
   const inner = Math.max(...enclosing.map(unit => unit.start));
   return enclosing.some(unit => unit.name === entry.name && (!unit.data || unit.start === inner));
@@ -143,7 +164,7 @@ async function baseline(settings: Settings, file: string, project?: string) {
   // A failing law cannot judge a mutant. Any other failure leaves the file without a verdict.
   const failing = new Set([first, repeat].flatMap(run => run.events.filter(event => event.kind === "failed" && !event.ordinary).map(event => event.id)));
   for (const run of [first, repeat]) {
-    if (!run.passed && (run.timeout || run.ordinaryFailure || !run.events.some(event => event.kind === "failed") ||
+    if (!run.passed && (run.timeout || run.ordinaryFailure || run.otherFailure || !run.events.some(event => event.kind === "failed") ||
         !run.events.every(event => event.kind !== "failed" || registrations.some(law => law.id === event.id)))) {
       throw new Error(`Baseline failed for ${file}\n${run.output}`);
     }
@@ -171,13 +192,13 @@ async function baseline(settings: Settings, file: string, project?: string) {
 
 type Baseline = Awaited<ReturnType<typeof baseline>>;
 type Owner = { onlyOrdinary: boolean; file: string; project?: string; ids: Set<string>; failing: string[]; work: WorkEvidence[] };
-type Law = Baseline["registrations"][number];
 
-async function collectOwners(settings: Settings, baselines: Baseline[], source: string, body: string, owns: (test: Baseline, law: Law) => boolean) {
+async function collectOwners(settings: Settings, baselines: Baseline[], source: string, body: string, select: (test: Baseline) => boolean) {
   const owners: Owner[] = [];
   for (const test of baselines) {
-    const laws = test.registrations.filter(law => !test.failing.includes(law.id) && owns(test, law));
-    if (!laws.length) continue;
+    // A test file runs whole, so every passing law in it can detect a mutant.
+    const laws = test.registrations.filter(law => !test.failing.includes(law.id));
+    if (!laws.length || !select(test)) continue;
     const owner: Owner = {
       onlyOrdinary: laws.every(law => law.ordinary), file: test.file, project: test.project, failing: test.failing,
       ids: new Set(laws.map(law => law.id)), work: [],
@@ -197,7 +218,7 @@ async function collectOwners(settings: Settings, baselines: Baseline[], source: 
 /** A run that failed only where its baseline already did. */
 function clean(run: Awaited<ReturnType<typeof execute>>, { failing }: Owner) {
   const failed = run.events.filter(event => event.kind === "failed");
-  return run.passed || (!run.timeout && failed.length > 0 && failed.every(event => failing.includes(event.id)));
+  return run.passed || (!run.timeout && !run.otherFailure && failed.length > 0 && failed.every(event => failing.includes(event.id)));
 }
 
 async function trial(settings: Settings, owners: Owner[], patch: Patch) {
@@ -406,7 +427,8 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   }
   const selected: Candidate[] = [];
   const bodies = new Map<string, { body: Buffer; units: Unit[]; owners: Owner[]; reaching: () => Promise<Owner[]> }>();
-  const listed = (test: Baseline, law: Law, source: string) => test.ordinary || law.ordinary || entries.get(law)!.some(entry => entry.source === source);
+  const listed = (test: Baseline, source: string) => test.registrations.some(law => !test.failing.includes(law.id) &&
+    (test.ordinary || law.ordinary || entries.get(law)!.some(entry => entry.source === source)));
   for (const source of options["no-mutants"] ? [] : sources) {
     const body = readFileSync(join(pkg, source));
     const analysis = await analyze(source);
@@ -434,9 +456,9 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
       let reaching: Promise<Owner[]> | undefined;
       bodies.set(source, {
         body, units: analysis.units,
-        owners: await collectOwners(settings, baselines, source, text, (test, law) => listed(test, law, source)),
+        owners: await collectOwners(settings, baselines, source, text, test => listed(test, source)),
         // Oracles of other code run only when the owners miss a mutant.
-        reaching: () => reaching ??= collectOwners(settings, baselines, source, text, (test, law) => !listed(test, law, source)).then(async owners => {
+        reaching: () => reaching ??= collectOwners(settings, baselines, source, text, test => !listed(test, source)).then(async owners => {
           const loading: Owner[] = [];
           for (const owner of owners) {
             const run = await execute(settings, owner.file, owner.project, { file: join(pkg, source), body: text });

@@ -169,7 +169,7 @@ function checkMutations(cli: string, files: string[], full = false) {
   for (const result of listed) {
     if (result.outcome !== "killed" || !result.laws.length) throw Error("Gap at " + result.id + ". See gaps/summary.md");
   }
-  return { detected: listed.length };
+  return { detected: listed.length, uncovered: gaps.results.length - listed.length };
 }
 
 export async function verifyLaws(command: string, args: string[], cli: string) {
