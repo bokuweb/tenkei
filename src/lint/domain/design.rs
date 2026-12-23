@@ -34,7 +34,7 @@ struct Design<'a> {
     effects: EffectLint<'a, 'a>,
 }
 
-fn production(attrs: &[Attribute]) -> bool {
+pub(super) fn production(attrs: &[Attribute]) -> bool {
     !attrs
         .iter()
         .any(|attr| development_only(attr) || attr.path().is_ident("test"))

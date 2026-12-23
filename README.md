@@ -82,6 +82,7 @@ Run any combination of these checks with the Rust CLI.
 ```sh
 tenkei lint --domain src
 tenkei lint --domain-design src
+tenkei lint --domain-persistence src
 tenkei lint --domain-deps Cargo.toml
 tenkei lint --domain-clippy Cargo.toml
 ```
@@ -91,6 +92,32 @@ tenkei lint --domain-clippy Cargo.toml
 Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about multiple optional fields, public fields and setters, primitive aliases and public arguments, string errors and async functions. It also flags direct writes to `self` before a possible error return, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
 
 The design checks also flag direct assignments to state fields, adjacent parameters of the same type, discarded validation results, optional collections and string event tags. These syntax-based warnings are prompts for review.
+
+### Find SQL updates that bypass a state machine
+
+A checked transition in Rust does not stop another module from running `UPDATE orders SET state = 'shipped'`. It also does not stop a write based on a stale read. Declare the tables that hold state in `tenkei.toml`, then run `tenkei lint --domain-persistence src`.
+
+```toml
+[lint.state-tables.orders]
+writers = ["src/store/orders.rs"]
+guards = ["state", "version"]
+```
+
+- `domain-persistence-bypass` reports an update outside `writers`. List files or directories relative to the working directory.
+- `domain-unguarded-update` reports an update whose `WHERE` clause does not compare every column in `guards` with a supplied value. Use the source state to restrict the transition and a version to reject stale requests.
+
+This statement passes in `src/store/orders.rs`.
+
+```sql
+UPDATE orders SET state = 'paid', version = version + 1
+WHERE id = $1 AND state = 'draft' AND version = $2
+```
+
+Both rules are errors by default. A guard counts when it is joined with `AND` and uses `=` or `IN`. A guard next to `OR` or `CASE`, a negated condition and a value read again from the table do not count. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
+
+The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. It does not check `DELETE`, `MERGE` or `REPLACE`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. The rule cannot tell whether the code handles an update of zero rows or decides again after a conflict. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
+
+### Adjust lint levels
 
 Set individual levels in `tenkei.toml` in the working directory. CLI flags still select which checks run. Unlisted rules keep their default levels.
 

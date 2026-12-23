@@ -1044,3 +1044,215 @@ unused-ignore="off"
         assert!(String::from_utf8_lossy(&out.stderr).contains("tenkei.toml"));
     }
 }
+
+const ORDERS: &str = r#"[lint.state-tables.orders]
+writers = ["src/store.rs"]
+guards = ["state", "version"]
+"#;
+
+fn persistence(config: &str, store: &str, other: &str) -> Output {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    fs::write(dir.path().join("tenkei.toml"), config).unwrap();
+    fs::write(dir.path().join("src/store.rs"), store).unwrap();
+    fs::write(dir.path().join("src/other.rs"), other).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_tenkei"))
+        .args(["lint", "--domain-persistence", "./src"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap()
+}
+
+fn sql(statement: &str) -> String {
+    format!("fn run(db: &Db) {{ db.execute(r#\"{statement}\"#); }}")
+}
+
+#[test]
+fn state_table_updates_are_limited_to_writers() {
+    let update =
+        "UPDATE orders SET state = 'paid' WHERE id = $1 AND state = 'draft' AND version = $2";
+    let ds = report(persistence(ORDERS, &sql(update), &sql(update)), 1);
+    assert_eq!(ds.len(), 1, "{ds:#?}");
+    assert_eq!(ds[0]["rule"], "domain-persistence-bypass");
+    assert_eq!(ds[0]["file"], "./src/other.rs");
+
+    let ignored = format!(
+        "fn run(db: &Db) {{\n    // tenkei-ignore domain-persistence-bypass one-off repair\n    db.execute(\"{update}\");\n}}"
+    );
+    assert!(report(persistence(ORDERS, "", &ignored), 0).is_empty());
+
+    // A directory covers the files below it.
+    let config = ORDERS.replace("src/store.rs", "src");
+    assert!(report(persistence(&config, "", &sql(update)), 0).is_empty());
+}
+
+#[test]
+fn state_table_updates_need_every_guard_to_hold() {
+    for guarded in [
+        "UPDATE orders SET state = 'paid' WHERE state = 'draft' AND version = $1",
+        "update only public.\"orders\" as o set state = 'paid' where (o.state in ('draft', 'held')) and $1 = o.version returning *",
+        "UPDATE orders SET note = 'a;b OR c' WHERE state = 'draft' /* OR */ AND version = ? -- OR 1 = 1",
+        "UPDATE orders SET state = 'paid' WHERE state::text = ANY($1) AND version = $2::bigint AND (a = 1 OR b = 2)",
+        "UPDATE orders o SET state = e.next FROM expected e WHERE o.state = e.state AND o.version = e.version",
+        "WITH x AS (SELECT 1 FOR UPDATE) UPDATE orders SET state = {} WHERE state = {} AND version = {v}",
+        "INSERT INTO orders (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET state = 'paid' WHERE orders.state = 'draft' AND orders.version = $2",
+        "UPDATE orders SET state = 'paid' WHERE state = 'draft' AND version = ",
+        "UPDATE orders SET state = 'paid' WHERE id = $3 AND (state, version) = ($1, $2)",
+        "UPDATE orders SET state = 'paid' WHERE (id, state, version) IN (($1, $2, $3))",
+        "UPDATE orders SET state = 'paid' WHERE state == ?1 && version == :version",
+        // These are not updates of the declared table.
+        "INSERT INTO stats (n) SELECT count(*) FROM orders ON CONFLICT (day) DO UPDATE SET n = excluded.n",
+        "INSERT INTO stats (n) SELECT count(*) FROM orders ON DUPLICATE KEY UPDATE n = VALUES(n)",
+        "UPDATE items i JOIN orders o ON o.id = i.order_id SET i.price = ?, i.tax = ? WHERE o.id = ?",
+        "UPDATE order_items SET count = 1",
+        "SELECT * FROM orders FOR UPDATE",
+        "INSERT INTO orders (id) VALUES ($1)",
+        "CREATE TABLE items (id int REFERENCES orders ON UPDATE SET NULL)",
+        "Failed to update orders because the set is empty",
+    ] {
+        let ds = report(persistence(ORDERS, &sql(guarded), ""), 0);
+        assert!(ds.is_empty(), "{guarded}: {ds:#?}");
+    }
+    for (unguarded, missing) in [
+        (
+            "UPDATE orders o SET a = 1 FROM (SELECT * FROM orders WHERE id = $1) c WHERE o.state = c.state AND o.version = c.version",
+            "state, version",
+        ),
+        (
+            "WITH c AS (SELECT * FROM orders) UPDATE orders SET a = 1 FROM c WHERE orders.state = c.state AND orders.version = $1",
+            "state",
+        ),
+        (
+            "UPDATE orders o SET a = 1 FROM orders c WHERE o.state = $1 AND o.version = c.version",
+            "version",
+        ),
+        (
+            "UPDATE orders SET a = 1 WHERE state = COALESCE($1, state) AND version = version + 0",
+            "state, version",
+        ),
+        (
+            "UPDATE orders SET a = 1 WHERE state = 'draft' AND version = ? || urgent",
+            "state, version",
+        ),
+        (
+            "UPDATE items i JOIN orders o ON o.id = i.order_id SET i.price = ?, o.state = ? WHERE o.version = ?",
+            "state",
+        ),
+        (
+            "UPDATE orders SET state = 'paid', version = 2 WHERE id = $1",
+            "state, version",
+        ),
+        ("UPDATE orders SET state = 'paid'", "state, version"),
+        (
+            "UPDATE orders SET state = 'paid' WHERE state = 'draft'",
+            "version",
+        ),
+        (
+            "UPDATE orders SET state = 'paid' WHERE state = 'draft' AND version = $1 OR id = $2",
+            "state, version",
+        ),
+        (
+            "UPDATE orders SET state = 'paid' WHERE NOT (state = 'draft') AND version = $1",
+            "state",
+        ),
+        (
+            "UPDATE orders SET state = 'paid' WHERE state NOT IN ('sent') AND version >= $1",
+            "state, version",
+        ),
+        (
+            "UPDATE orders SET state = 'paid' WHERE state = orders.state AND version = $1",
+            "state",
+        ),
+        (
+            "UPDATE orders SET state = 'paid' WHERE state = 'draft' AND version = (SELECT version FROM orders WHERE id = $1)",
+            "version",
+        ),
+        (
+            "UPDATE orders o SET state = 'paid' FROM jobs j WHERE o.state = 'draft' AND j.version = $1",
+            "version",
+        ),
+        (
+            "UPDATE OR IGNORE orders SET state = 'paid' WHERE version = $1",
+            "state",
+        ),
+        (
+            "INSERT INTO orders (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state",
+            "state, version",
+        ),
+        (
+            "INSERT INTO orders (id) VALUES (?) ON DUPLICATE KEY UPDATE state = VALUES(state)",
+            "state, version",
+        ),
+        (
+            "SELECT 1; WITH x AS (UPDATE orders SET a = 1 WHERE version = 1 RETURNING id) SELECT * FROM x",
+            "state",
+        ),
+    ] {
+        let ds = report(persistence(ORDERS, &sql(unguarded), ""), 1);
+        assert_eq!(ds.len(), 1, "{unguarded}: {ds:#?}");
+        assert_eq!(ds[0]["rule"], "domain-unguarded-update");
+        let message = ds[0]["message"].as_str().unwrap();
+        assert!(
+            message.ends_with(&format!(": {missing}")),
+            "{unguarded}: {message}"
+        );
+    }
+}
+
+#[test]
+fn state_table_updates_are_found_in_macros_and_constants_but_not_tests_or_docs() {
+    let ds = report(
+        persistence(
+            ORDERS,
+            r#"
+const SQL: &str = "UPDATE orders SET state = 'paid'";
+fn run() {
+    sqlx::query!("UPDATE orders SET state = $1", next);
+    sqlx::query!("UPDATE orders " + "SET state = $1", next);
+    let sql = concat!("UPDATE orders SET state = $1 ", "WHERE state = $2 AND version = $3");
+    let sql = concat!("UPDATE orders ", "SET state = $1");
+    let sql = format!(concat!("UPDATE orders ", "SET state = {}"), next);
+}
+#[tokio::test]
+async fn database() { run("UPDATE orders SET state = 'paid'"); }
+/// UPDATE orders SET state = 'documented'
+#[test]
+fn fixture() { run("UPDATE orders SET state = 'paid'"); }
+#[cfg(test)]
+mod tests { const SQL: &str = "UPDATE orders SET state = 'paid'"; }
+"#,
+            "",
+        ),
+        1,
+    );
+    let lines: Vec<_> = ds.iter().map(|d| d["line"].as_u64().unwrap()).collect();
+    assert_eq!(lines, [2, 4, 5, 7, 8]);
+}
+
+#[test]
+fn state_table_checks_reject_missing_or_invalid_configuration() {
+    for config in [
+        "",
+        "[lint.state-tables]",
+        "[lint.state-tables.orders]\nguards = ['version']",
+        "[lint.state-tables.orders]\nwriters = ['src/store.rs']\nguards = []",
+        "[lint.state-tables.orders]\nwriters = ['src/store.rs']\nguards = [1]",
+        "[lint.state-tables.orders]\nwriters = ['src/missing.rs']\nguards = ['version']",
+        "[lint.state-tables.'public.orders']\nwriters = ['src/store.rs']\nguards = ['version']",
+        "[lint.state-tables.orders]\nwriters = []\nguards = ['version']\nguard = 'state'",
+        "[lint.state-table.orders]\nwriters = []\nguards = ['version']",
+    ] {
+        let out = persistence(config, "", "");
+        assert_eq!(out.status.code(), Some(2), "{config}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("tenkei.toml"),
+            "{config}"
+        );
+    }
+    let config = format!("[lint.rules]\ndomain-unguarded-update = 'warn'\n{ORDERS}");
+    let ds = report(
+        persistence(&config, &sql("UPDATE orders SET state = 1"), ""),
+        0,
+    );
+    assert_eq!(ds[0]["level"], "warning");
+}

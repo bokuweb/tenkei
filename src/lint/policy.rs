@@ -36,13 +36,22 @@ pub(super) const DESIGN: &[&str] = &[
     "domain-optional-collection",
     "domain-untyped-event",
 ];
+pub(super) const PERSISTENCE: &[&str] = &["domain-persistence-bypass", "domain-unguarded-update"];
 pub(super) const DEPS: &[&str] = &["domain-dependency"];
 pub(super) const CLIPPY: &[&str] = &["domain-wildcard"];
 const COMMENTS: &[&str] = &["unknown-rule", "unused-ignore"];
 
 fn known(rule: &str) -> bool {
     [
-        ORACLE, PRODUCTION, MODEL, TYPES, DESIGN, DEPS, CLIPPY, COMMENTS,
+        ORACLE,
+        PRODUCTION,
+        MODEL,
+        TYPES,
+        DESIGN,
+        PERSISTENCE,
+        DEPS,
+        CLIPPY,
+        COMMENTS,
     ]
     .iter()
     .any(|group| group.contains(&rule))
@@ -54,8 +63,18 @@ struct Directive {
     used: bool,
 }
 
+/// A table whose rows carry a state machine, declared under `[lint.state-tables]`.
+pub(super) struct StateTable {
+    pub(super) name: String,
+    /// Files or directories, relative to the working directory, that may update the table.
+    pub(super) writers: Vec<String>,
+    /// Columns that every update must compare with an expected value.
+    pub(super) guards: Vec<String>,
+}
+
 #[derive(Default)]
 pub(super) struct Policy {
+    pub(super) state_tables: Vec<StateTable>,
     levels: BTreeMap<String, Option<Level>>,
     // Merge all targets before deciding whether an exclusion was necessary.
     directives: BTreeMap<String, BTreeMap<usize, Directive>>,
@@ -76,6 +95,18 @@ impl Policy {
         let lint = lint
             .as_table_like()
             .ok_or("tenkei.toml: expected [lint] table")?;
+        if let Some(tables) = lint.get("state-tables") {
+            for (name, table) in tables
+                .as_table_like()
+                .ok_or("tenkei.toml: expected [lint.state-tables] table")?
+                .iter()
+            {
+                policy.state_tables.push(
+                    state_table(name, table)
+                        .map_err(|e| format!("tenkei.toml: state table '{name}': {e}"))?,
+                );
+            }
+        }
         let Some(rules) = lint.get("rules") else {
             return Ok(policy);
         };
@@ -164,6 +195,7 @@ impl Policy {
         let Self {
             levels,
             mut directives,
+            ..
         } = self;
         diagnostics.retain(|d| {
             if let Some(ignore) = directives
@@ -219,6 +251,40 @@ impl Policy {
             None => true,
         });
     }
+}
+
+fn state_table(name: &str, item: &toml_edit::Item) -> Result<StateTable, String> {
+    if name.is_empty() || name.contains('.') {
+        return Err("expected a table name without a schema".into());
+    }
+    let table = item.as_table_like().ok_or("expected a table")?;
+    if let Some((key, _)) = table
+        .iter()
+        .find(|(key, _)| !matches!(*key, "writers" | "guards"))
+    {
+        return Err(format!("unknown key '{key}'"));
+    }
+    let strings = |key: &str| {
+        table
+            .get(key)
+            .and_then(|item| item.as_array())
+            .and_then(|items| {
+                items
+                    .iter()
+                    .map(|item| item.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or_else(|| format!("expected an array of strings for {key}"))
+    };
+    let (writers, guards) = (strings("writers")?, strings("guards")?);
+    if guards.is_empty() {
+        return Err("guards needs at least one column".into());
+    }
+    Ok(StateTable {
+        name: name.to_owned(),
+        writers,
+        guards,
+    })
 }
 
 fn standalone(source: &str, start: usize) -> Option<usize> {

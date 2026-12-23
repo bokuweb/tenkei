@@ -15,7 +15,7 @@ use syn::{
 mod domain;
 mod policy;
 
-pub const USAGE: &str = "tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] [--domain <file|src-dir>] [--domain-design <file|src-dir>] [--domain-deps <Cargo.toml>] [--domain-clippy <Cargo.toml>]";
+pub const USAGE: &str = "tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] [--domain <file|src-dir>] [--domain-design <file|src-dir>] [--domain-persistence <file|src-dir>] [--domain-deps <Cargo.toml>] [--domain-clippy <Cargo.toml>]";
 
 #[derive(Serialize, Ord, PartialOrd, Eq, PartialEq)]
 struct Diagnostic {
@@ -91,6 +91,9 @@ fn targets(args: &[String]) -> Result<Vec<Target<'_>>, Box<dyn Error>> {
             "--domain-design" if !value.is_empty() => {
                 targets.push(Target::Domain(value, domain::Checks::Design))
             }
+            "--domain-persistence" if !value.is_empty() => {
+                targets.push(Target::Domain(value, domain::Checks::Persistence))
+            }
             "--domain-deps" if !value.is_empty() => targets.push(Target::Dependencies(value)),
             "--domain-clippy" if !value.is_empty() => targets.push(Target::Clippy(value)),
             "--oracle" if !value.is_empty() => {
@@ -120,7 +123,7 @@ fn targets(args: &[String]) -> Result<Vec<Target<'_>>, Box<dyn Error>> {
 pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     if matches!(args, [flag] if flag == "--help" || flag == "-h") {
         println!(
-            "{USAGE}\nSuppress a rule on the next line with // tenkei-ignore <rule> (# in Cargo.toml).\nSet deny, warn or off under [lint.rules] in tenkei.toml in the working directory."
+            "{USAGE}\nSuppress a rule on the next line with // tenkei-ignore <rule> (# in Cargo.toml).\nSet deny, warn or off under [lint.rules] in tenkei.toml in the working directory.\nDeclare tables for --domain-persistence under [lint.state-tables.<name>] with writers and guards."
         );
         return Ok(0);
     }
