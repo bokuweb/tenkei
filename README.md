@@ -88,7 +88,7 @@ tenkei lint --domain-clippy Cargo.toml
 
 `--domain` scans a file or source directory for exposed newtype fields and construction paths that can bypass validation. Raw primitive fields produce a non-failing `domain-primitive` warning. The scan matches types by name within each target. `--domain-deps` flags normal and build dependencies in a package manifest. Only `--domain-clippy` builds the library, using Clippy to check wildcard enum match arms.
 
-Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about multiple optional fields, public fields and setters, primitive aliases and public arguments, string errors and async functions. It also flags direct writes to `self` before a possible error return, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
+Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about multiple optional fields, an optional field beside a state enum, public fields and setters, primitive aliases and public arguments, string errors and async functions. It also flags direct writes to `self` before a possible error return, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
 
 The design checks also flag direct assignments to state fields, adjacent parameters of the same type, discarded validation results, optional collections and string event tags. These syntax-based warnings are prompts for review.
 
@@ -125,6 +125,34 @@ target/debug/tenkei conform stock.no_oversell --trace target/stock/stock.itf.jso
 ```
 
 Repeat `--trace` for each run. Use `--reference` for additional required coverage without executing that file. The JSON report includes missing and unexpected states and edges. Exit codes are 0 for agreement, 1 for divergence or missing coverage and 2 for invalid input or driver failure.
+
+### Use a Cargo test as the driver
+
+If the implementation is only reachable from a test, name the test instead of a program. Tenkei compiles the target, finds its test executable and runs the test once per trace.
+
+```sh
+target/debug/tenkei conform stock.no_oversell --trace tests/stock.itf.json \
+  --test stock --exact replay
+```
+
+Choose `--lib`, `--bin NAME` or `--test NAME`, and pass the full test name to `--exact`, such as `inventory::tests::replay`. Run from one Cargo package with its lockfile. The test reads the command array from the file named by `TENKEI_COMMANDS` and writes the observation array to the file named by `TENKEI_OBSERVATIONS`, so it can print freely.
+
+```rust
+#[test]
+#[ignore = "driven by tenkei conform"]
+fn replay() {
+    let input = std::env::var("TENKEI_COMMANDS").unwrap();
+    let commands: Vec<String> =
+        serde_json::from_str(&std::fs::read_to_string(input).unwrap()).unwrap();
+    let mut stock = Stock::default();
+    let observations: Vec<serde_json::Value> =
+        commands.iter().map(|command| stock.apply(command)).collect();
+    let output = std::env::var("TENKEI_OBSERVATIONS").unwrap();
+    std::fs::write(output, serde_json::to_string(&observations).unwrap()).unwrap();
+}
+```
+
+`#[ignore]` keeps a plain `cargo test` from running the driver without a trace. Tenkei runs ignored tests too. Test output goes to standard error, and the JSON report stays on standard output. Tenkei exits with code 2 if the test does not exist, fails or writes no observations, or if the selection produces more than one test executable. `--timeout-ms` applies to each test run, not to compilation.
 
 ### Keep reviewed transitions in CI
 
