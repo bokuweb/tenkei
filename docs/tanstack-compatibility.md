@@ -68,6 +68,8 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 [平坦な末尾行の参照共有](../benchmarks/oracles/README.md#平坦な末尾行の参照共有)でも両者が選定 107/107、既知障害 7/7、丸めを含めて 7/8。Day.js の断続的な共有では Tenkei が 10/12 組で短縮した。再測定の検査時間中央値は TanStack 108.28 ms、Tenkei 186.72 ms。
 
+[末尾だけを共有する読み手の複製](../benchmarks/oracles/README.md#末尾だけを共有する読み手の複製)は両者とも選定 107/107、既知障害 7/7、丸めを含めると 7/8。検査時間中央値は TanStack 21.5 ms、Tenkei 20.4 ms で、測定のばらつきが大きい。Day.js の平坦な断続的共有で Tenkei 変更前より短縮したのは 5/18 組。
+
 [同じ依頼を再送する比較](../benchmarks/oracles/README.md#同じリクエストへの複数の参照)でも、配列だけのコピーで TanStack 0/2、Tenkei 2/2、深いコピーで両者 2/2 を検出した。修正版での誤検出は両者 0/6。参照を分割して二重処理する故障も両者が検出した。共有時の検査中央値は TanStack 7.50 ms、Tenkei 16.85 ms。
 
 [生成を 32 回指定した比較](../benchmarks/oracles/README.md#生成回数と実際の呼び出し数)では、再現性確認を含めて TanStack は 38 回実行して 32 回判定し、Tenkei は 33 回実行して 33 回判定した。外部に書き込むドライバーは実行ごとに状態を初期化する。全件独立の入力を各 1 回再生した検査中央値は TanStack 9.02 ms、Tenkei 18.18 ms。

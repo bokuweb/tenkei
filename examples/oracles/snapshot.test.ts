@@ -274,6 +274,30 @@ test("a getter after a newly shared child runs once and preserves the shared ref
   assert.equal(source[0].child.n, 1);
 });
 
+test("a tail alias can coexist with another pair and outlive it", async () => {
+  const source = Array.from({ length: 4 }, () => ({ n: 0 }));
+  const [a, b, c, d] = source;
+  source[3] = a;
+  const seen: number[][] = [];
+  await execute<typeof source, number[]>({
+    id: "snapshot.tail.pairs", law, histories: [source, source, source],
+    driver(rows) { rows[0].n = -1; },
+    model: rows => rows.map(row => row.n),
+    check(rows, _, expected) {
+      assert.deepEqual(expected, [0, 0, 0, 0]);
+      rows[0].n = 1;
+      rows[1].n = 2;
+      seen.push(rows.map(row => row.n));
+      if (seen.length === 1) source[2] = b;
+      if (seen.length === 2) source[2] = c;
+      if (seen.length === 3) source[3] = d;
+      return pass;
+    },
+  });
+  assert.deepEqual(seen, [[1, 2, 0, 1], [1, 2, 2, 1], [1, 2, 0, 1], [1, 2, 0, 0]]);
+  assert.deepEqual(source.map(row => row.n), [0, 0, 0, 0]);
+});
+
 for (const edits of [15, 16]) {
   test(`the last row can share a newly inserted row after ${edits} replacements`, async () => {
     const source = Array.from({ length: 20 }, () => ({ n: 1 }));
