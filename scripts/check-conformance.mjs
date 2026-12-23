@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { checkConformance, loadTenkei } from "tenkei";
@@ -188,6 +188,38 @@ try {
   await assert.rejects(checkConformance(wasm, {
     law: "stock", histories: [steps], createDriver: () => () => undefined,
   }), /non-JSON/);
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const seen = join(dir, "seen.json");
+  const view = (...args) => spawnSync(process.execPath,
+    ["npm/cli.js", "conform", "stock", ...args, "--view"], { encoding: "utf8", env: { ...process.env, PATH: bin } });
+  const missingViewer = view("npm/template/driver.js", "--trace", fixture);
+  assert.equal(missingViewer.status, 0, missingViewer.stderr);
+  assert.match(missingViewer.stderr, /fukan command on PATH/);
+  writeFileSync(join(bin, "fukan"), `#!${process.execPath}
+    const fs = require("node:fs");
+    const [command, ...args] = process.argv.slice(2);
+    const read = flag => args.flatMap((arg, i) => arg === flag ? [JSON.parse(fs.readFileSync(args[i + 1], "utf8"))] : []);
+    fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ command, traces: read("--trace"), report: read("--report")[0] }));
+    console.log("address");
+    process.exit(9);
+  `, { mode: 0o755 });
+  const wrongDriver = join(dir, "wrong.mjs");
+  writeFileSync(wrongDriver, "export default () => ({ remaining: 5, accepted: true });");
+  const violation = join(dir, "violation.json");
+  writeFileSync(violation, JSON.stringify({ status: "violated", counterexample: JSON.parse(trace) }));
+  for (const source of [["--trace", fixture, "--trace", fixture], ["--counterexample", violation]]) {
+    const viewed = view(wrongDriver, ...source);
+    assert.equal(viewed.status, 1, viewed.stderr);
+    assert.match(viewed.stderr, /address/);
+    const { command, traces, report } = JSON.parse(readFileSync(seen, "utf8"));
+    assert.equal(command, "open");
+    assert.deepEqual(report, JSON.parse(viewed.stdout));
+    assert.equal(traces.length, report.histories);
+    for (const { history, command, mismatch } of report.divergences) {
+      assert.deepEqual(JSON.parse(wasm.parseTrace(JSON.stringify(traces[history])))[mismatch.step].command, command);
+    }
+  }
   console.log("Checked all eight action paths, seeded traces, a missing edge and divergent first responses.");
 } finally {
   rmSync(dir, { recursive: true, force: true });

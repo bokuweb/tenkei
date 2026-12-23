@@ -6,7 +6,10 @@ use std::{
     time::Duration,
 };
 
-use crate::collect::{TestBinary, checked, test_binary, test_build};
+use crate::{
+    collect::{TestBinary, checked, test_binary, test_build},
+    view,
+};
 use serde_json::Value;
 use tenkei::{
     Step, compare,
@@ -147,7 +150,7 @@ fn drive(steps: &[Step], timeout: u64, driver: &Driver<'_>) -> Result<Vec<Value>
     Ok(serde_json::from_str(&read_json_source(observations)?)?)
 }
 
-pub const CONFORM_USAGE: &str = "tenkei conform <law> --trace <itf>... [--reference <itf>]... [--coverage-base <report.json>] [--timeout-ms <ms>] ((--lib | --bin NAME | --test NAME) --exact TEST | -- <program> [args...])";
+pub const CONFORM_USAGE: &str = "tenkei conform <law> --trace <itf>... [--reference <itf>]... [--coverage-base <report.json>] [--timeout-ms <ms>] [--view] ((--lib | --bin NAME | --test NAME) --exact TEST | -- <program> [args...])";
 
 pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     let Some((law, rest)) = args.split_first() else {
@@ -162,9 +165,14 @@ pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     let mut timeout = None;
     let mut selection = None;
     let mut exact = None;
+    let mut show = false;
     while let Some(flag) = options.next() {
         if flag == "--lib" && selection.is_none() {
             selection = Some(vec!["--lib"]);
+            continue;
+        }
+        if flag == "--view" && !show {
+            show = true;
             continue;
         }
         let value = options.next().ok_or(CONFORM_USAGE)?;
@@ -235,6 +243,9 @@ pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     json["scope"] = serde_json::json!({ "traces": histories });
     json["reference"] = serde_json::to_value(references)?;
     println!("{json}");
+    if show && let Err(error) = view::open(&histories, &json.to_string()) {
+        eprintln!("{error}");
+    }
     Ok(if passed {
         ExitCode::SUCCESS
     } else {
