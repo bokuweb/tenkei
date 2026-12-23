@@ -33,15 +33,19 @@ function readLog<T>(file: string): T[] {
 }
 
 export async function runLint(args: string[]) {
-  if (args.includes("--help")) return console.log("Usage: tenkei lint <file>...");
-  if (!args.length) throw new Error("Expected a JavaScript or TypeScript file");
+  const usage = "Usage: tenkei lint [--law-block] <file>...";
+  if (args.includes("--help")) return console.log(usage);
+  const files = args.filter(arg => arg !== "--law-block");
+  if (!files.length) throw new Error("Expected a JavaScript or TypeScript file");
   const wasm = await loadTenkei();
-  const issues = args.flatMap(file => {
-    const result: Analysis = JSON.parse(wasm.analyzeOracleSource(file, read(file)));
-    return result.issues.map(issue => file + ":" + issue);
+  const issues = files.flatMap(file => {
+    const source = read(file);
+    const result: Analysis = JSON.parse(wasm.analyzeOracleSource(file, source));
+    const declared: string[] = JSON.parse(wasm.lintOracleDeclarations(file, source, files.length < args.length));
+    return [...result.issues, ...declared].map(issue => file + ":" + issue);
   });
   if (issues.length) throw new Error(issues.join("\n"));
-  console.log(`Checked ${args.length} files.`);
+  console.log(`Checked ${files.length} files.`);
 }
 
 function discoverVitest(settings: Settings, args: string[]): { file: string; project: string }[] {

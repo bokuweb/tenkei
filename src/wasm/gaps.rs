@@ -1,3 +1,4 @@
+mod declarations;
 mod keys;
 
 use oxc_allocator::Allocator;
