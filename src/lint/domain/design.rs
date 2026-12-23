@@ -3,9 +3,8 @@ mod transitions;
 
 use quote::ToTokens;
 
-use super::{Findings, Level, development_only, is_raw_primitive, type_name};
+use super::{Findings, Level, Names, development_only, is_raw_primitive, type_name};
 use crate::lint::{EffectLint, EffectScope, Imports, item_imports, resolve};
-use std::collections::BTreeSet;
 use syn::{
     Attribute, Block, FnArg, GenericArgument, ImplItem, Item, PathArguments, ReturnType, Signature,
     TraitItem, Type, Visibility, spanned::Spanned,
@@ -13,7 +12,7 @@ use syn::{
 
 pub(super) fn check<'a>(
     syntax: &'a syn::File,
-    names: &'a BTreeSet<String>,
+    names: &'a Names,
     findings: Findings<'a>,
 ) -> Findings<'a> {
     let mut lint = Design {
@@ -30,7 +29,7 @@ pub(super) fn check<'a>(
 }
 
 struct Design<'a> {
-    names: &'a BTreeSet<String>,
+    names: &'a Names,
     effects: EffectLint<'a, 'a>,
 }
 
@@ -159,6 +158,7 @@ impl<'a> Design<'a> {
                 }
                 Item::Struct(s) if production(&s.attrs) => {
                     let mut options = 0;
+                    let mut state = None;
                     for field in s.fields.iter().filter(|f| production(&f.attrs)) {
                         self.field(field, &s.ident);
                         if visible(&field.vis) {
@@ -171,12 +171,26 @@ impl<'a> Design<'a> {
                         if type_name(&field.ty).as_deref() == Some("Option") {
                             options += 1;
                         }
+                        if let Some(name) = &field.ident
+                            && (name == "state" || name == "status" || name == "phase")
+                            && type_name(&field.ty).is_some_and(|t| self.names.enums.contains(&t))
+                        {
+                            state = Some(name);
+                        }
                     }
                     if options > 1 {
                         self.warn(
                             &s.ident,
                             "domain-multiple-options",
                             "Consider an enum if the optional fields represent exclusive states",
+                        );
+                    } else if options == 1
+                        && let Some(state) = state
+                    {
+                        self.warn(
+                            state,
+                            "domain-state-option",
+                            "Move the optional field into the states that need it",
                         );
                     }
                 }
@@ -213,7 +227,7 @@ impl<'a> Design<'a> {
     }
 
     fn implementation(&mut self, item: &'a syn::ItemImpl) {
-        let newtype = type_name(&item.self_ty).is_some_and(|n| self.names.contains(&n));
+        let newtype = type_name(&item.self_ty).is_some_and(|n| self.names.newtypes.contains(&n));
         if newtype
             && let Some((None, path, _)) = &item.trait_
             && let Some(part) = path.segments.last()
