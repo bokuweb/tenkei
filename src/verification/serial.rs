@@ -3,8 +3,9 @@
 //! Record one to eight committed transactions. Each transaction reads from
 //! the state before any of its writes and applies all writes atomically.
 //! Omit aborted attempts. Input order imposes no real-time constraints.
-//! The check covers only the listed keys and observations. It cannot check
-//! range predicates, repeated reads of a key, or intermediate writes.
+//! Supply intervals for every transaction to enforce real-time precedence.
+//! The check covers only listed keys and observations, including ordered
+//! range scans. It cannot check intermediate writes.
 
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -62,7 +63,50 @@ pub enum Transaction {
         reads: Values,
         #[serde(deserialize_with = "values")]
         writes: Values,
+        #[serde(default, deserialize_with = "non_null_interval")]
+        interval: Option<Interval>,
+        #[serde(default)]
+        ranges: Vec<RangeRead>,
     },
+}
+
+/// Invocation and completion ticks on a common monotonic timeline.
+/// A transaction must precede another if its end is strictly before the
+/// other's start. Equal ticks allow either order.
+#[derive(Debug, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Interval {
+    Closed { start: u64, end: u64 },
+}
+
+fn non_null_interval<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Interval>, D::Error> {
+    Interval::deserialize(d).map(Some)
+}
+
+/// Complete scan of present rows in UTF-8 key order over `[start, end)`.
+/// Equal or inverted bounds denote an empty result. Duplicate or
+/// out-of-order rows are evidence against serializability.
+#[derive(Debug, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum RangeRead {
+    Scan {
+        start: String,
+        end: String,
+        rows: Vec<(String, u64)>,
+    },
+}
+
+impl RangeRead {
+    fn matches(&self, state: &Values) -> bool {
+        let Self::Scan { start, end, rows } = self;
+        if start >= end {
+            return rows.is_empty();
+        }
+        state
+            .range::<String, _>(start..end)
+            .filter_map(|(key, value)| value.map(|v| (key, v)))
+            .eq(rows.iter().map(|(key, value)| (key, *value)))
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -88,7 +132,30 @@ impl SerialHistory {
             return Err("Expected the same nonblank keys in initial and final");
         }
         let mut ids = Vec::new();
-        for Transaction::Commit { id, reads, writes } in transactions {
+        let Transaction::Commit {
+            interval: first, ..
+        } = &transactions[0];
+        for Transaction::Commit {
+            id,
+            reads,
+            writes,
+            interval,
+            ranges,
+        } in transactions
+        {
+            if interval.is_some() != first.is_some() {
+                return Err("Expected intervals for all transactions or none");
+            }
+            if let Some(Interval::Closed { start, end }) = interval
+                && start > end
+            {
+                return Err("Transaction starts after it ends");
+            }
+            for RangeRead::Scan { start, end, .. } in ranges {
+                if start.trim().is_empty() || end.trim().is_empty() {
+                    return Err("Expected nonblank range bounds");
+                }
+            }
             if id.trim().is_empty() || ids.contains(&id) {
                 return Err("Expected distinct nonblank transaction IDs");
             }
@@ -120,8 +187,30 @@ fn search<'a>(
     if order.len() == transactions.len() {
         return state == final_state;
     }
-    for Transaction::Commit { id, reads, writes } in transactions {
-        if order.contains(&id.as_str()) || reads.iter().any(|(key, value)| state[key] != *value) {
+    let earliest_end = transactions
+        .iter()
+        .filter_map(|Transaction::Commit { id, interval, .. }| {
+            let Interval::Closed { end, .. } = interval.as_ref()?;
+            (!order.contains(&id.as_str())).then_some(*end)
+        })
+        .min();
+    for Transaction::Commit {
+        id,
+        reads,
+        writes,
+        interval,
+        ranges,
+    } in transactions
+    {
+        if let (Some(end), Some(Interval::Closed { start, .. })) = (earliest_end, interval)
+            && end < *start
+        {
+            continue;
+        }
+        if order.contains(&id.as_str())
+            || reads.iter().any(|(key, value)| state[key] != *value)
+            || ranges.iter().any(|scan| !scan.matches(state))
+        {
             continue;
         }
         let mut undo = Vec::with_capacity(writes.len());
@@ -223,6 +312,109 @@ mod tests {
         );
         history["final"]["z"] = json!(4);
         assert_eq!(audit(history), json!({"serializable":false,"order":null}));
+    }
+
+    #[test]
+    fn missing_insert_requires_the_scan_to_overlap_or_precede_the_writer() {
+        let mut history = json!({
+            "initial":{"b":null},
+            "transactions":[
+                {"id":"insert","interval":{"start":1,"end":3},"reads":{},"writes":{"b":1}},
+                {"id":"scan","interval":{"start":4,"end":4},"reads":{},"writes":{},
+                 "ranges":[{"start":"a","end":"c","rows":[]}]}
+            ],
+            "final":{"b":1}
+        });
+        assert_eq!(
+            audit(history.clone()),
+            json!({"serializable":false,"order":null})
+        );
+        for start in [3, 2] {
+            history["transactions"][1]["interval"]["start"] = json!(start);
+            assert_eq!(
+                audit(history.clone()),
+                json!({"serializable":true,"order":["scan","insert"]})
+            );
+        }
+    }
+
+    #[test]
+    fn scans_share_the_pre_write_snapshot_and_skip_deleted_keys() {
+        let mut history = json!({
+            "initial":{"a":1,"b":2,"c":3},
+            "transactions":[
+                {"id":"observe","interval":{"start":2,"end":3},"reads":{},"writes":{},
+                 "ranges":[{"start":"a","end":"c","rows":[["a",1]]}]},
+                {"id":"delete","interval":{"start":0,"end":1},"reads":{"b":2},"writes":{"b":null},
+                 "ranges":[{"start":"a","end":"c","rows":[["a",1],["b",2]]},
+                           {"start":"c","end":"a","rows":[]},
+                           {"start":"a","end":"a","rows":[]}]}
+            ],
+            "final":{"a":1,"b":null,"c":3}
+        });
+        assert_eq!(
+            audit(history.clone()),
+            json!({"serializable":true,"order":["delete","observe"]})
+        );
+        history["transactions"][1]["ranges"][1]["rows"] = json!([["b", 2]]);
+        assert_eq!(audit(history), json!({"serializable":false,"order":null}));
+    }
+
+    #[test]
+    fn incorrect_scan_results_are_evidence() {
+        let mut history = json!({
+            "initial":{"a":1,"b":2,"d":4},
+            "transactions":[{"id":"scan","reads":{},"writes":{},
+                "ranges":[{"start":"a","end":"d","rows":[["a",1],["b",2]]}]}],
+            "final":{"a":1,"b":2,"d":4}
+        });
+        assert_eq!(audit(history.clone())["serializable"], true);
+        for rows in [
+            json!([["a", 1], ["b", 2], ["d", 4]]),
+            json!([["a", 1], ["b", 2], ["c", 3]]),
+            json!([["a", 1], ["a", 1], ["b", 2]]),
+            json!([["b", 2], ["a", 1]]),
+            json!([["a", 1], ["b", 3]]),
+        ] {
+            history["transactions"][0]["ranges"][0]["rows"] = rows;
+            assert_eq!(
+                audit(history.clone()),
+                json!({"serializable":false,"order":null})
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_intervals_and_scan_shapes() {
+        for extra in [
+            json!({"interval":null}),
+            json!({"interval":[0,1]}),
+            json!({"interval":{"start":1,"end":0}}),
+            json!({"interval":{"start":0,"end":1,"extra":0}}),
+            json!({"ranges":null}),
+            json!({"ranges":[["a","b",[]]]}),
+            json!({"ranges":[{"start":" ","end":"b","rows":[]}]}),
+            json!({"ranges":[{"start":"a","end":"","rows":[]}]}),
+            json!({"ranges":[{"start":"a","end":"b","rows":[],"extra":0}]}),
+            json!({"ranges":[{"start":"a","end":"b","rows":[["a",null]]}]}),
+        ] {
+            let mut tx = json!({"id":"scan","reads":{},"writes":{}});
+            tx.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let input = json!({"initial":{},"transactions":[tx],"final":{}});
+            if let Ok(history) = serde_json::from_value::<SerialHistory>(input) {
+                assert!(history.audit().is_err(), "accepted {extra}");
+            }
+        }
+        let mixed: SerialHistory = serde_json::from_value(json!({
+            "initial":{},"transactions":[
+                {"id":"a","reads":{},"writes":{}},
+                {"id":"b","reads":{},"writes":{},"interval":{"start":0,"end":1}}
+            ],"final":{}
+        }))
+        .unwrap();
+        assert!(mixed.audit().is_err());
     }
 
     #[test]

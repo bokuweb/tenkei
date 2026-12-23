@@ -1,0 +1,2771 @@
+[
+  {
+    "id": "sweep",
+    "version": "before",
+    "final": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tenkei": {
+        "status": "failed",
+        "differences": [
+          7,
+          14,
+          21,
+          22,
+          23,
+          28,
+          29,
+          30,
+          31,
+          35,
+          36,
+          37,
+          38,
+          39,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47
+        ]
+      },
+      "tanstack": {
+        "status": "failed",
+        "differences": [
+          7,
+          14,
+          21,
+          22,
+          23,
+          28,
+          29,
+          30,
+          31,
+          35,
+          36,
+          37,
+          38,
+          39,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47
+        ]
+      }
+    },
+    "scans": [
+      {
+        "end": "a",
+        "rows": [],
+        "start": "a"
+      },
+      {
+        "end": "b",
+        "rows": [
+          [
+            "a",
+            1
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "c",
+        "rows": [
+          [
+            "a",
+            1
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "d",
+        "rows": [
+          [
+            "a",
+            1
+          ],
+          [
+            "c",
+            3
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "e",
+        "rows": [
+          [
+            "a",
+            1
+          ],
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "a",
+            1
+          ],
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "a",
+            1
+          ],
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "a",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "b"
+      },
+      {
+        "end": "b",
+        "rows": [],
+        "start": "b"
+      },
+      {
+        "end": "c",
+        "rows": [],
+        "start": "b"
+      },
+      {
+        "end": "d",
+        "rows": [
+          [
+            "c",
+            3
+          ]
+        ],
+        "start": "b"
+      },
+      {
+        "end": "e",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ]
+        ],
+        "start": "b"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ]
+        ],
+        "start": "b"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "b"
+      },
+      {
+        "end": "a",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "c"
+      },
+      {
+        "end": "b",
+        "rows": [],
+        "start": "c"
+      },
+      {
+        "end": "c",
+        "rows": [],
+        "start": "c"
+      },
+      {
+        "end": "d",
+        "rows": [
+          [
+            "c",
+            3
+          ]
+        ],
+        "start": "c"
+      },
+      {
+        "end": "e",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ]
+        ],
+        "start": "c"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ]
+        ],
+        "start": "c"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "c"
+      },
+      {
+        "end": "a",
+        "rows": [
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "d"
+      },
+      {
+        "end": "b",
+        "rows": [
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "d"
+      },
+      {
+        "end": "c",
+        "rows": [
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "d"
+      },
+      {
+        "end": "d",
+        "rows": [],
+        "start": "d"
+      },
+      {
+        "end": "e",
+        "rows": [
+          [
+            "d",
+            4
+          ]
+        ],
+        "start": "d"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ]
+        ],
+        "start": "d"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "d"
+      },
+      {
+        "end": "a",
+        "rows": [
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "e"
+      },
+      {
+        "end": "b",
+        "rows": [
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "e"
+      },
+      {
+        "end": "c",
+        "rows": [
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "e"
+      },
+      {
+        "end": "d",
+        "rows": [
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "e"
+      },
+      {
+        "end": "e",
+        "rows": [],
+        "start": "e"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "e",
+            5
+          ]
+        ],
+        "start": "e"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "e"
+      },
+      {
+        "end": "a",
+        "rows": [
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "f"
+      },
+      {
+        "end": "b",
+        "rows": [
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "f"
+      },
+      {
+        "end": "c",
+        "rows": [
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "f"
+      },
+      {
+        "end": "d",
+        "rows": [
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "f"
+      },
+      {
+        "end": "e",
+        "rows": [
+          [
+            "f",
+            6
+          ],
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "f"
+      },
+      {
+        "end": "f",
+        "rows": [],
+        "start": "f"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "f"
+      },
+      {
+        "end": "a",
+        "rows": [
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "g"
+      },
+      {
+        "end": "b",
+        "rows": [
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "g"
+      },
+      {
+        "end": "c",
+        "rows": [
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "g"
+      },
+      {
+        "end": "d",
+        "rows": [
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "g"
+      },
+      {
+        "end": "e",
+        "rows": [
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "g"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "g",
+            7
+          ]
+        ],
+        "start": "g"
+      },
+      {
+        "end": "g",
+        "rows": [],
+        "start": "g"
+      }
+    ],
+    "rejected": [
+      7,
+      14,
+      21,
+      22,
+      23,
+      28,
+      29,
+      30,
+      31,
+      35,
+      36,
+      37,
+      38,
+      39,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47
+    ]
+  },
+  {
+    "id": "sweep",
+    "version": "after",
+    "final": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "scans": [
+      {
+        "end": "a",
+        "rows": [],
+        "start": "a"
+      },
+      {
+        "end": "b",
+        "rows": [
+          [
+            "a",
+            1
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "c",
+        "rows": [
+          [
+            "a",
+            1
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "d",
+        "rows": [
+          [
+            "a",
+            1
+          ],
+          [
+            "c",
+            3
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "e",
+        "rows": [
+          [
+            "a",
+            1
+          ],
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "a",
+            1
+          ],
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "a",
+            1
+          ],
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "a"
+      },
+      {
+        "end": "a",
+        "rows": [],
+        "start": "b"
+      },
+      {
+        "end": "b",
+        "rows": [],
+        "start": "b"
+      },
+      {
+        "end": "c",
+        "rows": [],
+        "start": "b"
+      },
+      {
+        "end": "d",
+        "rows": [
+          [
+            "c",
+            3
+          ]
+        ],
+        "start": "b"
+      },
+      {
+        "end": "e",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ]
+        ],
+        "start": "b"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ]
+        ],
+        "start": "b"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "b"
+      },
+      {
+        "end": "a",
+        "rows": [],
+        "start": "c"
+      },
+      {
+        "end": "b",
+        "rows": [],
+        "start": "c"
+      },
+      {
+        "end": "c",
+        "rows": [],
+        "start": "c"
+      },
+      {
+        "end": "d",
+        "rows": [
+          [
+            "c",
+            3
+          ]
+        ],
+        "start": "c"
+      },
+      {
+        "end": "e",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ]
+        ],
+        "start": "c"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ]
+        ],
+        "start": "c"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "c",
+            3
+          ],
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "c"
+      },
+      {
+        "end": "a",
+        "rows": [],
+        "start": "d"
+      },
+      {
+        "end": "b",
+        "rows": [],
+        "start": "d"
+      },
+      {
+        "end": "c",
+        "rows": [],
+        "start": "d"
+      },
+      {
+        "end": "d",
+        "rows": [],
+        "start": "d"
+      },
+      {
+        "end": "e",
+        "rows": [
+          [
+            "d",
+            4
+          ]
+        ],
+        "start": "d"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ]
+        ],
+        "start": "d"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "d",
+            4
+          ],
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "d"
+      },
+      {
+        "end": "a",
+        "rows": [],
+        "start": "e"
+      },
+      {
+        "end": "b",
+        "rows": [],
+        "start": "e"
+      },
+      {
+        "end": "c",
+        "rows": [],
+        "start": "e"
+      },
+      {
+        "end": "d",
+        "rows": [],
+        "start": "e"
+      },
+      {
+        "end": "e",
+        "rows": [],
+        "start": "e"
+      },
+      {
+        "end": "f",
+        "rows": [
+          [
+            "e",
+            5
+          ]
+        ],
+        "start": "e"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "e",
+            5
+          ],
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "e"
+      },
+      {
+        "end": "a",
+        "rows": [],
+        "start": "f"
+      },
+      {
+        "end": "b",
+        "rows": [],
+        "start": "f"
+      },
+      {
+        "end": "c",
+        "rows": [],
+        "start": "f"
+      },
+      {
+        "end": "d",
+        "rows": [],
+        "start": "f"
+      },
+      {
+        "end": "e",
+        "rows": [],
+        "start": "f"
+      },
+      {
+        "end": "f",
+        "rows": [],
+        "start": "f"
+      },
+      {
+        "end": "g",
+        "rows": [
+          [
+            "f",
+            6
+          ]
+        ],
+        "start": "f"
+      },
+      {
+        "end": "a",
+        "rows": [],
+        "start": "g"
+      },
+      {
+        "end": "b",
+        "rows": [],
+        "start": "g"
+      },
+      {
+        "end": "c",
+        "rows": [],
+        "start": "g"
+      },
+      {
+        "end": "d",
+        "rows": [],
+        "start": "g"
+      },
+      {
+        "end": "e",
+        "rows": [],
+        "start": "g"
+      },
+      {
+        "end": "f",
+        "rows": [],
+        "start": "g"
+      },
+      {
+        "end": "g",
+        "rows": [],
+        "start": "g"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "id": "reversed",
+    "version": "before",
+    "final": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tenkei": {
+        "status": "failed",
+        "differences": [
+          0
+        ]
+      },
+      "tanstack": {
+        "status": "failed",
+        "differences": [
+          0
+        ]
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "scan",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "a",
+              "rows": [
+                [
+                  "g",
+                  7
+                ]
+              ],
+              "start": "g"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": false,
+      "order": null
+    }
+  },
+  {
+    "id": "reversed",
+    "version": "after",
+    "final": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "scan",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "a",
+              "rows": [],
+              "start": "g"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "single",
+    "version": "before",
+    "final": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "scan",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "a",
+              "rows": [],
+              "start": "g"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "single",
+    "version": "after",
+    "final": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "scan",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "a",
+              "rows": [],
+              "start": "g"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "forward",
+    "version": "before",
+    "final": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "scan",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "g",
+              "rows": [
+                [
+                  "a",
+                  1
+                ],
+                [
+                  "c",
+                  3
+                ],
+                [
+                  "d",
+                  4
+                ],
+                [
+                  "e",
+                  5
+                ],
+                [
+                  "f",
+                  6
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "forward",
+    "version": "after",
+    "final": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "scan",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "g",
+              "rows": [
+                [
+                  "a",
+                  1
+                ],
+                [
+                  "c",
+                  3
+                ],
+                [
+                  "d",
+                  4
+                ],
+                [
+                  "e",
+                  5
+                ],
+                [
+                  "f",
+                  6
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "empty",
+    "version": "before",
+    "final": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "scan",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [],
+              "start": "c"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "empty",
+    "version": "after",
+    "final": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "scan",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [],
+              "start": "c"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "overlap",
+    "version": "before",
+    "final": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "write",
+          "interval": {
+            "end": 3,
+            "start": 2
+          },
+          "reads": {},
+          "writes": {
+            "b": 2
+          }
+        },
+        {
+          "id": "scan",
+          "interval": {
+            "end": 4,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [
+                [
+                  "a",
+                  1
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan",
+        "write"
+      ]
+    },
+    "withoutIntervals": {
+      "serializable": true,
+      "order": [
+        "scan",
+        "write"
+      ]
+    }
+  },
+  {
+    "id": "overlap",
+    "version": "after",
+    "final": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "write",
+          "interval": {
+            "end": 3,
+            "start": 2
+          },
+          "reads": {},
+          "writes": {
+            "b": 2
+          }
+        },
+        {
+          "id": "scan",
+          "interval": {
+            "end": 4,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [
+                [
+                  "a",
+                  1
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan",
+        "write"
+      ]
+    },
+    "withoutIntervals": {
+      "serializable": true,
+      "order": [
+        "scan",
+        "write"
+      ]
+    }
+  },
+  {
+    "id": "after",
+    "version": "before",
+    "final": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "write",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "reads": {},
+          "writes": {
+            "b": 2
+          }
+        },
+        {
+          "id": "scan",
+          "interval": {
+            "end": 4,
+            "start": 3
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [
+                [
+                  "a",
+                  1
+                ],
+                [
+                  "b",
+                  2
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "write",
+        "scan"
+      ]
+    },
+    "withoutIntervals": {
+      "serializable": true,
+      "order": [
+        "write",
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "after",
+    "version": "after",
+    "final": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "write",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "reads": {},
+          "writes": {
+            "b": 2
+          }
+        },
+        {
+          "id": "scan",
+          "interval": {
+            "end": 4,
+            "start": 3
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [
+                [
+                  "a",
+                  1
+                ],
+                [
+                  "b",
+                  2
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "write",
+        "scan"
+      ]
+    },
+    "withoutIntervals": {
+      "serializable": true,
+      "order": [
+        "write",
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "peer",
+    "version": "before",
+    "final": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tenkei": {
+        "status": "failed",
+        "differences": [
+          0
+        ]
+      },
+      "tanstack": {
+        "status": "failed",
+        "differences": [
+          0
+        ]
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "write",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "reads": {},
+          "writes": {
+            "b": 2
+          }
+        },
+        {
+          "id": "scan",
+          "interval": {
+            "end": 4,
+            "start": 3
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [
+                [
+                  "a",
+                  1
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": false,
+      "order": null
+    },
+    "withoutIntervals": {
+      "serializable": true,
+      "order": [
+        "scan",
+        "write"
+      ]
+    }
+  },
+  {
+    "id": "peer",
+    "version": "after",
+    "final": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "write",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "reads": {},
+          "writes": {
+            "b": 2
+          }
+        },
+        {
+          "id": "scan",
+          "interval": {
+            "end": 4,
+            "start": 3
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [
+                [
+                  "a",
+                  1
+                ],
+                [
+                  "b",
+                  2
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "write",
+        "scan"
+      ]
+    },
+    "withoutIntervals": {
+      "serializable": true,
+      "order": [
+        "write",
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "local",
+    "version": "before",
+    "final": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "write",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "reads": {},
+          "writes": {
+            "b": 2
+          }
+        },
+        {
+          "id": "scan",
+          "interval": {
+            "end": 4,
+            "start": 3
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [
+                [
+                  "a",
+                  1
+                ],
+                [
+                  "b",
+                  2
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "write",
+        "scan"
+      ]
+    },
+    "withoutIntervals": {
+      "serializable": true,
+      "order": [
+        "write",
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "local",
+    "version": "after",
+    "final": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "write",
+          "interval": {
+            "end": 2,
+            "start": 1
+          },
+          "reads": {},
+          "writes": {
+            "b": 2
+          }
+        },
+        {
+          "id": "scan",
+          "interval": {
+            "end": 4,
+            "start": 3
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [
+                [
+                  "a",
+                  1
+                ],
+                [
+                  "b",
+                  2
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "write",
+        "scan"
+      ]
+    },
+    "withoutIntervals": {
+      "serializable": true,
+      "order": [
+        "write",
+        "scan"
+      ]
+    }
+  },
+  {
+    "id": "concurrent",
+    "version": "before",
+    "final": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "write",
+          "interval": {
+            "end": 3,
+            "start": 2
+          },
+          "reads": {},
+          "writes": {
+            "b": 2
+          }
+        },
+        {
+          "id": "scan",
+          "interval": {
+            "end": 4,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [
+                [
+                  "a",
+                  1
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan",
+        "write"
+      ]
+    },
+    "withoutIntervals": {
+      "serializable": true,
+      "order": [
+        "scan",
+        "write"
+      ]
+    }
+  },
+  {
+    "id": "concurrent",
+    "version": "after",
+    "final": {
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      },
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "range": {
+      "tanstack": {
+        "status": "passed",
+        "differences": []
+      },
+      "tenkei": {
+        "status": "passed",
+        "differences": []
+      }
+    },
+    "history": {
+      "final": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "initial": {
+        "a": 1,
+        "b": null,
+        "c": 3,
+        "d": 4,
+        "e": 5,
+        "f": 6,
+        "g": 7
+      },
+      "transactions": [
+        {
+          "id": "write",
+          "interval": {
+            "end": 3,
+            "start": 2
+          },
+          "reads": {},
+          "writes": {
+            "b": 2
+          }
+        },
+        {
+          "id": "scan",
+          "interval": {
+            "end": 4,
+            "start": 1
+          },
+          "ranges": [
+            {
+              "end": "c",
+              "rows": [
+                [
+                  "a",
+                  1
+                ]
+              ],
+              "start": "a"
+            }
+          ],
+          "reads": {},
+          "writes": {}
+        }
+      ]
+    },
+    "audit": {
+      "serializable": true,
+      "order": [
+        "scan",
+        "write"
+      ]
+    },
+    "withoutIntervals": {
+      "serializable": true,
+      "order": [
+        "scan",
+        "write"
+      ]
+    }
+  }
+]

@@ -253,6 +253,8 @@ jobs:
           cargo test --locked --test version_db --test fjall_version --test fjall_serial -- --ignored
           node benchmarks/oracles/history-db-version.mjs --check
           node benchmarks/oracles/history-serial.mjs --check
+          cargo test --locked --test redb_range -- --ignored
+          node benchmarks/oracles/history-range.mjs --check
   mutations:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
