@@ -125,6 +125,43 @@ mod models {
 }
 
 #[test]
+fn time_crate_clock_reads_are_ambient_everywhere() {
+    let source = r#"
+use tenkei::registry::HistoryRoute::FixedSeed as Fixed;
+use time::OffsetDateTime as Stamp;
+
+fn clock() {
+    Stamp::now_utc();
+    time::OffsetDateTime::now_local();
+    time::UtcDateTime::now();
+    Stamp::from_unix_timestamp(0);
+}
+
+fn seed() {
+    let route = Fixed { seed: Stamp::now_utc().unix_timestamp() as u64 };
+    let fixed = Fixed { seed: Stamp::from_unix_timestamp(0).unwrap().unix_timestamp() as u64 };
+}
+"#;
+    for (args, rule, lines) in [
+        (["--model", "oracle.rs#clock"], "pure-model", vec![6, 7, 8]),
+        (
+            ["--domain-design", "oracle.rs"],
+            "domain-impure",
+            vec![6, 7, 8, 13],
+        ),
+        (["--oracle", "oracle.rs"], "replayable-seed", vec![13]),
+    ] {
+        let diagnostics = report(lint(source, &args), 1);
+        let actual: Vec<_> = diagnostics
+            .iter()
+            .filter(|entry| entry["rule"] == rule)
+            .map(|entry| entry["line"].as_u64().unwrap())
+            .collect();
+        assert_eq!(actual, lines, "{rule}");
+    }
+}
+
+#[test]
 fn a_deterministic_model_and_an_effectful_driver_can_share_a_file() {
     let diagnostics = report(
         lint(
