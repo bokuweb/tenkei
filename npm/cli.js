@@ -175,9 +175,19 @@ async function main([command, ...args]) {
     process.exitCode = result.status ?? 2;
     return;
   }
+  if (command === "oracle-gaps" && ["start", "watch", "stop"].includes(args[0])) {
+    const { runBackground } = await import("./dist/npm/gap-background.js");
+    return runBackground(args, fileURLToPath(import.meta.url));
+  }
   if (command === "oracle-gaps" || command === "lint") {
     const { runGaps, runLint } = await import("./dist/npm/gaps.js");
-    return command === "lint" ? runLint(args) : runGaps(args);
+    if (command === "lint") return runLint(args);
+    return runGaps(args).catch(error => {
+      // Test output quoted in the error must not read as a line of the run's stream.
+      console.error((error instanceof Error ? error.message : String(error)).replace(/^oracle-gaps: /gm, "  $&"));
+      console.error("oracle-gaps: done refused");
+      process.exitCode = 2;
+    });
   }
   if (command === "oracle-replay") {
     const vitest = args[0] === "--vitest";

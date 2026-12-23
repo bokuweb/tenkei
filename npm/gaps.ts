@@ -27,6 +27,7 @@ type Settings = {
 const hook = new URL(import.meta.url.endsWith(".ts") ? "./gap-hook.ts" : "./gap-hook.js", import.meta.url);
 const reporter = new URL(import.meta.url.endsWith(".ts") ? "./gap-reporter.ts" : "./gap-reporter.js", import.meta.url);
 const read = (file: string) => readFileSync(file, "utf8");
+const stream = (line: string) => console.error("oracle-gaps: " + line.replace(/[\r\n]+/g, " "));
 function readLog<T>(file: string): T[] {
   return read(file).split("\n").filter(Boolean).map(line => JSON.parse(line));
 }
@@ -261,6 +262,13 @@ export async function runGaps(args: string[]) {
   [--only <id,...>] [--mutants <dir|file>] [--gaps-of <dir|results.json>] [--diff-base <revision>]
   [--config <vitest.config.ts>] [--pool threads|forks]
   [--project <tsconfig.json> | --tsconfig <file>] [--daemon | --stop-daemon] [--sample <count>] [--sample-seed <seed>] [--test-timeout <ms>] [--hang-limit <ms>]
+       tenkei oracle-gaps start [check options]
+       tenkei oracle-gaps watch --log <path> [--pid <n>] [--from-line <n>]
+       tenkei oracle-gaps stop --pid <n> [--log <path>] | --log <path>
+
+start runs a check in the background and prints its pid and log. watch waits for the next baseline failure,
+gap or done line after <log>.cursor, and exits 1 if the run (--pid) ended without done. stop ends the run and
+the processes it started. A check reports these lines on stderr, each starting with "oracle-gaps: ".
 
 Use --config or --pool for Vitest *.oracle.test.* and *.oracle.property.test.* files.
 Use --test for other names. Vitest checks work bounds for instrumented laws.
@@ -312,7 +320,11 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   const excluded: (Candidate & { diagnostic: string })[] = [];
   const baselines: Baseline[] = [];
   tests.sort((a, b) => a.file.localeCompare(b.file) || (a.project ?? "").localeCompare(b.project ?? ""));
-  for (const { file, project } of tests) baselines.push(await baseline(settings, local(pkg, file), project));
+  for (const { file, project } of tests) baselines.push(await baseline(settings, local(pkg, file), project).catch(error => {
+    stream("baseline fail " + file);
+    throw error;
+  }));
+  stream(`baseline all ${baselines.length} oracle files pass`);
   const owned = baselines.flatMap(test => test.registrations.flatMap(law => law.owns ?? []));
   const catalog = options.mutants ? authored(pkg, options.mutants) : [];
   const names = options.source?.flatMap(value => value.split(",")) ?? [...owned, ...catalog.map(entry => entry.source)];
@@ -375,7 +387,8 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   await Promise.all(Array.from({ length: Math.min(contexts, selected.length) }, async () => {
     while (next < selected.length) {
       const index = next++;
-      results[index] = await store.check(selected[index], check);
+      const { id, outcome } = results[index] = await store.check(selected[index], check);
+      if (!["killed", "uncovered", "unowned"].includes(outcome)) stream(`gap ${id} ${outcome}`);
     }
   }));
   store.finish();
@@ -391,4 +404,5 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
     ...gaps.map(gap => `- ${gap.id} at line ${gap.line} (${gap.operator}) ${gap.outcome}`), ""].join("\n"));
   console.log(summary + ". Report " + join(out, "summary.md"));
   if (store.stats.mismatches.length) throw Error("Cache audit disagreed for " + store.stats.mismatches.join(", "));
+  stream(`done completed, ${gaps.length} gaps, report ${join(out, "summary.md")}`);
 }
