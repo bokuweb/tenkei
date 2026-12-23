@@ -872,6 +872,7 @@ dependencies = [
  "oxc_ast_visit",
  "oxc_parser",
  "oxc_span",
+ "oxc_syntax",
  "proc-macro2",
  "quote",
  "ra-ap-rustc_lexer",

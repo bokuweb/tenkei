@@ -250,7 +250,7 @@ node --test benchmarks/oracles/upstream-types.test.mjs benchmarks/oracles/gaps-b
 | 変異候補の選択 | `--only` が候補 ID、安定キー、実行ツールの名前で絞り込み、`--sample` と `--sample-seed` がファイル別にサンプルを選びます。`--seed` はテストキャンペーンに渡します。`--diff-base` は Git の差分に重なる候補を選びます。レポートで全候補と実行した候補を確認できます | `--source`、`--test`、`--only`、`--sample`、`--gaps-of`、`--diff-base` で対象を選択する |
 | 実行時の変異計測と観測による診断 | `runtime-gap` は再現経路単位で観測や処理量を照合します。`cargo-runtime-gap` は Cargo bin/example や登録済み法則をビルドして比較を検査します。法則の自動検出では登録ファイルごとの最大比較回数から実行中の上限を設定します。一つのテストに属する経路の比較回数を通算し、同じ変異を担当する法則間の累積上限も適用します。実行中の上限を超えた場合、未変異実行の一致、時計の記録、変異の作用を検証して検出を判定します | Wasm と TypeScript で同じスイッチ、ダイジェスト、診断器、ライブおよび累積の回数上限を使えます。Node.js のアダプターはタイマーと I/O の状態に基づく無進捗を判定します。実時間、I/O、子プロセスや Worker の起動に依存する実行を比較回数による検出から除外します |
 | 観測値のデータ型 | ITF と通常のキャンペーンで JSON の操作と観測値を比較する | Node.js の `encodeOracleData` で JavaScript 固有の値を Wasm に渡せる。配列・キー順・Map・Set・Error・特殊な数値に対応 |
-| Lint とエージェントスキル | `tenkei lint` で無効・空のテスト、未登録のプロパティテスト、モデルの環境依存、固定シード、プローブの形を構文検査。上流の型解決やモジュール横断の分析に相当する範囲は未移植 | `tenkei lint` は Wasm で構文と法則を検査する。型解決は行わない。Skills は Tenkei に同梱する |
+| Lint とエージェントスキル | `tenkei lint` で無効・空のテスト、未登録のプロパティテスト、モデルの環境依存、固定シード、プローブの形を構文検査。上流の型解決やモジュール横断の分析に相当する範囲は未移植 | `tenkei lint` は Wasm で構文と法則を検査する。型解決は行わない。`oracleProperty` に `owns` がない呼び出しと空の `owns` を報告し、`--law-block` を付けるとオラクルファイル先頭の law block と契約行も検査する。`owns` の静的な読み取りは `tenkei/oracles/declarations` の `declarationsOf(path, text)` で公開する。Skills は Tenkei に同梱する |
 
 ## 新規プロジェクト
 
