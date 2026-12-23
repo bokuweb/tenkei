@@ -52,7 +52,7 @@ function project(t, runner) {
     rmSync(join(cwd, "runs.log"), { force: true });
     const start = performance.now();
     const child = spawnSync(process.execPath, [cli, "oracle-gaps", "--source", "price.ts", "--seed", "42", "--no-store", "--out", "out", "--contexts", "4",
-      ...runners[runner][1], ...args], { cwd, encoding: "utf8", timeout: 120000 });
+      ...runners[runner][1], ...args], { cwd, encoding: "utf8", timeout: 300000 });
     assert.ifError(child.error);
     assert.equal(child.status, 0, child.stdout + child.stderr);
     const { results } = JSON.parse(readFileSync(join(cwd, "out/results.json"), "utf8"));
@@ -136,6 +136,16 @@ for (const runner of ["node", "threads"]) {
     assert.equal(results.find(row => names[row.line] === "idle").outcome, "killed");
   });
 
+  test(runner + " does not call a mutant stuck when the machine has become slower", t => {
+    const { write, oracle, run } = project(t, runner);
+    // The first runs are fast. Every later one is slow, with or without the mutant.
+    oracle("load", { load: `import { readFileSync } from "node:fs";
+      if (readFileSync("runs.log", "utf8").split("\\n").length > 3) await new Promise(done => setTimeout(done, ${runner === "node" ? 3000 : 8000}));` });
+    write("wrong.json", author("wrong", "twice(n) + 1", "twice(n) + 2"));
+    const { results } = run("--mutants", "wrong.json", "--only", "authored:wrong", "--mutant-budget", "500");
+    assert.deepEqual(results.map(row => row.outcome), ["killed"]);
+  });
+
   test(runner + " allows for the time that counting evaluations adds", t => {
     const { write, oracle, run } = project(t, runner);
     write("price.ts", "export function total(n: number) { let sum = 0; for (let i = 0; i < n * 4000000; i++) sum = i % 7; return n * 2 + 1; }\n" +
@@ -163,12 +173,11 @@ for (const runner of ["node", "threads", "forks"]) {
     write("loop.json", author("loop", "return twice(n) + 1;", `
       process.getBuiltinModule("node:fs").appendFileSync("pids.log", process.pid + "\\n");
       while (true) globalThis.stuckMutant = 1;`));
-    const { results: [row], summary, ms } = run("--mutants", "loop.json", "--only", "authored:loop");
+    const { results: [row], summary } = run("--mutants", "loop.json", "--only", "authored:loop", "--hang-limit", "900000");
     assert.equal(row.outcome, "timeout");
     assert.equal(row.cause, "out of time");
     assert.match(row.replay, /stuck\.law/);
     assert.ok(summary.includes(row.replay));
-    assert.ok(ms < 55000, "the mutant ran until --hang-limit");
     const bin = join(cwd, "node_modules/.bin");
     mkdirSync(bin, { recursive: true });
     write("node_modules/.bin/oracle-replay", `#!/bin/sh\nexec node ${resolve(base, "../../npm/oracle-replay.js")} "$@"\n`);

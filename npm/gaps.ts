@@ -284,11 +284,20 @@ function clean(run: Run, { test }: Owner) {
 }
 
 /** Runs one mutant. Time beyond twice each test file's baseline comes out of one budget. */
-function budgeted(settings: Settings, patch: Patch) {
+function budgeted(settings: Settings, patch: Patch, clear: Patch) {
   let left = settings.budget;
   return async (owner: Owner, count = false) => {
-    const allowance = 2 * (count ? owner.countMs : owner.test.ms);
-    const run = await execute(settings, owner.test.file, owner.test.project, patch, { count, limit: allowance + left });
+    const { file, project, ms } = owner.test;
+    let allowance = 2 * (count ? owner.countMs : ms);
+    let run = await execute(settings, file, project, patch, { count, limit: allowance + left });
+    if (run.stopped) {
+      // The machine can be slower now than during the baseline. Only the mutant's own time may stop it.
+      const now = await execute(settings, file, project, clear, { count });
+      if (2 * now.ms > allowance) {
+        allowance = 2 * now.ms;
+        run = await execute(settings, file, project, patch, { count, limit: allowance + left });
+      }
+    }
     if (run.stopped) throw new OutOfTime(owner, run);
     left -= Math.max(0, run.ms - allowance);
     return run;
@@ -582,7 +591,7 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
     const { source } = candidate;
     if (candidate.line === 0) return { ...candidate, outcome: "does-not-apply", laws: [] };
     const { body, units, functions, owners, reaching } = bodies.get(source)!;
-    const run = budgeted(settings, apply(body, candidate));
+    const run = budgeted(settings, apply(body, candidate), { file: join(pkg, source), body: body.toString() });
     const obliged = baselines.flatMap(test => test.registrations.filter(law => (test.ordinary && !law.ordinary) ||
       entries.get(law)!.some(entry => lists(entry, units, candidate))).map(law => ({ test, passes: !test.failing.includes(law.id) })));
     // Measured times vary between checks, and the order decides which laws the report names.

@@ -236,7 +236,7 @@ owns: ["src/stock.ts#reserve", "src/cart.ts#Cart.sum", "src/rates.ts"]
 
 A mutant runs only the test files that enter its function without the mutant. Files whose laws own the function run first, and the first violation that repeats ends the runs. `laws` and `evidence` in `results.json` therefore name one detecting file, not every one. A survivor marked `executed: false` sits in a function that no oracle runs. Add a history that reaches it before you change the law.
 
-Each mutant has 10 seconds beyond twice the normal time of its test files. A work-bound run is slower because it counts evaluations, so it is compared with a counted run without the mutant. When that runs out, the outcome is `timeout` and `summary.md` gives a command that runs the next law without the mutant. If that law is slow by itself, raise `--mutant-budget`.
+Each mutant has 10 seconds beyond twice the normal time of its test files. A work-bound run is slower because it counts evaluations, so it is compared with a counted run without the mutant. When that runs out, the check times the same file without the mutant again. If the machine has become slower, the mutant gets one more run with the longer time. Otherwise the outcome is `timeout` and `summary.md` gives a command that runs the next law without the mutant. If that law is slow by itself, raise `--mutant-budget`.
 
 With `--source`, a failing law that does not own the selected code does not stop the check. If a law that does own it fails without a mutant, the other laws still judge. Mutants that only the failing law owns are `blocked`, and `results.json` has `"provisional": true`. The command still exits with 0, so read that field in CI. Fix the law, then pass the report to `--gaps-of` to run those mutants again.
 
