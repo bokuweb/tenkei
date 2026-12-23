@@ -72,11 +72,15 @@ try {
           suites.every(suite => !suite.errors().length)) {
         writeFileSync(process.env.TENKEI_ORACLE_EVENTS + ".ordinary", "");
       }
+      if (failed.some(test => !("tenkeiOracle" in test.meta())) || suites.some(suite => suite.errors().length)) {
+        writeFileSync(process.env.TENKEI_ORACLE_EVENTS + ".other", "");
+      }
       if (suites.some(suite => suite.errors().some(timedOut)) ||
           failed.some(test => test.result().errors?.some(timedOut))) {
         writeFileSync(process.env.TENKEI_ORACLE_EVENTS + ".timeout", "");
       }
     }
+    if (result.unhandledErrors.length) writeFileSync(process.env.TENKEI_ORACLE_EVENTS + ".other", "");
     if (result.unhandledErrors.length || result.testModules.length !== 1 || result.testModules[0].state() !== "passed") process.exitCode = 1;
   }
 } finally {

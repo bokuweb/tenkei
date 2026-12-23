@@ -1,3 +1,4 @@
+mod declarations;
 mod keys;
 
 use oxc_allocator::Allocator;
@@ -29,6 +30,7 @@ struct Analysis<'s> {
     keys: keys::Keys<'s>,
     edits: Vec<Edit<'s>>,
     extra: Vec<Edit<'s>>,
+    units: Vec<keys::Unit>,
     issues: Vec<String>,
     #[serde(skip)]
     source: &'s str,
@@ -193,6 +195,7 @@ impl<'s> Analysis<'s> {
 impl<'a> VisitJs<'a> for Analysis<'a> {
     fn enter_node(&mut self, kind: AstKind<'a>) {
         self.keys.path.push(kind);
+        self.units.extend(self.keys.unit(self.source));
         match kind {
             AstKind::MethodDefinition(method) => self.keys.guard_constructor(method),
             AstKind::ForStatement(node) => {
@@ -515,7 +518,7 @@ pub fn analyze_oracle_source(
     normalize: Option<js_sys::Function>,
 ) -> Result<String, JsError> {
     let allocator = Allocator::default();
-    let parsed = parse_source(&allocator, file, source, normalize.is_some())?;
+    let parsed = parse_source(&allocator, file, source, true)?;
     let mut analysis = Analysis {
         keys: keys::Keys {
             path: Vec::new(),
@@ -532,6 +535,7 @@ pub fn analyze_oracle_source(
         probes: Vec::new(),
         edits: Vec::new(),
         extra: Vec::new(),
+        units: Vec::new(),
         issues: Vec::new(),
     };
     for comment in &parsed.program.comments {

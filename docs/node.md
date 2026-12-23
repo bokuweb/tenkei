@@ -219,6 +219,25 @@ oracleProperty({
 
 Use the native executable path in `proof.tenkei`. Set `wholeCrate: true` to require crate scope. Tenkei runs a fresh verification, checks the receipt through Anneal and rejects tainted results. The inspector admits the `capture_alpha` Rust capture backend and the alpha semantics `mir_ast`, `mir_semantics` and `refinement`. It requires OS containment. Use trusted source and proof inputs. The native CLI returns 0 for success, 1 for a failed proof and 2 for setup, scope or receipt errors.
 
+### Choose the code a law owns
+
+`owns` tells `oracle-gaps` which surviving mutants to report as gaps. Name a file, or one function in it.
+
+```ts
+owns: ["src/stock.ts#reserve", "src/cart.ts#Cart.sum", "src/rates.ts"]
+```
+
+- A function entry also covers the functions defined inside it. It does not cover the functions it calls.
+- Module data has a name too, as in `src/rates.ts#TABLE`. Functions held in that data need their own entries.
+- Any law that reaches a mutant can detect it, even through another file. If nothing detects a mutant in code that no entry lists, the report calls it `uncovered`. That is a warning and does not count as a gap.
+- An entry that names a directory, a missing file or an unknown function stops the check.
+
+`oracle-gaps` stops if a law in a selected test file has no `owns`. `tenkei/oracles/compat` also refuses it when the test loads.
+
+With `--source`, a failing law that does not own the selected code does not stop the check. If a law that does own it fails without a mutant, the other laws still judge. Mutants that only the failing law owns are `blocked`, and `results.json` has `"provisional": true`. The command still exits with 0, so read that field in CI. Fix the law, then pass the report to `--gaps-of` to run those mutants again.
+
+Use `--no-mutants` to run the oracles without testing their coverage.
+
 ### Register a Vitest campaign
 
 Install the two optional peers in your test project.
