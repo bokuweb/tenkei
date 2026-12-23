@@ -28,6 +28,7 @@ pub(super) const DESIGN: &[&str] = &[
     "domain-primitive-argument",
     "domain-public-field",
     "domain-public-setter",
+    "domain-state-option",
     "domain-string-error",
     "domain-unchecked-try-from",
     "domain-transition-bypass",
