@@ -77,8 +77,9 @@ struct Reach {
 
 /// Report which function bodies a run enters, so that a mutant in a body no
 /// run enters needs no further run. Each body first calls the recorder with its
-/// index. The module calls it with -1 when it ends, which shows that this
-/// module could reach the recorder.
+/// index, and the module calls it with -1 when it ends. The call throws where
+/// the recorder is missing, such as in another realm. The run then fails, and
+/// a failed run shows nothing about reach.
 #[wasm_bindgen(js_name = instrumentOracleReach)]
 pub fn instrument_oracle_reach(file: &str, source: &str) -> Result<String, JsError> {
     let allocator = Allocator::default();
@@ -89,9 +90,9 @@ pub fn instrument_oracle_reach(file: &str, source: &str) -> Result<String, JsErr
     let calls = bodies.0.iter().enumerate();
     let mut source = insert(
         source,
-        calls.map(|(i, &(_, entry))| (entry, format!(";globalThis.__tenkeiReach?.({i});"))),
+        calls.map(|(i, &(_, entry))| (entry, format!(";globalThis.__tenkeiReach({i});"))),
     );
-    source.push_str("\n;globalThis.__tenkeiReach?.(-1);");
+    source.push_str("\n;globalThis.__tenkeiReach(-1);");
     let bodies = bodies.0.into_iter().map(|(span, _)| span).collect();
     Ok(serde_json::to_string(&Reach { source, bodies })?)
 }

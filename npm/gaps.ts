@@ -132,15 +132,22 @@ async function execute(settings: Settings, file: string, project: string | undef
         const timeout = stopped || existsSync(eventLog + ".timeout") || /failureType: 'testTimeoutFailure'/.test(stdout);
         done({ passed: !error, timeout, stopped, ms, output: stdout + stderr });
       });
-      child.once("exit", () => { ms = Math.ceil(performance.now() - start); });
-      const timer = setTimeout(() => {
+      // A process that a test left behind can hold these open after the run ends.
+      const close = () => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      };
+      child.once("exit", () => {
+        ms = Math.ceil(performance.now() - start);
+        clearTimeout(timer);
+        timer = setTimeout(close, 5000);
+      });
+      let timer = setTimeout(() => {
         if (child.pid && child.exitCode === null && child.signalCode === null) {
           stopped = true;
           killTree(child.pid);
         }
-        // A process that a test left behind can hold these open after the run ends.
-        child.stdout?.destroy();
-        child.stderr?.destroy();
+        close();
       }, Math.min(limit, settings.timeout));
     });
     const events = readLog<LawEvent>(eventLog);

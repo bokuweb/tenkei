@@ -10,6 +10,7 @@ const runners = {
   node: ["../../../npm/dist/npm/oracles.js", []],
   threads: ["../../../npm/dist/npm/vitest.js", ["--config", "config/vitest.config.mjs", "--pool", "threads"]],
   forks: ["../../../npm/dist/npm/vitest.js", ["--config", "config/vitest.config.mjs", "--pool", "forks"]],
+  config: ["../../../npm/dist/npm/vitest.js", ["--config", "config/vitest.config.mjs"]],
 };
 
 const source = `import { twice } from "./twice.ts";
@@ -128,6 +129,13 @@ for (const runner of ["node", "threads"]) {
     assert.equal(results.find(row => names[row.line] === "idle").executed, false);
   });
 
+  test(runner + " keeps detections in a function whose text runs in another realm", t => {
+    const { oracle, run } = project(t, runner);
+    oracle("realm", { call: "runInNewContext(`(${idle})(${n})`)", expected: "n => n * 7", load: 'import { runInNewContext } from "node:vm";' });
+    const { results } = run("--only", "binary");
+    assert.equal(results.find(row => names[row.line] === "idle").outcome, "killed");
+  });
+
   test(runner + " allows for the time that counting evaluations adds", t => {
     const { write, oracle, run } = project(t, runner);
     write("price.ts", "export function total(n: number) { let sum = 0; for (let i = 0; i < n * 4000000; i++) sum = i % 7; return n * 2 + 1; }\n" +
@@ -147,7 +155,7 @@ for (const runner of ["node", "threads"]) {
   });
 }
 
-for (const runner of Object.keys(runners)) {
+for (const runner of ["node", "threads", "forks"]) {
   test(runner + " stops a mutant that never ends and names the law that was next", t => {
     const { cwd, write, oracle, run } = project(t, runner);
     oracle("quick", { call: "idle(n)", expected: "n => n * 7" });
@@ -182,4 +190,13 @@ test("a process that a test leaves behind cannot hold the check open", t => {
   } finally {
     for (const pid of readFileSync(join(cwd, "pids.log"), "utf8").trim().split("\n")) process.kill(Number(pid));
   }
+});
+
+for (const pool of ["forks", "vmThreads"]) test("vitest keeps detections in a function that only globalSetup enters, in " + pool, t => {
+  const { write, oracle, run } = project(t, "config");
+  write("setup.ts", 'import { idle } from "./price.ts";\nexport default ({ provide }) => { provide("fee", idle(1)); };');
+  write("config/vitest.config.mjs", `export default {test:{include:["*.oracle.test.ts"],globalSetup:["./setup.ts"],pool:"${pool}"}}`);
+  oracle("setup", { call: 'total(n) + inject("fee")', expected: "n => n * 2 + 8", load: 'import { inject } from "vitest";' });
+  const { results } = run("--only", "binary");
+  for (const name of ["idle", "total"]) assert.equal(results.find(row => names[row.line] === name).outcome, "killed", name);
 });
