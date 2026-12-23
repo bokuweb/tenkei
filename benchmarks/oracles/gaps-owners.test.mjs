@@ -109,6 +109,11 @@ for (const [engine, bin, entry] of engines) {
     // Upstream still judges with the failing law's determinism unit.
     assert.equal(rows.method, engine === "tenkei" ? "blocked" : "survived");
     assert.equal(report.provisional, true);
+    if (engine === "tenkei") {
+      assert.match(text, /^oracle-gaps: baseline fail wrong\.oracle\.test\.ts\noracle-gaps: baseline 1 of 2 oracle files failed$/m);
+      assert.match(text, /^oracle-gaps: gap authored:method blocked$/m);
+      assert.match(text, /^oracle-gaps: done completed, 1 gaps, /m);
+    }
   });
 
   test(engine + " runs oracles once with --no-mutants", t => {

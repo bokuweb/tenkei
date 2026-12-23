@@ -19,6 +19,7 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 | lint の `oracle/owns` と `oracle/law-block` | `tenkei lint` と `tenkei lint --law-block`。後者は既存のテストを壊さないよう明示指定にした | 同じ照合 |
 | 変異中は最初の失敗で止め、縮小しない | 対応 | 変異検査の既存テスト |
 | 説明用のスキル | [tenkei-explain](../skills/tenkei-explain/SKILL.md) | 文章のみ。効果は測定していない |
+| `oracle-gaps start`・`watch`・`stop` | 対応。`stop` はプロセスの開始時刻を記録と照合し、特定できない pid には信号を送らない。停止した実行は `done stopped` を書かない | [`watch` の出力と位置、引数の拒否を照合](../benchmarks/oracles/gaps-background.test.mjs)。Windows と Linux では未実行 |
 | 変異ごとに 10 秒の実行時間上限と、時間切れの再生コマンド | 未対応。プロセスごとの `--hang-limit` で止める | |
 | 到達したテストだけを速い順に実行する高速化 | 未対応。Tenkei は変異ごとにテストファイルを 2 回実行し、判定の再現性を確かめる | |
 
