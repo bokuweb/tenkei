@@ -19,10 +19,12 @@ use syn::{
 };
 
 mod design;
+mod persistence;
 
 pub(super) enum Checks {
     Types,
     Design,
+    Persistence,
 }
 
 type Report = Result<Vec<Diagnostic>, Box<dyn Error>>;
@@ -42,6 +44,10 @@ fn collect(dir: &Path, paths: &mut Vec<PathBuf>) -> std::io::Result<()> {
 }
 
 pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report {
+    let writers = match checks {
+        Checks::Persistence => persistence::writers(&policy.state_tables)?,
+        Checks::Types | Checks::Design => Vec::new(),
+    };
     let mut paths = Vec::new();
     if Path::new(path).is_dir() {
         collect(Path::new(path), &mut paths).map_err(|e| format!("{path}: {e}"))?;
@@ -76,6 +82,10 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
                 lint.findings
             }
             Checks::Design => design::check(&syntax, &names, findings),
+            Checks::Persistence => {
+                let path = fs::canonicalize(&file).map_err(|e| format!("{file}: {e}"))?;
+                persistence::check(&syntax, &path, &policy.state_tables, &writers, findings)
+            }
         };
         policy.scan(
             &file,
@@ -83,6 +93,7 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
             match checks {
                 Checks::Types => policy::TYPES,
                 Checks::Design => policy::DESIGN,
+                Checks::Persistence => policy::PERSISTENCE,
             },
         );
         diagnostics.extend(result.diagnostics);
