@@ -26,6 +26,7 @@ Read the linked instructions for the relevant action and carry it out. Follow an
 | The question concerns reachable states, interleavings or invariants | [Model in Quint](../tenkei-quint/SKILL.md) and replay relevant histories against the implementation. |
 | A Rust implementation needs a proof or bounded analysis | [Choose a proof target](../tenkei-prove/SKILL.md) and check the exact function, assumptions and bounds. |
 | The user requests review | [Review](../tenkei-review/SKILL.md) the change. For existing findings, [evaluate them](../tenkei-evaluate-review/SKILL.md) against the original revision. |
+| The user asks what a law or result means, or must approve a new or changed law | [Explain](../tenkei-explain/SKILL.md) the promise before asking for a decision. |
 | The user is also running pstack poteto-mode on stateful behavior | Apply [the poteto integration](../tenkei-poteto/SKILL.md) before edits and at verification. Keep the existing orchestration. |
 
 ## Close the loop
