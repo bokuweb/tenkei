@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import test from "node:test";
+
+const base = import.meta.dirname;
+const cli = resolve(base, "../../npm/cli.js");
+const runners = {
+  node: ["../../../npm/dist/npm/oracles.js", []],
+  threads: ["../../../npm/dist/npm/vitest.js", ["--config", "vitest.config.mjs", "--pool", "threads"]],
+  forks: ["../../../npm/dist/npm/vitest.js", ["--config", "vitest.config.mjs", "--pool", "forks"]],
+};
+
+const source = `import { twice } from "./twice.ts";
+export function total(n: number) { return twice(n) + 1; }
+export function idle(n: number) { return n * 7; }
+export function strict() { "use strict"
+  return this === undefined ? 1 + 1 : 0; }
+export function fallback(n: number, rate = n * 3) { return rate; }
+export const arrow = (n: number) => n * 5;
+export class Cart { #n = 2; sum(n: number) { return this.#n * n; } }
+`;
+
+function project(t, runner) {
+  const cwd = mkdtempSync(join(base, "schedule-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const write = (name, text) => writeFileSync(join(cwd, name), text);
+  write("package.json", '{"name":"schedule","private":true,"type":"module"}');
+  write("vitest.config.mjs", 'export default {test:{include:["*.oracle.test.ts"]}}');
+  write("price.ts", source);
+  // twice.ts calls back into price.ts while price.ts is still loading.
+  write("twice.ts", 'import { idle } from "./price.ts";\nexport const early = idle.length;\nexport function twice(n: number) { return n * 2; }\n');
+  const oracle = (id, { call = "total(n)", expected = "n => n * 2 + 1", owns = ["price.ts"], wait = 0, histories = "[2, 3]" } = {}) =>
+    write(id + ".oracle.test.ts", `
+      import { appendFileSync } from "node:fs";
+      import { oracleProperty, pass, differs } from "${runners[runner][0]}";
+      import { total, idle, strict, fallback, arrow, Cart } from "./price.ts";
+      appendFileSync("runs.log", "${id}\\n");
+      oracleProperty({
+        id: "${id}", owns: ${JSON.stringify(owns)},
+        law: { statement: "Charge the catalog price", authority: "catalog", limits: "one line" },
+        histories: ${histories}, model: ${expected},
+        async driver(n, observe) { await new Promise(done => setTimeout(done, ${wait})); observe("total", ${call}); },
+        check(_, trace, expected) { return differs("total", "price", trace[0].value, expected) ?? pass; },
+      });
+    `);
+  const run = (...args) => {
+    rmSync(join(cwd, "runs.log"), { force: true });
+    const start = performance.now();
+    const child = spawnSync(process.execPath, [cli, "oracle-gaps", "--source", "price.ts", "--seed", "42", "--no-store", "--out", "out", "--contexts", "4",
+      ...runners[runner][1], ...args], { cwd, encoding: "utf8", timeout: 120000 });
+    assert.ifError(child.error);
+    assert.equal(child.status, 0, child.stdout + child.stderr);
+    const { results } = JSON.parse(readFileSync(join(cwd, "out/results.json"), "utf8"));
+    const runs = {};
+    for (const id of readFileSync(join(cwd, "runs.log"), "utf8").trim().split("\n")) runs[id] = (runs[id] ?? 0) + 1;
+    return { ms: performance.now() - start, results, runs, summary: readFileSync(join(cwd, "out/summary.md"), "utf8") };
+  };
+  return { cwd, write, oracle, run };
+}
+
+// Generated keys can be hashes, so rows are named by their line.
+const names = [, "import", "total", "idle", "strict", "strict", "fallback", "arrow", "Cart.sum"];
+const author = (id, find, replace) => JSON.stringify({ id, author: "orders", intent: "price", source: "price.ts", find, replace });
+
+for (const runner of ["node", "threads"]) {
+  // Two baseline runs and one run that records the entered functions.
+  const setup = 3;
+
+  test(runner + " runs a mutant only against files that enter its function and stops at the first violation", t => {
+    const { oracle, run } = project(t, runner);
+    oracle("a");
+    oracle("b");
+    oracle("cart", { call: "new Cart().sum(n)", expected: "n => n * 2" });
+    const { results, runs, summary } = run("--only", "binary");
+    const rows = Object.groupBy(results, row => names[row.line]);
+    for (const [name, file] of [["total", "a.oracle.test.ts"], ["Cart.sum", "cart.oracle.test.ts"]]) for (const row of rows[name]) {
+      assert.equal(row.outcome, "killed");
+      assert.deepEqual(row.laws, ["price"]);
+      assert.deepEqual([...new Set(row.evidence.map(e => e.file))], [file]);
+    }
+    for (const row of [...rows.idle, ...rows.strict]) {
+      assert.equal(row.outcome, "survived");
+      assert.equal(row.executed, false);
+    }
+    assert.match(summary, /survived\. No oracle runs this function/);
+    // A parameter default and an expression arrow count as module code, so every file runs for them.
+    const open = rows.fallback.length + rows.arrow.length;
+    assert.ok(open > 0);
+    assert.equal(runs.b, setup + 2 * open);
+    assert.equal(runs.a, setup + 2 * open + 2 * rows.total.length);
+    assert.equal(runs.cart, setup + 2 * open + 2 * rows["Cart.sum"].length);
+  });
+
+  test(runner + " keeps detections in code that function entry cannot see", t => {
+    const { oracle, run } = project(t, runner);
+    oracle("directive", { call: "strict()", expected: "() => 2" });
+    oracle("default", { call: "fallback(n)", expected: "n => n * 3" });
+    oracle("arrow", { call: "arrow(n)", expected: "n => n * 5" });
+    const { results } = run("--only", "binary");
+    const found = results.filter(row => row.outcome === "killed").map(row => names[row.line]);
+    assert.deepEqual([...new Set(found)].sort(), ["arrow", "fallback", "strict"]);
+  });
+
+  test(runner + " runs the owners of a function before other files of the source", t => {
+    const { oracle, run } = project(t, runner);
+    oracle("a", { owns: ["price.ts#idle"] });
+    oracle("z", { owns: ["price.ts#total"] });
+    const { results } = run("--only", "binary");
+    const total = results.find(row => names[row.line] === "total");
+    assert.deepEqual([...new Set(total.evidence.map(e => e.file))], ["z.oracle.test.ts"]);
+  });
+
+  test(runner + " does not charge a slow law's own time to the mutant", t => {
+    const { write, oracle, run } = project(t, runner);
+    oracle("slow", { wait: 400 });
+    write("wrong.json", author("wrong", "twice(n) + 1", "twice(n) + 2"));
+    const { results } = run("--mutants", "wrong.json", "--only", "authored:wrong", "--mutant-budget", "300");
+    assert.deepEqual(results.map(row => row.outcome), ["killed"]);
+  });
+}
+
+for (const runner of Object.keys(runners)) {
+  test(runner + " stops a mutant that never ends and names the law that was next", t => {
+    const { cwd, write, oracle, run } = project(t, runner);
+    oracle("quick", { call: "idle(n)", expected: "n => n * 7" });
+    oracle("stuck.law");
+    write("loop.json", author("loop", "return twice(n) + 1;", `
+      process.getBuiltinModule("node:fs").appendFileSync("pids.log", process.pid + "\\n");
+      while (true) globalThis.stuckMutant = 1;`));
+    const { results: [row], summary, ms } = run("--mutants", "loop.json", "--only", "authored:loop");
+    assert.equal(row.outcome, "timeout");
+    assert.equal(row.cause, "out of time");
+    assert.match(row.replay, /stuck\.law/);
+    assert.ok(summary.includes(row.replay));
+    assert.ok(ms < 55000, "the mutant ran until --hang-limit");
+    const bin = join(cwd, "node_modules/.bin");
+    mkdirSync(bin, { recursive: true });
+    write("node_modules/.bin/oracle-replay", `#!/bin/sh\nexec node ${resolve(base, "../../npm/oracle-replay.js")} "$@"\n`);
+    execFileSync("chmod", ["+x", join(bin, "oracle-replay")]);
+    const output = execFileSync("sh", ["-c", row.replay], { cwd, encoding: "utf8", timeout: 60000,
+      env: { ...process.env, npm_config_user_agent: "", NODE_TEST_CONTEXT: undefined } });
+    assert.match(output, runner === "node" ? /pass 1\b/ : /oracle-replay: passed: \d+ tests? in .*stuck\.law/);
+    for (const pid of readFileSync(join(cwd, "pids.log"), "utf8").trim().split("\n")) {
+      assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" }, "a stopped run left a process behind");
+    }
+  });
+}
