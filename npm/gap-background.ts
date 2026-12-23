@@ -57,7 +57,7 @@ function inspect(pid: number): { started: string; command: string; exited: boole
       const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
       return { started: fields[19], command: readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " "), exited: fields[0] === "Z" };
     }
-    const options: ExecFileSyncOptionsWithStringEncoding = { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, LC_ALL: "C", TZ: "UTC" } };
+    const options: ExecFileSyncOptionsWithStringEncoding = { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, LC_ALL: "", LC_TIME: "C", LC_CTYPE: "UTF-8", TZ: "UTC" } };
     if (windows) {
       const [started, ...command] = execFileSync("powershell", ["-NoProfile", "-Command",
         `$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if ($p) { $p.CreationDate.ToFileTimeUtc(); $p.CommandLine }`], options).trim().split(/\r?\n/);

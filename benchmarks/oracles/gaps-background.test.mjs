@@ -215,6 +215,22 @@ test("stop never signals a process it cannot tie to the run", posix, async t => 
   assert.match(f.run(["stop", "--pid", String(other.pid + 1), "--log", log], 2).stderr, /is not the run of/);
 });
 
+test("stop without a log knows a run from a non-ASCII path", posix, async t => {
+  const f = fixture(t);
+  const cli = join(f.cwd, "日本 cli.js");
+  f.write("日本 cli.js", `
+    import { runBackground } from ${JSON.stringify(resolve(base, "../../npm/dist/npm/gap-background.js"))};
+    const args = process.argv.slice(3);
+    if (args[0] === "start" || args[0] === "stop") await runBackground(args, ${JSON.stringify(cli)});
+    else setInterval(() => {}, 1000);
+  `);
+  const child = f.run(["start"], 0, [cli, "oracle-gaps"]);
+  const pid = Number(child.stdout.match(/pid=(\d+)/)[1]);
+  f.started.push(pid, -pid);
+  assert.equal(f.run(["stop", "--pid", String(pid)], 0, [cli, "oracle-gaps"]).stdout, `oracle-gaps: stopped pid=${pid}\n`);
+  assert.ok(!running(pid));
+});
+
 test("stop without a log leaves a process that only mentions oracle-gaps", posix, async t => {
   const f = fixture(t);
   f.write("oracle-gaps-notes", "");

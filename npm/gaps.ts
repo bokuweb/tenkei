@@ -69,7 +69,7 @@ async function execute(settings: Settings, file: string, project: string | undef
   const patchFile = join(dir, "patch.json");
   try {
     const ordinary = settings.ordinary && !file.includes(".oracle.test.");
-    const args = settings.vitest ? [...settings.vitest, resolve(settings.pkg, file), project!] : ["--test", "--test-isolation=none", "--test-timeout=" + settings.testTimeout, "--test-reporter=" + (ordinary ? reporter.href : "tap"), resolve(settings.pkg, file)];
+    const args = settings.vitest ? [...settings.vitest, resolve(settings.pkg, file), project!] : ["--test", "--test-isolation=none", "--test-timeout=" + settings.testTimeout, "--test-reporter=" + reporter.href, resolve(settings.pkg, file)];
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
     delete env.TENKEI_PATCH;
@@ -82,6 +82,7 @@ async function execute(settings: Settings, file: string, project: string | undef
     env.TENKEI_GAP_SEED = settings.seed;
     env.TENKEI_ORDINARY = String(settings.ordinary);
     env.TENKEI_ORACLE_EVENTS = eventLog;
+    env.TENKEI_GAP_ORDINARY_FILE = String(ordinary);
     env.TENKEI_ORACLE_TEST_TIMEOUT = String(settings.testTimeout);
     if (count) env.TENKEI_COUNT_WORK = "1";
     else delete env.TENKEI_COUNT_WORK;
@@ -91,14 +92,13 @@ async function execute(settings: Settings, file: string, project: string | undef
       if (!settings.vitest) args.unshift("--import", hook.href);
       env.TENKEI_PATCH = patchFile;
     }
-    const run = await new Promise<{ passed: boolean; timeout: boolean; output: string; failed: number }>((done, reject) => {
+    const run = await new Promise<{ passed: boolean; timeout: boolean; output: string }>((done, reject) => {
       execFile(process.execPath, args, {
         cwd: settings.pkg, env, timeout: settings.timeout, killSignal: "SIGKILL", maxBuffer: 8 << 20,
       }, (error, stdout, stderr) => {
         if (typeof error?.code === "string") return reject(error);
         const timeout = !!error?.killed || existsSync(eventLog + ".timeout") || /failureType: 'testTimeoutFailure'/.test(stdout);
-        const failed = stdout.match(/^# fail \d+$/gm)?.at(-1);
-        done({ passed: !error, timeout, output: stdout + stderr, failed: failed ? Number(failed.slice(7)) : 0 });
+        done({ passed: !error, timeout, output: stdout + stderr });
       });
     });
     const events = readLog<LawEvent>(eventLog);
@@ -110,7 +110,8 @@ async function execute(settings: Settings, file: string, project: string | undef
     const work = count && existsSync(eventLog + ".work") ? readLog<WorkEvidence>(eventLog + ".work") : [];
     // Each law is one Node test. A Vitest law can own several, so that runner marks other failures.
     const laws = new Set(events.filter(event => event.kind === "failed").map(event => event.id));
-    const otherFailure = settings.vitest ? existsSync(eventLog + ".other") : !ordinary && run.failed > laws.size;
+    const failures = existsSync(eventLog + ".failures") ? read(eventLog + ".failures").length : 0;
+    const otherFailure = settings.vitest ? existsSync(eventLog + ".other") : !ordinary && failures > laws.size;
     return { ...run, events, work, otherFailure, ordinaryFailure: !run.timeout && existsSync(eventLog + ".ordinary"), loaded: existsSync(patchFile + ".loaded") };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -147,13 +148,16 @@ function changed({ operator, original, replacement, start, end }: Candidate) {
 function lists(entry: OwnsEntry, units: Unit[], edit: Candidate) {
   if (entry.source !== edit.source) return false;
   if (entry.name === undefined) return true;
+  const within = (start: number, end: number) => {
+    const enclosing = units.filter(unit => unit.start <= start && end <= unit.end);
+    const inner = Math.max(...enclosing.map(unit => unit.start));
+    return enclosing.some(unit => unit.name === entry.name && (!unit.data || unit.start === inner));
+  };
+  if (edit.operator !== "authored") return within(edit.start, edit.end);
+  // An authored edit belongs to the code where its text begins and to every function it changes.
   const { start, end } = changed(edit);
-  // An authored edit that reaches over a boundary changes every function it touches.
-  if (edit.operator === "authored" && units.some(unit => unit.name === entry.name && unit.start < end && start < unit.end &&
-      (start < unit.start || unit.end < end))) return true;
-  const enclosing = units.filter(unit => unit.start <= start && end <= unit.end);
-  const inner = Math.max(...enclosing.map(unit => unit.start));
-  return enclosing.some(unit => unit.name === entry.name && (!unit.data || unit.start === inner));
+  return within(edit.start, edit.start + 1) || within(start, end) || units.some(unit => unit.name === entry.name &&
+    unit.start < end && start < unit.end && (start < unit.start || unit.end < end));
 }
 
 async function baseline(settings: Settings, file: string, project?: string) {
