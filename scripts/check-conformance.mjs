@@ -200,7 +200,7 @@ try {
     const fs = require("node:fs");
     const [command, ...args] = process.argv.slice(2);
     const read = flag => args.flatMap((arg, i) => arg === flag ? [JSON.parse(fs.readFileSync(args[i + 1], "utf8"))] : []);
-    fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ command, traces: read("--trace"), report: read("--report")[0] }));
+    fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ command, traces: read("--trace"), references: read("--reference"), report: read("--report")[0] }));
     console.log("address");
     process.exit(9);
   `, { mode: 0o755 });
@@ -209,10 +209,11 @@ try {
   const violation = join(dir, "violation.json");
   writeFileSync(violation, JSON.stringify({ status: "violated", counterexample: JSON.parse(trace) }));
   for (const source of [["--trace", fixture, "--trace", fixture], ["--counterexample", violation]]) {
-    const viewed = view(wrongDriver, ...source);
+    const viewed = view(wrongDriver, ...source, "--reference", fixture);
     assert.equal(viewed.status, 1, viewed.stderr);
     assert.match(viewed.stderr, /address/);
-    const { command, traces, report } = JSON.parse(readFileSync(seen, "utf8"));
+    const { command, traces, references, report } = JSON.parse(readFileSync(seen, "utf8"));
+    assert.deepEqual(references, [JSON.parse(trace)]);
     assert.equal(command, "open");
     assert.deepEqual(report, JSON.parse(viewed.stdout));
     assert.equal(traces.length, report.histories);

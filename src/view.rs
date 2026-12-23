@@ -10,7 +10,11 @@ const MISSING: &str =
 
 /// Open a conform report in Fukan and wait until the viewer stops.
 /// Standard output already holds the report, so the viewer prints to standard error.
-pub fn open(traces: &[&String], report: &str) -> Result<(), Box<dyn Error>> {
+pub fn open(
+    traces: &[&String],
+    references: &[&String],
+    report: &str,
+) -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("report.json");
     fs::write(&file, report)?;
@@ -18,6 +22,9 @@ pub fn open(traces: &[&String], report: &str) -> Result<(), Box<dyn Error>> {
     command.arg("open");
     for trace in traces {
         command.arg("--trace").arg(trace);
+    }
+    for reference in references {
+        command.arg("--reference").arg(reference);
     }
     command
         .arg("--report")
