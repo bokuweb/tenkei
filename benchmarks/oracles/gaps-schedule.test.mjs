@@ -35,10 +35,13 @@ function project(t, runner) {
   write("twice.ts", 'import { idle } from "./price.ts";\nexport const early = idle.length;\nexport function twice(n: number) { return n * 2; }\n');
   const oracle = (id, { call = "total(n)", expected = "n => n * 2 + 1", owns = ["price.ts"], wait = 0, work = "", load = "" } = {}) =>
     write(id + ".oracle.test.ts", `
-      import { appendFileSync } from "node:fs";
+      import { appendFileSync, readFileSync as read } from "node:fs";
       import { oracleProperty, pass, differs } from "${runners[runner][0]}";
       import { total, idle, strict, fallback, arrow, Cart } from "./price.ts";
-      appendFileSync("runs.log", "${id}\\n");
+      // On a busy machine the check can time the unchanged source again. Count those runs apart.
+      const { TENKEI_PATCH: patch, TENKEI_REACH: reach } = process.env;
+      const timing = patch && !reach && JSON.parse(read(patch, "utf8")).body === read("price.ts", "utf8");
+      appendFileSync("runs.log", timing ? "timing ${id}\\n" : "${id}\\n");
       ${load}
       oracleProperty({
         id: "${id}", owns: ${JSON.stringify(owns)},
