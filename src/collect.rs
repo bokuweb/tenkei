@@ -22,7 +22,7 @@ struct Registration {
     law: Law,
 }
 
-fn checked(cmd: &mut Command) -> Result<(), Failure> {
+pub fn checked(cmd: &mut Command) -> Result<(), Failure> {
     let Completion::Exited(status) = execute(cmd, Some(Duration::from_secs(600)))? else {
         return Err(format!("{cmd:?} timed out").into());
     };
@@ -59,6 +59,60 @@ fn coverage(dir: &Path, binary: &Path, out: &Path) -> Result<(), Failure> {
     )
 }
 
+/// A Cargo command that compiles the selected test target and logs its artifacts.
+pub fn test_build(selection: &[&str], log: &Path) -> Result<Command, Failure> {
+    let mut cargo = Command::new("cargo");
+    cargo
+        .args([
+            "test",
+            "--no-run",
+            "--locked",
+            "--message-format=json-render-diagnostics",
+        ])
+        .args(selection)
+        .stdout(fs::File::create(log)?);
+    Ok(cargo)
+}
+
+pub struct TestBinary {
+    pub executable: PathBuf,
+    pub package_root: PathBuf,
+}
+
+/// Cargo can also build a bin target's normal executable, so match the test profile.
+pub fn test_binary(log: &Path) -> Result<TestBinary, Failure> {
+    let mut binaries = Vec::new();
+    for line in fs::read_to_string(log)?.lines() {
+        let msg: Value = serde_json::from_str(line)?;
+        if msg["reason"] == "compiler-artifact"
+            && msg["profile"]["test"] == true
+            && let Some(path) = msg["executable"].as_str()
+        {
+            let manifest = msg["manifest_path"].as_str().map(Path::new);
+            binaries.push(TestBinary {
+                executable: PathBuf::from(path),
+                package_root: manifest
+                    .and_then(Path::parent)
+                    .ok_or("Cargo reported a test executable without its manifest")?
+                    .to_path_buf(),
+            });
+        }
+    }
+    match binaries.len() {
+        1 => Ok(binaries.remove(0)),
+        count => {
+            let found: String = binaries
+                .iter()
+                .map(|binary| format!("\n  {}", binary.executable.display()))
+                .collect();
+            Err(format!(
+                "expected one test executable, found {count}; run from a single Cargo package with one test target{found}"
+            )
+            .into())
+        }
+    }
+}
+
 pub fn run(args: &[String]) -> Result<(), Failure> {
     let usage = "tenkei collect <new-dir> (--lib | --test NAME) [--exact TEST] [--coverage] [--io]";
     let mut args = args.iter();
@@ -85,20 +139,11 @@ pub fn run(args: &[String]) -> Result<(), Failure> {
     let records = dir.join("laws");
     fs::create_dir(&records)?;
     let build = dir.join("build.jsonl");
-    let mut cargo = Command::new("cargo");
-    cargo
-        .args([
-            "test",
-            "--no-run",
-            "--locked",
-            "--message-format=json-render-diagnostics",
-        ])
-        .stdout(fs::File::create(&build)?);
-    if let Some(name) = target {
-        cargo.args(["--test", name]);
-    } else {
-        cargo.arg("--lib");
-    }
+    let selection = match target {
+        Some(name) => vec!["--test", name],
+        None => vec!["--lib"],
+    };
+    let mut cargo = test_build(&selection, &build)?;
     if cover {
         cargo.arg("--target-dir").arg(dir.join("instrumented"));
         let mut flags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_else(|_| {
@@ -117,19 +162,7 @@ pub fn run(args: &[String]) -> Result<(), Failure> {
             .env("LLVM_PROFILE_FILE", dir.join("build-%p-%m.profraw.tmp"));
     }
     checked(&mut cargo)?;
-    let mut executables = Vec::new();
-    for line in fs::read_to_string(build)?.lines() {
-        let msg: Value = serde_json::from_str(line)?;
-        if msg["reason"] == "compiler-artifact"
-            && msg["profile"]["test"] == true
-            && let Some(path) = msg["executable"].as_str()
-        {
-            executables.push(PathBuf::from(path));
-        }
-    }
-    let [binary] = executables.as_slice() else {
-        return Err("run collect from a single Cargo package with one test target".into());
-    };
+    let binary = &test_binary(&build)?.executable;
     let mut run = if io {
         let mut cmd = Command::new("strace");
         cmd.args(["-f", "-c", "-e", "trace=%file,%network", "-o"])
