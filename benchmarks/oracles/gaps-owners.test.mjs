@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import test from "node:test";
+
+const base = import.meta.dirname;
+const engines = [
+  ["tanstack", "node_modules/oracles9/oracle-gaps/index.mjs", "oracles9"],
+  ["tenkei", "../../npm/oracle-gaps.js", "../../../npm/dist/npm/vitest.js"],
+];
+
+// `total` calls `tax` in another file. `label` is never called.
+const files = {
+  "package.json": '{"name":"owners","private":true,"type":"module"}',
+  "vitest.config.mjs": 'export default {test:{include:["*.oracle.test.ts"]}}',
+  "tax.ts": "export function tax(n: number) { return n * 2; }\nexport function rate(n: number) { return n * 5; }\n",
+  "price.ts": `import { tax } from "./tax.ts";
+export function total(n: number) { return tax(n) + part(n); }
+function part(n: number) { return n * 3; }
+export function label(n: number) { return n * 7; }
+export class Cart { sum(n: number) { return n * 11; } other(n: number) { return n * 13; } }
+`,
+  "dir/x.ts": "export const x = 1;\n",
+};
+const mutants = {
+  total: ["price.ts", "tax(n) + part(n)", "tax(n) - part(n)"],
+  same: ["price.ts", "tax(n) + part(n)", "part(n) + tax(n)"],
+  part: ["price.ts", "n * 3", "n * 4"],
+  partsame: ["price.ts", "n * 3", "n + n + n"],
+  label: ["price.ts", "n * 7", "n * 8"],
+  method: ["price.ts", "n * 11", "n * 12"],
+  other: ["price.ts", "n * 13", "n * 14"],
+  tax: ["tax.ts", "n * 2", "n * 9"],
+  rate: ["tax.ts", "n * 5", "n * 6"],
+};
+const oracle = (entry, { id = "total", owns, expected = "n => n * 5", call = "total(n)", load = "" }) => `
+  import { oracleProperty, pass, differs } from "${entry}";
+  import { total, Cart } from "./price.ts";
+  ${load}
+  oracleProperty({
+    id: "${id}", ${owns === undefined ? "" : "owns: " + JSON.stringify(owns) + ","}
+    law: { statement: "Charge the item and its tax", authority: "catalog", limits: "one line" },
+    histories: [2, 3], model: ${expected},
+    driver(n, observe) { observe("total", ${call}); },
+    check(_, trace, expected) { return differs("total", "price", trace[0].value, expected) ?? pass; },
+  });
+`;
+
+function project(t) {
+  const cwd = mkdtempSync(join(base, "owners-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const write = (name, text) => {
+    mkdirSync(join(cwd, name, ".."), { recursive: true });
+    writeFileSync(join(cwd, name), text);
+  };
+  for (const [name, text] of Object.entries(files)) write(name, text);
+  for (const [id, [source, find, replace]] of Object.entries(mutants)) {
+    write(`mutants/${id}.json`, JSON.stringify({ id, author: "orders", intent: "ownership", source, find, replace }));
+  }
+  return { cwd, write };
+}
+
+function run(cwd, bin, args) {
+  const out = join(cwd, "out");
+  rmSync(out, { recursive: true, force: true });
+  const child = spawnSync(process.execPath, [resolve(base, bin), "--package", ".", "--seed", "42", "--config", "vitest.config.mjs",
+    "--pool", "threads", "--contexts", "1", "--no-store", "--out", "out", ...args], { cwd, encoding: "utf8", timeout: 180000 });
+  assert.ifError(child.error);
+  const file = join(out, "results.json");
+  const report = existsSync(file) ? JSON.parse(readFileSync(file)) : undefined;
+  return { status: child.status, text: child.stdout + child.stderr, report,
+    rows: report?.results && Object.fromEntries(report.results.map(r => [r.id.replace("authored:", ""), r.outcome])) };
+}
+
+const selection = ids => ["--mutants", "mutants", ...ids.flatMap(id => ["--only", "authored:" + id])];
+const all = Object.keys(mutants);
+
+for (const [engine, bin, entry] of engines) {
+  test(engine + " limits obligations to the functions an entry lists", t => {
+    const { cwd, write } = project(t);
+    write("price.oracle.test.ts", oracle(entry, { owns: ["price.ts#total", "price.ts#Cart.sum"] }));
+    const { status, text, rows } = run(cwd, bin, ["--source", "price.ts,tax.ts", ...selection(all)]);
+    assert.equal(status, 0, text);
+    // Reached callees earn credit. Unlisted survivors are warnings, listed survivors are gaps.
+    assert.deepEqual(rows, {
+      total: "killed", same: "survived", part: "killed", partsame: "uncovered", label: "uncovered",
+      method: "survived", other: "uncovered", tax: "killed", rate: "uncovered",
+    });
+  });
+
+  test(engine + " ignores a failing oracle that owns none of the source", t => {
+    const { cwd, write } = project(t);
+    write("price.oracle.test.ts", oracle(entry, { owns: ["price.ts"] }));
+    write("wrong.oracle.test.ts", oracle(entry, { id: "wrong", owns: ["dir/x.ts"], expected: "() => -1", load: 'import "./dir/x.ts";', call: "0" }));
+    const { status, text, rows } = run(cwd, bin, ["--source", "price.ts", ...selection(["total"])]);
+    assert.equal(status, 0, text);
+    assert.deepEqual(rows, { total: "killed" });
+  });
+
+  test(engine + " judges with passing laws when another law of the source fails", t => {
+    const { cwd, write } = project(t);
+    write("price.oracle.test.ts", oracle(entry, { owns: ["price.ts#total"] }));
+    write("wrong.oracle.test.ts", oracle(entry, { id: "wrong", owns: ["price.ts#Cart.sum"], expected: "() => -1", call: "new Cart().sum(n)" }));
+    const { status, text, report, rows } = run(cwd, bin, ["--source", "price.ts", ...selection(["total", "method"])]);
+    assert.equal(status, 0, text);
+    assert.equal(rows.total, "killed");
+    // Upstream still judges with the failing law's determinism unit.
+    assert.equal(rows.method, engine === "tenkei" ? "blocked" : "survived");
+    assert.equal(report.provisional, true);
+  });
+
+  test(engine + " runs oracles once with --no-mutants", t => {
+    const { cwd, write } = project(t);
+    write("price.oracle.test.ts", oracle(entry, { owns: ["price.ts"] }));
+    const { status, text, rows, report } = run(cwd, bin, ["--no-mutants"]);
+    assert.equal(status, 0, text);
+    assert.deepEqual(rows, {});
+    assert.equal(report.options.noMutants, true);
+    rmSync(join(cwd, "earlier"), { recursive: true, force: true });
+    write("earlier/results.json", JSON.stringify(report));
+    const again = run(cwd, bin, ["--gaps-of", "earlier"]);
+    assert.equal(again.status, 2, again.text);
+    assert.match(again.text, /--no-mutants/);
+  });
+
+  test(engine + " refuses entries that name no source file", t => {
+    const { cwd, write } = project(t);
+    for (const owns of [["dir"], ["missing.ts"], ["price.ts#absent"]]) {
+      write("price.oracle.test.ts", oracle(entry, { owns }));
+      const { status, text } = run(cwd, bin, selection(["total"]));
+      assert.equal(status, 2, owns + "\n" + text);
+      assert.ok(text.includes(owns[0]), text);
+    }
+  });
+
+  test(engine + " refuses a property without owns", t => {
+    const { cwd, write } = project(t);
+    write("price.oracle.test.ts", oracle(entry, {}));
+    const { status, text } = run(cwd, bin, ["--source", "price.ts", ...selection(["total"])]);
+    t.diagnostic(engine + " exit " + status + " " + text.slice(0, 300).replaceAll("\n", " | "));
+    assert.equal(status, 2);
+  });
+}
