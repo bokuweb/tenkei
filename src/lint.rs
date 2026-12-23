@@ -350,8 +350,10 @@ impl SourceLint<'_> {
             fn visit_expr_call(&mut self, node: &'ast ExprCall) {
                 let path = self.lint.callee(node);
                 let parts: Vec<_> = path.iter().map(String::as_str).collect();
-                if matches!(parts.first(), Some(&("rand" | "chrono" | "getrandom")))
-                    && ambient(&parts)
+                if matches!(
+                    parts.first(),
+                    Some(&("rand" | "chrono" | "time" | "getrandom"))
+                ) && ambient(&parts)
                     || matches!(
                         parts.as_slice(),
                         ["std", "time", "SystemTime" | "Instant", "now"]
@@ -1167,6 +1169,8 @@ fn ambient(parts: &[&str]) -> bool {
         ["std", "time", "SystemTime" | "Instant", "now"]
             | ["tokio", "time", "Instant", "now"]
             | ["chrono", "Utc" | "Local", "now"]
+            | ["time", "OffsetDateTime", "now_utc" | "now_local"]
+            | ["time", "UtcDateTime", "now"]
             | ["std", "thread", "sleep" | "sleep_ms"]
             | [
                 "tokio" | "async_std",
