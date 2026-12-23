@@ -43,7 +43,7 @@ async function runConformance(options: Options) {
 }
 
 /** Open the report in Fukan and wait until the viewer stops. Ctrl+C keeps the exit code of the check. */
-async function openViewer(histories: Step[][], report: string, traces?: string[]) {
+async function openViewer(histories: Step[][], report: string, traces?: string[], references: string[] = []) {
   const dir = await mkdtemp(join(tmpdir(), "tenkei-view-"));
   const interrupt = () => {};
   process.on("SIGINT", interrupt);
@@ -57,7 +57,8 @@ async function openViewer(histories: Step[][], report: string, traces?: string[]
       return path;
     }));
     // Standard output holds the report, so the viewer prints to standard error.
-    const viewer = spawn("fukan", ["open", ...paths.flatMap(path => ["--trace", path]), "--report", file],
+    const viewer = spawn("fukan", ["open", ...paths.flatMap(path => ["--trace", path]),
+      ...references.flatMap(path => ["--reference", path]), "--report", file],
       { stdio: ["ignore", process.stderr, "inherit"] });
     await once(viewer, "exit");
   } catch (error) {
@@ -153,5 +154,5 @@ export async function conform(args: string[]) {
   const output = JSON.stringify({ status: failed ? "failed" : "passed", model: model?.status ?? "not_run",
     scope, reference: values.reference ?? [], ...report }, null, 2);
   console.log(output);
-  if (values.view) await openViewer(histories, output, values.trace);
+  if (values.view) await openViewer(histories, output, values.trace, values.reference);
 }

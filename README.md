@@ -162,6 +162,8 @@ target/debug/tenkei conform stock.no_oversell --trace target/stock/stock.itf.jso
   --view -- ./my-driver
 ```
 
+Fukan also lists the required transitions that no run confirmed. If a transition appears only in a `--reference` trace, select it to open that trace.
+
 Tenkei prints the JSON report first, then waits for the viewer. Press **Ctrl+C** to close it. The exit code still reports the check, even if Fukan is missing. Leave `--view` out of CI. The npm `conform` command accepts the same option, including for histories generated with `--spec`.
 
 ### Use a Cargo test as the driver

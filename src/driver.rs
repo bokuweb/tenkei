@@ -241,9 +241,9 @@ pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     }
     json["model"] = Value::from("not_run");
     json["scope"] = serde_json::json!({ "traces": histories });
-    json["reference"] = serde_json::to_value(references)?;
+    json["reference"] = serde_json::to_value(&references)?;
     println!("{json}");
-    if show && let Err(error) = view::open(&histories, &json.to_string()) {
+    if show && let Err(error) = view::open(&histories, &references, &json.to_string()) {
         eprintln!("{error}");
     }
     Ok(if passed {

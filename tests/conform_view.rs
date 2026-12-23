@@ -18,7 +18,15 @@ fn conform(bin: &Path, driver: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_tenkei"));
     command
         .args(["conform", "stock", "--trace", TRACE, "--trace", TRACE])
-        .args(["--view", "--", "/bin/sh", "-c", driver])
+        .args([
+            "--reference",
+            TRACE,
+            "--view",
+            "--",
+            "/bin/sh",
+            "-c",
+            driver,
+        ])
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env("SEEN", bin);
     command
@@ -39,7 +47,7 @@ fn the_viewer_receives_the_traces_and_the_printed_report() {
     let bin = tempfile::tempdir().unwrap();
     viewer(
         bin.path(),
-        r#"echo "$1 $2 $3 $4 $5 $6" > "$SEEN/args"; cp "$7" "$SEEN/report"; echo address; exit 9"#,
+        r#"echo "$1 $2 $3 $4 $5 $6 $7 $8" > "$SEEN/args"; cp "$9" "$SEEN/report"; echo address; exit 9"#,
     );
     for (driver, code) in [(PASS, 0), (FAIL, 1)] {
         let output = conform(bin.path(), driver).output().unwrap();
@@ -52,7 +60,7 @@ fn the_viewer_receives_the_traces_and_the_printed_report() {
         );
         assert_eq!(
             fs::read_to_string(bin.path().join("args")).unwrap().trim(),
-            format!("open --trace {TRACE} --trace {TRACE} --report")
+            format!("open --trace {TRACE} --trace {TRACE} --reference {TRACE} --report")
         );
     }
 }
