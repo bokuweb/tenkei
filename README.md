@@ -126,6 +126,34 @@ target/debug/tenkei conform stock.no_oversell --trace target/stock/stock.itf.jso
 
 Repeat `--trace` for each run. Use `--reference` for additional required coverage without executing that file. The JSON report includes missing and unexpected states and edges. Exit codes are 0 for agreement, 1 for divergence or missing coverage and 2 for invalid input or driver failure.
 
+### Use a Cargo test as the driver
+
+If the implementation is only reachable from a test, name the test instead of a program. Tenkei compiles the target, finds its test executable and runs the test once per trace.
+
+```sh
+target/debug/tenkei conform stock.no_oversell --trace tests/stock.itf.json \
+  --test stock --exact replay
+```
+
+Choose `--lib`, `--bin NAME` or `--test NAME`, and pass the full test name to `--exact`, such as `inventory::tests::replay`. Run from one Cargo package with its lockfile. The test reads the command array from the file named by `TENKEI_COMMANDS` and writes the observation array to the file named by `TENKEI_OBSERVATIONS`, so it can print freely.
+
+```rust
+#[test]
+#[ignore = "driven by tenkei conform"]
+fn replay() {
+    let input = std::env::var("TENKEI_COMMANDS").unwrap();
+    let commands: Vec<String> =
+        serde_json::from_str(&std::fs::read_to_string(input).unwrap()).unwrap();
+    let mut stock = Stock::default();
+    let observations: Vec<serde_json::Value> =
+        commands.iter().map(|command| stock.apply(command)).collect();
+    let output = std::env::var("TENKEI_OBSERVATIONS").unwrap();
+    std::fs::write(output, serde_json::to_string(&observations).unwrap()).unwrap();
+}
+```
+
+`#[ignore]` keeps a plain `cargo test` from running the driver without a trace. Tenkei runs ignored tests too. Test output goes to standard error, and the JSON report stays on standard output. Tenkei exits with code 2 if the test does not exist, fails or writes no observations, or if the selection produces more than one test executable. `--timeout-ms` applies to each test run, not to compilation.
+
 ### Keep reviewed transitions in CI
 
 Two histories can cover the same number of states and edges while checking different operations. For example, replacing the second `reserve` with `retry` can remove the sold-out reservation check even if both commands return the same value.

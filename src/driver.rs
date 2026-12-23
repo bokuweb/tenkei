@@ -1,11 +1,12 @@
 use std::{
     error::Error,
-    fs::File,
-    io::{Read, Seek},
-    process::{Command, ExitCode},
+    fs::{self, File},
+    io::{self, ErrorKind, Read},
+    process::{Command, ExitCode, Stdio},
     time::Duration,
 };
 
+use crate::collect::{TestBinary, checked, test_binary, test_build};
 use serde_json::Value;
 use tenkei::{
     Step, compare,
@@ -44,7 +45,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
         return Err(USAGE.into());
     }
     let steps = read_trace(&read_json_source(File::open(file)?)?)?;
-    let actual = drive(&steps, timeout, program, args)?;
+    let actual = drive(&steps, timeout, &Driver::Program { program, args })?;
     let expected: Vec<_> = steps.into_iter().map(|step| step.expected).collect();
     if let Err(diff) = compare(law, &expected, &actual) {
         eprintln!("{}", serde_json::to_string(&diff)?);
@@ -54,55 +55,126 @@ pub fn run(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn drive(
-    steps: &[Step],
-    timeout: u64,
-    program: &str,
-    args: &[String],
-) -> Result<Vec<Value>, Box<dyn Error>> {
-    let mut input = tempfile::tempfile()?;
-    let mut output = tempfile::tempfile()?;
-    let commands: Vec<_> = steps.iter().map(|s| &s.command).collect();
-    serde_json::to_writer(&input, &commands)?;
-    input.rewind()?;
-    let mut command = Command::new(program);
-    command.args(args).stdin(input).stdout(output.try_clone()?);
-    match execute(&mut command, Some(Duration::from_millis(timeout)))? {
-        Completion::TimedOut => return Err(format!("driver timed out after {timeout} ms").into()),
-        Completion::Exited(status) if !status.success() => {
-            return Err(format!("driver failed: {status}").into());
-        }
-        _ => {}
-    }
-    output.rewind()?;
-    let actual: Vec<Value> = serde_json::from_str(&read_json_source(output)?)?;
-    Ok(actual)
+enum Driver<'a> {
+    Program {
+        program: &'a str,
+        args: &'a [String],
+    },
+    Test {
+        binary: TestBinary,
+        name: &'a str,
+    },
 }
 
-pub const CONFORM_USAGE: &str = "tenkei conform <law> --trace <itf>... [--reference <itf>]... [--coverage-base <report.json>] [--timeout-ms <ms>] -- <program> [args...]";
+/// Compile the selected Cargo target and confirm that it contains the named test.
+fn cargo_test<'a>(
+    selection: &[&str],
+    name: &'a str,
+    timeout: u64,
+) -> Result<Driver<'a>, Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let log = dir.path().join("build.jsonl");
+    checked(&mut test_build(selection, &log)?)?;
+    let binary = test_binary(&log)?;
+    let list = dir.path().join("tests.txt");
+    let mut command = test_command(&binary, name);
+    command.arg("--list").stdout(File::create(&list)?);
+    finish(&mut command, timeout)?;
+    let expected = format!("{name}: test");
+    if !fs::read_to_string(list)?
+        .lines()
+        .any(|line| line == expected)
+    {
+        return Err(format!(
+            "no test named {name:?} in {}; pass the full name, including modules",
+            selection.join(" ")
+        )
+        .into());
+    }
+    Ok(Driver::Test { binary, name })
+}
+
+/// Run one test from its package root, as `cargo test` does.
+fn test_command(binary: &TestBinary, name: &str) -> Command {
+    let mut command = Command::new(&binary.executable);
+    command
+        .args(["--exact", name, "--include-ignored"])
+        .current_dir(&binary.package_root)
+        .env("CARGO_MANIFEST_DIR", &binary.package_root)
+        .stdin(Stdio::null());
+    command
+}
+
+fn finish(command: &mut Command, timeout: u64) -> Result<(), Box<dyn Error>> {
+    match execute(command, Some(Duration::from_millis(timeout)))? {
+        Completion::TimedOut => Err(format!("driver timed out after {timeout} ms").into()),
+        Completion::Exited(status) if !status.success() => {
+            Err(format!("driver failed: {status}").into())
+        }
+        Completion::Exited(_) => Ok(()),
+    }
+}
+
+fn drive(steps: &[Step], timeout: u64, driver: &Driver<'_>) -> Result<Vec<Value>, Box<dyn Error>> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let (input, output) = (dir.join("commands.json"), dir.join("observations.json"));
+    let commands: Vec<_> = steps.iter().map(|s| &s.command).collect();
+    fs::write(&input, serde_json::to_vec(&commands)?)?;
+    let mut command = match driver {
+        Driver::Program { program, args } => {
+            let mut command = Command::new(program);
+            command
+                .args(*args)
+                .stdin(File::open(&input)?)
+                .stdout(File::create(&output)?);
+            command
+        }
+        Driver::Test { binary, name } => {
+            let mut command = test_command(binary, name);
+            command
+                .env("TENKEI_COMMANDS", &input)
+                .env("TENKEI_OBSERVATIONS", &output)
+                .stdout(io::stderr());
+            command
+        }
+    };
+    finish(&mut command, timeout)?;
+    let observations = File::open(&output).map_err(|error| match error.kind() {
+        ErrorKind::NotFound => "the test passed without writing TENKEI_OBSERVATIONS".into(),
+        _ => Box::<dyn Error>::from(error),
+    })?;
+    Ok(serde_json::from_str(&read_json_source(observations)?)?)
+}
+
+pub const CONFORM_USAGE: &str = "tenkei conform <law> --trace <itf>... [--reference <itf>]... [--coverage-base <report.json>] [--timeout-ms <ms>] ((--lib | --bin NAME | --test NAME) --exact TEST | -- <program> [args...])";
 
 pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     let Some((law, rest)) = args.split_first() else {
         return Err(CONFORM_USAGE.into());
     };
     let mut parts = rest.splitn(2, |arg| arg == "--");
-    let options = parts.next().unwrap_or_default();
-    let Some((program, args)) = parts.next().and_then(|items| items.split_first()) else {
-        return Err(CONFORM_USAGE.into());
-    };
+    let mut options = parts.next().unwrap_or_default().iter();
+    let program = parts.next();
     let mut histories = Vec::new();
     let mut references = Vec::new();
     let mut coverage_base = None;
     let mut timeout = None;
-    for pair in options.chunks(2) {
-        let [flag, value] = pair else {
-            return Err(CONFORM_USAGE.into());
-        };
+    let mut selection = None;
+    let mut exact = None;
+    while let Some(flag) = options.next() {
+        if flag == "--lib" && selection.is_none() {
+            selection = Some(vec!["--lib"]);
+            continue;
+        }
+        let value = options.next().ok_or(CONFORM_USAGE)?;
         match flag.as_str() {
             "--trace" => histories.push(value),
             "--reference" => references.push(value),
             "--coverage-base" if coverage_base.is_none() => coverage_base = Some(value),
             "--timeout-ms" if timeout.is_none() => timeout = Some(value.parse::<u64>()?),
+            "--bin" | "--test" if selection.is_none() => selection = Some(vec![flag, value]),
+            "--exact" if exact.is_none() => exact = Some(value),
             _ => return Err(CONFORM_USAGE.into()),
         }
     }
@@ -130,9 +202,14 @@ pub fn conform(args: &[String]) -> Result<ExitCode, Box<dyn Error>> {
     };
     let traces = histories.iter().map(load).collect::<Result<Vec<_>, _>>()?;
     let required = references.iter().map(load).collect::<Result<Vec<_>, _>>()?;
+    let driver = match (program, selection, exact) {
+        (Some([program, args @ ..]), None, None) => Driver::Program { program, args },
+        (None, Some(selection), Some(name)) => cargo_test(&selection, name, timeout)?,
+        _ => return Err(CONFORM_USAGE.into()),
+    };
     let mut executions = Vec::with_capacity(traces.len());
     for steps in traces {
-        let observations = drive(&steps, timeout, program, args)?;
+        let observations = drive(&steps, timeout, &driver)?;
         executions.push(Execution {
             steps,
             observations,

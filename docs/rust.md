@@ -40,6 +40,24 @@ cargo run
 
 複数の保存履歴を検証するときは `target/debug/tenkei conform stock.no_oversell --trace first.itf.json --trace second.itf.json --reference required.itf.json -- ./driver` を使う。各履歴を別プロセスで実行し、参照用の履歴は必要な状態と遷移の集計にだけ使う。不一致またはカバレッジ不足で終了コード 1、入力やドライバーのエラーで 2 を返す。
 
+### Cargo のテストをドライバーにする
+
+実装をテストからしか呼べない場合は、`--` 以降の実行ファイルの代わりにテストを指定する。Tenkei が対象をコンパイルし、テスト用の実行ファイルを選んで、履歴ごとに別プロセスで実行する。
+
+```sh
+target/debug/tenkei conform stock.no_oversell --trace tests/stock.itf.json \
+  --test stock --exact replay
+```
+
+- 対象は `--lib`、`--bin NAME`、`--test NAME` から一つ選ぶ。`--exact` には `inventory::tests::replay` のようにモジュールを含む完全なテスト名を渡す。
+- ロックファイルのある単一の Cargo パッケージで実行する。ワークスペースでは対象パッケージのディレクトリに移動する。
+- テストは環境変数 `TENKEI_COMMANDS` が指すファイルから操作の JSON 配列を読み、`TENKEI_OBSERVATIONS` が指すファイルに観測値の JSON 配列を書く。テストの出力は標準エラーに流れ、標準出力にはレポートの JSON だけが出る。
+- `#[ignore]` を付けると、通常の `cargo test` では実行されない。`conform` は `#[ignore]` のテストも実行する。
+- テストが見つからない、失敗した、観測値を書かなかった、またはテスト用の実行ファイルが複数見つかった場合は終了コード 2 を返す。
+- `--timeout-ms` は各テストの実行に適用し、コンパイル時間は含めない。
+
+テストの実装例は [README](../README.md#use-a-cargo-test-as-the-driver) を参照。
+
 ### レビュー済みの遷移と履歴を維持する
 
 `tenkei conform` が成功したときの JSON を基準コミットから取得し、次の実行で `--coverage-base reviewed.json` を指定する。別の操作を加えて件数を揃えても、元の遷移が欠けると終了コード 1 になり、`coverageLoss` に消えた ID が出る。基準レポートの法則が異なる場合、失敗したレポート、ID がない旧形式のレポートは終了コード 2 になる。現在の実行自体に不一致があれば、先に `divergences` や `missing` を確認する。
