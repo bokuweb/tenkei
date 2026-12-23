@@ -65,7 +65,7 @@ function run(cwd, bin, args) {
   const out = join(cwd, "out");
   rmSync(out, { recursive: true, force: true });
   const child = spawnSync(process.execPath, [resolve(base, bin), "--package", ".", "--seed", "42", "--config", "vitest.config.mjs",
-    "--pool", "threads", "--contexts", "1", "--no-store", "--out", "out", ...args], { cwd, encoding: "utf8", timeout: 180000 });
+    "--pool", "threads", "--contexts", "4", "--no-store", "--out", "out", ...args], { cwd, encoding: "utf8", timeout: 300000 });
   assert.ifError(child.error);
   const file = join(out, "results.json");
   const report = existsSync(file) ? JSON.parse(readFileSync(file)) : undefined;

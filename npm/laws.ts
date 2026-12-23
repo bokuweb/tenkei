@@ -752,7 +752,8 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     let failure = initial;
     let attempts = 0;
     const different = new Set<string>();
-    if (!replay && !saved) {
+    // One failing history detects a mutant. Do not search for a smaller one.
+    if (!replay && !saved && !process.env.TENKEI_PATCH) {
       reduce: while (current.candidates) {
         for (const next of current.candidates()) {
           if (++attempts > 1000 || (test && (test.signal.aborted || performance.now() >= test.shrinkUntil))) break reduce;

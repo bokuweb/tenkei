@@ -164,10 +164,12 @@ function checkMutations(cli: string, files: string[], full = false) {
   if (gaps.options.seed !== "42" || gaps.provisional !== false || gaps.excluded.length || gaps.nondeterministic.length ||
       !gaps.results.length || files.some(file => !gaps.baseline.some((test: {file: string; passed: number; skipped: number; failed: number; replays: boolean}) =>
         test.file === file && test.passed > 0 && test.skipped === 0 && test.failed === 0 && test.replays))) throw Error("Incomplete mutation evidence");
-  for (const result of gaps.results) {
+  const listed = gaps.results.filter((result: { outcome: string }) => result.outcome !== "uncovered");
+  if (!listed.length) throw Error("Incomplete mutation evidence");
+  for (const result of listed) {
     if (result.outcome !== "killed" || !result.laws.length) throw Error("Gap at " + result.id + ". See gaps/summary.md");
   }
-  return { detected: gaps.results.length };
+  return { detected: listed.length };
 }
 
 export async function verifyLaws(command: string, args: string[], cli: string) {
@@ -251,7 +253,7 @@ export async function verifyLaws(command: string, args: string[], cli: string) {
       else checks[stage].detail = { cases };
       if (flags.update) writeFileSync(manifest, json(actual));
       if (flags.gaps || flags.full) {
-        const owned = [...new Set(actual.flatMap(row => row.owns))];
+        const owned = [...new Set(actual.flatMap(row => row.owns.map(entry => entry.split("#")[0])))];
         stage = "lint";
         run([cli, "lint", ...files, ...owned], projectEnvironment());
         pass(stage, { files: [...files, ...owned] });

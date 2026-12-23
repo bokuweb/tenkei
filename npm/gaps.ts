@@ -1,7 +1,7 @@
 import { analyzeInDaemon, stopDaemon } from "./gap-daemon.ts";
 import { execFile, execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,8 @@ import type { Patch } from "./gap-hook.ts";
 import { anchorScanner, authored, candidates, changedLines, failedKeys, local, sample, type Candidate, type Edit } from "./gap-catalog.ts";
 import { loadTenkei } from "./node.ts";
 
-type Analysis = { extra: Edit[]; edits: Edit[]; issues: string[] };
+type Unit = { name: string; start: number; end: number; data?: boolean };
+type Analysis = { extra: Edit[]; edits: Edit[]; units: Unit[]; issues: string[] };
 type LawEvent = {
   id: string; kind: "registered" | "passed" | "failed" | "replay"; owns?: string[]; work?: { ratio: number };
   ordinary?: boolean; checkpoint?: string; difference?: string; path?: string; unit?: string; seed?: number; law?: string;
@@ -107,13 +108,40 @@ async function execute(settings: Settings, file: string, project: string | undef
   }
 }
 
+type OwnsEntry = { source: string; name?: string };
+
+/** Everything after the first # names a function, so `a.ts#Cart.#sum` is a private method. */
+function ownsEntry(pkg: string, law: string, entry: string): OwnsEntry {
+  const at = entry.indexOf("#");
+  const path = at < 0 ? entry : entry.slice(0, at);
+  const stat = statSync(resolve(pkg, path), { throwIfNoEntry: false });
+  if (!path || !stat?.isFile()) {
+    throw new Error(`${law}: owns entry ${entry} ${stat?.isDirectory() ? "names a directory. List its files" : "names no file of the package"}`);
+  }
+  return { source: local(pkg, path), name: at < 0 ? undefined : entry.slice(at + 1) };
+}
+
+/** Whether an entry lists the innermost unit at an edit. Module data does not list the functions it holds. */
+function lists(entry: OwnsEntry, units: Unit[], { source, start, end }: Candidate) {
+  if (entry.source !== source) return false;
+  if (entry.name === undefined) return true;
+  const enclosing = units.filter(unit => unit.start <= start && end <= unit.end);
+  const inner = Math.max(...enclosing.map(unit => unit.start));
+  return enclosing.some(unit => unit.name === entry.name && (!unit.data || unit.start === inner));
+}
+
 async function baseline(settings: Settings, file: string, project?: string) {
   const first = await execute(settings, file, project);
   const repeat = await execute(settings, file, project);
   const passed = first.events.filter(event => event.kind === "passed");
   const registrations = first.events.filter(event => event.kind === "registered");
+  // A failing law cannot judge a mutant. Any other failure leaves the file without a verdict.
+  const failing = new Set([first, repeat].flatMap(run => run.events.filter(event => event.kind === "failed" && !event.ordinary).map(event => event.id)));
   for (const run of [first, repeat]) {
-    if (!run.passed) throw new Error(`Baseline failed for ${file}\n${run.output}`);
+    if (!run.passed && (run.timeout || run.ordinaryFailure || !run.events.some(event => event.kind === "failed") ||
+        !run.events.every(event => event.kind !== "failed" || registrations.some(law => law.id === event.id)))) {
+      throw new Error(`Baseline failed for ${file}\n${run.output}`);
+    }
   }
   for (const event of passed.filter(e => e.ordinary)) {
     registrations.push({ id: event.id, kind: "registered", ordinary: true });
@@ -122,38 +150,49 @@ async function baseline(settings: Settings, file: string, project?: string) {
   if (ordinary) {
     for (const { id } of passed) registrations.push({ id, kind: "registered" });
   }
-  if (!passed.length || !registrations.length || registrations.some(law => !passed.some(event => event.id === law.id))) {
+  const judging = registrations.filter(law => !failing.has(law.id));
+  if (!registrations.length || judging.some(law => !passed.some(event => event.id === law.id))) {
     throw new Error("Incomplete baseline for " + file);
   }
-  if (JSON.stringify(first.events) !== JSON.stringify(repeat.events)) {
+  const stable = (events: LawEvent[]) => JSON.stringify(events.filter(event => !failing.has(event.id)));
+  if (stable(first.events) !== stable(repeat.events)) {
     throw new Error("Nondeterministic baseline for " + file);
   }
   const skipped = Number(first.output.match(/^# skipped (\d+)$/m)?.[1] ?? 0);
-  return { file, project, ordinary, passed: passed.length, failed: 0, skipped, replays: true, registrations };
+  const unowned = ordinary ? undefined : registrations.find(law => !law.ordinary && !law.owns?.length);
+  if (unowned) throw new Error(`${unowned.id} in ${file} needs owns to name the code it judges, such as owns: ["src/x.ts#fn"]`);
+  return { file, project, ordinary, passed: passed.length, failed: failing.size, failing: [...failing].sort(), skipped, replays: true, registrations };
 }
 
 type Baseline = Awaited<ReturnType<typeof baseline>>;
-type Owner = { onlyOrdinary: boolean; file: string; project?: string; ids: Set<string>; work: WorkEvidence[] };
+type Owner = { onlyOrdinary: boolean; file: string; project?: string; ids: Set<string>; failing: string[]; work: WorkEvidence[] };
+type Law = Baseline["registrations"][number];
 
-async function collectOwners(settings: Settings, baselines: Baseline[], source: string, body: string) {
+async function collectOwners(settings: Settings, baselines: Baseline[], source: string, body: string, owns: (test: Baseline, law: Law) => boolean) {
   const owners: Owner[] = [];
   for (const test of baselines) {
-    const laws = test.ordinary ? test.registrations : test.registrations.filter(law => law.ordinary || law.owns?.some(file => local(settings.pkg, file) === source));
+    const laws = test.registrations.filter(law => !test.failing.includes(law.id) && owns(test, law));
     if (!laws.length) continue;
     const owner: Owner = {
-      onlyOrdinary: laws.every(law => law.ordinary), file: test.file, project: test.project,
+      onlyOrdinary: laws.every(law => law.ordinary), file: test.file, project: test.project, failing: test.failing,
       ids: new Set(laws.map(law => law.id)), work: [],
     };
     if (laws.some(law => law.work)) {
       const patch = { file: join(settings.pkg, source), body };
       const first = await execute(settings, test.file, test.project, patch, true);
       const second = await execute(settings, test.file, test.project, patch, true);
-      if (first.passed && second.passed && first.loaded && second.loaded &&
+      if (clean(first, owner) && clean(second, owner) && first.loaded && second.loaded &&
           JSON.stringify(first.work) === JSON.stringify(second.work)) owner.work = first.work;
     }
     owners.push(owner);
   }
   return owners;
+}
+
+/** A run that failed only where its baseline already did. */
+function clean(run: Awaited<ReturnType<typeof execute>>, { failing }: Owner) {
+  const failed = run.events.filter(event => event.kind === "failed");
+  return run.passed || (!run.timeout && failed.length > 0 && failed.every(event => failing.includes(event.id)));
 }
 
 async function trial(settings: Settings, owners: Owner[], patch: Patch) {
@@ -165,7 +204,7 @@ async function trial(settings: Settings, owners: Owner[], patch: Patch) {
     const run = await execute(settings, owner.file, owner.project, patch);
     loaded ||= run.loaded && !owner.onlyOrdinary;
     timeout ||= run.timeout;
-    passed &&= run.passed || run.ordinaryFailure;
+    passed &&= clean(run, owner) || run.ordinaryFailure;
     if (!run.loaded || run.passed) continue;
     for (const event of run.events) {
       if (event.kind === "failed" && owner.ids.has(event.id)) failures.push({ ...event, file: owner.file, project: owner.project || undefined });
@@ -175,7 +214,7 @@ async function trial(settings: Settings, owners: Owner[], patch: Patch) {
     for (const owner of owners) {
       if (!owner.work.length) continue;
       const measured = await execute(settings, owner.file, owner.project, patch, true);
-      if ((!measured.passed && !measured.ordinaryFailure) || !measured.loaded) continue;
+      if ((!clean(measured, owner) && !measured.ordinaryFailure) || !measured.loaded) continue;
       for (const event of workFailure(owner.work, measured.work)) {
         if (owner.ids.has(event.id)) failures.push({ ...event, file: owner.file, project: owner.project || undefined });
       }
@@ -220,6 +259,7 @@ export function parseGapOptions(args: string[]) {
     daemon: { type: "boolean" },
     "stop-daemon": { type: "boolean" },
     ordinary: { type: "boolean", default: false },
+    "no-mutants": { type: "boolean", default: false },
     "audit-reuse": { type: "string" },
     "hang-limit": { type: "string", default: "60000" },
     "diff-base": { type: "string" },
@@ -256,7 +296,7 @@ export function parseGapOptions(args: string[]) {
 
 export async function runGaps(args: string[]) {
   const options = parseGapOptions(args);
-  if (options.help) return console.log(`Usage: tenkei oracle-gaps [--help] [--package <dir>] [--test <test-file>] [--source <path,...>]
+  if (options.help) return console.log(`Usage: tenkei oracle-gaps [--help] [--package <dir>] [--test <test-file>] [--source <path,...>] [--no-mutants]
   [--out <dir>] [--seed <number>] [--env-prefix <name>] [--contexts <count>] [--ordinary] [--no-store | --store | --audit-reuse <fraction>] [--input <file>]
   [--only <id,...>] [--mutants <dir|file>] [--gaps-of <dir|results.json>] [--diff-base <revision>]
   [--config <vitest.config.ts>] [--pool threads|forks]
@@ -269,6 +309,10 @@ Vitest --sample shuffles operator edits in source order, keeping all authored mu
 Retired flags --first-limit and --mutant-limit accept positive milliseconds and have no effect.
 Use --project or --tsconfig to exclude mutations with TypeScript errors in the project before runtime trials.
 Sources and tests resolve from the package. Without --test, Tenkei runs *.oracle.test.* files.
+An owns entry names a file, or one function as src/x.ts#run or src/x.ts#Cart.sum. A surviving mutant in
+code that no entry lists is reported as uncovered, a warning. Any oracle that reaches a mutant can detect it.
+A law that fails without a mutant judges nothing. Mutants only it owns are blocked and the report is provisional.
+Use --no-mutants to run the oracles without testing their coverage. Options that select mutants then have no effect.
 Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse with known inputs. Fresh runs are the default. A completed report may contain gaps.`);
   const config = options.project ?? options.tsconfig;
   const pkg = realpathSync(options.package);
@@ -295,6 +339,7 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   if (options["gaps-of"]) for (const key of failedKeys(options["gaps-of"], pkg)) only.add(key);
   if (!only.size && options["gaps-of"]) throw new Error("The supplied report contains no gaps");
   const wasm = await loadTenkei();
+  const normalize = useVitest && !options.daemon ? anchorScanner(pkg) : undefined;
   const pattern = options.ordinary ? "**/*.test.{js,ts,mjs,mts,cjs,cts}" : "**/*.oracle.test.{js,ts,mjs,mts,cjs,cts}";
   const requested = options.test?.map(file => local(pkg, file));
   const tests: { file: string; project?: string }[] = settings.vitest
@@ -313,7 +358,25 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   const baselines: Baseline[] = [];
   tests.sort((a, b) => a.file.localeCompare(b.file) || (a.project ?? "").localeCompare(b.project ?? ""));
   for (const { file, project } of tests) baselines.push(await baseline(settings, local(pkg, file), project));
-  const owned = baselines.flatMap(test => test.registrations.flatMap(law => law.owns ?? []));
+  const entries = new Map(baselines.flatMap(test => test.registrations).map(law =>
+    [law, (law.owns ?? []).map(entry => ownsEntry(pkg, law.id, entry))]));
+  const analyses = new Map<string, Promise<Analysis>>();
+  const analyze = (source: string) => {
+    let analysis = analyses.get(source);
+    if (!analysis) {
+      const body = read(join(pkg, source));
+      analysis = Promise.resolve(options.daemon ? analyzeInDaemon(pkg, source, body, useVitest)
+        : wasm.analyzeOracleSource(source, body, normalize)).then(text => JSON.parse(text));
+      analyses.set(source, analysis);
+    }
+    return analysis;
+  };
+  for (const [law, list] of entries) for (const { source, name } of list) {
+    if (name !== undefined && !(await analyze(source)).units.some(unit => unit.name === name)) {
+      throw new Error(`${law.id}: owns entry ${source}#${name} names no function in ${source}`);
+    }
+  }
+  const owned = [...entries.values()].flat().map(entry => entry.source);
   const catalog = options.mutants ? authored(pkg, options.mutants) : [];
   const names = options.source?.flatMap(value => value.split(",")) ?? [...owned, ...catalog.map(entry => entry.source)];
   const sources = [...new Set(names.map(file => local(pkg, file)))];
@@ -324,13 +387,11 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
     return { file: join(pkg, source), body: body.subarray(0, start).toString() + replacement + body.subarray(end).toString() };
   }
   const selected: Candidate[] = [];
-  const bodies = new Map<string, { body: Buffer; owners: Owner[] }>();
-  const normalize = useVitest && !options.daemon ? anchorScanner(pkg) : undefined;
-  for (const source of sources) {
+  const bodies = new Map<string, { body: Buffer; units: Unit[]; owners: Owner[]; reaching: () => Promise<Owner[]> }>();
+  const listed = (test: Baseline, law: Law, source: string) => test.ordinary || law.ordinary || entries.get(law)!.some(entry => entry.source === source);
+  for (const source of options["no-mutants"] ? [] : sources) {
     const body = readFileSync(join(pkg, source));
-    const analysis: Analysis = JSON.parse(options.daemon
-      ? await analyzeInDaemon(pkg, source, body.toString(), useVitest)
-      : wasm.analyzeOracleSource(source, body.toString(), normalize));
+    const analysis = await analyze(source);
     let edits = candidates(source, useVitest ? analysis.edits.concat(analysis.extra) : analysis.edits);
     const matches = (edit: Candidate) => !only.size || only.has(edit.key) ||
       (edit.legacyKey !== undefined && only.has(edit.legacyKey)) || only.has(edit.id) || only.has(edit.operator);
@@ -350,21 +411,45 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
       excluded.push({ ...edit, diagnostic });
       return false;
     });
-    if (edits.length) bodies.set(source, {
-      body, owners: await collectOwners(settings, baselines, source, body.toString()),
-    });
+    if (edits.length) {
+      const text = body.toString();
+      let reaching: Promise<Owner[]> | undefined;
+      bodies.set(source, {
+        body, units: analysis.units,
+        owners: await collectOwners(settings, baselines, source, text, (test, law) => listed(test, law, source)),
+        // Oracles of other code run only when the owners miss a mutant.
+        reaching: () => reaching ??= collectOwners(settings, baselines, source, text, (test, law) => !listed(test, law, source)).then(async owners => {
+          const loading: Owner[] = [];
+          for (const owner of owners) {
+            const run = await execute(settings, owner.file, owner.project, { file: join(pkg, source), body: text });
+            if (run.loaded && clean(run, owner)) loading.push(owner);
+          }
+          return loading;
+        }),
+      });
+    }
     selected.push(...edits);
   }
-  if (!selected.length && !excluded.length) throw new Error("No matching mutation candidates");
+  if (!options["no-mutants"] && !selected.length && !excluded.length) throw new Error("No matching mutation candidates");
   async function check(candidate: Candidate) {
     const { source } = candidate;
     if (candidate.line === 0) return { ...candidate, outcome: "does-not-apply", laws: [] };
-    const { body, owners } = bodies.get(source)!;
-    if (!owners.length || (settings.vitest && owners.every(owner => owner.onlyOrdinary))) return { ...candidate, outcome: "unowned", laws: [] };
+    const { body, units, owners, reaching } = bodies.get(source)!;
     const patch = apply(body, candidate);
-    const runs = [await trial(settings, owners, patch), await trial(settings, owners, patch)];
-    const judgment: Judgment = JSON.parse(wasm.judgeOracleMutation(JSON.stringify(runs)));
-    return { ...candidate, ...judgment };
+    const judge = async (owners: Owner[]): Promise<Judgment> => JSON.parse(wasm.judgeOracleMutation(JSON.stringify(
+      [await trial(settings, owners, patch), await trial(settings, owners, patch)])));
+    let judgment: Judgment = { outcome: "unreached", laws: [] };
+    if (owners.some(owner => !settings.vitest || !owner.onlyOrdinary)) judgment = await judge(owners);
+    if (judgment.outcome === "survived" || judgment.outcome === "unreached") {
+      const others = await reaching();
+      const reached = others.length ? await judge(others) : judgment;
+      if (reached.outcome === "killed") judgment = reached;
+    }
+    if (judgment.outcome === "killed") return { ...candidate, ...judgment };
+    const obliged = baselines.flatMap(test => test.registrations.filter(law => (test.ordinary && !law.ordinary) ||
+      entries.get(law)!.some(entry => lists(entry, units, candidate))).map(law => !test.failing.includes(law.id)));
+    if (!obliged.length) return { ...candidate, ...judgment, outcome: "uncovered" };
+    return { ...candidate, ...judgment, outcome: obliged.some(Boolean) ? judgment.outcome : "blocked" };
   }
   const store = createGapStore({
     pkg, out, settings: { ...settings, baselines },
@@ -380,15 +465,22 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   }));
   store.finish();
   const nondeterministic = results.filter(m => m.outcome === "nondeterministic").map(m => m.id);
-  const report = { options: { pkg, sources, project, seed, contexts, noStore: !store.stats.enabled }, evidence: store.stats, baseline: baselines,
-    provisional: store.stats.mismatches.length > 0, nondeterministic, excluded, results };
-  const gaps = results.filter(result => result.outcome !== "killed");
-  const summary = `${results.length} mutants, ${results.length - gaps.length} killed, ${gaps.length} gaps, seed ${seed}` +
+  const report = { options: { pkg, sources, project, seed, contexts, noStore: !store.stats.enabled, noMutants: options["no-mutants"] }, evidence: store.stats, baseline: baselines,
+    provisional: store.stats.mismatches.length > 0 || baselines.some(test => test.failing.length), nondeterministic, excluded, results };
+  const uncovered = results.filter(result => result.outcome === "uncovered");
+  const gaps = results.filter(result => result.outcome !== "killed" && result.outcome !== "uncovered");
+  const line = (result: Candidate & Judgment) => `- ${result.id} at line ${result.line} (${result.operator}) ${result.outcome}`;
+  const failing = baselines.flatMap(test => test.failing.map(id => `- ${id} in ${test.file}`));
+  const summary = (options["no-mutants"] ? `Oracle coverage not tested, seed ${seed}`
+    : `${results.length} mutants, ${results.length - gaps.length - uncovered.length} killed, ${gaps.length} gaps, seed ${seed}`) +
+    (uncovered.length ? `, ${uncovered.length} uncovered` : "") + (failing.length ? `, ${failing.length} failing laws (provisional)` : "") +
     (typecheck ? `, ${excluded.length} excluded by TypeScript` : "");
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "results.json"), JSON.stringify(report, null, 2) + "\n");
   writeFileSync(join(out, "summary.md"), ["# Tenkei mutation check", "", summary, "",
-    ...gaps.map(gap => `- ${gap.id} at line ${gap.line} (${gap.operator}) ${gap.outcome}`), ""].join("\n"));
+    ...gaps.map(line), "",
+    ...(uncovered.length ? ["## Uncovered code", "", "No owns entry lists this code.", "", ...uncovered.map(line), ""] : []),
+    ...(failing.length ? ["## Laws that fail without a mutant", "", ...failing, ""] : [])].join("\n"));
   console.log(summary + ". Report " + join(out, "summary.md"));
   if (store.stats.mismatches.length) throw Error("Cache audit disagreed for " + store.stats.mismatches.join(", "));
 }
