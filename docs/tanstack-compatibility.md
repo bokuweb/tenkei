@@ -1,8 +1,30 @@
 # TanStack Oracles の対応範囲
 
-対応表は TanStack Oracles の公開版 `@tanstack/oracles@0.0.7` と `@tanstack/eslint-plugin-oracles@0.0.1` を基準にします。ソースの確認点は [8b8a3d1](https://github.com/TanStack/oracles/tree/8b8a3d1ee4dcfffcc331069c9d2026e39d054902) です。
+対応表は TanStack Oracles の公開版 `@tanstack/oracles@0.0.7` と `@tanstack/eslint-plugin-oracles@0.0.1` を基準にします。ソースの確認点は [8b8a3d1](https://github.com/TanStack/oracles/tree/8b8a3d1ee4dcfffcc331069c9d2026e39d054902) です。その後の `0.0.8`、`0.0.9` と lint `0.0.2` の変更は[次の表](#009-までの追加分)で扱います。
 
 Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を検査する。TanStack のパッケージやコードは同梱しない。Node.js はアプリの呼び出し、値の受け渡し、ファイル操作、子プロセスを担当する。ブラウザーでも履歴照合と仮想時計を利用できる。
+
+## 0.0.9 までの追加分
+
+`@tanstack/oracles@0.0.9` と `@tanstack/eslint-plugin-oracles@0.0.2` を [04bc120](https://github.com/TanStack/oracles/tree/04bc120) のソースと照合した。0.0.7 で測定した以下の各節は再測定していない。
+
+| 上流の変更 | Tenkei | 確認方法 |
+| --- | --- | --- |
+| `owns` が義務を課すのは指定した関数だけ。残りは `uncovered` | 対応。到達した法則なら、別ファイルを担当していても検出に数える | [同じ 9 変異を両 CLI で実行](../benchmarks/oracles/gaps-owners.test.mjs) |
+| 関数とモジュールデータの名前 | 対応 | [公開ソースと構文例で範囲を照合](../benchmarks/oracles/gaps-units.test.mjs) |
+| `--source` の省略、`--no-mutants`、ディレクトリを指す `owns` の拒否 | 対応 | 同じ CLI 比較と[引数の組み合わせ](../benchmarks/oracles/gaps-options.test.mjs) |
+| 無関係なオラクルの失敗で検査を止めない | 対応。上流は実行せず、Tenkei は実行して判定から外す | 同じ CLI 比較 |
+| `owns` の必須化 | `tenkei/oracles/compat` は登録時に拒否する。`tenkei/oracles/vitest` と `tenkei/oracles` では任意のまま残し、`oracle-gaps` と `tenkei lint` が指摘する | [互換入口のテスト](../benchmarks/oracles/compat.test.ts) |
+| `@tanstack/oracles/declarations` | `tenkei/oracles/declarations` | [両者の読み取り結果を照合](../benchmarks/oracles/declarations.test.mjs) |
+| lint の `oracle/owns` と `oracle/law-block` | `tenkei lint` と `tenkei lint --law-block`。後者は既存のテストを壊さないよう明示指定にした | 同じ照合 |
+| 変異中は最初の失敗で止め、縮小しない | 対応 | 変異検査の既存テスト |
+| 説明用のスキル | [tenkei-explain](../skills/tenkei-explain/SKILL.md) | 文章のみ。効果は測定していない |
+| 変異ごとに 10 秒の実行時間上限と、時間切れの再生コマンド | 未対応。プロセスごとの `--hang-limit` で止める | |
+| 到達したテストだけを速い順に実行する高速化 | 未対応。Tenkei は変異ごとにテストファイルを 2 回実行し、判定の再現性を確かめる | |
+
+法則が変異なしで失敗し、その法則だけが担当する変異が残った場合、Tenkei は `blocked` とする。上流は同じ法則の決定性テストが成功すれば `survived` とする。どちらも検出には数えず、レポートを暫定扱いにする。
+
+構文エラーのあるファイルを、上流の `declarationsOf` は途中まで読み、Tenkei は拒否する。`.vue` など未知の拡張子も拒否する。
 
 ## 上位互換を判断する条件
 
@@ -72,7 +94,7 @@ await withOracleClock(() => submitJobs(times), {
 
 上流の `property-inference.test-d.ts` は両者とも変更前から診断 0 件。[追加の型検査](../benchmarks/oracles/upstream-types-contract.ts)では、Tenkei の診断が 8 件から 0 件に減った。主入口の型 23 件を代表的な型引数で双方向に代入した。値の代入は固定シード関数を除く 32 件が Tenkei から上流へ通る。逆方向は Vitest で fast-check の RunDetails を公開し、OracleFailureReport の name をコンストラクターで設定したことで 21/32 から 24/32 に改善した。拡張入口 `tenkei/oracles/vitest` で差が残る 8 件は pass、violation、differs、withinTurns、oracleProperty、useOracleClock、oracleRandomParameters、oraclePropertyOptions。Tenkei 固有の戻り値や広い入力範囲を上流の型で代用できない。`oracleFixedSeed` の非公開 unique symbol はパッケージ間で TypeScript 上の同一性を持たないため、呼び出しと経路判定を個別に確認した。すべての型引数・引数の組み合わせを網羅していない。
 
-上流と同じ型でテストを書く場合は `import { oracleProperty, pass } from "tenkei/oracles/compat"` を使う。この入口は上記 8 件と固定シード関数の公開型を共通範囲に絞り、Vitest 入口と同じ関数を使う。[型契約](../benchmarks/oracles/compat-types-contract.ts)は上流から互換入口へ 33/33、互換入口から上流へ固定シード関数を除く 32/32 が通った。非公開の印を含む固定シードは[実行時に両方向から経路を確認](../benchmarks/oracles/compat.test.ts)した。上流の private symbol の型そのものは再現していない。
+上流と同じ型でテストを書く場合は `import { oracleProperty, pass } from "tenkei/oracles/compat"` を使う。この入口は上記 8 件と固定シード関数の公開型を共通範囲に絞る。`owns` を必須にした `oracleProperty` 以外は Vitest 入口と同じ関数を使う。[型契約](../benchmarks/oracles/compat-types-contract.ts)は上流から互換入口へ 33/33、互換入口から上流へ固定シード関数を除く 32/32 が通った。非公開の印を含む固定シードは[実行時に両方向から経路を確認](../benchmarks/oracles/compat.test.ts)した。上流の private symbol の型そのものは再現していない。
 
 両ライブラリで同じテストを使うときは、[PortableOracleApi](../benchmarks/oracles/portable-types-contract.ts) を引数に指定できる。上流の公開値 33 件を含み、両モジュールを代入できる。この型では seed が省略される場合を扱い、時計は両方にある release だけを使う。Tenkei の直接インポートでは advanceBy などの拡張を使える。
 
@@ -91,7 +113,7 @@ export function fixedRoute(api: PortableOracleApi) {
 
 ### 変異検査と再生
 
-npm 配布物は `oracle-gaps` と `oracle-replay` を提供する。ヘルプに現れる長いオプション名は上流の 24/24 と 2/2 に対応する。[引数の比較](../benchmarks/oracles/gaps-options.test.mjs)では有効な package と source を共通に指定し、24 オプションから 2 個を選ぶ 276 組と 3 個を選ぶ 2,024 組で受理・拒否が一致した。必須引数による重複を除くと 1,794 通り。daemon と no-store の併用は拒否する。追加の不正値 15 件も双方で拒否した。パスの存在確認や 4 個以上の全組み合わせはこの検査の対象外。
+npm 配布物は `oracle-gaps` と `oracle-replay` を提供する。ヘルプに現れる長いオプション名は上流の 24/24 と 2/2 に対応する。[引数の比較](../benchmarks/oracles/gaps-options.test.mjs)では有効な package と source を共通に指定し、0.0.9 の 25 オプションから 2 個を選ぶ 300 組と 3 個を選ぶ 2,300 組で受理・拒否が一致した。共通引数による重複を除くと 2,048 通り。daemon と no-store の併用は拒否する。追加の不正値 15 件も双方で拒否した。パスの存在確認や 4 個以上の全組み合わせはこの検査の対象外。
 
 [CLI 実行比較](../benchmarks/oracles/gaps-execution.test.mjs)では同じ価格計算に対し、両 CLI が threads と forks の両方で終了コード 0、誤った計算は killed、等価な書き換えは survived を返した。同じ手書き変異に対して上流のレポートを Tenkei の `--gaps-of` に渡すと、見逃した 1 件だけを実行する。`--only` と `--sample 1` も併用すると明示した 1 件を加えた 2 件を実行する。別パッケージのレポートは拒否する。出力形式全体や oracle-replay の転送オプションの一致は確認していない。
 

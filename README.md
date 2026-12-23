@@ -272,6 +272,7 @@ You can also open `node_modules/tenkei/skills/<name>/SKILL.md` directly.
 | --- | --- |
 | [`$tenkei-poteto`](skills/tenkei-poteto/SKILL.md) | Verify a retry fix in pstack poteto-mode with the same history before and after. |
 | [`$tenkei-explore`](skills/tenkei-explore/SKILL.md) | Find a rule that would catch a duplicate reservation and show the shortest failing history. |
+| [`$tenkei-explain`](skills/tenkei-explain/SKILL.md) | Show me what this law promises before I approve it. |
 | [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) | Connect this package to Tenkei and run a passing and failing example. |
 | [`$tenkei-design`](skills/tenkei-design/SKILL.md) | Write a Tenkei law for a rejected order that must leave stock intact. |
 | [`$tenkei-quint`](skills/tenkei-quint/SKILL.md) | Model the inventory transitions and check a bounded invariant. |
