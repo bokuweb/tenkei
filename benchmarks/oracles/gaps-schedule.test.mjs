@@ -209,3 +209,15 @@ for (const pool of ["forks", "vmThreads"]) test("vitest keeps detections in a fu
   const { results } = run("--only", "binary");
   for (const name of ["idle", "total"]) assert.equal(results.find(row => names[row.line] === name).outcome, "killed", name);
 });
+
+test("a machine that has become slower does not use up the mutant's time in earlier files", t => {
+  const { write, oracle, run } = project(t, "node");
+  // Every file takes three seconds longer after its two baseline runs. Only the last one detects the mutant.
+  const slow = id => `import { readFileSync } from "node:fs";
+    if (readFileSync("runs.log", "utf8").split("\\n").filter(line => line === "${id}").length > 2) await new Promise(done => setTimeout(done, 3000));`;
+  for (const id of ["a", "b", "c"]) oracle(id, { load: slow(id) });
+  oracle("z", { load: slow("z"), call: "arrow(n)", expected: "n => n * 5" });
+  write("late.json", author("late", "n * 5", "(globalThis.waited ??= Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000), n * 5 + 1)"));
+  const { results } = run("--mutants", "late.json", "--only", "authored:late", "--mutant-budget", "8000");
+  assert.deepEqual(results.map(row => row.outcome), ["killed"]);
+});

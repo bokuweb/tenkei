@@ -290,12 +290,12 @@ function budgeted(settings: Settings, patch: Patch, clear: Patch) {
     const { file, project, ms } = owner.test;
     let allowance = 2 * (count ? owner.countMs : ms);
     let run = await execute(settings, file, project, patch, { count, limit: allowance + left });
-    if (run.stopped) {
-      // The machine can be slower now than during the baseline. Only the mutant's own time may stop it.
+    if (run.stopped || run.ms > allowance) {
+      // The machine can be slower now than during the baseline. Charge only the mutant's own time.
       const now = await execute(settings, file, project, clear, { count });
       if (2 * now.ms > allowance) {
         allowance = 2 * now.ms;
-        run = await execute(settings, file, project, patch, { count, limit: allowance + left });
+        if (run.stopped) run = await execute(settings, file, project, patch, { count, limit: allowance + left });
       }
     }
     if (run.stopped) throw new OutOfTime(owner, run);
