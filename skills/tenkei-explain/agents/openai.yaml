@@ -1,0 +1,4 @@
+interface:
+  display_name: "Explain a Tenkei law"
+  short_description: "Show what a law promises on one contrasting example"
+  default_prompt: "Use $tenkei-explain to show me what this law promises before I decide on it."

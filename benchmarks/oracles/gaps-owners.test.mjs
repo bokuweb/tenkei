@@ -93,9 +93,10 @@ for (const [engine, bin, entry] of engines) {
     const { cwd, write } = project(t);
     write("price.oracle.test.ts", oracle(entry, { owns: ["price.ts"] }));
     write("wrong.oracle.test.ts", oracle(entry, { id: "wrong", owns: ["dir/x.ts"], expected: "() => -1", load: 'import "./dir/x.ts";', call: "0" }));
-    const { status, text, rows } = run(cwd, bin, ["--source", "price.ts", ...selection(["total"])]);
+    const { status, text, rows, report } = run(cwd, bin, ["--source", "price.ts", ...selection(["total"])]);
     assert.equal(status, 0, text);
     assert.deepEqual(rows, { total: "killed" });
+    assert.equal(report.provisional, false);
   });
 
   test(engine + " judges with passing laws when another law of the source fails", t => {

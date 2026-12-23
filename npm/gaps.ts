@@ -464,13 +464,15 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
     }
   }));
   store.finish();
+  // A failing law that owns none of the judged code hides no gap.
+  const failing = baselines.flatMap(test => test.registrations.filter(law => test.failing.includes(law.id) &&
+    entries.get(law)!.some(entry => sources.includes(entry.source))).map(law => `- ${law.id} in ${test.file}`));
   const nondeterministic = results.filter(m => m.outcome === "nondeterministic").map(m => m.id);
   const report = { options: { pkg, sources, project, seed, contexts, noStore: !store.stats.enabled, noMutants: options["no-mutants"] }, evidence: store.stats, baseline: baselines,
-    provisional: store.stats.mismatches.length > 0 || baselines.some(test => test.failing.length), nondeterministic, excluded, results };
+    provisional: store.stats.mismatches.length > 0 || failing.length > 0, nondeterministic, excluded, results };
   const uncovered = results.filter(result => result.outcome === "uncovered");
   const gaps = results.filter(result => result.outcome !== "killed" && result.outcome !== "uncovered");
   const line = (result: Candidate & Judgment) => `- ${result.id} at line ${result.line} (${result.operator}) ${result.outcome}`;
-  const failing = baselines.flatMap(test => test.failing.map(id => `- ${id} in ${test.file}`));
   const summary = (options["no-mutants"] ? `Oracle coverage not tested, seed ${seed}`
     : `${results.length} mutants, ${results.length - gaps.length - uncovered.length} killed, ${gaps.length} gaps, seed ${seed}`) +
     (uncovered.length ? `, ${uncovered.length} uncovered` : "") + (failing.length ? `, ${failing.length} failing laws (provisional)` : "") +

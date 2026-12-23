@@ -16,6 +16,12 @@ export type {
 } from "./vitest.ts";
 
 export const {
-  differs, oracleFixedSeed, oracleProperty, oraclePropertyOptions, oracleRandomParameters, pass, useOracleClock,
+  differs, oracleFixedSeed, oraclePropertyOptions, oracleRandomParameters, pass, useOracleClock,
   violation, withinTurns,
 }: vitest.PortableOracleApi = vitest;
+
+/** Like TanStack Oracles, this entry refuses a law that names no code. */
+export const oracleProperty: vitest.PortableOracleApi["oracleProperty"] = options => {
+  if (options.owns === undefined) throw new Error(options.id + ": `owns` must be a non-empty literal list of strings");
+  vitest.oracleProperty(options);
+};
