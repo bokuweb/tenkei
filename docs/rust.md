@@ -40,6 +40,8 @@ cargo run
 
 複数の保存履歴を検証するときは `target/debug/tenkei conform stock.no_oversell --trace first.itf.json --trace second.itf.json --reference required.itf.json -- ./driver` を使う。各履歴を別プロセスで実行し、参照用の履歴は必要な状態と遷移の集計にだけ使う。不一致またはカバレッジ不足で終了コード 1、入力やドライバーのエラーで 2 を返す。
 
+結果を画面で確認するには `--view` を `--` の前に付ける。JSON を出力した後、[Fukan](https://github.com/bokuweb/fukan) が最初の不一致を開く。Ctrl+C で閉じても、終了コードは照合の結果のまま変わらない。準備は [README](../README.md#see-where-a-history-diverged) を参照。
+
 ### Cargo のテストをドライバーにする
 
 実装をテストからしか呼べない場合は、`--` 以降の実行ファイルの代わりにテストを指定する。Tenkei が対象をコンパイルし、テスト用の実行ファイルを選んで、履歴ごとに別プロセスで実行する。

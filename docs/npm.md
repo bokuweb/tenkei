@@ -59,6 +59,8 @@ CI ではマージ先のコミットを取得し、`--base` にその SHA を渡
 
 この例では Quint、Java 21、ネイティブ CLI のパスを指定した `TENKEI_NATIVE` を使います。不変条件に違反した場合は反例を実装に渡し、検査を通過した場合は指定したシードで履歴を生成します。保存済みの違反レポートには `--counterexample model.json` を使えます。
 
+`--view` を付けると、JSON を出力した後に [Fukan](https://github.com/bokuweb/fukan) で最初の不一致を開きます。`--spec` で生成した履歴や反例も表示できます。準備は [README](../README.md#see-where-a-history-diverged) を参照してください。
+
 すべての状態で実行できる決定的な操作なら、ビルド済みのリポジトリで次のように操作順を列挙できます。
 
 ```sh

@@ -153,6 +153,17 @@ target/debug/tenkei conform stock.no_oversell --trace target/stock/stock.itf.jso
 
 Repeat `--trace` for each run. Use `--reference` for additional required coverage without executing that file. The JSON report includes missing and unexpected states and edges. Exit codes are 0 for agreement, 1 for divergence or missing coverage and 2 for invalid input or driver failure.
 
+### See where a history diverged
+
+Add `--view` to open the result in [Fukan](https://github.com/bokuweb/fukan) at the first divergence. Fukan is optional and needs Node.js 24. Put its command on PATH from a Fukan checkout with `npm ci && npm run build && npm link`.
+
+```sh
+target/debug/tenkei conform stock.no_oversell --trace target/stock/stock.itf.json \
+  --view -- ./my-driver
+```
+
+Tenkei prints the JSON report first, then waits for the viewer. Press **Ctrl+C** to close it. The exit code still reports the check, even if Fukan is missing. Leave `--view` out of CI. The npm `conform` command accepts the same option, including for histories generated with `--spec`.
+
 ### Use a Cargo test as the driver
 
 If the implementation is only reachable from a test, name the test instead of a program. Tenkei compiles the target, finds its test executable and runs the test once per trace.

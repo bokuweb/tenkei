@@ -16,6 +16,7 @@ mod proof_features;
 mod quint_cli;
 mod replay_cli;
 mod runtime_gap;
+mod view;
 
 use std::{env, error::Error, fs, io, path::Path, process::ExitCode};
 

@@ -17,7 +17,7 @@ const usage = `Usage: tenkei init <new-directory>
        tenkei verify-laws [--test file] [--manifest laws.json] [--strict] [--gaps] [--full] [--require check] [--json] [--report file] [--previous file]
        tenkei verify-laws --update [--test file]
        tenkei verify-laws --base revision [--approve digest] [--compare-only]
-       tenkei conform <law> <driver> (--trace file... | --counterexample file | --spec file) [--reference file]
+       tenkei conform <law> <driver> (--trace file... | --counterexample file | --spec file) [--reference file] [--view]
           [--test name | --step action --samples n --max-steps n --seed n --invariant name]
           [--main module --action name --action name --max-steps n --limit n]
        tenkei replay-case <case.json>

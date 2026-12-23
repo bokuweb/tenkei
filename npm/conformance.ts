@@ -1,4 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { checkConformance, loadTenkei, type Driver, type Step } from "./node.ts";
@@ -6,13 +10,19 @@ import { generateQuintActionTraces, type QuintActionSource, generateQuintTraces,
 
 type Source = { traces: string[] } | { violation: QuintVerification } | QuintHistorySource | QuintActionSource;
 
-export async function quintConformance(options: {
+type Options = {
   law: string;
   source: Source;
   reference?: string[];
   unitPaths?: string[];
   createDriver: () => Driver | Promise<Driver>;
-}) {
+};
+
+export async function quintConformance(options: Options) {
+  return (await runConformance(options)).report;
+}
+
+async function runConformance(options: Options) {
   const wasm = await loadTenkei();
   const parse = (text: string): Step[] => JSON.parse(wasm.parseTrace(text));
   const reference = options.reference?.map(parse);
@@ -29,7 +39,34 @@ export async function quintConformance(options: {
     if ("count" in source && traces.length !== source.count) throw Error("Incomplete Quint simulation");
     histories = traces.map(parse);
   }
-  return checkConformance(wasm, { law, histories, reference, createDriver });
+  return { histories, report: await checkConformance(wasm, { law, histories, reference, createDriver }) };
+}
+
+/** Open the report in Fukan and wait until the viewer stops. Ctrl+C keeps the exit code of the check. */
+async function openViewer(histories: Step[][], report: string, traces?: string[]) {
+  const dir = await mkdtemp(join(tmpdir(), "tenkei-view-"));
+  const interrupt = () => {};
+  process.on("SIGINT", interrupt);
+  try {
+    const file = join(dir, "report.json");
+    await writeFile(file, report);
+    const paths = traces ?? await Promise.all(histories.map(async (steps, index) => {
+      const path = join(dir, `history-${index + 1}.itf.json`);
+      const states = steps.map(({ command, expected }) => ({ command, observation: expected }));
+      await writeFile(path, JSON.stringify({ "#meta": { format: "ITF", status: "ok" }, vars: ["command", "observation"], states }));
+      return path;
+    }));
+    // Standard output holds the report, so the viewer prints to standard error.
+    const viewer = spawn("fukan", ["open", ...paths.flatMap(path => ["--trace", path]), "--report", file],
+      { stdio: ["ignore", process.stderr, "inherit"] });
+    await once(viewer, "exit");
+  } catch (error) {
+    const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+    console.error(missing ? "--view needs the fukan command on PATH. See https://github.com/bokuweb/fukan" : String(error));
+  } finally {
+    process.off("SIGINT", interrupt);
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 export async function conform(args: string[]) {
@@ -40,6 +77,7 @@ export async function conform(args: string[]) {
     spec: { type: "string" }, test: { type: "string" }, invariant: { type: "string" },
     step: { type: "string" }, init: { type: "string" }, main: { type: "string" },
     seed: { type: "string" }, samples: { type: "string" }, "max-steps": { type: "string" },
+    view: { type: "boolean" },
   } });
   const [law, driver] = positionals;
   if (positionals.length !== 2 || !law.trim() || !driver ||
@@ -101,7 +139,7 @@ export async function conform(args: string[]) {
     }
   }
 
-  const report = await quintConformance({
+  const { histories, report } = await runConformance({
     law, source, reference, unitPaths: values["unit-path"],
     async createDriver() {
       const module = await import(pathToFileURL(driver).href);
@@ -112,6 +150,8 @@ export async function conform(args: string[]) {
   });
   const failed = model?.status === "violated" || report.divergences.length || report.states.missing.length || report.transitions.missing.length;
   if (failed) process.exitCode = 1;
-  console.log(JSON.stringify({ status: failed ? "failed" : "passed", model: model?.status ?? "not_run",
-    scope, reference: values.reference ?? [], ...report }, null, 2));
+  const output = JSON.stringify({ status: failed ? "failed" : "passed", model: model?.status ?? "not_run",
+    scope, reference: values.reference ?? [], ...report }, null, 2);
+  console.log(output);
+  if (values.view) await openViewer(histories, output, values.trace);
 }
