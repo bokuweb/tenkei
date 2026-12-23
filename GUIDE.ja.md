@@ -832,19 +832,19 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 | --- | --- | --- |
 | `--domain` | `domain-private-field` | 単一の文字列型やスカラー型を直接持つ構造体で、そのフィールドを公開している |
 | `--domain` | `domain-derive` | 上記の型で `Default` または `Deserialize` を derive している。入れ子の `cfg_attr` も対象。`#[serde(try_from = "...")]` があれば読み込み時に `TryFrom` を通るため、`Deserialize` は除く |
-| `--domain` | `domain-impl` | 上記の型に `From`、`Default`、`Deserialize` を実装している |
+| `--domain` | `domain-impl` | 上記の型に `From`、`Default`、`Deserialize` を実装している。手書きの `Deserialize` は、`Error::custom`、`invalid_value`、`invalid_length` のいずれかで値を拒否できれば除く |
 | `--domain` | `domain-constructor` | 上記の型の公開関連関数が `Self` またはその型を直接返している。レシーバーを持つメソッドは対象外 |
-| `--domain` | `domain-primitive` | 構造体や enum のフィールドに `String`、`str`、数値型、`bool`、`char` がある。型引数の内側も調べる。非公開の単一フィールドを直接包むタプル newtype は除く |
+| `--domain` | `domain-primitive` | 構造体や enum のフィールドに `String`、`str`、数値型、`bool`、`char` がある。型引数の内側も調べる。非公開の単一フィールドを直接包むタプル newtype は除く。既定では無効 |
 | `--domain-deps` | `domain-dependency` | パッケージの Cargo.toml に通常依存またはビルド依存がある。開発依存は対象外 |
 | `--domain-clippy` | `domain-wildcard` | enum の match で Clippy の `wildcard_enum_match_arm` に該当する分岐がある |
 
-`domain-primitive` は JSON に `"level": "warning"` が付き、警告だけなら終了コードは `0` です。ほかの規則に違反すると `1`、入力やビルドのエラーは `2` です。
+`domain-primitive` は既定で無効です。`tenkei.toml` で `warn` にすると JSON に `"level": "warning"` が付き、警告だけなら終了コードは `0` です。ほかの規則に違反すると `1`、入力やビルドのエラーは `2` です。
 
 `--domain` には Rust ファイルかソースディレクトリを指定します。ディレクトリ内の `.rs` を再帰的に読み、ファイルをまたぐ型と impl を末尾の型名で対応付けます。同名の型は区別できず、型エイリアスの解決やマクロ展開は行いません。`--domain-clippy` だけが Cargo でライブラリをビルドするため、Clippy が必要です。
 
 ### ドメイン設計を追加で検査する
 
-`tenkei lint --domain-design src` で以下の18規則を有効にします。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
+`tenkei lint --domain-design src` で以下の18規則を検査します。重大度が「無効」の5規則は、`tenkei.toml` で指定した場合だけ動きます。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
 
 | 規則名 | 重大度 | 検査内容 |
 | --- | --- | --- |
@@ -858,14 +858,14 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 | `domain-validation-discarded` | 警告 | `validate()` や `validate_*` の結果を文末のセミコロンや `let _ =` で破棄する。`is_ok()`、`is_err()`、`ok()`、`err()` を経由した場合も対象 |
 | `domain-optional-collection` | 警告 | 構造体や enum のフィールドに `Option<Vec<T>>` や `Option<HashMap<K, V>>` などがあり、未設定と空を区別する必要があるか確認したい場合 |
 | `domain-untyped-event` | 警告 | `event_type`、`command_kind` などのフィールドや、名前が `Event` または `Command` で終わる型の `kind` などに文字列を使う |
-| `domain-multiple-options` | 警告 | 同じ構造体に直接の `Option` フィールドが2つ以上ある |
-| `domain-state-option` | 警告 | 検査対象の enum を型とする `state`、`status`、`phase` と、直接の `Option` フィールド1つが同じ構造体にある。`Closed` なのに終了日時がない、といった値を作れる。`Option` が2つ以上なら `domain-multiple-options` だけを出す |
-| `domain-public-field` | 警告 | 構造体のフィールドを公開している |
+| `domain-multiple-options` | 無効 | 同じ構造体に直接の `Option` フィールドが2つ以上ある |
+| `domain-state-option` | 警告 | 検査対象の enum を型とする `state`、`status`、`phase` と、直接の `Option` フィールドが同じ構造体にある。`Closed` なのに終了日時がない、といった値を作れる。この規則が出る構造体に `domain-multiple-options` は出さない |
+| `domain-public-field` | 無効 | 構造体のフィールドを公開している |
 | `domain-primitive-alias` | 警告 | `type UserId = u64` のようにプリミティブ型やその参照に別名を付けている |
-| `domain-primitive-argument` | 警告 | 公開関数の引数がプリミティブ型やその参照になっている |
-| `domain-public-setter` | 警告 | `&mut self` を受け取る公開メソッドの名前が `set_` で始まる |
+| `domain-primitive-argument` | 無効 | 公開関数の引数がプリミティブ型やその参照になっている |
+| `domain-public-setter` | 無効 | `&mut self` を受け取る公開メソッドの名前が `set_` で始まる |
 | `domain-string-error` | 警告 | 戻り値の `Result` のエラー型が `String` や `&str` になっている |
-| `domain-async` | 警告 | 関数やメソッドが `async fn` で宣言されている |
+| `domain-async` | 無効 | 関数やメソッドが `async fn` で宣言されている |
 
 公開範囲に `pub(crate)` なども含めます。構文による検査なので、例えば `domain-impure` は `use std::time::SystemTime as Clock` を経由した `Clock::now()` を検出できますが、外部関数の内部やレシーバーの型までは追跡しません。警告だけなら終了コードは `0` です。
 
@@ -941,6 +941,18 @@ unused-ignore = "warn"
 
 `deny` はエラー、`warn` は警告、`off` は無効です。省略した規則には既定値を使います。設定に未知の規則名や無効な重大度がある場合は終了コード `2` で設定エラーを返します。既存の `pure-model` や `no-disabled` などにも適用できます。
 
+次の6規則は、データ転送用の型やアプリケーション層の通常のコードにも多く一致するため、既定で無効です。ドメイン型だけを置く crate で有効にしてください。
+
+```toml
+[lint.rules]
+domain-async = "warn"
+domain-multiple-options = "warn"
+domain-primitive = "warn"
+domain-primitive-argument = "warn"
+domain-public-field = "warn"
+domain-public-setter = "warn"
+```
+
 ### Rust の lint をコメントで除外する
 
 Tenkei の診断の行の直前に、独立した行で `// tenkei-ignore 規則名` を書きます。対象は直後の1行の指定規則だけです。規則名の後に理由を添えられます。Tenkei の既存の Rust lint にも使えます。単独で実行した Clippy には適用されません。
@@ -949,8 +961,8 @@ Tenkei の診断の行の直前に、独立した行で `// tenkei-ignore 規則
 
 ```rust
 struct Draft {
-    // tenkei-ignore domain-primitive 外部仕様で文字列のまま保持する
-    external_id: String,
+    // tenkei-ignore domain-optional-collection 未設定と空を区別する
+    tags: Option<Vec<Tag>>,
     title: Title,
 }
 ```

@@ -87,9 +87,9 @@ tenkei lint --domain-deps Cargo.toml
 tenkei lint --domain-clippy Cargo.toml
 ```
 
-`--domain` scans a file or source directory for exposed newtype fields and construction paths that can bypass validation. Raw primitive fields produce a non-failing `domain-primitive` warning. The scan matches types by name within each target. `--domain-deps` flags normal and build dependencies in a package manifest. Only `--domain-clippy` builds the library, using Clippy to check wildcard enum match arms.
+`--domain` scans a file or source directory for exposed newtype fields and construction paths that can bypass validation. A handwritten `Deserialize` passes if it can reject a value with `Error::custom`, `invalid_value` or `invalid_length`. The scan matches types by name within each target. `--domain-deps` flags normal and build dependencies in a package manifest. Only `--domain-clippy` builds the library, using Clippy to check wildcard enum match arms.
 
-Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about multiple optional fields, an optional field beside a state enum, public fields and setters, primitive aliases and public arguments, string errors and async functions. It also flags direct writes to `self` before a possible error return, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
+Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about optional fields beside a state enum, primitive aliases and string errors. It also flags direct writes to `self` before a possible error return, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
 
 The design checks also flag direct assignments to state fields, adjacent parameters of the same type, discarded validation results, optional collections and string event tags. These syntax-based warnings are prompts for review.
 
@@ -119,6 +119,18 @@ The check reads SQL in Rust string literals, including macro arguments. It does 
 
 ### Adjust lint levels
 
+Six rules are off by default because they also match ordinary code, such as data transfer types and application services. Turn them on in `tenkei.toml` for a crate that holds only domain types.
+
+```toml
+[lint.rules]
+domain-async = "warn"
+domain-multiple-options = "warn"
+domain-primitive = "warn"
+domain-primitive-argument = "warn"
+domain-public-field = "warn"
+domain-public-setter = "warn"
+```
+
 Set individual levels in `tenkei.toml` in the working directory. CLI flags still select which checks run. Unlisted rules keep their default levels.
 
 ```toml
@@ -129,7 +141,7 @@ unused-ignore = "warn"
 unknown-rule = "deny"
 ```
 
-To suppress a Rust CLI lint on the next line, put `// tenkei-ignore domain-primitive` on its own line, replacing `domain-primitive` with the diagnostic's rule name. In Cargo.toml use `# tenkei-ignore domain-dependency`. An optional reason can follow the rule name. By default, unknown rule names and unused exclusions for active checks produce warnings.
+To suppress a Rust CLI lint on the next line, put `// tenkei-ignore domain-constructor` on its own line, replacing `domain-constructor` with the diagnostic's rule name. In Cargo.toml use `# tenkei-ignore domain-dependency`. An optional reason can follow the rule name. By default, unknown rule names and unused exclusions for active checks produce warnings.
 
 ## Verify a Rust project in CI
 

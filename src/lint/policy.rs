@@ -40,6 +40,15 @@ pub(super) const DESIGN: &[&str] = &[
 pub(super) const PERSISTENCE: &[&str] = &["domain-persistence-bypass", "domain-unguarded-update"];
 pub(super) const DEPS: &[&str] = &["domain-dependency"];
 pub(super) const CLIPPY: &[&str] = &["domain-wildcard"];
+/// Rules that match ordinary code too often to run unless `[lint.rules]` sets their level.
+const OPT_IN: &[&str] = &[
+    "domain-async",
+    "domain-multiple-options",
+    "domain-primitive",
+    "domain-primitive-argument",
+    "domain-public-field",
+    "domain-public-setter",
+];
 const COMMENTS: &[&str] = &["unknown-rule", "unused-ignore"];
 
 fn known(rule: &str) -> bool {
@@ -83,7 +92,10 @@ pub(super) struct Policy {
 
 impl Policy {
     pub(super) fn load() -> Result<Self, Box<dyn Error>> {
-        let mut policy = Self::default();
+        let mut policy = Self {
+            levels: OPT_IN.iter().map(|rule| (rule.to_string(), None)).collect(),
+            ..Self::default()
+        };
         let text = match fs::read_to_string("tenkei.toml") {
             Ok(text) => text,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(policy),

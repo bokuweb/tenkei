@@ -178,19 +178,19 @@ impl<'a> Design<'a> {
                             state = Some(name);
                         }
                     }
-                    if options > 1 {
-                        self.warn(
-                            &s.ident,
-                            "domain-multiple-options",
-                            "Consider an enum if the optional fields represent exclusive states",
-                        );
-                    } else if options == 1
+                    if options > 0
                         && let Some(state) = state
                     {
                         self.warn(
                             state,
                             "domain-state-option",
-                            "Move the optional field into the states that need it",
+                            "Move each optional field into the states that need it",
+                        );
+                    } else if options > 1 {
+                        self.warn(
+                            &s.ident,
+                            "domain-multiple-options",
+                            "Consider an enum if the optional fields represent exclusive states",
                         );
                     }
                 }

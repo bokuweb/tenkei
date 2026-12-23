@@ -5,8 +5,23 @@ use std::{
 
 use serde_json::Value;
 
+/// Rules that stay silent until `tenkei.toml` sets their level.
+const OPT_IN: &str = r#"[lint.rules]
+domain-async = "warn"
+domain-multiple-options = "warn"
+domain-primitive = "warn"
+domain-primitive-argument = "warn"
+domain-public-field = "warn"
+domain-public-setter = "warn"
+"#;
+
 fn lint(source: &str, targets: &[&str]) -> Output {
+    lint_with("", source, targets)
+}
+
+fn lint_with(config: &str, source: &str, targets: &[&str]) -> Output {
     let workspace = tempfile::tempdir().unwrap();
+    fs::write(workspace.path().join("tenkei.toml"), config).unwrap();
     fs::write(workspace.path().join("oracle.rs"), source).unwrap();
     Command::new(env!("CARGO_BIN_EXE_tenkei"))
         .arg("lint")
@@ -499,8 +514,7 @@ impl Label { pub fn empty()->Self { todo!() } }
             "domain-constructor",
             "domain-derive",
             "domain-derive",
-            "domain-private-field",
-            "domain-primitive"
+            "domain-private-field"
         ]
     );
 }
@@ -533,6 +547,41 @@ fn deserialize_through_try_from_is_checked_construction() {
             "Sometimes:derive(Deserialize)",
         ]
     );
+}
+
+#[test]
+fn a_handwritten_deserialize_that_can_reject_values_is_checked_construction() {
+    let source = r#"
+struct Checked(String);
+impl<'de> Deserialize<'de> for Checked {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::try_new(String::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
+}
+struct Ranged(u8);
+impl<'de> Deserialize<'de> for Ranged {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Range;
+        impl<'de> Visitor<'de> for Range {
+            fn visit_u64<E: Error>(self, n: u64) -> Result<Ranged, E> {
+                if n > 9 { return Err(E::invalid_value(Unexpected::Unsigned(n), &self)); }
+                Ok(Ranged(n as u8))
+            }
+        }
+        d.deserialize_u8(Range)
+    }
+}
+struct Wrapped(String);
+impl<'de> Deserialize<'de> for Wrapped {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        String::deserialize(d).map(Self)
+    }
+}
+"#;
+    let ds = report(lint(source, &["--domain", "oracle.rs"]), 1);
+    assert_eq!(ds.len(), 1);
+    assert_eq!(ds[0]["rule"], "domain-impl");
+    assert_eq!(ds[0]["line"], 22);
 }
 
 #[test]
@@ -570,14 +619,15 @@ struct Ignored { state: Phase, reason: Option<Reason> }
         .collect();
     assert_eq!(
         actual,
-        [("domain-state-option", 1), ("domain-multiple-options", 2)]
+        [("domain-state-option", 1), ("domain-state-option", 2)]
     );
 }
 
 #[test]
 fn primitive_fields_only_warn_and_ignore_is_rule_and_line_specific() {
     let diagnostics = report(
-        lint(
+        lint_with(
+            OPT_IN,
             r#"struct Label(String);
 struct Draft {
     // tenkei-ignore domain-primitive legacy representation
@@ -726,17 +776,35 @@ fn private(x: bool) -> Result<(), ()> { Ok(()) }
 #[cfg(test)] mod fixtures { pub async fn f(x: String) {} }
 "#;
     assert!(report(lint(source, &["--domain", "oracle.rs"]), 0).is_empty());
-    let ds = report(lint(source, &["--domain-design", "oracle.rs"]), 0);
-    let actual: Vec<_> = ds
+    let rules = |config| -> Vec<_> {
+        report(
+            lint_with(config, source, &["--domain-design", "oracle.rs"]),
+            0,
+        )
         .iter()
         .map(|d| {
             assert_eq!(d["level"], "warning");
-            (d["rule"].as_str().unwrap(), d["line"].as_u64().unwrap())
+            (
+                d["rule"].as_str().unwrap().to_owned(),
+                d["line"].as_u64().unwrap(),
+            )
         })
-        .collect();
+        .collect()
+    };
+    let expected = |rules: &[(&str, u64)]| -> Vec<_> {
+        rules.iter().map(|(r, l)| (r.to_string(), *l)).collect()
+    };
     assert_eq!(
-        actual,
-        [
+        rules(""),
+        expected(&[
+            ("domain-primitive-alias", 1),
+            ("domain-string-error", 10),
+            ("domain-string-error", 15),
+        ])
+    );
+    assert_eq!(
+        rules(OPT_IN),
+        expected(&[
             ("domain-primitive-alias", 1),
             ("domain-multiple-options", 2),
             ("domain-public-field", 3),
@@ -745,7 +813,7 @@ fn private(x: bool) -> Result<(), ()> { Ok(()) }
             ("domain-primitive-argument", 10),
             ("domain-string-error", 10),
             ("domain-string-error", 15),
-        ]
+        ])
     );
 }
 
@@ -988,7 +1056,6 @@ pub fn checked(a: Id<Src>, b: Id<Dst>) -> Result<(), Invalid> {
     assert_eq!(
         actual,
         [
-            ("domain-multiple-options", 1),
             ("domain-untyped-event", 2),
             ("domain-optional-collection", 3),
             ("domain-untyped-event", 8),

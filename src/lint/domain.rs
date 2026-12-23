@@ -195,6 +195,25 @@ fn serde_try_from(meta: &Meta) -> bool {
     }))
 }
 
+/// A handwritten Deserialize can only refuse a value through a `serde::de::Error` constructor.
+fn can_reject(item: &ItemImpl) -> bool {
+    struct Rejection(bool);
+    impl<'ast> Visit<'ast> for Rejection {
+        fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+            self.0 |= node.path.segments.len() > 1
+                && node.path.segments.last().is_some_and(|part| {
+                    part.ident == "custom"
+                        || part.ident == "invalid_value"
+                        || part.ident == "invalid_length"
+                });
+            visit::visit_expr_path(self, node);
+        }
+    }
+    let mut rejection = Rejection(false);
+    rejection.visit_item_impl(item);
+    rejection.0
+}
+
 impl<'ast> Visit<'ast> for DomainLint<'_> {
     fn visit_item_mod(&mut self, item: &'ast ItemMod) {
         if !item.attrs.iter().any(development_only) {
@@ -256,6 +275,7 @@ impl<'ast> Visit<'ast> for DomainLint<'_> {
                     part.ident.to_string().as_str(),
                     "From" | "Default" | "Deserialize"
                 )
+                && !(part.ident == "Deserialize" && can_reject(item))
             {
                 self.findings.report(
                     part.ident.span(),
