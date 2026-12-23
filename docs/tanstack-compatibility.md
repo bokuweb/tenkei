@@ -8,6 +8,8 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 `@tanstack/oracles@0.0.9` と `@tanstack/eslint-plugin-oracles@0.0.2` を [04bc120](https://github.com/TanStack/oracles/tree/04bc120) のソースと照合した。0.0.7 で測定した以下の各節は再測定していない。
 
+上流 0.0.9 のテストの import 先を Tenkei に替え、シード 42、Node.js 24.24.0、Vitest 4.1.12 で実行した。自己検査は `tenkei/oracles/compat` で **881/881 件**、フレームワークの 4 ファイルは `tenkei/oracles/vitest` で **90/90 件**成功した。0.0.7 から増えた自己検査は 4 件。そのうち `owns` の省略を拒否する 1 件は、省略を許す `tenkei/oracles/vitest` では失敗する。上流のギャップ検査の内部テストは対象外。
+
 | 上流の変更 | Tenkei | 確認方法 |
 | --- | --- | --- |
 | `owns` が義務を課すのは指定した関数だけ。残りは `uncovered` | 対応。到達した法則なら、別ファイルを担当していても検出に数える | [同じ 9 変異を両 CLI で実行](../benchmarks/oracles/gaps-owners.test.mjs) |
