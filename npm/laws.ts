@@ -753,7 +753,9 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     let attempts = 0;
     const different = new Set<string>();
     // One failing history detects a mutant. Do not search for a smaller one.
-    if (!replay && !saved && !process.env.TENKEI_PATCH) {
+    // TanStack Oracles' gap check sets the global instead of the variable.
+    const first = process.env.TENKEI_PATCH || (globalThis as { __oracleFirstFailure?: boolean }).__oracleFirstFailure === true;
+    if (!replay && !saved && !first) {
       reduce: while (current.candidates) {
         for (const next of current.candidates()) {
           if (++attempts > 1000 || (test && (test.signal.aborted || performance.now() >= test.shrinkUntil))) break reduce;

@@ -16,6 +16,8 @@ if (patch && process.env.TENKEI_COUNT_WORK === "1") {
 const mutation = {
   name: "tenkei-mutation",
   enforce: "pre" as const,
+  config: () => process.env.TENKEI_REACH
+    ? { test: { execArgv: ["--import", new URL("./gap-reach.js", import.meta.url).href] } } : undefined,
   load(id: string) {
     if (!patch || id !== patch.file) return;
     writeFileSync(path + ".loaded", "");

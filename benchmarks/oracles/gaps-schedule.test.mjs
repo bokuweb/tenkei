@@ -8,8 +8,8 @@ const base = import.meta.dirname;
 const cli = resolve(base, "../../npm/cli.js");
 const runners = {
   node: ["../../../npm/dist/npm/oracles.js", []],
-  threads: ["../../../npm/dist/npm/vitest.js", ["--config", "vitest.config.mjs", "--pool", "threads"]],
-  forks: ["../../../npm/dist/npm/vitest.js", ["--config", "vitest.config.mjs", "--pool", "forks"]],
+  threads: ["../../../npm/dist/npm/vitest.js", ["--config", "config/vitest.config.mjs", "--pool", "threads"]],
+  forks: ["../../../npm/dist/npm/vitest.js", ["--config", "config/vitest.config.mjs", "--pool", "forks"]],
 };
 
 const source = `import { twice } from "./twice.ts";
@@ -27,21 +27,23 @@ function project(t, runner) {
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const write = (name, text) => writeFileSync(join(cwd, name), text);
   write("package.json", '{"name":"schedule","private":true,"type":"module"}');
-  write("vitest.config.mjs", 'export default {test:{include:["*.oracle.test.ts"]}}');
+  mkdirSync(join(cwd, "config"));
+  write("config/vitest.config.mjs", 'export default {test:{include:["*.oracle.test.ts"]}}');
   write("price.ts", source);
   // twice.ts calls back into price.ts while price.ts is still loading.
   write("twice.ts", 'import { idle } from "./price.ts";\nexport const early = idle.length;\nexport function twice(n: number) { return n * 2; }\n');
-  const oracle = (id, { call = "total(n)", expected = "n => n * 2 + 1", owns = ["price.ts"], wait = 0, histories = "[2, 3]" } = {}) =>
+  const oracle = (id, { call = "total(n)", expected = "n => n * 2 + 1", owns = ["price.ts"], wait = 0, work = "", load = "" } = {}) =>
     write(id + ".oracle.test.ts", `
       import { appendFileSync } from "node:fs";
       import { oracleProperty, pass, differs } from "${runners[runner][0]}";
       import { total, idle, strict, fallback, arrow, Cart } from "./price.ts";
       appendFileSync("runs.log", "${id}\\n");
+      ${load}
       oracleProperty({
         id: "${id}", owns: ${JSON.stringify(owns)},
         law: { statement: "Charge the catalog price", authority: "catalog", limits: "one line" },
-        histories: ${histories}, model: ${expected},
-        async driver(n, observe) { await new Promise(done => setTimeout(done, ${wait})); observe("total", ${call}); },
+        ${work} histories: [2, 3], model: ${expected},
+        async driver(n, observe) { ${wait ? `await new Promise(done => setTimeout(done, ${wait}));` : ""} observe("total", ${call}); },
         check(_, trace, expected) { return differs("total", "price", trace[0].value, expected) ?? pass; },
       });
     `);
@@ -112,6 +114,30 @@ for (const runner of ["node", "threads"]) {
     assert.deepEqual([...new Set(total.evidence.map(e => e.file))], ["z.oracle.test.ts"]);
   });
 
+  test(runner + " keeps detections when the test replaces fs functions", t => {
+    const { oracle, run } = project(t, runner);
+    oracle("quiet", { call: "quietly(() => total(n))", load: `
+      import fs from "node:fs";
+      function quietly(run) {
+        const { appendFileSync, writeFileSync, openSync, writeSync } = fs;
+        fs.appendFileSync = fs.writeFileSync = fs.openSync = fs.writeSync = () => 0;
+        try { return run(); } finally { Object.assign(fs, { appendFileSync, writeFileSync, openSync, writeSync }); }
+      }` });
+    const { results } = run("--only", "binary");
+    for (const row of results.filter(row => names[row.line] === "total")) assert.equal(row.outcome, "killed");
+    assert.equal(results.find(row => names[row.line] === "idle").executed, false);
+  });
+
+  test(runner + " allows for the time that counting evaluations adds", t => {
+    const { write, oracle, run } = project(t, runner);
+    write("price.ts", "export function total(n: number) { let sum = 0; for (let i = 0; i < n * 4000000; i++) sum = i % 7; return n * 2 + 1; }\n" +
+      source.split("\n").slice(2).join("\n"));
+    oracle("count", { work: "work: { ratio: 1.2 }," });
+    write("more.json", author("more", "n * 4000000", "n * 5000000"));
+    const { results } = run("--mutants", "more.json", "--only", "authored:more", "--mutant-budget", "1000");
+    assert.deepEqual(results.map(row => [row.outcome, row.laws]), [["killed", ["work bound"]]]);
+  });
+
   test(runner + " does not charge a slow law's own time to the mutant", t => {
     const { write, oracle, run } = project(t, runner);
     oracle("slow", { wait: 400 });
@@ -147,3 +173,13 @@ for (const runner of Object.keys(runners)) {
     }
   });
 }
+
+test("a process that a test leaves behind cannot hold the check open", t => {
+  const { cwd, oracle, run } = project(t, "node");
+  oracle("leak", { load: 'import { spawnSync } from "node:child_process"; spawnSync("sh", ["-c", "sleep 100 & echo $! >> pids.log"], { stdio: "inherit" });' });
+  try {
+    assert.ok(run("--no-mutants", "--hang-limit", "5000").ms < 90000);
+  } finally {
+    for (const pid of readFileSync(join(cwd, "pids.log"), "utf8").trim().split("\n")) process.kill(Number(pid));
+  }
+});

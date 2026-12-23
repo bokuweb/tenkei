@@ -1,8 +1,6 @@
-import { assignments, escapePattern, launcher, quote } from "./shell.ts";
+import { assignments, escapePattern, launcher, quote, repositoryPath } from "./shell.ts";
 import type { CalibrationHistory } from "./law-histories.ts";
 import { enumeratedHistoryName } from "../ts/data.ts";
-import { existsSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
 import { prefix, runConfig, oraclePropertyOptions, oracleRandomParameters, oracleRuns } from "./law-config.ts";
 import fc, { type RunDetails } from "fast-check";
 import * as replay from "./law-config.ts";
@@ -250,9 +248,7 @@ export function oracleProperty<const H, E, P = H>(options: PropertyInput<H, E, P
 
 type Suite = { name: string; suite?: Suite };
 function replayLine(file: string, id: string, suite: Suite | undefined, name: string | undefined, variables?: Record<string, string>) {
-  let root = dirname(file);
-  while (!existsSync(join(root, ".git")) && dirname(root) !== root) root = dirname(root);
-  const path = relative(dirname(root) === root ? process.cwd() : root, file);
+  const path = repositoryPath(file, process.cwd());
   const windows = process.platform === "win32";
   const names = name ? [name] : [id];
   for (let at = suite; at; at = at.suite) names.unshift(at.name);

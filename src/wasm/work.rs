@@ -71,14 +71,14 @@ impl<'a> VisitJs<'a> for Bodies {
 
 #[derive(Serialize)]
 struct Reach {
-    /// Calls `name(index)` first in each body. The caller defines `name`.
     source: String,
-    name: String,
     bodies: Vec<Range<usize>>,
 }
 
 /// Report which function bodies a run enters, so that a mutant in a body no
-/// run enters needs no further run.
+/// run enters needs no further run. Each body first calls the recorder with its
+/// index. The module calls it with -1 when it ends, which shows that this
+/// module could reach the recorder.
 #[wasm_bindgen(js_name = instrumentOracleReach)]
 pub fn instrument_oracle_reach(file: &str, source: &str) -> Result<String, JsError> {
     let allocator = Allocator::default();
@@ -86,19 +86,12 @@ pub fn instrument_oracle_reach(file: &str, source: &str) -> Result<String, JsErr
     let mut bodies = Bodies::default();
     bodies.visit_program(&parsed.program);
     bodies.0.sort_by_key(|&(_, entry)| entry);
-    let mut name = "__tenkeiReach".to_owned();
-    while source.contains(&name) {
-        name.push('_');
-    }
     let calls = bodies.0.iter().enumerate();
-    let source = insert(
+    let mut source = insert(
         source,
-        calls.map(|(i, &(_, entry))| (entry, format!(";{name}({i});"))),
+        calls.map(|(i, &(_, entry))| (entry, format!(";globalThis.__tenkeiReach?.({i});"))),
     );
+    source.push_str("\n;globalThis.__tenkeiReach?.(-1);");
     let bodies = bodies.0.into_iter().map(|(span, _)| span).collect();
-    Ok(serde_json::to_string(&Reach {
-        source,
-        name,
-        bodies,
-    })?)
+    Ok(serde_json::to_string(&Reach { source, bodies })?)
 }

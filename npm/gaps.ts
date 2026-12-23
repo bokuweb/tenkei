@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { projectCheck } from "./gap-project.ts";
 import { createGapStore } from "./gap-store.ts";
-import { assignments, escapePattern, launcher, quote } from "./shell.ts";
+import { assignments, escapePattern, launcher, quote, repositoryPath } from "./shell.ts";
 import { workFailure, type WorkEvidence } from "./gap-work.ts";
 import type { Patch } from "./gap-hook.ts";
 import { anchorScanner, authored, candidates, changedLines, failedKeys, local, sample, type Candidate, type Edit } from "./gap-catalog.ts";
@@ -26,13 +26,14 @@ type Judgment = {
   executed?: false;
   cause?: string; replay?: string;
 };
-type Reach = { source: string; name: string; bodies: { start: number; end: number }[] };
+type Reach = { source: string; bodies: { start: number; end: number }[] };
 type Settings = {
   explicit?: boolean; vitest?: string[];
   ordinary: boolean; pkg: string; seed: string; timeout: number; budget: number; config?: string; testTimeout: number; prefix: string;
 };
 
 const hook = new URL(import.meta.url.endsWith(".ts") ? "./gap-hook.ts" : "./gap-hook.js", import.meta.url);
+const recorder = new URL(import.meta.url.endsWith(".ts") ? "./gap-reach.ts" : "./gap-reach.js", import.meta.url);
 const reporter = new URL(import.meta.url.endsWith(".ts") ? "./gap-reporter.ts" : "./gap-reporter.js", import.meta.url);
 const read = (file: string) => readFileSync(file, "utf8");
 const stream = (line: string) => console.error("oracle-gaps: " + line.replace(/[\r\n]+/g, " "));
@@ -87,7 +88,7 @@ function killTree(root: number) {
   }
 }
 
-async function execute(settings: Settings, file: string, project: string | undefined, patch?: Patch, { count = false, reach, limit = settings.timeout }: { count?: boolean; reach?: string; limit?: number } = {}) {
+async function execute(settings: Settings, file: string, project: string | undefined, patch?: Patch, { count = false, reach = false, limit = settings.timeout }: { count?: boolean; reach?: boolean; limit?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "tenkei-gap-"));
   const eventLog = join(dir, "events.jsonl");
   const patchFile = join(dir, "patch.json");
@@ -97,6 +98,7 @@ async function execute(settings: Settings, file: string, project: string | undef
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
     delete env.TENKEI_PATCH;
+    delete env.TENKEI_REACH;
     for (const key of Object.keys(env)) {
       if (key.startsWith(settings.prefix + "_") || key.startsWith("ORACLE_")) delete env[key];
     }
@@ -112,33 +114,35 @@ async function execute(settings: Settings, file: string, project: string | undef
     else delete env.TENKEI_COUNT_WORK;
     writeFileSync(eventLog, "");
     if (patch) {
-      // The hoisted function is ready when a circular import calls into the module early.
-      const body = !reach ? patch.body : patch.body + `
-function ${reach}(index) {
-  const seen = ${reach}.seen ??= new Set();
-  if (seen.has(index)) return;
-  seen.add(index);
-  process.getBuiltinModule("node:fs").appendFileSync(${JSON.stringify(eventLog + ".entered")}, index + "\\n");
-}`;
-      writeFileSync(patchFile, JSON.stringify({ ...patch, body }));
+      writeFileSync(patchFile, JSON.stringify(patch));
       if (!settings.vitest) args.unshift("--import", hook.href);
       env.TENKEI_PATCH = patchFile;
+      if (reach) {
+        env.TENKEI_REACH = eventLog + ".entered";
+        if (!settings.vitest) args.unshift("--import", recorder.href);
+      }
     }
     const start = performance.now();
-    const run = await new Promise<{ passed: boolean; timeout: boolean; stopped: boolean; output: string }>((done, reject) => {
+    const run = await new Promise<{ passed: boolean; timeout: boolean; stopped: boolean; ms: number; output: string }>((done, reject) => {
       let stopped = false;
+      let ms = 0;
       const child = execFile(process.execPath, args, { cwd: settings.pkg, env, maxBuffer: 8 << 20 }, (error, stdout, stderr) => {
         clearTimeout(timer);
         if (typeof error?.code === "string") return reject(error);
         const timeout = stopped || existsSync(eventLog + ".timeout") || /failureType: 'testTimeoutFailure'/.test(stdout);
-        done({ passed: !error, timeout, stopped, output: stdout + stderr });
+        done({ passed: !error, timeout, stopped, ms, output: stdout + stderr });
       });
+      child.once("exit", () => { ms = Math.ceil(performance.now() - start); });
       const timer = setTimeout(() => {
-        stopped = true;
-        if (child.pid) killTree(child.pid);
+        if (child.pid && child.exitCode === null && child.signalCode === null) {
+          stopped = true;
+          killTree(child.pid);
+        }
+        // A process that a test left behind can hold these open after the run ends.
+        child.stdout?.destroy();
+        child.stderr?.destroy();
       }, Math.min(limit, settings.timeout));
     });
-    const ms = Math.ceil(performance.now() - start);
     const events = readLog<LawEvent>(eventLog);
     if (!settings.vitest && ordinary && !events.some(event => event.kind === "registered")) {
       for (const event of events) {
@@ -151,7 +155,7 @@ function ${reach}(index) {
     const failures = existsSync(eventLog + ".failures") ? read(eventLog + ".failures").length : 0;
     const otherFailure = settings.vitest ? existsSync(eventLog + ".other") : !ordinary && failures > laws.size;
     const entered = new Set(existsSync(eventLog + ".entered") ? readLog<number>(eventLog + ".entered") : []);
-    return { ...run, ms, events, work, entered, otherFailure, ordinaryFailure: !run.timeout && existsSync(eventLog + ".ordinary"), loaded: existsSync(patchFile + ".loaded") };
+    return { ...run, events, work, entered, otherFailure, ordinaryFailure: !run.timeout && existsSync(eventLog + ".ordinary"), loaded: existsSync(patchFile + ".loaded") };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -238,6 +242,8 @@ type Owner = {
   test: Baseline; onlyOrdinary: boolean; ids: Set<string>; work: WorkEvidence[];
   /** Bodies a passing run entered, or undefined when it is unknown. */
   entered?: Set<number>;
+  /** The longest clean run that counted evaluations, which is slower than a plain one. */
+  countMs: number;
 };
 type Run = Awaited<ReturnType<typeof execute>>;
 
@@ -247,16 +253,17 @@ async function collectOwners(settings: Settings, baselines: Baseline[], patch: P
     // A test file runs whole, so every passing law in it can detect a mutant.
     const laws = test.registrations.filter(law => !test.failing.includes(law.id));
     if (!laws.length || !select(test)) continue;
-    const owner: Owner = { test, onlyOrdinary: laws.every(law => law.ordinary), ids: new Set(laws.map(law => law.id)), work: [] };
+    const owner: Owner = { test, onlyOrdinary: laws.every(law => law.ordinary), ids: new Set(laws.map(law => law.id)), work: [], countMs: 0 };
     if (reach) {
-      const run = await execute(settings, test.file, test.project, { ...patch, body: reach.source }, { reach: reach.name });
-      if (run.loaded && clean(run, owner)) owner.entered = run.entered;
+      const run = await execute(settings, test.file, test.project, { ...patch, body: reach.source }, { reach: true });
+      if (run.loaded && run.entered.has(-1) && clean(run, owner)) owner.entered = run.entered;
     }
     if (laws.some(law => law.work)) {
       const first = await execute(settings, test.file, test.project, patch, { count: true });
       const second = await execute(settings, test.file, test.project, patch, { count: true });
       if (clean(first, owner) && clean(second, owner) && first.loaded && second.loaded &&
           JSON.stringify(first.work) === JSON.stringify(second.work)) owner.work = first.work;
+      owner.countMs = Math.max(first.ms, second.ms);
     }
     owners.push(owner);
   }
@@ -273,7 +280,7 @@ function clean(run: Run, { test }: Owner) {
 function budgeted(settings: Settings, patch: Patch) {
   let left = settings.budget;
   return async (owner: Owner, count = false) => {
-    const allowance = 2 * owner.test.ms;
+    const allowance = 2 * (count ? owner.countMs : owner.test.ms);
     const run = await execute(settings, owner.test.file, owner.test.project, patch, { count, limit: allowance + left });
     if (run.stopped) throw new OutOfTime(owner, run);
     left -= Math.max(0, run.ms - allowance);
@@ -292,11 +299,13 @@ class OutOfTime extends Error {
 }
 
 /** Runs the law that was next when time ran out, without the mutant. */
-function replayCommand({ seed, prefix, vitest, config }: Settings, { owner: { test }, run }: OutOfTime) {
+function replayCommand({ pkg, seed, prefix, vitest, config }: Settings, { owner: { test }, run }: OutOfTime) {
   const ended = new Set(run.events.filter(event => event.kind === "passed" || event.kind === "failed").map(event => event.id));
   const next = run.events.find(event => event.kind === "registered" && !ended.has(event.id))?.id;
-  const file = quote(test.file.startsWith("-") ? "./" + test.file : test.file);
-  const words = vitest ? [launcher(), "oracle-replay", file] : ["node", "--test"];
+  // oracle-replay looks for the file from the repository first.
+  const path = vitest ? repositoryPath(join(pkg, test.file), pkg) : test.file;
+  const file = quote(path.startsWith("-") ? "./" + path : path);
+  const words = vitest ? [launcher(), "oracle-replay", file, "--root ."] : ["node", "--test"];
   if (vitest && config) words.push("--config", quote(config));
   if (vitest && test.project) words.push("--project", quote(test.project));
   if (next && vitest) words.push("-t", quote(`(?:^| )${escapePattern(next)}(?: |$)`));

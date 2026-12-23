@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+
 const windows = process.platform === "win32";
 
 /** One literal argument for a POSIX shell, or for PowerShell on Windows. */
@@ -19,4 +22,11 @@ export function launcher() {
 
 export function escapePattern(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** The path from the repository's root, or from `base` outside a repository. */
+export function repositoryPath(file: string, base: string) {
+  let root = dirname(file);
+  while (!existsSync(join(root, ".git")) && dirname(root) !== root) root = dirname(root);
+  return relative(dirname(root) === root ? base : root, file);
 }
