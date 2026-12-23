@@ -506,6 +506,75 @@ impl Label { pub fn empty()->Self { todo!() } }
 }
 
 #[test]
+fn deserialize_through_try_from_is_checked_construction() {
+    let source = r#"
+#[derive(Deserialize)] #[serde(try_from = "u8")] struct Plain(u8);
+#[cfg_attr(feature = "wire", derive(serde::Deserialize), serde(rename = "n", try_from = "u8"))] struct Nested(u8);
+#[cfg_attr(feature = "wire", derive(Deserialize))]
+#[cfg_attr(feature = "wire", serde(try_from = "u8"))] struct Split(u8);
+#[derive(Default, Deserialize)] #[serde(try_from = "u8")] struct Defaulted(u8);
+#[derive(Deserialize)] #[serde(from = "u8")] struct Infallible(u8);
+#[derive(Deserialize)] #[serde(transparent)] struct Transparent(u8);
+#[derive(Deserialize)] #[cfg_attr(unix, serde(try_from = "u8"))] struct Sometimes(u8);
+"#;
+    let actual: Vec<_> = report(lint(source, &["--domain", "oracle.rs"]), 1)
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-derive");
+            d["message"].as_str().unwrap().split(' ').take(2).collect()
+        })
+        .collect::<Vec<String>>();
+    assert_eq!(
+        actual,
+        [
+            "Defaulted:derive(Default)",
+            "Infallible:derive(Deserialize)",
+            "Transparent:derive(Deserialize)",
+            "Sometimes:derive(Deserialize)",
+        ]
+    );
+}
+
+#[test]
+fn an_optional_field_beside_a_state_enum_warns_once() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("phase.rs"),
+        "enum Phase { Open, Closed }\n#[cfg(test)] enum Fixture { A }",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("types.rs"),
+        r#"struct Case { phase: Phase, closed_by: Option<Actor> }
+struct Two { phase: Phase, closed_by: Option<Actor>, closed_at: Option<Time> }
+struct Complete { phase: Phase, owner: Actor }
+struct Response { status: StatusCode, body: Option<Body> }
+struct Other { previous: Phase, note: Option<Note> }
+struct Test { state: Fixture, note: Option<Note> }
+// tenkei-ignore domain-state-option the reason is optional in every state
+struct Ignored { state: Phase, reason: Option<Reason> }
+"#,
+    )
+    .unwrap();
+    let ds = report(
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["lint", "--domain-design", "."])
+            .current_dir(dir.path())
+            .output()
+            .unwrap(),
+        0,
+    );
+    let actual: Vec<_> = ds
+        .iter()
+        .map(|d| (d["rule"].as_str().unwrap(), d["line"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        actual,
+        [("domain-state-option", 1), ("domain-multiple-options", 2)]
+    );
+}
+
+#[test]
 fn primitive_fields_only_warn_and_ignore_is_rule_and_line_specific() {
     let diagnostics = report(
         lint(

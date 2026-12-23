@@ -831,7 +831,7 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 | オプション | 規則名 | 検査内容 |
 | --- | --- | --- |
 | `--domain` | `domain-private-field` | 単一の文字列型やスカラー型を直接持つ構造体で、そのフィールドを公開している |
-| `--domain` | `domain-derive` | 上記の型で `Default` または `Deserialize` を derive している。入れ子の `cfg_attr` も対象 |
+| `--domain` | `domain-derive` | 上記の型で `Default` または `Deserialize` を derive している。入れ子の `cfg_attr` も対象。`#[serde(try_from = "...")]` があれば読み込み時に `TryFrom` を通るため、`Deserialize` は除く |
 | `--domain` | `domain-impl` | 上記の型に `From`、`Default`、`Deserialize` を実装している |
 | `--domain` | `domain-constructor` | 上記の型の公開関連関数が `Self` またはその型を直接返している。レシーバーを持つメソッドは対象外 |
 | `--domain` | `domain-primitive` | 構造体や enum のフィールドに `String`、`str`、数値型、`bool`、`char` がある。型引数の内側も調べる。非公開の単一フィールドを直接包むタプル newtype は除く |
@@ -844,7 +844,7 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 
 ### ドメイン設計を追加で検査する
 
-`tenkei lint --domain-design src` で以下の17規則を有効にします。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
+`tenkei lint --domain-design src` で以下の18規則を有効にします。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
 
 | 規則名 | 重大度 | 検査内容 |
 | --- | --- | --- |
@@ -859,6 +859,7 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 | `domain-optional-collection` | 警告 | 構造体や enum のフィールドに `Option<Vec<T>>` や `Option<HashMap<K, V>>` などがあり、未設定と空を区別する必要があるか確認したい場合 |
 | `domain-untyped-event` | 警告 | `event_type`、`command_kind` などのフィールドや、名前が `Event` または `Command` で終わる型の `kind` などに文字列を使う |
 | `domain-multiple-options` | 警告 | 同じ構造体に直接の `Option` フィールドが2つ以上ある |
+| `domain-state-option` | 警告 | 検査対象の enum を型とする `state`、`status`、`phase` と、直接の `Option` フィールド1つが同じ構造体にある。`Closed` なのに終了日時がない、といった値を作れる。`Option` が2つ以上なら `domain-multiple-options` だけを出す |
 | `domain-public-field` | 警告 | 構造体のフィールドを公開している |
 | `domain-primitive-alias` | 警告 | `type UserId = u64` のようにプリミティブ型やその参照に別名を付けている |
 | `domain-primitive-argument` | 警告 | 公開関数の引数がプリミティブ型やその参照になっている |

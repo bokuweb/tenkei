@@ -3,6 +3,7 @@ use super::{
     Diagnostic, Findings, Level, development_only,
     policy::{self, Policy},
 };
+use quote::ToTokens;
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
@@ -55,7 +56,7 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
         paths.push(PathBuf::from(path));
     }
     let mut files = Vec::new();
-    let mut names = RawNewtypes::default();
+    let mut names = Names::default();
     for path in paths {
         let file = path.display().to_string();
         let source = fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?;
@@ -74,13 +75,13 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
         let result = match checks {
             Checks::Types => {
                 let mut lint = DomainLint {
-                    names: &names.0,
+                    names: &names.newtypes,
                     findings,
                 };
                 lint.visit_file(&syntax);
                 lint.findings
             }
-            Checks::Design => design::check(&syntax, &names.0, findings),
+            Checks::Design => design::check(&syntax, &names, findings),
             Checks::Persistence => {
                 let path = fs::canonicalize(&file).map_err(|e| format!("{file}: {e}"))?;
                 persistence::check(&syntax, &path, &policy.state_tables, &writers, findings)
@@ -101,12 +102,21 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
 }
 
 #[derive(Default)]
-struct RawNewtypes(BTreeSet<String>);
+struct Names {
+    newtypes: BTreeSet<String>,
+    enums: BTreeSet<String>,
+}
 
-impl<'ast> Visit<'ast> for RawNewtypes {
+impl<'ast> Visit<'ast> for Names {
     fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
         if !item.attrs.iter().any(development_only) && raw_field(item).is_some() {
-            self.0.insert(item.ident.to_string());
+            self.newtypes.insert(item.ident.to_string());
+        }
+    }
+
+    fn visit_item_enum(&mut self, item: &'ast syn::ItemEnum) {
+        if !item.attrs.iter().any(development_only) {
+            self.enums.insert(item.ident.to_string());
         }
     }
 
@@ -123,35 +133,66 @@ struct DomainLint<'a> {
 }
 
 impl DomainLint<'_> {
-    fn derives(&mut self, name: &syn::Ident, meta: &Meta) {
-        let Meta::List(list) = meta else { return };
-        if list.path.is_ident("derive") {
-            if let Ok(paths) =
-                list.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)
-            {
-                for path in paths {
-                    if let Some(part) = path.segments.last()
-                        && (part.ident == "Default" || part.ident == "Deserialize")
-                    {
-                        self.findings.report(
-                            part.ident.span(),
-                            "domain-derive",
-                            format!(
-                                "{name}: derive({}) can bypass checked construction",
-                                part.ident
-                            ),
-                        );
-                    }
-                }
+    fn derives(&mut self, item: &ItemStruct) {
+        let mut attrs = Vec::new();
+        for attr in &item.attrs {
+            flatten(&attr.meta, &mut Vec::new(), &mut attrs);
+        }
+        for (conditions, meta) in &attrs {
+            let Meta::List(list) = meta else { continue };
+            if !list.path.is_ident("derive") {
+                continue;
             }
-        } else if list.path.is_ident("cfg_attr")
-            && let Some(attrs) = super::args(list)
-        {
-            for attr in attrs.iter().skip(1) {
-                self.derives(name, attr);
+            let Ok(paths) =
+                list.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)
+            else {
+                continue;
+            };
+            for part in paths.iter().filter_map(|path| path.segments.last()) {
+                let bypass = part.ident == "Default"
+                    || part.ident == "Deserialize"
+                        && !attrs.iter().any(|(needed, meta)| {
+                            serde_try_from(meta) && needed.iter().all(|c| conditions.contains(c))
+                        });
+                if bypass {
+                    self.findings.report(
+                        part.ident.span(),
+                        "domain-derive",
+                        format!(
+                            "{}: derive({}) can bypass checked construction",
+                            item.ident, part.ident
+                        ),
+                    );
+                }
             }
         }
     }
+}
+
+/// Lists the attributes inside `cfg_attr` with the conditions that enable them.
+fn flatten(meta: &Meta, conditions: &mut Vec<String>, attrs: &mut Vec<(Vec<String>, Meta)>) {
+    if let Meta::List(list) = meta
+        && list.path.is_ident("cfg_attr")
+    {
+        let mut nested = super::args(list).into_iter().flatten();
+        if let Some(condition) = nested.next() {
+            conditions.push(condition.to_token_stream().to_string());
+            for attr in nested {
+                flatten(&attr, conditions, attrs);
+            }
+            conditions.pop();
+        }
+    } else {
+        attrs.push((conditions.clone(), meta.clone()));
+    }
+}
+
+/// `#[serde(try_from = "...")]` makes the derived Deserialize call `TryFrom`.
+fn serde_try_from(meta: &Meta) -> bool {
+    matches!(meta, Meta::List(list) if list.path.is_ident("serde")
+    && super::args(list).is_some_and(|args| {
+        args.iter().any(|arg| matches!(arg, Meta::NameValue(v) if v.path.is_ident("try_from")))
+    }))
 }
 
 impl<'ast> Visit<'ast> for DomainLint<'_> {
@@ -185,9 +226,7 @@ impl<'ast> Visit<'ast> for DomainLint<'_> {
                     format!("{}: keep the raw field private", item.ident),
                 );
             }
-            for attr in &item.attrs {
-                self.derives(&item.ident, &attr.meta);
-            }
+            self.derives(item);
             if field.ident.is_none() && matches!(field.vis, Visibility::Inherited) {
                 return;
             }
