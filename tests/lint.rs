@@ -1032,10 +1032,10 @@ impl Order {
         self.state = State::Moving;
         let _ = self.validate();
         validate_owner(from).is_ok();
-        if self.validate().is_err() { return; }
-        self.status = transition();
         // tenkei-ignore domain-transition-bypass explicit recovery
         self.status = Status::Reset;
+        if self.validate().is_err() { return; }
+        self.status = transition();
         #[cfg(test)] validate_test();
     }
     fn internal(&mut self, a: Id, b: Id) { self.state = State::New; }
@@ -1391,4 +1391,310 @@ fn state_table_checks_reject_missing_or_invalid_configuration() {
         0,
     );
     assert_eq!(ds[0]["level"], "warning");
+}
+
+/// Lines where `rule` fires, asserting that nothing else does.
+fn lines(source: &str, target: &str, rule: &str, status: i32) -> Vec<u64> {
+    report(lint(source, &[target, "oracle.rs"]), status)
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], rule, "{d:#?}");
+            d["line"].as_u64().unwrap()
+        })
+        .collect()
+}
+
+/// Lines that end with the `// BAD` marker.
+fn marked(source: &str) -> Vec<u64> {
+    (1..)
+        .zip(source.lines())
+        .filter(|(_, line)| line.ends_with("// BAD"))
+        .map(|(n, _)| n)
+        .collect()
+}
+
+#[test]
+fn partial_updates_are_followed_through_branches_loops_and_collections() {
+    let source = r#"struct Order { items: Vec<Item>, lines: HashMap<Id, Line>, seen: HashSet<Id>, inner: Inner, pending: Option<Id>, repo: Repo }
+struct Inner { log: Vec<Item> }
+impl Order {
+    fn push(&mut self, x: Item) -> Result<(), E> {
+        self.items.push(x); // BAD
+        self.check()?;
+        Ok(())
+    }
+    fn deep(&mut self, x: Item) -> Result<(), E> {
+        self.inner.log.push(x); // BAD
+        self.check()?;
+        Ok(())
+    }
+    fn repeated(&mut self, xs: Vec<Item>) -> Result<(), E> {
+        for x in xs {
+            self.total += x.price()?; // BAD
+        }
+        Ok(())
+    }
+    fn drained(&mut self, ids: Vec<Id>) -> Result<(), E> {
+        for id in ids {
+            self.lines.remove(&id).ok_or(E::Missing)?; // BAD
+        }
+        Ok(())
+    }
+    fn let_else(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        let Some(x) = self.next else { return Err(E::Bad) };
+        Ok(())
+    }
+    fn macros(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        ensure!(self.n < 3, "limit");
+        Ok(())
+    }
+    fn bail(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        if self.n > 3 { bail!("limit"); }
+        Ok(())
+    }
+    fn tail(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        if self.n > 3 { Err(E::Bad) } else { Ok(()) }
+    }
+    fn delegated(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        self.check()
+    }
+    fn branch(&mut self) -> Result<(), E> {
+        if self.open {
+            self.n += 1; // BAD
+        }
+        self.check()?;
+        Ok(())
+    }
+    fn arm(&mut self) -> Result<(), E> {
+        match self.state {
+            State::Draft => {
+                self.state = State::Paid; // BAD
+                charge()?;
+                Ok(())
+            }
+            _ => Err(E::Bad),
+        }
+    }
+    fn borrowed(&mut self, id: Id) -> Result<(), E> {
+        let line = self.lines.get_mut(&id).ok_or(E::Missing)?;
+        line.count -= 1; // BAD
+        charge()?;
+        Ok(())
+    }
+    fn leaves_loop(&mut self) -> Result<(), E> {
+        loop {
+            if self.done { self.n = 1; break; } // BAD
+        }
+        self.check()?;
+        Ok(())
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn updates_that_cannot_precede_an_error_are_not_reported() {
+    let source = r#"struct Order { items: Vec<Item>, lines: HashMap<Id, Line>, seen: HashSet<Id>, repo: Repo, pending: Option<Id> }
+impl SerializeSeq for Order {
+    fn serialize_element(&mut self, x: &Item) -> Result<(), E> { self.n += 1; x.serialize(self) }
+}
+impl Order {
+    fn exclusive(&mut self) -> Result<(), E> {
+        if self.open { self.n += 1; return Ok(()); }
+        self.check()?;
+        Ok(())
+    }
+    fn siblings(&mut self) -> Result<(), E> {
+        match self.kind { Kind::A => self.n += 1, Kind::B => self.check()? }
+        Ok(())
+    }
+    fn records_failure(&mut self) -> Result<(), E> {
+        if self.expired() {
+            self.failed = true;
+            return Err(E::Expired);
+        }
+        Ok(())
+    }
+    fn rolls_back(&mut self, x: Item) -> Result<(), E> {
+        self.items.push(x);
+        if let Err(e) = self.check() {
+            self.items.pop();
+            return Err(e);
+        }
+        Ok(())
+    }
+    fn restores(&mut self) -> Result<(), E> {
+        let before = self.clone();
+        self.inner.n += 1;
+        if let Err(e) = self.check() { *self = before; return Err(e); }
+        Ok(())
+    }
+    fn removes(&mut self, id: Id) -> Result<Line, E> {
+        self.lines.remove(&id).ok_or(E::Missing)
+    }
+    fn duplicate(&mut self, id: Id) -> Result<(), E> {
+        if !self.seen.insert(id) { return Err(E::Duplicate); }
+        Ok(())
+    }
+    fn port(&mut self, x: Item) -> Result<(), E> {
+        self.repo.insert(x);
+        self.check()?;
+        Ok(())
+    }
+    fn stops(&mut self) -> Result<(), E> {
+        for x in self.list() {
+            if x.last { self.n = 1; return Ok(()); }
+            x.check()?;
+        }
+        Ok(())
+    }
+    fn local(&mut self) -> Result<(), E> {
+        let mut line = self.lines.get(&id).cloned().ok_or(E::Missing)?;
+        line.count -= 1;
+        charge()?;
+        Ok(())
+    }
+    fn consumes(&mut self) -> Result<(), E> {
+        let id = self.pending.take();
+        charge(id)?;
+        Ok(())
+    }
+    fn panics(&mut self) -> Result<(), E> {
+        if self.broken { self.n = 1; unreachable!(); }
+        self.check()?;
+        Ok(())
+    }
+}
+"#;
+    assert!(report(lint(source, &["--domain-design", "oracle.rs"]), 0).is_empty());
+}
+
+#[test]
+fn a_transition_that_inspects_the_current_state_is_not_a_bypass() {
+    let source = r#"impl Order {
+    pub fn guarded(&mut self) -> Result<(), E> {
+        if self.state != State::Draft { return Err(E::Bad); }
+        self.state = State::Paid;
+        Ok(())
+    }
+    pub fn matched(&mut self) {
+        match self.state { State::Draft => self.state = State::Paid, _ => {} }
+    }
+    pub fn tested(&mut self) {
+        if matches!(self.phase, Phase::New) { self.phase = Phase::Old; }
+    }
+    pub fn checked(&mut self) -> Result<(), E> {
+        self.ensure_draft()?;
+        self.state = State::Paid;
+        Ok(())
+    }
+    pub fn asserted(&mut self) {
+        assert_eq!(self.state, State::Draft);
+        self.state = State::Paid;
+    }
+    pub fn predicate(&mut self) {
+        if !self.can_pay() { return; }
+        self.state = State::Paid;
+    }
+    pub fn unguarded(&mut self) {
+        self.phase = Phase::Old; // BAD
+    }
+    pub fn unrelated(&mut self) {
+        if self.verbose() { log(); }
+        self.state = State::Paid; // BAD
+    }
+    pub fn other_field(&mut self) {
+        if self.status == Status::Open { return; }
+        self.state = State::Paid; // BAD
+    }
+    pub fn copied(&mut self) {
+        let before = self.state;
+        self.state = State::Paid; // BAD
+    }
+    pub fn too_late(&mut self) {
+        self.state = State::Paid; // BAD
+        if self.state == State::Draft { return; }
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-transition-bypass", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn effects_are_found_in_function_values_macros_and_id_generators() {
+    let body = r#"
+    let a = known.unwrap_or_else(Utc::now); // BAD
+    let b = Uuid::new_v4(); // BAD
+    let c = format!("{}", Utc::now()); // BAD
+    let d = vec![(1, uuid::Uuid::now_v7())]; // BAD
+    let e = json!({ "at": Utc::now() }); // BAD
+    let f = rand::rngs::StdRng::from_os_rng(); // BAD
+    let g = Uuid::from_u128(1);
+    let h = quote! { Utc::now() };
+    let i = match given { Some(vars) => vars, None => 0 };
+    if let Some(vars) = given { keep(vars); }
+    for vars in list { keep(vars); }
+    let j = stringify!(Utc::now());
+"#;
+    let source = format!(
+        "use chrono::Utc;
+use std::env::vars;
+use uuid::Uuid;
+fn model() {{{body}}}
+"
+    );
+    let found = lines(&source, "--domain-design", "domain-impure", 1);
+    assert_eq!(found, marked(&source));
+    let model = report(lint(&source, &["--model", "oracle.rs#model"]), 1);
+    let found: Vec<_> = model.iter().map(|d| d["line"].as_u64().unwrap()).collect();
+    assert_eq!(found, marked(&source));
+
+    let helper = "fn step(x: u64) -> u64 { std::env::vars(); x }
+fn model() { list.map(step); check!(step(1)); }";
+    assert_eq!(
+        report(lint(helper, &["--model", "oracle.rs#model"]), 1).len(),
+        1
+    );
+}
+
+#[test]
+fn arguments_passed_in_each_others_place_are_reported() {
+    let source = r#"fn transfer(from: Id, to: Id, amount: Money) {}
+fn compare(left: Id, right: Id) {}
+fn mixed(name: Name, id: Id) {}
+struct Range;
+impl Range {
+    fn new(start: u32, end: u32) -> Self { Self }
+    fn shift(&self, start: u32, end: u32) { Self::new(end, start); } // BAD
+    fn mirror(&self, start: u32, end: u32) { self.mirror(end, start); }
+}
+impl Range { fn reversed(&self) -> Self { Self::new(self.end, self.start) } }
+fn matrix(m01: f32, m10: f32) {}
+struct Other;
+impl Other { fn new(end: u32, start: u32) -> Self { Self } }
+fn run(from: Id, to: Id, order: Order) {
+    transfer(from, to, amount);
+    transfer(to, from, amount); // BAD
+    transfer(order.to, &order.from, amount); // BAD
+    transfer(to, other, amount);
+    compare(right, left);
+    mixed(id, name);
+    Range::new(end, start); // BAD
+    Other::new(end, start);
+    range.shift(end, start); // BAD
+    unknown(to, from);
+    matrix(m10, m01);
+    #[cfg(test)] transfer(to, from, amount);
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-swapped-arguments", 0);
+    assert_eq!(found, marked(source));
 }

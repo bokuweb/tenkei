@@ -89,7 +89,9 @@ tenkei lint --domain-clippy Cargo.toml
 
 `--domain` scans a file or source directory for exposed newtype fields and construction paths that can bypass validation. A handwritten `Deserialize` passes if it can reject a value with `Error::custom`, `invalid_value` or `invalid_length`. The scan matches types by name within each target. `--domain-deps` flags normal and build dependencies in a package manifest. Only `--domain-clippy` builds the library, using Clippy to check wildcard enum match arms.
 
-Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about optional fields beside a state enum, primitive aliases and string errors. It also flags direct writes to `self` before a possible error return, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
+Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about optional fields beside a state enum, primitive aliases and string errors. It also flags writes to `self` that can remain after an error return, calls whose argument names appear in each other's place, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
+
+The check for remaining writes follows branches, loops, `let ... else` and changes to standard collections held in fields. It skips an error branch that writes the same field again, since that is a rollback. It does not follow writes made inside other methods. A state change passes `domain-transition-bypass` when the method first tests the current state, or calls a method on `self` with `?` or in a condition.
 
 The design checks also flag direct assignments to state fields, adjacent parameters of the same type, discarded validation results, optional collections and string event tags. These syntax-based warnings are prompts for review.
 

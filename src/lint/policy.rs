@@ -33,6 +33,7 @@ pub(super) const DESIGN: &[&str] = &[
     "domain-unchecked-try-from",
     "domain-transition-bypass",
     "domain-swappable-arguments",
+    "domain-swapped-arguments",
     "domain-validation-discarded",
     "domain-optional-collection",
     "domain-untyped-event",

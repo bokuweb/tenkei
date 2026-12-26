@@ -844,17 +844,18 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 
 ### ドメイン設計を追加で検査する
 
-`tenkei lint --domain-design src` で以下の18規則を検査します。重大度が「無効」の5規則は、`tenkei.toml` で指定した場合だけ動きます。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
+`tenkei lint --domain-design src` で以下の19規則を検査します。重大度が「無効」の5規則は、`tenkei.toml` で指定した場合だけ動きます。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
 
 | 規則名 | 重大度 | 検査内容 |
 | --- | --- | --- |
 | `domain-mutable-access` | エラー | プリミティブ型を直接包む newtype での `DerefMut`、`AsMut`、`BorrowMut` の実装や、プリミティブ型の可変参照を直接返す公開メソッド |
-| `domain-impure` | エラー | 時計、乱数、環境変数、ファイル、通信などを扱う既知の関数の直接呼び出し |
-| `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` への代入後に `?`、`return Err(...)`、末尾の `Err(...)` がある |
+| `domain-impure` | エラー | 時計、乱数、環境変数、ファイル、通信、ID生成（`Uuid::new_v4` など）を扱う既知の関数の使用。`unwrap_or_else(Utc::now)` のように値として渡す場合や、`format!` などのマクロの引数も対象。`quote!` と `stringify!` の中は除く |
+| `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` を書き換えた後にエラーを返す経路がある。分岐、ループの次の周回、`let ... else`、`bail!`、`ensure!`、末尾の呼び出しをたどる。フィールドの標準コレクションへの `push` や `insert`、`get_mut` などで借用した値への代入も書き換えに含む。エラーを返す分岐で同じフィールドを書き戻す場合と、その分岐だけで失敗を記録する場合は除く |
 | `domain-unchecked-try-from` | 警告 | プリミティブ型を直接包む newtype の `TryFrom` が、入力をそのまま `Ok(Self(value))` などで返す。`Error = Infallible` と `!` は除く |
 | `domain-erased-error` | 警告 | 公開 API の戻り値で `anyhow::Result<T>`、`eyre::Result<T>`、`Result<T, Box<dyn Error>>` などを使い、具体的なエラー型を隠している |
-| `domain-transition-bypass` | 警告 | 公開メソッドが `self.state` や `self.status` に変数・列挙子・リテラル・構造体を直接代入する。検証済みの代入も候補になる |
+| `domain-transition-bypass` | 警告 | 公開メソッドが現在の状態を調べずに、`self.state`、`self.status`、`self.phase` へ変数・列挙子・リテラル・構造体を直接代入する。同じフィールドを条件や `match`、`assert!` で調べた後の代入と、`self` のメソッドを `?` や条件で使った後の代入は除く |
 | `domain-swappable-arguments` | 警告 | 公開関数やメソッドで隣り合う引数の型の表記が同じ。例は `from: AccountId, to: AccountId` |
+| `domain-swapped-arguments` | 警告 | 検査対象の関数を呼ぶとき、同じ型の2つの引数の名前が仮引数と逆になっている。例は `fn transfer(from: Id, to: Id)` に対する `transfer(to, from)`。`left` と `right`、1文字の名前、数字を含む名前、`reverse` や `swap` などを名前に含む関数の中は除く |
 | `domain-validation-discarded` | 警告 | `validate()` や `validate_*` の結果を文末のセミコロンや `let _ =` で破棄する。`is_ok()`、`is_err()`、`ok()`、`err()` を経由した場合も対象 |
 | `domain-optional-collection` | 警告 | 構造体や enum のフィールドに `Option<Vec<T>>` や `Option<HashMap<K, V>>` などがあり、未設定と空を区別する必要があるか確認したい場合 |
 | `domain-untyped-event` | 警告 | `event_type`、`command_kind` などのフィールドや、名前が `Event` または `Command` で終わる型の `kind` などに文字列を使う |

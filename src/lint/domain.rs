@@ -105,13 +105,107 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
 struct Names {
     newtypes: BTreeSet<String>,
     enums: BTreeSet<String>,
+    /// Field types by owner. `None` marks owners that disagree.
+    fields: BTreeMap<(String, String), Option<String>>,
+    functions: BTreeMap<String, Vec<Function>>,
+}
+
+struct Function {
+    owner: Option<String>,
+    method: bool,
+    /// Names and types, without the receiver.
+    params: Vec<(String, String)>,
+}
+
+impl Names {
+    fn field(&self, owner: &str, name: &str) -> Option<&str> {
+        self.fields
+            .get(&(owner.to_owned(), name.to_owned()))?
+            .as_deref()
+    }
+
+    fn function(&mut self, sig: &syn::Signature, owner: Option<String>) {
+        let params = sig.inputs.iter().filter_map(|input| {
+            let syn::FnArg::Typed(arg) = input else {
+                return None;
+            };
+            let name = match &*arg.pat {
+                syn::Pat::Ident(name) => name.ident.to_string(),
+                _ => String::new(),
+            };
+            Some((name, arg.ty.to_token_stream().to_string()))
+        });
+        let function = Function {
+            owner,
+            method: sig.receiver().is_some(),
+            params: params.collect(),
+        };
+        self.functions
+            .entry(sig.ident.to_string())
+            .or_default()
+            .push(function);
+    }
 }
 
 impl<'ast> Visit<'ast> for Names {
     fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
-        if !item.attrs.iter().any(development_only) && raw_field(item).is_some() {
-            self.newtypes.insert(item.ident.to_string());
+        if item.attrs.iter().any(development_only) {
+            return;
         }
+        let owner = item.ident.to_string();
+        if raw_field(item).is_some() {
+            self.newtypes.insert(owner.clone());
+        }
+        for (index, field) in item.fields.iter().enumerate() {
+            let name = field
+                .ident
+                .as_ref()
+                .map_or_else(|| index.to_string(), ToString::to_string);
+            let ty = design::mutation::field_type(&field.ty);
+            self.fields
+                .entry((owner.clone(), name))
+                .and_modify(|known| {
+                    if *known != ty {
+                        *known = None;
+                    }
+                })
+                .or_insert(ty);
+        }
+    }
+
+    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
+        if design::production(&item.attrs) {
+            self.function(&item.sig, None);
+            visit::visit_item_fn(self, item);
+        }
+    }
+
+    fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
+        if item.attrs.iter().any(development_only) {
+            return;
+        }
+        for member in &item.items {
+            if let ImplItem::Fn(f) = member
+                && design::production(&f.attrs)
+            {
+                self.function(&f.sig, type_name(&item.self_ty));
+            }
+        }
+        visit::visit_item_impl(self, item);
+    }
+
+    fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
+        if item.attrs.iter().any(development_only) {
+            return;
+        }
+        for member in &item.items {
+            if let syn::TraitItem::Fn(f) = member
+                && design::production(&f.attrs)
+            {
+                self.function(&f.sig, Some(item.ident.to_string()));
+            }
+        }
+        visit::visit_item_trait(self, item);
     }
 
     fn visit_item_enum(&mut self, item: &'ast syn::ItemEnum) {
