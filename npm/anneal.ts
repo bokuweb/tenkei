@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { isDeepStrictEqual, promisify } from "node:util";
 import type { Json } from "../ts/index.ts";
@@ -26,8 +27,35 @@ function list<T>(value: T | T[] | undefined): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function instances(values: Instance[]) {
-  return values.map(({ path, args }) => JSON.stringify({ path, args })).sort();
+function scopeNames(value: unknown = []): string[] {
+  if (!Array.isArray(value) || value.some(name => typeof name !== "string" || !name.trim())) {
+    throw new Error("Invalid Anneal scope names");
+  }
+  return [...value].sort();
+}
+
+// Anneal serializes sets in sorted order. Argument order within an instance matters.
+function proofScope(scope: Record<string, unknown>) {
+  const stubs = scopeNames(scope?.assumed_stubs);
+  if (scope?.kind === "crate" && scope.roots === undefined && scope.instantiations === undefined) {
+    return { kind: scope.kind, excluded: scopeNames(scope.excluded_traits), stubs } as const;
+  }
+  if (scope?.kind !== "selected_unit" || !Array.isArray(scope.roots) || scope.excluded_traits !== undefined) {
+    throw new Error("Invalid Anneal proof scope");
+  }
+  const roots = scopeNames(scope.roots);
+  const { instantiations = [] } = scope;
+  if (!Array.isArray(instantiations) || !(roots.length || instantiations.length)) {
+    throw new Error("Invalid Anneal selection");
+  }
+  const instances = instantiations.map(item => {
+    if (typeof item?.path !== "string" || !item.path.trim() || !Array.isArray(item.args) || !item.args.length
+      || item.args.some((arg: unknown) => typeof arg !== "string" || !arg.trim())) {
+      throw new Error("Invalid Anneal selection");
+    }
+    return JSON.stringify([item.path, item.args]);
+  }).sort();
+  return { kind: scope.kind, roots, instances, stubs } as const;
 }
 
 export async function proveAnneal(input: AnnealRequest, { tenkei, wholeCrate }: {
@@ -47,8 +75,12 @@ export async function proveAnneal(input: AnnealRequest, { tenkei, wholeCrate }: 
   if (excluded.length && (selected || wholeCrate)) {
     throw new Error("Trait exclusions conflict with wholeCrate and function selection");
   }
-  if (roots.some(name => !name.trim()) || (selected && wholeCrate)) {
-    throw new Error("Expected either a function selection or crate scope");
+  const expected = proofScope(typeof request === "string"
+    ? JSON.parse(await readFile(request, "utf8"))?.scope
+    : selected ? { kind: "selected_unit", roots, instantiations: generic }
+      : { kind: "crate", excluded_traits: excluded });
+  if (wholeCrate && (expected.kind !== "crate" || expected.excluded.length || expected.stubs.length)) {
+    throw new Error("Expected whole crate scope without exclusions or assumed stubs");
   }
   for (const root of roots) args.push("--select", root);
   for (const trait of excluded) args.push("--exclude-trait", trait);
@@ -57,17 +89,16 @@ export async function proveAnneal(input: AnnealRequest, { tenkei, wholeCrate }: 
   const { stdout } = await exec(tenkei, args, { maxBuffer: 16 * 1024 * 1024 });
   const result = JSON.parse(stdout);
   if (result?.schema_version !== 3 || !Array.isArray(result.taint_reasons)
-    || result.taint_reasons.length !== 0 || (result.status !== "crate_verified"
-      && (wholeCrate || result.status !== "selected_unit_verified"))) {
+    || result.taint_reasons.length !== 0 || result.status !== expected.kind + "_verified") {
     throw new Error("Expected an untainted Anneal verification receipt for the requested scope");
   }
-  if (wholeCrate || (typeof request !== "string" && !selected)) {
-    const actual = result.scope?.excluded_traits;
-    if (result.status !== "crate_verified" || result.scope?.kind !== "crate"
-      || (actual !== undefined && !Array.isArray(actual))
-      || !isDeepStrictEqual([...(actual ?? [])].sort(), [...excluded].sort())) {
-      throw new Error("Anneal verified a different crate scope");
-    }
+  const actual = proofScope(result.scope);
+  if (!isDeepStrictEqual(actual.stubs, expected.stubs)
+    || !isDeepStrictEqual(scopeNames(result.configuration?.assumed_stubs), expected.stubs)) {
+    throw new Error("Anneal verified different assumed stubs");
+  }
+  if (!isDeepStrictEqual(actual, expected)) {
+    throw new Error(expected.kind === "crate" ? "Anneal verified a different crate scope" : "Anneal verified a different selection");
   }
   if (features.length || noDefaults) {
     const cfg = result.configuration?.cfg;
@@ -75,12 +106,6 @@ export async function proveAnneal(input: AnnealRequest, { tenkei, wholeCrate }: 
       || (noDefaults && !features.length && cfg.length)) {
       throw new Error("Anneal verified a different feature configuration");
     }
-  }
-  if (selected && (result.status !== "selected_unit_verified" || result.scope?.kind !== "selected_unit"
-    || !Array.isArray(result.scope.roots)
-    || !isDeepStrictEqual([...result.scope.roots].sort(), [...roots].sort())
-    || !isDeepStrictEqual(instances(result.scope.instantiations ?? []), instances(generic)))) {
-    throw new Error("Anneal verified a different selection");
   }
   return result;
 }

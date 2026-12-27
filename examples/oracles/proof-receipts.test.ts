@@ -118,3 +118,59 @@ test("expanded proofs reject mismatched build settings and assumed stubs", async
   }
   await reject({ ...report, receipt: { ...receipt, scope: { ...receipt.scope, assumed_stubs: ["other"] } } });
 });
+
+function standalone(t: TestContext, scope: object) {
+  const dir = mkdtempSync(join(tmpdir(), "tenkei-request-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const request = join(dir, "request.json");
+  writeFileSync(request, JSON.stringify({ schema_version: 1, scope }));
+  return (receipt: object, wholeCrate = false) => proveAnneal(request, {
+    tenkei: cli(t, { schema_version: 3, taint_reasons: [], ...receipt }), wholeCrate,
+  });
+}
+
+test("standalone Anneal requests bind the receipt to every root and generic argument", async t => {
+  const instance = { path: "count", args: ["u8", "u32"] };
+  const scope = { kind: "selected_unit", roots: ["reserve", "cancel"], instantiations: [instance] };
+  const verify = standalone(t, scope);
+  const status = "selected_unit_verified";
+  await verify({ status, scope: { ...scope, roots: ["cancel", "reserve"] } });
+  for (const change of [{ roots: ["reserve"] }, { instantiations: [] },
+    { instantiations: [{ ...instance, args: ["u32", "u8"] }] }, { roots: "reserve" }]) {
+    await assert.rejects(verify({ status, scope: { ...scope, ...change } }), /selection|scope/);
+  }
+  await assert.rejects(verify({ status: "crate_verified", scope: { kind: "crate" } }), /selection|scope/);
+  await assert.rejects(verify({ status: "crate_verified", scope: { kind: "crate" } }, true), /scope/);
+});
+
+test("standalone crate requests cannot silently add exclusions or narrow the scope", async t => {
+  const scope = { kind: "crate" };
+  const status = "crate_verified";
+  const verify = standalone(t, scope);
+  await verify({ status, scope }, true);
+  await assert.rejects(verify({ status, scope: { ...scope, excluded_traits: ["core::fmt::Debug"] } }), /scope/);
+  await assert.rejects(verify({ status: "selected_unit_verified",
+    scope: { kind: "selected_unit", roots: ["reserve"] } }), /scope/);
+  await assert.rejects(verify({ status }), /scope/);
+});
+
+test("assumed stubs must match both the request and the compiler configuration", async t => {
+  const scope = { kind: "crate", assumed_stubs: ["stock::read"] };
+  const status = "crate_verified";
+  const configuration = { assumed_stubs: scope.assumed_stubs };
+  const verify = standalone(t, scope);
+  await verify({ status, scope, configuration });
+  await assert.rejects(verify({ status, scope, configuration: {} }), /stub/);
+  await assert.rejects(verify({ status, scope: { kind: "crate" }, configuration }), /stub/);
+  await assert.rejects(verify({ status, scope, configuration }, true), /stub|scope/);
+  const tenkei = cli(t, { schema_version: 3, taint_reasons: [], status, scope, configuration });
+  await assert.rejects(proveAnneal({ manifestPath: "Cargo.toml", proofDir: "proof" }, { tenkei }), /stub/);
+});
+
+test("standalone selection accepts generic-only proofs and rejects empty or missing scope", async t => {
+  const scope = { kind: "selected_unit", roots: [], instantiations: [{ path: "can_reserve", args: ["true"] }] };
+  const receipt = { status: "selected_unit_verified", scope };
+  await standalone(t, scope)(receipt);
+  await assert.rejects(standalone(t, { kind: "selected_unit", roots: [] })(receipt), /selection/);
+  await assert.rejects(standalone(t, {})(receipt), /scope/);
+});

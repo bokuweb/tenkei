@@ -217,6 +217,8 @@ oracleProperty({
 });
 ```
 
+For a standalone `request.json`, the Node wrapper reads the requested scope before launching Anneal. The receipt must match the selected functions, generic arguments, trait exclusions and assumed stubs. The compiler configuration must report the same stubs. With `wholeCrate: true`, a partial selection, an exclusion or an assumed stub fails the check.
+
 Use the native executable path in `proof.tenkei`. Set `wholeCrate: true` to require crate scope. Tenkei runs a fresh verification, checks the receipt through Anneal and rejects tainted results. The inspector admits the `capture_alpha` Rust capture backend and the alpha semantics `mir_ast`, `mir_semantics` and `refinement`. It requires OS containment. Use trusted source and proof inputs. The native CLI returns 0 for success, 1 for a failed proof and 2 for setup, scope or receipt errors.
 
 ### Choose the code a law owns
