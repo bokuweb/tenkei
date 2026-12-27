@@ -35,7 +35,7 @@ function scopeNames(value: unknown = []): string[] {
 }
 
 // Anneal serializes sets in sorted order. Argument order within an instance matters.
-function proofScope(scope: Record<string, unknown>) {
+export function proofScope(scope: Record<string, unknown>) {
   const stubs = scopeNames(scope?.assumed_stubs);
   if (scope?.kind === "crate" && scope.roots === undefined && scope.instantiations === undefined) {
     return { kind: scope.kind, excluded: scopeNames(scope.excluded_traits), stubs } as const;

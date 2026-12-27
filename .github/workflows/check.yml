@@ -121,7 +121,7 @@ jobs:
           npm ci --prefix benchmarks/oracles --ignore-scripts
           ORACLE_SEED=42 node_modules/.bin/vitest run --exclude "target/**" examples/oracles/vitest.test.ts examples/oracles/vitest-clock.test.ts examples/oracles/vitest-probe.test.ts
           node --test benchmarks/oracles/vitest-replay.test.mjs benchmarks/oracles/registration-file.test.mjs benchmarks/oracles/calibration-errors.test.mjs benchmarks/oracles/upstream-self-summary.test.mjs
-          node --test examples/oracles/proof-receipts.test.ts
+          node --test examples/oracles/proof-receipts.test.ts examples/oracles/proof-evidence.test.ts
           node --test benchmarks/oracles/seed-fixed.test.ts benchmarks/oracles/replay.test.ts examples/oracles/alias.test.ts examples/oracles/laws.test.ts examples/oracles/snapshot.test.ts
           node --test benchmarks/oracles/gaps-options.test.mjs benchmarks/oracles/gaps-execution.test.mjs
           node --test benchmarks/oracles/declarations.test.mjs benchmarks/oracles/gaps-units.test.mjs benchmarks/oracles/gaps-owners.test.mjs
