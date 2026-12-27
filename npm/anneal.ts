@@ -29,10 +29,11 @@ function instances(values: Instance[]) {
   return values.map(({ path, args }) => JSON.stringify({ path, args })).sort();
 }
 
-export async function proveAnneal(request: AnnealRequest, options: {
+export async function proveAnneal(input: AnnealRequest, { tenkei, wholeCrate }: {
   tenkei: string;
   wholeCrate?: boolean;
 }): Promise<AnnealReceipt> {
+  const request = structuredClone(input);
   const args = typeof request === "string" ? ["prove", request]
     : ["prove", "--manifest-path", request.manifestPath, "--proof-dir", request.proofDir];
   const features = typeof request === "string" ? [] : request.features ?? [];
@@ -42,24 +43,24 @@ export async function proveAnneal(request: AnnealRequest, options: {
   const generic = typeof request === "string" ? [] : list(request.instantiate);
   const excluded = typeof request === "string" ? [] : list(request.excludeTrait);
   const selected = roots.length + generic.length > 0;
-  if (excluded.length && (selected || options.wholeCrate)) {
+  if (excluded.length && (selected || wholeCrate)) {
     throw new Error("Trait exclusions conflict with wholeCrate and function selection");
   }
-  if (roots.some(name => !name.trim()) || (selected && options.wholeCrate)) {
+  if (roots.some(name => !name.trim()) || (selected && wholeCrate)) {
     throw new Error("Expected either a function selection or crate scope");
   }
   for (const root of roots) args.push("--select", root);
   for (const trait of excluded) args.push("--exclude-trait", trait);
   for (const instance of generic) args.push("--instantiate", JSON.stringify(instance));
-  if (options.wholeCrate) args.push("--crate");
-  const { stdout } = await exec(options.tenkei, args, { maxBuffer: 16 * 1024 * 1024 });
+  if (wholeCrate) args.push("--crate");
+  const { stdout } = await exec(tenkei, args, { maxBuffer: 16 * 1024 * 1024 });
   const result = JSON.parse(stdout);
   if (result?.schema_version !== 3 || !Array.isArray(result.taint_reasons)
     || result.taint_reasons.length !== 0 || (result.status !== "crate_verified"
-      && (options.wholeCrate || result.status !== "selected_unit_verified"))) {
+      && (wholeCrate || result.status !== "selected_unit_verified"))) {
     throw new Error("Expected an untainted Anneal verification receipt for the requested scope");
   }
-  if (options.wholeCrate || (typeof request !== "string" && !selected)) {
+  if (wholeCrate || (typeof request !== "string" && !selected)) {
     const actual = result.scope?.excluded_traits;
     if (result.status !== "crate_verified" || result.scope?.kind !== "crate"
       || (actual !== undefined && !Array.isArray(actual))
@@ -138,7 +139,8 @@ function completePartition(prefixes: unknown, width: number): prefixes is string
   return pending.length === 0;
 }
 
-export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof> {
+export async function proveExpanded(input: ExpandedCheck): Promise<ExpandedProof> {
+  const check = structuredClone(input);
   const args = ["prove-expanded", "--manifest-path", check.manifestPath, "--proof-dir", check.proofDir,
     "--function", check.function, ...featureArgs(check)];
   if (check.inlineScalar) args.push("--inline-scalar");
