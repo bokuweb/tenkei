@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { isDeepStrictEqual, promisify } from "node:util";
 import type { Json } from "../ts/index.ts";
@@ -139,6 +140,22 @@ function completePartition(prefixes: unknown, width: number): prefixes is string
   return pending.length === 0;
 }
 
+// src/expanded.rs writes one temporary crate with no requested stubs.
+function matchesExpandedSource(receipt: AnnealReceipt, source: string, target: string) {
+  const { configuration, scope, sources } = receipt;
+  if (!configuration || typeof configuration !== "object" || Array.isArray(configuration)
+    || !scope || typeof scope !== "object" || Array.isArray(scope)
+    || !Array.isArray(sources) || sources.length !== 1) return false;
+  const [file] = sources;
+  return configuration.crate_name === "subject" && configuration.crate_root === "src/lib.rs"
+    && configuration.edition === "2021" && configuration.target === target
+    && [configuration, scope].every(section =>
+      section.assumed_stubs === undefined || isDeepStrictEqual(section.assumed_stubs, []))
+    && file !== null && typeof file === "object" && !Array.isArray(file)
+    && file.relative_path === configuration.crate_root
+    && file.sha256 === createHash("sha256").update(source).digest("hex");
+}
+
 export async function proveExpanded(input: ExpandedCheck): Promise<ExpandedProof> {
   const check = structuredClone(input);
   const args = ["prove-expanded", "--manifest-path", check.manifestPath, "--proof-dir", check.proofDir,
@@ -183,12 +200,13 @@ export async function proveExpanded(input: ExpandedCheck): Promise<ExpandedProof
       || report.equivalence.status !== "verified"
       || typeof report.equivalence.harness !== "string" || !report.equivalence.harness.includes(call)
       || typeof report.isolated_mir !== "string" || !report.isolated_mir.startsWith(`fn ${name}(`)))
-    || report.target !== "x86_64-unknown-linux-gnu" || typeof report.toolchain !== "string"
+    || report.target !== "x86_64-unknown-linux-gnu" || report.toolchain !== "nightly-2026-08-21"
     || !isDeepStrictEqual(report.features, check.features ?? [])
     || report.no_default_features !== Boolean(check.noDefaultFeatures)
     || typeof report.source !== "string" || !report.source || typeof report.mir !== "string"
     || !report.mir.startsWith(`fn ${definition}(`) || receipt?.schema_version !== 3
     || receipt.status !== "selected_unit_verified" || !isDeepStrictEqual(receipt.taint_reasons, [])
+    || !matchesExpandedSource(receipt, report.source, report.target)
     || receipt.scope?.kind !== "selected_unit" || !isDeepStrictEqual(receipt.scope.roots, [name])
     || !isDeepStrictEqual(receipt.scope.instantiations ?? [], [])) {
     throw new Error("Expected an untainted proof of the requested expanded function");

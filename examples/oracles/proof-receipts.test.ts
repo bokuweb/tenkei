@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,11 +66,10 @@ test("JavaScript callers cannot silently split a Cargo feature into characters",
   await assert.rejects(verifyKani({ ...check, features: "ab" }), /array of Cargo feature names/);
 });
 
-test("expanded proofs use the original function when matching an asynchronous receipt", async t => {
-  const { createHash } = await import("node:crypto");
+function expandedReport() {
   const target = "x86_64-unknown-linux-gnu";
   const source = "pub fn other() {}";
-  const tenkei = cli(t, {
+  return {
     kind: "expanded_function", function: "other", proof_subject: "isolated_function",
     target, source, toolchain: "nightly-2026-08-21", mir: "fn other() {}", features: [], no_default_features: false,
     receipt: {
@@ -78,10 +78,43 @@ test("expanded proofs use the original function when matching an asynchronous re
       configuration: { crate_name: "subject", crate_root: "src/lib.rs", edition: "2021", target },
       sources: [{ relative_path: "src/lib.rs", sha256: createHash("sha256").update(source).digest("hex") }],
     },
-  });
+  };
+}
+
+test("expanded proofs use the original function when matching an asynchronous receipt", async t => {
+  const tenkei = cli(t, expandedReport());
   const check = { tenkei, manifestPath: "Cargo.toml", proofDir: "proof", function: "stock" };
   const pending = proveExpanded(check);
   check.function = "other";
   await assert.rejects(pending, /requested expanded function/);
   await proveExpanded(check);
+});
+
+test("expanded proofs must identify the exact generated Rust source", async t => {
+  const report = expandedReport();
+  const { receipt } = report;
+  const [file] = receipt.sources;
+  const verify = (data: object) => proveExpanded({
+    tenkei: cli(t, data), manifestPath: "Cargo.toml", proofDir: "proof", function: "other",
+  });
+  await verify(report);
+  await assert.rejects(verify({ ...report, source: "pub fn other() { panic!() }" }), /expanded function/);
+  for (const sources of [undefined, [], [file, file], [{ ...file, relative_path: "src/other.rs" }],
+    [{ ...file, sha256: "0".repeat(64) }]]) {
+    await assert.rejects(verify({ ...report, receipt: { ...receipt, sources } }), /expanded function/);
+  }
+});
+
+test("expanded proofs reject mismatched build settings and assumed stubs", async t => {
+  const report = expandedReport();
+  const { receipt } = report;
+  const reject = (data: object) => assert.rejects(proveExpanded({
+    tenkei: cli(t, data), manifestPath: "Cargo.toml", proofDir: "proof", function: "other",
+  }), /expanded function/);
+  await reject({ ...report, toolchain: "stable" });
+  for (const change of [{ target: "other" }, { edition: "2024" }, { crate_name: "unrelated" },
+    { crate_root: "other.rs" }, { assumed_stubs: ["other"] }, { assumed_stubs: null }]) {
+    await reject({ ...report, receipt: { ...receipt, configuration: { ...receipt.configuration, ...change } } });
+  }
+  await reject({ ...report, receipt: { ...receipt, scope: { ...receipt.scope, assumed_stubs: ["other"] } } });
 });
