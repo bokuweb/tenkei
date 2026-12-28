@@ -66,6 +66,19 @@ impl Persistence<'_, '_> {
     fn statement(&mut self, span: proc_macro2::Span, text: &str) {
         let tokens = sql::parse(text);
         for (table, writer) in &self.tables {
+            if let Some(key) = &table.conflict_key
+                && sql::wrong_conflict_key(&tokens, &table.name.to_lowercase(), key)
+            {
+                self.findings.report(
+                    span,
+                    "domain-conflict-key",
+                    format!(
+                        "Handle conflicts on {} with ON CONFLICT ({})",
+                        table.name,
+                        key.join(", ")
+                    ),
+                );
+            }
             for missing in sql::updates(&tokens, &table.name, &table.guards) {
                 if !writer {
                     self.findings.report(

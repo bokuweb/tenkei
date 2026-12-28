@@ -37,7 +37,11 @@ pub(super) const DESIGN: &[&str] = &[
     "domain-optional-collection",
     "domain-untyped-event",
 ];
-pub(super) const PERSISTENCE: &[&str] = &["domain-persistence-bypass", "domain-unguarded-update"];
+pub(super) const PERSISTENCE: &[&str] = &[
+    "domain-persistence-bypass",
+    "domain-unguarded-update",
+    "domain-conflict-key",
+];
 pub(super) const DEPS: &[&str] = &["domain-dependency"];
 pub(super) const CLIPPY: &[&str] = &["domain-wildcard"];
 const COMMENTS: &[&str] = &["unknown-rule", "unused-ignore"];
@@ -71,6 +75,8 @@ pub(super) struct StateTable {
     pub(super) writers: Vec<String>,
     /// Columns that every update must compare with an expected value.
     pub(super) guards: Vec<String>,
+    /// If set, require ON CONFLICT to name exactly these columns.
+    pub(super) conflict_key: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -261,7 +267,7 @@ fn state_table(name: &str, item: &toml_edit::Item) -> Result<StateTable, String>
     let table = item.as_table_like().ok_or("expected a table")?;
     if let Some((key, _)) = table
         .iter()
-        .find(|(key, _)| !matches!(*key, "writers" | "guards"))
+        .find(|(key, _)| !matches!(*key, "writers" | "guards" | "conflict-key"))
     {
         return Err(format!("unknown key '{key}'"));
     }
@@ -281,10 +287,25 @@ fn state_table(name: &str, item: &toml_edit::Item) -> Result<StateTable, String>
     if guards.is_empty() {
         return Err("guards needs at least one column".into());
     }
+    let conflict_key = table
+        .get("conflict-key")
+        .map(|_| strings("conflict-key"))
+        .transpose()?;
+    if let Some(columns) = &conflict_key {
+        let mut seen = std::collections::BTreeSet::new();
+        if columns.is_empty()
+            || columns
+                .iter()
+                .any(|c| c.trim().is_empty() || !seen.insert(c.to_lowercase()))
+        {
+            return Err("conflict-key needs distinct nonempty columns".into());
+        }
+    }
     Ok(StateTable {
         name: name.to_owned(),
         writers,
         guards,
+        conflict_key,
     })
 }
 

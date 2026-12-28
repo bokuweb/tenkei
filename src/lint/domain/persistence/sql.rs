@@ -97,6 +97,37 @@ fn quoted(text: &str, quote: char) -> (String, usize) {
     (value, text.len())
 }
 
+/// A plain INSERT lets the database surface every conflict. Only check
+/// statements that explicitly choose to handle a conflict.
+pub(super) fn wrong_conflict_key(tokens: &[Token], table: &str, key: &[String]) -> bool {
+    tokens.split(|t| *t == Symbol(";")).any(|statement| {
+        statement.iter().enumerate().any(|(i, token)| {
+            if let Group(inner) = token {
+                return wrong_conflict_key(inner, table, key);
+            }
+            is(token, "on")
+                && statement.get(i + 1).is_some_and(|t| is(t, "conflict"))
+                && statement[..i].iter().any(|t| is(t, "insert"))
+                && inserted(&statement[..i], table).is_some()
+                && !matches!(statement.get(i + 2), Some(Group(columns)) if matches_key(columns, key))
+        })
+    })
+}
+
+/// Unique index inference ignores column order. Expressions and constraint
+/// names require schema information and cannot establish a match here.
+fn matches_key(columns: &[Token], key: &[String]) -> bool {
+    let mut expected: std::collections::BTreeSet<_> =
+        key.iter().map(|c| c.to_lowercase()).collect();
+    for field in columns.split(|t| *t == Symbol(",")) {
+        let [column] = field else { return false };
+        if !name(column).is_some_and(|c| expected.remove(c)) {
+            return false;
+        }
+    }
+    expected.is_empty()
+}
+
 /// For each update of `table`, list the guard columns its WHERE clause leaves open.
 pub(super) fn updates<'a>(
     tokens: &[Token],
