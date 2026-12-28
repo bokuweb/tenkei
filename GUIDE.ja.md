@@ -916,7 +916,7 @@ UPDATE orders SET state = 'paid', version = version + 1
 WHERE id = $1 AND state = 'draft' AND version = $2
 ```
 
-たとえば `ON CONFLICT (tenant_id, id) DO NOTHING` と書くと、このキーの競合だけを処理できます。対象を省略すると、別の一意制約を追加したときに、その競合でも行を挿入せずに処理が進みます。任意の `conflict-key` を指定すると、`DO NOTHING` と `DO UPDATE` の両方で列名を順不同、大文字小文字を区別せずに比較します。制約名や式は列を特定できないため指摘します。DB の制約や部分インデックスの条件は確認しません。`ON CONFLICT` を使わない INSERT は対象外です。
+たとえば `ON CONFLICT (tenant_id, id) DO NOTHING` と書くと、このキーの競合だけを処理できます。対象を省略すると、別の一意制約を追加したときに、その競合でも行を挿入せずに処理が進みます。任意の `conflict-key` を指定すると、`DO NOTHING` と `DO UPDATE` の両方で列名を順不同、大文字小文字を区別せずに比較します。制約名や式は列を特定できないため指摘します。DB の制約や部分インデックスの条件は確認しません。`ON CONFLICT` を使わない INSERT は対象外です。 複数の一意制約が同じ再試行を表す表では、並行 INSERT がどちらの制約にも抵触し得ます。すべての競合を無視できる場合に限り、`conflict-key = "any"` で対象を限定しない `ON CONFLICT DO NOTHING` を要求できます。
 
 条件として数えるのは、`AND` で結ばれた `=` と `IN` です。`OR` や `CASE` と並ぶ条件、否定した条件、同じテーブルから読み直した値との比較は数えません。`DO UPDATE` と `ON DUPLICATE KEY UPDATE` による upsert も更新として扱います。
 

@@ -1175,10 +1175,26 @@ fn state_table_conflicts_use_the_declared_key() {
         report(persistence(&warn, source, ""), 0)[0]["level"],
         "warning"
     );
-    for value in ["[]", "['']", "['id','ID']", "['id', true]"] {
+    for value in ["'all'", "[]", "['']", "['id','ID']", "['id', true]"] {
         let invalid = format!("{ORDERS}conflict-key = {value}\n");
         assert_eq!(persistence(&invalid, "", "").status.code(), Some(2));
     }
+}
+
+#[test]
+fn state_table_can_require_handling_all_unique_conflicts() {
+    let config = format!("{ORDERS}conflict-key = 'any'\n");
+    for clause in [
+        "ON CONFLICT (id) DO NOTHING",
+        "ON CONFLICT ON CONSTRAINT pk DO NOTHING",
+        "ON CONFLICT (id) DO UPDATE SET state = 1",
+    ] {
+        let source = sql(&format!("INSERT INTO orders VALUES (?) {clause}"));
+        let ds = report(persistence(&config, &source, ""), 1);
+        assert!(ds.iter().any(|d| d["rule"] == "domain-conflict-key"));
+    }
+    let source = sql("INSERT INTO orders VALUES (?) ON CONFLICT DO NOTHING RETURNING id");
+    assert!(report(persistence(&config, &source, ""), 0).is_empty());
 }
 
 #[test]

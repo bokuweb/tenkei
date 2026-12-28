@@ -1,7 +1,10 @@
 mod sql;
 
 use super::design::production;
-use crate::lint::{Findings, development_expr, policy::StateTable};
+use crate::lint::{
+    Findings, development_expr,
+    policy::{ConflictKey, StateTable},
+};
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use std::{
     error::Error,
@@ -72,11 +75,17 @@ impl Persistence<'_, '_> {
                 self.findings.report(
                     span,
                     "domain-conflict-key",
-                    format!(
-                        "Handle conflicts on {} with ON CONFLICT ({})",
-                        table.name,
-                        key.join(", ")
-                    ),
+                    match key {
+                        ConflictKey::Columns(columns) => format!(
+                            "Handle conflicts on {} with ON CONFLICT ({})",
+                            table.name,
+                            columns.join(", ")
+                        ),
+                        ConflictKey::Any => format!(
+                            "Handle all conflicts on {} with ON CONFLICT DO NOTHING",
+                            table.name
+                        ),
+                    },
                 );
             }
             for missing in sql::updates(&tokens, &table.name, &table.guards) {

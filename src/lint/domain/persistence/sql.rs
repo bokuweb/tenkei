@@ -3,6 +3,8 @@
 //! This reads enough SQL to answer that question without choosing a dialect.
 //! When a condition is unclear, it counts as missing.
 
+use super::ConflictKey;
+
 #[derive(Debug, PartialEq)]
 pub(super) enum Token {
     /// A keyword or an unquoted name, in lowercase.
@@ -99,7 +101,7 @@ fn quoted(text: &str, quote: char) -> (String, usize) {
 
 /// A plain INSERT lets the database surface every conflict. Only check
 /// statements that explicitly choose to handle a conflict.
-pub(super) fn wrong_conflict_key(tokens: &[Token], table: &str, key: &[String]) -> bool {
+pub(super) fn wrong_conflict_key(tokens: &[Token], table: &str, key: &ConflictKey) -> bool {
     tokens.split(|t| *t == Symbol(";")).any(|statement| {
         statement.iter().enumerate().any(|(i, token)| {
             if let Group(inner) = token {
@@ -109,7 +111,13 @@ pub(super) fn wrong_conflict_key(tokens: &[Token], table: &str, key: &[String]) 
                 && statement.get(i + 1).is_some_and(|t| is(t, "conflict"))
                 && statement[..i].iter().any(|t| is(t, "insert"))
                 && inserted(&statement[..i], table).is_some()
-                && !matches!(statement.get(i + 2), Some(Group(columns)) if matches_key(columns, key))
+                && !match (key, &statement[i + 2..]) {
+                    (ConflictKey::Columns(key), [Group(columns), ..]) => matches_key(columns, key),
+                    (ConflictKey::Any, [action, result, ..]) => {
+                        is(action, "do") && is(result, "nothing")
+                    }
+                    _ => false,
+                }
         })
     })
 }
