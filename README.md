@@ -101,10 +101,12 @@ A checked transition in Rust does not stop another module from running `UPDATE o
 [lint.state-tables.orders]
 writers = ["src/store/orders.rs"]
 guards = ["state", "version"]
+conflict-key = ["tenant_id", "id"]
 ```
 
 - `domain-persistence-bypass` reports an update outside `writers`. List files or directories relative to the working directory.
 - `domain-unguarded-update` reports an update whose `WHERE` clause does not compare every column in `guards` with a supplied value. Use the source state to restrict the transition and a version to reject stale requests.
+- `domain-conflict-key` checks the optional `conflict-key` when an INSERT uses `ON CONFLICT`. For this table, use `ON CONFLICT (tenant_id, id) DO NOTHING` to handle only the intended conflict. Omitting the target could silently discard a row after an unrelated unique index is added. The rule also covers `DO UPDATE`. It compares simple column names in any order, ignoring case. Named constraints and expressions are reported because the check cannot resolve them. It does not inspect the database, check partial index predicates or require plain inserts to handle conflicts. Use `conflict-key = "any"` to require untargeted `ON CONFLICT DO NOTHING` when multiple unique indexes represent the same retry. A concurrent insert can violate either index. Use this only if all unique conflicts are safe to ignore.
 
 This statement passes in `src/store/orders.rs`.
 
@@ -113,7 +115,7 @@ UPDATE orders SET state = 'paid', version = version + 1
 WHERE id = $1 AND state = 'draft' AND version = $2
 ```
 
-Both rules are errors by default. A guard counts when it is joined with `AND` and uses `=` or `IN`. A guard next to `OR` or `CASE`, a negated condition and a value read again from the table do not count. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
+These rules are errors by default. A guard counts when it is joined with `AND` and uses `=` or `IN`. A guard next to `OR` or `CASE`, a negated condition and a value read again from the table do not count. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
 
 The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. It does not check `DELETE`, `MERGE` or `REPLACE`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. The rule cannot tell whether the code handles an update of zero rows or decides again after a conflict. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
 

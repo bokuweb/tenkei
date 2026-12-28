@@ -1137,6 +1137,67 @@ fn sql(statement: &str) -> String {
 }
 
 #[test]
+fn state_table_conflicts_use_the_declared_key() {
+    let config = format!("{ORDERS}conflict-key = ['tenant_id', 'id', 'version']\n");
+    for statement in [
+        "INSERT INTO orders VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+        "WITH saved AS (INSERT INTO app.orders SELECT * FROM draft ON CONFLICT (id, version) DO NOTHING RETURNING *) SELECT * FROM saved",
+        "INSERT INTO orders VALUES (?) ON CONFLICT (tenant_id, id, id) DO NOTHING",
+        "INSERT INTO orders VALUES (?) ON CONFLICT (tenant_id, id, version, state) DO NOTHING",
+        "INSERT INTO orders VALUES (?) ON CONFLICT ON CONSTRAINT other_key DO NOTHING",
+        "INSERT INTO orders VALUES (?) ON CONFLICT (lower(id), version, tenant_id) DO NOTHING",
+        "INSERT INTO orders VALUES (?) ON CONFLICT (id) DO UPDATE SET state = $1 WHERE state = $2 AND version = $3",
+    ] {
+        let ds = report(persistence(&config, &sql(statement), ""), 1);
+        assert_eq!(ds.len(), 1, "{statement}: {ds:#?}");
+        assert_eq!(ds[0]["rule"], "domain-conflict-key");
+        assert!(
+            ds[0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("tenant_id, id, version")
+        );
+    }
+    for statement in [
+        r#"INSERT INTO app."orders" AS o VALUES (?) On /* target */ Conflict ("ID", version, TENANT_ID) DO NOTHING"#,
+        "INSERT INTO orders VALUES (?) ON CONFLICT (tenant_id, id, version) WHERE active DO NOTHING",
+        "INSERT INTO orders VALUES ('ON CONFLICT DO NOTHING')",
+        "INSERT INTO other SELECT * FROM orders ON CONFLICT DO NOTHING",
+        "INSERT INTO orders VALUES (?); INSERT INTO other VALUES (?) ON CONFLICT DO NOTHING",
+    ] {
+        assert!(report(persistence(&config, &sql(statement), ""), 0).is_empty());
+    }
+    let source = r#"fn run() { sqlx::query!("INSERT INTO orders " + "VALUES (?) ON CONFLICT DO NOTHING"); }"#;
+    assert_eq!(report(persistence(&config, source, ""), 1).len(), 1);
+    assert!(report(persistence(ORDERS, source, ""), 0).is_empty());
+    let warn = format!("[lint.rules]\ndomain-conflict-key = 'warn'\n{config}");
+    assert_eq!(
+        report(persistence(&warn, source, ""), 0)[0]["level"],
+        "warning"
+    );
+    for value in ["'all'", "[]", "['']", "['id','ID']", "['id', true]"] {
+        let invalid = format!("{ORDERS}conflict-key = {value}\n");
+        assert_eq!(persistence(&invalid, "", "").status.code(), Some(2));
+    }
+}
+
+#[test]
+fn state_table_can_require_handling_all_unique_conflicts() {
+    let config = format!("{ORDERS}conflict-key = 'any'\n");
+    for clause in [
+        "ON CONFLICT (id) DO NOTHING",
+        "ON CONFLICT ON CONSTRAINT pk DO NOTHING",
+        "ON CONFLICT (id) DO UPDATE SET state = 1",
+    ] {
+        let source = sql(&format!("INSERT INTO orders VALUES (?) {clause}"));
+        let ds = report(persistence(&config, &source, ""), 1);
+        assert!(ds.iter().any(|d| d["rule"] == "domain-conflict-key"));
+    }
+    let source = sql("INSERT INTO orders VALUES (?) ON CONFLICT DO NOTHING RETURNING id");
+    assert!(report(persistence(&config, &source, ""), 0).is_empty());
+}
+
+#[test]
 fn state_table_updates_are_limited_to_writers() {
     let update =
         "UPDATE orders SET state = 'paid' WHERE id = $1 AND state = 'draft' AND version = $2";

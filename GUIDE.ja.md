@@ -900,12 +900,14 @@ Rust で遷移を検証しても、別のモジュールが `UPDATE orders SET s
 [lint.state-tables.orders]
 writers = ["src/store/orders.rs"]
 guards = ["state", "version"]
+conflict-key = ["tenant_id", "id"]
 ```
 
 | 規則名 | 重大度 | 検査内容 |
 | --- | --- | --- |
 | `domain-persistence-bypass` | エラー | `writers` 以外の場所にある更新。`writers` には実行ディレクトリからの相対パスでファイルかディレクトリを指定する |
 | `domain-unguarded-update` | エラー | `guards` のいずれかの列について、渡された値との比較が `WHERE` にない更新 |
+| `domain-conflict-key` | エラー | `conflict-key` を設定した表で、`ON CONFLICT` の対象列が省略されているか、指定と異なる INSERT |
 
 `guards` に遷移元の状態を入れると許可する遷移を絞れ、版を入れると古い要求を拒否できます。次の更新は `src/store/orders.rs` にあれば通ります。
 
@@ -913,6 +915,8 @@ guards = ["state", "version"]
 UPDATE orders SET state = 'paid', version = version + 1
 WHERE id = $1 AND state = 'draft' AND version = $2
 ```
+
+たとえば `ON CONFLICT (tenant_id, id) DO NOTHING` と書くと、このキーの競合だけを処理できます。対象を省略すると、別の一意制約を追加したときに、その競合でも行を挿入せずに処理が進みます。任意の `conflict-key` を指定すると、`DO NOTHING` と `DO UPDATE` の両方で列名を順不同、大文字小文字を区別せずに比較します。制約名や式は列を特定できないため指摘します。DB の制約や部分インデックスの条件は確認しません。`ON CONFLICT` を使わない INSERT は対象外です。 複数の一意制約が同じ再試行を表す表では、並行 INSERT がどちらの制約にも抵触し得ます。すべての競合を無視できる場合に限り、`conflict-key = "any"` で対象を限定しない `ON CONFLICT DO NOTHING` を要求できます。
 
 条件として数えるのは、`AND` で結ばれた `=` と `IN` です。`OR` や `CASE` と並ぶ条件、否定した条件、同じテーブルから読み直した値との比較は数えません。`DO UPDATE` と `ON DUPLICATE KEY UPDATE` による upsert も更新として扱います。
 

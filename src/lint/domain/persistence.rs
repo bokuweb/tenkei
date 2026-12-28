@@ -1,7 +1,10 @@
 mod sql;
 
 use super::design::production;
-use crate::lint::{Findings, development_expr, policy::StateTable};
+use crate::lint::{
+    Findings, development_expr,
+    policy::{ConflictKey, StateTable},
+};
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use std::{
     error::Error,
@@ -66,6 +69,25 @@ impl Persistence<'_, '_> {
     fn statement(&mut self, span: proc_macro2::Span, text: &str) {
         let tokens = sql::parse(text);
         for (table, writer) in &self.tables {
+            if let Some(key) = &table.conflict_key
+                && sql::wrong_conflict_key(&tokens, &table.name.to_lowercase(), key)
+            {
+                self.findings.report(
+                    span,
+                    "domain-conflict-key",
+                    match key {
+                        ConflictKey::Columns(columns) => format!(
+                            "Handle conflicts on {} with ON CONFLICT ({})",
+                            table.name,
+                            columns.join(", ")
+                        ),
+                        ConflictKey::Any => format!(
+                            "Handle all conflicts on {} with ON CONFLICT DO NOTHING",
+                            table.name
+                        ),
+                    },
+                );
+            }
             for missing in sql::updates(&tokens, &table.name, &table.guards) {
                 if !writer {
                     self.findings.report(
