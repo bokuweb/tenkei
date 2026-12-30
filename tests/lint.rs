@@ -2187,7 +2187,7 @@ fn a_crate_that_does_not_compile_shows_the_compiler_error() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
         dir.path().join("Cargo.toml"),
-        "[package]\nname='domain'\nedition='2024'\n[lib]\npath='lib.rs'\n",
+        "[package]\nname='broken'\nedition='2024'\n[lib]\npath='lib.rs'\n",
     )
     .unwrap();
     fs::write(
@@ -2201,7 +2201,8 @@ fn a_crate_that_does_not_compile_shows_the_compiler_error() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("mismatched types"));
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("mismatched types"), "{error}");
 }
 
 #[test]
