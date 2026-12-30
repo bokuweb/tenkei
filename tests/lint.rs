@@ -2053,7 +2053,7 @@ fn files_of_development_only_modules_are_not_checked() {
     let impure = "fn f() { std::env::vars(); }";
     write(
         "lib.rs",
-        "mod store; #[cfg(test)] mod tests; #[cfg(test)] #[path = \"other/fixture.rs\"] mod f; #[cfg(unix)] mod unix;",
+        "mod store; /** docs */ #[cfg(test)] mod tests; #[cfg(test)] #[path = \"other/fixture.rs\"] mod f; #[cfg(unix)] mod unix;",
     );
     write("tests.rs", "mod nested;");
     write("tests/nested.rs", impure);
@@ -2067,6 +2067,7 @@ fn files_of_development_only_modules_are_not_checked() {
     write("store/checks/deep.rs", impure);
     write("store/rows.rs", impure);
     write("unix.rs", impure);
+    write("notes.txt", "This is not Rust.");
     let ds = report(
         Command::new(env!("CARGO_BIN_EXE_tenkei"))
             .args(["lint", "--domain-design", "src"])
@@ -2077,4 +2078,958 @@ fn files_of_development_only_modules_are_not_checked() {
     );
     let files: Vec<_> = ds.iter().map(|d| d["file"].as_str().unwrap()).collect();
     assert_eq!(files, ["src/store/rows.rs", "src/unix.rs"]);
+}
+
+#[test]
+fn declarations_in_modules_and_traits_are_known_to_other_items() {
+    let source = r#"
+mod bank {
+    trait Ledger { fn transfer(from: u64, to: u64); }
+    fn refund(from: u64, to: u64) {}
+}
+#[cfg(test)]
+mod tests { fn audit(from: u64, to: u64) {} }
+fn run(from: u64, to: u64) {
+    Ledger::transfer(to, from); // BAD
+    bank::refund(to, from); // BAD
+    Ledger::transfer(from, to);
+    audit(to, from);
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-swapped-arguments", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn writes_are_followed_through_several_methods_and_modules() {
+    let source = r#"
+pub struct Order { items: Vec<u32>, total: u32 }
+impl Order {
+    pub fn place(&mut self) -> Result<(), Error> {
+        self.first(); // BAD
+        check()?;
+        Ok(())
+    }
+    fn first(&mut self) { self.second() }
+    fn second(&mut self) { self.third() }
+    pub fn read(&mut self) -> Result<(), Error> {
+        self.look();
+        check()?;
+        Ok(())
+    }
+    fn look(&mut self) -> u32 { self.total }
+}
+mod stock {
+    impl Order { pub fn third(&mut self) { self.items.push(1); } }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_target_without_a_value_is_named_in_the_error() {
+    for flag in [
+        "--domain",
+        "--domain-design",
+        "--domain-persistence",
+        "--domain-deps",
+        "--domain-clippy",
+        "--oracle",
+        "--production",
+    ] {
+        let output = lint("", &[flag, ""]);
+        assert_eq!(output.status.code(), Some(2));
+        let error = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(
+            error.contains(&format!("invalid lint option: {flag}")),
+            "{error}"
+        );
+    }
+    for model in ["#model", "oracle.rs#", "oracle.rs#a::"] {
+        let output = lint("fn model() {}", &["--model", model]);
+        assert_eq!(output.status.code(), Some(2));
+        let error = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(error.contains("expected --model"), "{error}");
+    }
+}
+
+#[test]
+fn an_unreadable_configuration_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("tenkei.toml")).unwrap();
+    fs::write(dir.path().join("oracle.rs"), "").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tenkei"))
+        .args(["lint", "--oracle", "oracle.rs"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("tenkei.toml"));
+}
+
+#[test]
+fn a_disabled_wildcard_rule_does_not_run_clippy() {
+    let config = "[lint.rules]\ndomain-wildcard = 'off'\n";
+    let output = lint_with(config, "", &["--domain-clippy", "missing/Cargo.toml"]);
+    assert!(report(output, 0).is_empty());
+}
+
+#[test]
+fn a_crate_that_does_not_compile_shows_the_compiler_error() {
+    if !Command::new("cargo")
+        .args(["clippy", "--version"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname='broken'\nedition='2024'\n[lib]\npath='lib.rs'\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("lib.rs"),
+        "fn unused() {}\npub fn f() -> u32 { \"text\" }\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tenkei"))
+        .args(["lint", "--domain-clippy", "Cargo.toml"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("mismatched types"), "{error}");
+}
+
+#[test]
+fn probes_are_checked_in_every_kind_of_body() {
+    let source = r#"
+use tenkei::probe::Probes;
+struct Service;
+impl Service {
+    fn method(&self, probe: &mut Probes) { probe.record(name, true); } // BAD
+}
+fn run(probe: &mut Probes, parens: &mut (Probes), alias: <Other as tenkei::probe>::Probes) {
+    if ready {
+        probe.record(name, true); // BAD
+    }
+    while ready {
+        probe.record(name, true); // BAD
+    }
+    for item in items {
+        probe.record(name, true); // BAD
+    }
+    for probe in others { probe.record(name, true); }
+    match item {
+        Some(probe) => probe.record(name, true),
+        None => probe.record(name, true), // BAD
+    }
+    let later = || probe.record(name, true); // BAD
+    let other = |probe| probe.record(name, true);
+    parens.record(name, true); // BAD
+    alias.record(name, true);
+    (probe).record(name, true); // BAD
+    (&mut probe).record(name, true); // BAD
+    let fresh = Probes::new();
+    fresh.record(name, true); // BAD
+    let built = Recorder::new();
+    built.record(name, true);
+    let qualified = <Other as tenkei::probe::Probes>::new();
+    qualified.record(name, true);
+    let typed: Probes = build();
+    typed.record(name, true); // BAD
+    let probe: Recorder = probe;
+    probe.record(name, true);
+}
+"#;
+    let found = lines(source, "--production", "probe-form", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_probe_needs_a_literal_name_and_a_condition_without_effects() {
+    let record = [
+        r#"probe.record("todo#present", true);"#,
+        r#"probe.record("my-app2#Site.a-1", true);"#,
+        r#"probe.record("todo#x", items.iter().any(|item| item.present));"#,
+        r#"probe.record("todo#x", ready(&items));"#,
+        r#"probe.record("todo#x"); // BAD"#,
+        r#"Probes::record(probe, "todo#x"); // BAD"#,
+        r#"probe.record("todo", true); // BAD"#,
+        r##"probe.record("#site", true); // BAD"##,
+        r#"probe.record("Todo#site", true); // BAD"#,
+        r#"probe.record("2do#site", true); // BAD"#,
+        r#"probe.record("to_do#site", true); // BAD"#,
+        r#"probe.record("todo#", true); // BAD"#,
+        r#"probe.record("todo#1st", true); // BAD"#,
+        r#"probe.record("todo#a_b", true); // BAD"#,
+        r#"probe.record("todo#x", { seen = true; seen }); // BAD"#,
+        r#"probe.record("todo#x", load().await); // BAD"#,
+        r#"probe.record("todo#x", unsafe { peek() }); // BAD"#,
+        r#"probe.record("todo#x", check!(items)); // BAD"#,
+        r#"probe.record("todo#x", advance(&mut items)); // BAD"#,
+        r#"probe.record("todo#x", items.iter().any(|item| { item.present })); // BAD"#,
+    ]
+    .join("\n#[cfg(debug_assertions)] ");
+    let source = format!(
+        "use tenkei::probe::Probes;\nasync fn run(probe: &mut Probes) {{\n#[cfg(debug_assertions)] {record}\n}}\n"
+    );
+    let found = lines(&source, "--production", "probe-form", 1);
+    assert_eq!(found, marked(&source));
+}
+
+#[test]
+fn unqualified_property_macros_and_tool_attributes_are_recognized() {
+    let source = r#"
+proptest! {}
+prop_state_machine! {}
+other! {}
+"#;
+    let found = lines(source, "--oracle", "oracle-property-only", 1);
+    assert_eq!(found, [2, 3]);
+
+    let source = r#"
+#[allow(tenkei::no_disabled)] // BAD
+fn a() {}
+#[allow(oracle::no_disabled)] // BAD
+fn b() {}
+#[allow(clippy::unwrap_used)]
+fn c() {}
+#[allow(tenkei)]
+fn d() {}
+"#;
+    let found = lines(source, "--oracle", "no-oracle-disable", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_model_is_found_in_its_module_and_local_items_hide_imports() {
+    let source = r#"
+use std::{env::{self}, fs, time::SystemTime};
+mod other { fn model() {} }
+mod chosen { use std::env::{self}; fn model() { env::vars(); } }
+fn shadowed() {
+    struct SystemTime;
+    SystemTime::now();
+    {
+        type SystemTime = Fixed;
+        SystemTime::now();
+    }
+    mod env {}
+    env::vars();
+}
+"#;
+    let run = |model: &str, status| {
+        report(
+            lint(source, &["--model", &format!("oracle.rs#{model}")]),
+            status,
+        )
+    };
+    let found = run("chosen::model", 1);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["line"], 4);
+    assert!(run("other::model", 0).is_empty());
+    assert!(run("shadowed", 0).is_empty());
+
+    for local in ["struct Clock;", "type Clock = Fixed;", "mod Clock {}"] {
+        let source = format!(
+            "use std::time::SystemTime as Clock;\nfn model() {{ {local} Clock::now(); }}\nfn read() {{ Clock::now(); }}"
+        );
+        assert!(report(lint(&source, &["--model", "oracle.rs#model"]), 0).is_empty());
+        assert_eq!(
+            report(lint(&source, &["--model", "oracle.rs#read"]), 1).len(),
+            1
+        );
+    }
+}
+
+#[test]
+fn effects_are_found_in_every_kind_of_body_except_development_statements() {
+    let source = r#"
+use chrono::Utc;
+use std::env::vars;
+fn run() {
+    if ready { vars(); } // BAD
+    while ready { vars(); } // BAD
+    for item in items { vars(); } // BAD
+    match item { Some(x) => { vars(); } None => {} } // BAD
+    let later = |x| vars(); // BAD
+    check!(vars()); // BAD
+    check!(item.vars());
+    check!(vars);
+    apply!(Utc::now); // BAD
+    check!(at: Utc::now()); // BAD
+    check!(at: &Utc::now()); // BAD
+    check!(x, &Utc::now()); // BAD
+    #[cfg(test)]
+    let started = vars();
+    #[cfg(test)]
+    started = vars();
+    #[cfg(test)]
+    vars;
+    #[cfg(test)]
+    table[vars()];
+    #[cfg(test)]
+    !vars();
+    #[cfg(test)]
+    (vars());
+    #[cfg(test)]
+    vars().next();
+    #[cfg(test)]
+    { vars(); }
+    #[cfg(test)]
+    if ready { vars(); }
+    #[cfg(test)]
+    match item { _ => vars() };
+    #[cfg(test)]
+    return vars();
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-impure", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn types_in_modules_are_checked_and_other_types_are_left_alone() {
+    let source = r#"
+mod inner {
+    pub struct Id(pub u32); // BAD
+}
+struct Range { start: u32, end: u32 }
+impl From<u32> for Range { fn from(x: u32) -> Self { Range { start: x, end: x } } }
+struct Count(u32);
+impl Count {
+    pub fn limit() -> u32 { 3 }
+    pub fn shared() -> Result<Self, Error> { check() }
+}
+"#;
+    let found = lines(source, "--domain", "domain-private-field", 1);
+    assert_eq!(found, marked(source));
+
+    let source = r#"
+struct Count(u32);
+impl Count {
+    pub fn zero() -> Self { Self(0) } // BAD
+    pub fn one() -> Count { Self(1) } // BAD
+}
+"#;
+    let found = lines(source, "--domain", "domain-constructor", 1);
+    assert_eq!(found, marked(source));
+
+    let source = r#"
+struct Count(u32);
+impl<'de> Deserialize<'de> for Count { // BAD
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        u32::deserialize(d).map(custom)
+    }
+}
+"#;
+    let found = lines(source, "--domain", "domain-impl", 1);
+    assert_eq!(found, marked(source));
+
+    let source = r#"
+enum State {
+    Ready(u32), // BAD
+    #[cfg(test)]
+    Fixture(bool),
+}
+"#;
+    let ds = report(lint_with(OPT_IN, source, &["--domain", "oracle.rs"]), 0);
+    let found: Vec<_> = ds.iter().map(|d| d["line"].as_u64().unwrap()).collect();
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_dependency_is_reported_at_its_key() {
+    let source = "[package]\nname='domain'\n[dependencies]\nfirst='1'\n  second='1'\n";
+    let ds = report(lint(source, &["--domain-deps", "oracle.rs"]), 1);
+    let at: Vec<_> = ds
+        .iter()
+        .map(|d| (d["line"].as_u64().unwrap(), d["column"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(at, [(4, 1), (5, 3)]);
+}
+
+#[test]
+fn only_types_that_erase_the_cause_are_erased_errors() {
+    let source = r#"
+pub fn borrowed() -> Result<(), &'static anyhow::Error> { todo!() } // BAD
+pub fn shared() -> Result<(), std::sync::Arc<dyn std::error::Error>> { todo!() } // BAD
+pub fn displayed() -> Result<(), Box<dyn std::fmt::Display>> { todo!() }
+pub fn module() -> Result<(), store::Failure> { todo!() }
+pub fn error() -> Result<(), store::Error> { todo!() }
+pub fn report() -> Result<(), store::Report> { todo!() }
+pub fn chain() -> Result<(), anyhow::Chain> { todo!() }
+pub fn handler() -> Result<(), eyre::Handler> { todo!() }
+pub fn collected() -> Result<(), Attempts<anyhow::Error>> { todo!() }
+"#;
+    let found = lines(source, "--domain-design", "domain-erased-error", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn development_only_declarations_have_no_design_warnings() {
+    let source = r#"
+#[cfg(test)] struct FixtureEvent { kind: String }
+#[cfg(test)] enum Message { Start { command: String } }
+#[cfg(test)] type Id = u64;
+#[cfg(test)] trait Store { fn save(&self) -> Result<(), String>; }
+type Orders = Vec<Order>;
+"#;
+    assert!(report(lint(source, &["--domain-design", "oracle.rs"]), 0).is_empty());
+}
+
+#[test]
+fn only_a_public_method_that_assigns_through_self_is_a_setter() {
+    let source = r#"impl Order {
+    pub fn set_name(&mut self, name: Name) {} // BAD
+    pub fn add(&mut self, item: Item) {}
+    pub fn set_view(&self) -> View { todo!() }
+    pub fn set_owner(mut self, owner: Owner) -> Self { self }
+}
+"#;
+    let ds = report(
+        lint_with(OPT_IN, source, &["--domain-design", "oracle.rs"]),
+        0,
+    );
+    let found: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-public-setter");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_state_inspection_counts_only_where_it_controls_the_transition() {
+    let source = r#"impl Order {
+    pub fn borrowed(&mut self) {
+        let now = &self.state;
+        if *now != State::Draft { return; }
+        self.state = State::Paid;
+    }
+    pub fn derived(&mut self) {
+        let next = self.state.label();
+        if next.is_empty() { return; }
+        self.state = State::Paid; // BAD
+    }
+    pub fn other_name(&mut self) { self.owner = NOBODY; }
+    pub fn nested(&mut self) {
+        assert!(allowed(self.state));
+        self.state = State::Paid;
+    }
+    pub fn called(&mut self) {
+        assert!(self.can_pay());
+        self.state = State::Paid;
+    }
+    pub fn local(&mut self) {
+        let now = self.state;
+        assert_eq!(now, State::Draft);
+        self.state = State::Paid;
+    }
+    pub fn asserted_elsewhere(&mut self, other: &Order) {
+        assert!(other.state == State::Draft);
+        self.state = State::Paid; // BAD
+    }
+    pub fn inspected_elsewhere(&mut self, other: &mut Order) {
+        if other.state == State::Draft { return; }
+        other.state = State::Draft;
+        self.state = State::Paid; // BAD
+    }
+    pub fn otherwise(&mut self) {
+        if self.state == State::Draft { log(); } else { return; }
+        self.state = State::Paid;
+    }
+    pub fn panics(&mut self) {
+        if self.state != State::Draft { panic!("paid twice"); }
+        self.state = State::Paid;
+    }
+    pub fn arm_panics(&mut self) {
+        match self.state { State::Draft => {} _ => panic!("paid twice") }
+        self.state = State::Paid;
+    }
+    pub fn arm_fails(&mut self) -> Result<(), E> {
+        let ready = match self.state { State::Draft => Ok(()), _ => Err(E::Bad) };
+        ready?;
+        self.state = State::Paid;
+        Ok(())
+    }
+    pub fn logs(&mut self) {
+        if self.state == State::Draft { log!("draft"); }
+        self.state = State::Paid; // BAD
+    }
+    pub fn prints(&mut self) {
+        log!("{:?}", self.state);
+        self.state = State::Paid; // BAD
+    }
+    pub fn ensured(&mut self) -> Result<(), E> {
+        ensure!(self.state == State::Draft, E::Bad);
+        self.state = State::Paid;
+        Ok(())
+    }
+    pub fn in_arm(&mut self, kind: Kind) {
+        match kind {
+            Kind::Pay => self.state = State::Paid, // BAD
+            Kind::Keep => {}
+        }
+    }
+    pub fn in_loop(&mut self) {
+        while self.state == State::Draft { self.state = State::Paid; }
+        self.state = State::Paid; // BAD
+    }
+    pub fn in_other_loop(&mut self) {
+        while waiting() {
+            self.state = State::Paid; // BAD
+        }
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-transition-bypass", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_named_validation_result_is_not_discarded() {
+    let source = r#"impl Order {
+    fn run(&mut self) -> bool {
+        #[cfg(test)]
+        let _ = self.validate();
+        let _ = self.validate(); // BAD
+        let valid = self.validate();
+        valid.is_ok()
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-validation-discarded", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn cloned_arguments_keep_their_names() {
+    let source = r#"fn transfer(from: Id, to: Id) -> Id { from }
+fn run(from: Id, to: Id) {
+    transfer(to.clone(), from.clone()); // BAD
+    transfer(to.next(), from.next());
+    transfer(to.clone(1), from.clone(1));
+    let moved = transfer(to, from); // BAD
+    #[cfg(test)]
+    let moved = transfer(to, from);
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-swapped-arguments", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn unchecked_try_from_ignores_test_versions_and_other_types() {
+    let source = r#"
+struct Count(u32);
+impl TryFrom<u32> for Count {
+    type Error = Invalid;
+    #[cfg(not(test))]
+    fn try_from(x: u32) -> Result<Self, Invalid> { validate(x)?; Ok(Self(x)) }
+    #[cfg(test)]
+    fn try_from(x: u32) -> Result<Self, Invalid> { Ok(Self(x)) }
+}
+struct Name { value: String }
+impl TryFrom<String> for Name {
+    type Error = Invalid;
+    fn try_from(value: String) -> Result<Self, Invalid> { Ok(Draft { value }) }
+}
+struct Label { value: String }
+impl TryFrom<String> for Label {
+    type Error = Invalid;
+    fn try_from(value: String) -> Result<Self, Invalid> { Ok(Label { value }) } // BAD
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-unchecked-try-from", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_write_is_reported_for_every_way_to_write_and_fail() {
+    let source = r#"
+struct Order<'a> { items: Vec<Item>, lines: HashMap<Id, Line>, pending: Option<Id>, log: &'a mut Vec<Item> }
+impl Order<'_> {
+    fn indexed(&mut self, x: Item) -> Result<(), E> {
+        self.items[0] = x; // BAD
+        charge()?;
+        Ok(())
+    }
+    fn replaced(&mut self, id: Id) -> Result<(), E> {
+        self.pending.replace(id); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn through_reference(&mut self, x: Item) -> Result<(), E> {
+        self.log.push(x); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn borrowed(&mut self) -> Result<(), E> {
+        let total = &mut self.total;
+        *total += 1; // BAD
+        charge()?;
+        Ok(())
+    }
+    fn bound(&mut self, id: Id) -> Result<(), E> {
+        if let Some(line) = self.lines.get_mut(&id) {
+            line.count -= 1; // BAD
+            charge()?;
+        }
+        Ok(())
+    }
+    fn bound_after_test(&mut self, id: Id) -> Result<(), E> {
+        if self.open && let Some(line) = self.lines.get_mut(&id) {
+            line.count -= 1; // BAD
+            charge()?;
+        }
+        Ok(())
+    }
+    fn condition(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        if self.check()? { log(); }
+        Ok(())
+    }
+    fn arm(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        let x = match self.kind { Kind::A => 1, _ => bail!("kind") };
+        Ok(())
+    }
+    fn successful(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        self.check().map(|x| { self.n -= 1; x })?;
+        Ok(())
+    }
+    fn describes_failure(&mut self) -> Result<(), E> {
+        if self.expired() {
+            self.failed = true; // BAD
+            return Err(self.describe()?);
+        }
+        Ok(())
+    }
+    fn next_while(&mut self) -> Result<(), E> {
+        while self.more() {
+            charge()?;
+            self.n += 1; // BAD
+        }
+        Ok(())
+    }
+    fn next_loop(&mut self) -> Result<(), E> {
+        loop {
+            charge()?;
+            self.n += 1; // BAD
+        }
+    }
+    fn in_parentheses(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        (self.check())
+    }
+    fn in_block(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        { self.check() }
+    }
+    fn in_unsafe_block(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        unsafe { self.check() }
+    }
+    fn to_function(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        save(self.n)
+    }
+    async fn awaited(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        self.check().await
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn code_that_leaves_self_unchanged_is_not_a_partial_update() {
+    let source = r#"
+struct Order { items: Vec<Item>, lines: HashMap<Id, Line>, seen: HashSet<Id> }
+struct Line { items: Repo }
+impl Order {
+    #[cfg(test)]
+    fn note(&mut self) { self.n += 1; }
+    #[cfg(not(test))]
+    fn note(&mut self) {}
+    fn advanced(mut self) -> Self { self.n += 1; self }
+    fn calls(&mut self) -> Result<(), E> {
+        self.note();
+        let next = self.advanced();
+        charge()?;
+        Ok(())
+    }
+    fn temporary(&mut self, id: Id) -> Result<(), E> {
+        (!self.seen).insert(id);
+        charge()?;
+        Ok(())
+    }
+    fn elsewhere(&mut self, other: &mut Order) -> Result<(), E> {
+        let total = &mut other.total;
+        *total += 1;
+        charge()?;
+        Ok(())
+    }
+    fn repository(&mut self, id: Id, x: Item) -> Result<(), E> {
+        let line = self.lines.get_mut(&id).ok_or(E::Missing)?;
+        line.items.push(x);
+        charge()?;
+        Ok(())
+    }
+    fn rebinds(&mut self) -> Result<(), E> {
+        let mut slot = &mut self.first;
+        slot = &mut self.second;
+        charge()?;
+        Ok(())
+    }
+    async fn awaits(&mut self) -> Result<(), E> {
+        self.n += 1;
+        self.check().map_err(|e| { self.n -= 1; e }).await?;
+        Ok(())
+    }
+    fn inspects_error(&mut self) -> Result<(), E> {
+        self.n += 1;
+        self.check().inspect_err(|e| self.n -= 1)?;
+        Ok(())
+    }
+    fn handles_error(&mut self) -> Result<(), E> {
+        self.n += 1;
+        self.check().or_else(|e| { self.n -= 1; Err(e) })?;
+        Ok(())
+    }
+    fn returns_handled_error(&mut self) -> Result<(), E> {
+        self.n += 1;
+        self.check().map_err(|e| { self.n -= 1; e })
+    }
+    fn tests_only(&mut self) -> Result<(), E> {
+        self.n += 1;
+        #[cfg(test)]
+        let checked = self.check()?;
+        #[cfg(test)]
+        ensure!(self.n < 3);
+        Ok(())
+    }
+    fn statement(&mut self) -> Result<(), E> {
+        self.n += 1;
+        if self.verbose { self.log() }
+        Ok(())
+    }
+    fn compares(&mut self) -> Result<(), E> {
+        let full = self.n == LIMIT;
+        charge()?;
+        Ok(())
+    }
+    fn measures(&mut self) -> Result<(), E> {
+        let size = std::mem::size_of_val(&self.items);
+        let first = io::take(&self.items);
+        charge()?;
+        Ok(())
+    }
+    fn finishes(&mut self) -> Result<(), E> {
+        self.n += 1;
+        done()
+    }
+    fn always_returns(&mut self) -> Result<(), E> {
+        self.n += 1;
+        (if self.open { return Ok(()) } else { return done() })?;
+        Ok(())
+    }
+    fn returns_early(&mut self) -> Result<(), E> {
+        self.n += 1;
+        keep(return Ok(()), loop { break 1; });
+        charge()?;
+        Ok(())
+    }
+    fn leaves_loop(&mut self) -> Result<(), E> {
+        self.n += 1;
+        loop {
+            break;
+            charge()?;
+        }
+        Ok(())
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_field_type_is_known_only_when_its_declarations_agree() {
+    let source = r#"
+mod a { struct Order { items: Vec<Item>, parts: Vec<Item> } }
+mod b { struct Order { items: Vec<Item>, parts: Repo } }
+impl Order {
+    fn agreed(&mut self, x: Item) -> Result<(), E> {
+        self.items.push(x); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn ambiguous(&mut self, x: Item) -> Result<(), E> {
+        self.parts.push(x);
+        charge()?;
+        Ok(())
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_constant_shared_by_files_is_followed_only_when_they_agree() {
+    let update = "UPDATE orders SET a = 1 WHERE state = $1 AND version = $2";
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| fs::write(dir.path().join(path), text).unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    write("tenkei.toml", &ORDERS.replace("src/store.rs", "src"));
+    let constants =
+        |mixed: &str| format!("const SAME: &str = \"{update}\"; const MIXED: &str = \"{mixed}\";");
+    write("src/a.rs", &constants(update));
+    write("src/b.rs", &constants("SELECT 1"));
+    write(
+        "src/store.rs",
+        "fn run() {\n    conn.execute(SAME, []);\n    conn.execute(MIXED, []);\n}\n",
+    );
+    let ds = report(
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["lint", "--domain-persistence", "src"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap(),
+        0,
+    );
+    assert_eq!(ds.len(), 1, "{ds:#?}");
+    assert_eq!(ds[0]["file"], "src/store.rs");
+    assert_eq!(ds[0]["line"], 2);
+}
+
+#[test]
+fn row_counts_are_followed_through_statics_and_typed_patterns() {
+    let source = r##"
+static PAY: &str = "$UPDATE";
+fn run() -> Result<(), E> {
+    conn.execute(PAY, [])?; // BAD
+    let _: usize = conn.execute("$UPDATE", [])?; // BAD
+    conn.execute("$UPDATE", []).map(|n| check(n))?;
+    Ok(())
+}
+"##
+    .replace(
+        "$UPDATE",
+        "UPDATE orders SET a = 1 WHERE state = $1 AND version = $2",
+    );
+    let ds = report(persistence(ORDERS, &source, ""), 0);
+    let found: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-unchecked-update", "{d:#?}");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(found, marked(&source));
+}
+
+#[test]
+fn only_the_pieces_of_one_sql_string_are_joined_in_a_macro() {
+    let source = r##"
+#[inline]
+fn run() {
+    log!("UPDATE orders SET a = 1 ", "WHERE state = $1 AND version = $2"); // BAD
+    log!("UPDATE orders SET a = 1 " "WHERE state = $1 AND version = $2"); // BAD
+    log!(other!("UPDATE orders SET a = 1 ", "WHERE state = $1 AND version = $2")); // BAD
+    log!(vec!["UPDATE orders SET a = 1"]); // BAD
+    log!(concat!("UPDATE orders SET a = 1 ", "WHERE state = $1 AND version = $2"));
+    items! { #[doc = "UPDATE orders SET a = 1"] struct Documented; }
+}
+"##;
+    let ds = report(persistence(ORDERS, source, ""), 1);
+    let found: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-unguarded-update", "{d:#?}");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn unusual_sql_is_read_without_losing_a_condition() {
+    for (statement, missing) in [
+        ("{ UPDATE orders SET a = 1", "state, version"),
+        (") UPDATE orders SET a = 1", "state, version"),
+        ("UPDATE orders SET ?", "state, version"),
+        (
+            "WITH known AS (SELECT state FROM orders) UPDATE orders SET a = 1 WHERE state IN known AND version = $1",
+            "state",
+        ),
+        (
+            "UPDATE orders SET a = 1 WHERE state = $1 AND id IN (",
+            "version",
+        ),
+        (
+            "UPDATE orders o SET a = 1 FROM jobs j JOIN orders c ON c.id = j.id WHERE o.state = c.state AND o.version = $1",
+            "state",
+        ),
+        (
+            "UPDATE orders o SET a = 1 FROM jobs j, orders c WHERE o.state = c.state AND o.version = $1",
+            "state",
+        ),
+        (
+            "WITH c AS (SELECT state AS known FROM orders) UPDATE orders SET a = 1 FROM c WHERE state = known AND version = $1",
+            "state",
+        ),
+        (
+            "UPDATE orders SET a = 1 WHERE state = $1 AND version IS NOT DISTINCT FROM version",
+            "version",
+        ),
+        (
+            "UPDATE orders SET a = 1 WHERE state = (SELECT expected FROM plans WHERE id = $1) AND version = $2",
+            "state",
+        ),
+    ] {
+        let ds = report(persistence(ORDERS, &sql(statement), ""), 1);
+        assert_eq!(ds.len(), 1, "{statement}: {ds:#?}");
+        assert_eq!(ds[0]["rule"], "domain-unguarded-update");
+        let message = ds[0]["message"].as_str().unwrap();
+        assert!(
+            message.ends_with(&format!(": {missing}")),
+            "{statement}: {message}"
+        );
+    }
+    for accepted in [
+        "DELETE FROM orders o USING jobs j WHERE o.state = j.state AND o.version = j.version",
+        "UPDATE orders SET a = 1 WHERE state = {state} AND version = {version}",
+        "MERGE INTO orders o USING jobs j ON o.state = j.state AND o.version = j.version WHEN MATCHED THEN DELETE",
+        "Do not truncate orders",
+        "Then merge orders using jobs on id when matched then delete",
+        "You must replace orders manually",
+    ] {
+        let ds = report(persistence(ORDERS, &sql(accepted), ""), 0);
+        assert!(ds.is_empty(), "{accepted}: {ds:#?}");
+    }
+    // The exponent of a number and the name of a parameter are not columns.
+    let config = ORDERS.replace(r#"["state", "version"]"#, r#"["e3", "n"]"#);
+    let update = sql("UPDATE orders SET a = 1 WHERE e3 = 1e3 AND n = :n");
+    assert!(report(persistence(&config, &update, ""), 0).is_empty());
+
+    let config = format!("{ORDERS}conflict-key = 'any'\n");
+    let update = sql(
+        "INSERT INTO orders VALUES (?) ON CONFLICT DO UPDATE SET a = 1 WHERE state = $1 AND version = $2",
+    );
+    let ds = report(persistence(&config, &update, ""), 1);
+    assert_eq!(ds.len(), 1, "{ds:#?}");
+    assert_eq!(ds[0]["rule"], "domain-conflict-key");
 }

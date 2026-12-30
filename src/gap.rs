@@ -1021,6 +1021,9 @@ fn run_with_target(
         // Keep baseline witnesses visible even when libtest reports success.
         // The same evidence supports either policy when the run is cached.
         .env("RUST_TEST_NOCAPTURE", "1")
+        // Each worker builds in its own copy. A target directory shared through
+        // a Cargo wrapper, environment or configuration would mix their binaries.
+        .arg("--cargo-arg=--target-dir=target")
         .arg("--output")
         .arg(output)
         .args(resolved.files().map(|file| format!("--file={file}")))

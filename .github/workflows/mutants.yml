@@ -1,0 +1,70 @@
+name: Mutants
+on:
+  pull_request:
+    paths:
+      - src/lint.rs
+      - src/lint/**
+      - .github/workflows/mutants.yml
+  workflow_dispatch:
+  schedule:
+    - cron: '47 3 * * 1'
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_MUTANTS_VERSION: 27.1.0
+  # A mutant that stops a tokenizer from advancing fills memory before the
+  # timeout and takes the runner down. Limit each test process to 1 GiB.
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=1073741824
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@v4
+        id: cargo-mutants
+        with:
+          path: ~/.cargo/bin/cargo-mutants
+          key: cargo-mutants-linux-amd64-${{ env.CARGO_MUTANTS_VERSION }}
+      - if: steps.cargo-mutants.outputs.cache-hit != 'true'
+        run: cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked
+      - name: Test mutants of the lint rules
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          scope=()
+          # A pull request tests its own changes, unless it changes this workflow.
+          if [ -n "$BASE" ] && git diff --quiet "$BASE"...HEAD -- .github/workflows/mutants.yml; then
+            git diff "$BASE"...HEAD -- src/lint.rs src/lint > "$RUNNER_TEMP/lint.diff"
+            scope=(--in-diff "$RUNNER_TEMP/lint.diff")
+          fi
+          code=0
+          cargo mutants "${scope[@]}" -f src/lint.rs -f 'src/lint/**/*.rs' \
+            --shard "$SHARD/8" --sharding round-robin -j 2 --timeout 60 \
+            --output "$RUNNER_TEMP" -- --locked --test lint || code=$?
+          # Some mutants do not change behavior, so a survivor is reported but does not fail.
+          case $code in 0 | 2 | 3) ;; *) exit "$code" ;; esac
+          for result in missed timeout; do
+            file="$RUNNER_TEMP/mutants.out/$result.txt"
+            if [ -s "$file" ]; then
+              { echo "### $result"; echo '```'; cat "$file"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lint-mutants-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/mutants.out/*.txt
+            ${{ runner.temp }}/mutants.out/outcomes.json
+          if-no-files-found: ignore

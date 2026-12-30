@@ -211,3 +211,64 @@ fn changing_either_timeout_invalidates_each_cache() {
         }
     }
 }
+
+/// A build cache can replace `cargo` and give every worker one target directory.
+/// A test then runs the binary of another mutant and reports a false result.
+#[test]
+#[ignore = "requires cargo-mutants 27.1.0"]
+fn workers_do_not_share_a_target_directory_set_by_a_cargo_wrapper() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    workspace(
+        &root,
+        r#"
+pub fn detected() -> bool { true }
+pub fn unchecked() -> bool { true }
+
+#[cfg(test)]
+#[test]
+fn check() {
+    assert!(detected());
+}
+"#,
+    );
+    let shared = fixture.path().join("shared");
+    let bin = fixture.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let wrapper = bin.join("cargo");
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nexport CARGO_TARGET_DIR='{}'\nexec '{}' \"$@\"\n",
+            shared.display(),
+            env!("CARGO")
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let path = std::env::join_paths([bin].into_iter().chain(std::env::split_paths(&path))).unwrap();
+
+    let result = report(
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["gap", "--file", "src/lib.rs", "--output", "target/gap"])
+            .env("PATH", path)
+            .env("CARGO_NET_OFFLINE", "true")
+            .env("CARGO_MUTANTS_JOBS", "2")
+            .current_dir(&root)
+            .output()
+            .unwrap(),
+        1,
+    );
+    let status = |name: &str| {
+        let findings = result["findings"].as_array().unwrap().iter();
+        let found = findings.filter(|f| f["mutant"]["name"].as_str().unwrap().contains(name));
+        found.map(|f| f["status"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(status("detected"), ["caught"]);
+    assert_eq!(status("unchecked"), ["survived"]);
+    assert!(!shared.exists(), "workers built in {}", shared.display());
+}
