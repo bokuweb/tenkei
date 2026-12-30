@@ -1,0 +1,68 @@
+---
+name: tenkei-mode
+description: Develop and verify a change with every Tenkei layer, covering a Quint specification, model checking, model-based replay, property-based tests, interleavings, lint, Rust proofs, E2E and mutation testing. Use when the user invokes $tenkei-mode, says to verify with Tenkei or bokuweb/tenkei, or asks for full verification while building a feature, fix or refactor.
+---
+
+# Tenkei mode
+
+Read this file alone to start. It names every check Tenkei recommends and links the instructions for each one. "Verify with Tenkei" means all of these layers, not one of them.
+
+## Rules
+
+1. Copy the layers below into the task list before editing. Keep all nine until the final report.
+2. Finish each layer as **ran**, **not applicable** or **blocked**. Give a reason from the change itself for the last two. "The other tests pass", "it takes time" and "the project has no such test yet" are not reasons to skip. Add the missing test.
+3. If a tool is missing, [set it up](../tenkei-setup/SKILL.md) within the user's permissions. If that fails, mark the layer blocked, name the command that would run it and continue with the others.
+4. Use the project's own commands and fixtures first. Project instructions may map a layer to a command. They narrow a layer only when they say so.
+5. If the user limits the scope, such as "only replay this trace" or "review only", follow that limit and list the layers left out.
+
+Resolve links relative to this file. If a sibling skill is missing, read it from the matching Tenkei checkout, crate or npm package under `skills/`.
+
+## Before editing
+
+Write down each user-visible rule the change adds or could break, with its authority. Include refusals, retries, ordering and permissions. If a rule is unclear, [explore](../tenkei-explore/SKILL.md) two contrasting histories. [Explain](../tenkei-explain/SKILL.md) a law the user must approve. For a bug or a saved failure, [replay](../tenkei-replay/SKILL.md) it on the unfixed code first.
+
+## Layers
+
+Work from top to bottom. Layers 1 to 3 usually come before the implementation, and layer 9 comes last because it tests the tests.
+
+| # | Layer | What to do | Not applicable when |
+| --- | --- | --- | --- |
+| 1 | Specification | [Write or update the Quint model](../tenkei-quint/SKILL.md). Record a command and an observation in every state. Add a named scenario for each rule, including refused commands. | No behavior changes, as in prose, styling or build settings. |
+| 2 | Model checking | State an invariant and run native `tenkei verify <spec> --invariant <name> --max-steps <n>`. Seeded simulation with an invariant is sampling, so it does not replace this layer. | Layer 1 is not applicable. |
+| 3 | Model-based testing | Replay the generated histories against the real implementation with `replay`, `conform` or `quintChecks`, as described in [Quint](../tenkei-quint/SKILL.md) and [design](../tenkei-design/SKILL.md). Compare every step. | Layer 1 is not applicable. |
+| 4 | Property-based testing | Generate inputs and command orders for the rule. Use `oracleProperty`, [histories sampled from the model](../tenkei-quint/SKILL.md), or the project's proptest or fast-check. Fix a seed for CI, explore fresh seeds locally and save each failure as a regression case. | The changed code takes no input that can vary. |
+| 5 | Interleavings and I/O | Force the orders that matter: a late response, a concurrent write, a retry after an unknown result. Use `explore_queues` for gated responses, two real connections for a database, and [recorded I/O](../tenkei-replay/SKILL.md) for external calls. | The change has no concurrency, retry or external effect. |
+| 6 | Static checks | Run `tenkei lint`. In Rust pass `--production <source>` and `--oracle <test>` to the native CLI, and add `--domain`, `--domain-design` and `--domain-persistence` where they apply. In Node pass the files to the npm CLI. Read the warnings too. | The change has no supported source file. |
+| 7 | Proof | [Choose a proof target](../tenkei-prove/SKILL.md) for a pure Rust decision, calculation or state transition. Run at least one of Kani and Anneal on the original function. The change itself makes this layer apply, even where the linked skill calls a proof optional. | No Rust decision changed, or the changed code only performs I/O. |
+| 8 | End to end | Drive the public entry point, using a browser for a UI, with the shortest history that crosses UI, API and storage. Check the state after a reload and count external effects. | No UI, API, CLI or other running program reaches the change. A library's public function belongs to layer 3. |
+| 9 | Mutation testing | Test mutants of the changed production lines, as described below. | No production line changed. |
+
+## Mutation testing
+
+Cover both kinds of code. The first command alone misses code that no law owns.
+
+- **Code that a law owns**. In Node run `tenkei verify-laws --strict --gaps`. In a Rust package with `oracle_test!` laws run native `tenkei gap --discover-laws --output <new directory>`.
+- **All other changed code**. In Rust run the commands below from the workspace root of the changed package. Run `git add -N` on new files first, or the diff omits them. In JavaScript and TypeScript run StrykerJS with `--mutate` on the changed files. StrykerJS does not support Vitest browser mode, so move calculations out of UI components to test them.
+
+```sh
+git diff --relative <base> > /tmp/change.diff
+cargo mutants --in-diff /tmp/change.diff -- --locked
+```
+
+Read every survivor, including the ones that CI lists without failing. Add a test for each one that changes behavior, then run that mutant again and confirm it is caught. For the rest, write why the behavior stays the same. If no valid mutant was generated, report that number instead of a pass.
+
+When only CI can run this layer, open the pull request if the user asked for one, then read the result and deal with the survivors before calling the work done.
+
+## Close
+
+[Review](../tenkei-review/SKILL.md) your own oracle for violations it could miss. When someone sends findings, [evaluate them](../tenkei-evaluate-review/SKILL.md) on the original code. Run the project's complete checks after the last edit, since an earlier pass does not cover later changes.
+
+Report one row per layer, in the user's language. Put the same table in the pull request.
+
+| Layer | Status | Command and evidence | Limits |
+| --- | --- | --- | --- |
+| Model checking | ran | `tenkei verify stock.qnt --invariant safe --max-steps 10`, no violation | Orders up to 10 steps |
+| Proof | not applicable | Only TypeScript changed | |
+| Mutation testing | ran | 14 mutants, 13 caught, 1 equivalent with its reason | Changed lines only |
+
+Do not say "verified with Tenkei" while a row is missing. If a layer is blocked, say so in the first sentence. Keep samples, bounded checks and proofs apart, and never present a passing model as evidence about the implementation.

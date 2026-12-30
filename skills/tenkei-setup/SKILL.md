@@ -29,6 +29,18 @@ For Rust, first inspect the target crate's dev dependencies. If needed run `carg
 
 For an existing Node application, use the local package, test runner and a checked-in fixture. See [Node integrations](references/node.md) for Vitest, mutation checks and optional tools. Keep the reviewed manifest intact during upgrades. Generate missing history IDs from reviewed traces before changing them.
 
+## Make full verification the default
+
+Add this rule to the consuming project's `AGENTS.md` or `CLAUDE.md` when the user wants later work verified with Tenkei. Adjust the path to where the skills are linked.
+
+```md
+When asked to develop or verify with Tenkei, read .agents/skills/tenkei-mode/SKILL.md first and account for every layer it lists.
+```
+
+Below the rule, map each layer to the project's command, such as its E2E script. Without local links, point the rule at the skill in the pinned Tenkei checkout or package.
+
+`verify-laws --gaps` and `tenkei gap` only judge code that a law owns. For the rest, add [cargo-mutants](https://mutants.rs/) or [StrykerJS](https://stryker-mutator.io/) to CI when the user asks for CI changes. On a pull request test the changed lines only, and print the survivors in the job summary. Some mutants do not change behavior, so report survivors without failing the job and have the author read them. Fail the job when the tool itself fails or the tests fail without a mutant.
+
 ## Bootstrap a first check when needed
 
 - **Rust**. In the Tenkei checkout, use `cargo run --locked --bin tenkei -- init target/stock --path .` and `cargo run --manifest-path target/stock/Cargo.toml`. Choose an unused destination. The native starter counts all three observations, including reset. Point a consuming application at the tested crate version or source checkout.
@@ -41,4 +53,4 @@ For the stock example, exercise a failing control on a disposable copy. In the s
 
 For a Rust project, keep the ITF fixture under version control. In the generated crate run `cargo test --locked saved_history` after the first build. Confirm that the test actually ran. Use `cargo test --locked` with Quint on PATH for the live scenario. Keep the model verdict separate from application replay.
 
-For the generated Node project, follow [the starter checks](references/node.md). Report the runtime, passing command, failing control and any missing prerequisites. Separate a starter smoke test from application evidence. If setup was part of a larger task, return to that task. For subsequent work the user can invoke `$tenkei` directly.
+For the generated Node project, follow [the starter checks](references/node.md). Report the runtime, passing command, failing control and any missing prerequisites. Separate a starter smoke test from application evidence. If setup was part of a larger task, return to that task. For subsequent work the user can invoke `$tenkei-mode` for full verification or `$tenkei` for one check.
