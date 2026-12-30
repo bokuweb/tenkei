@@ -79,6 +79,12 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
             }
         }
     }
+    let constants = match checks {
+        Checks::Persistence => {
+            persistence::shared(files.iter().map(|(_, _, f)| f), &policy.state_tables)
+        }
+        Checks::Types | Checks::Design => Default::default(),
+    };
     let mut diagnostics = Vec::new();
     for (file, source, syntax) in files {
         let findings = Findings {
@@ -97,7 +103,14 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
             Checks::Design => design::check(&syntax, &names, findings),
             Checks::Persistence => {
                 let path = fs::canonicalize(&file).map_err(|e| format!("{file}: {e}"))?;
-                persistence::check(&syntax, &path, &policy.state_tables, &writers, findings)
+                persistence::check(
+                    &syntax,
+                    &path,
+                    &policy.state_tables,
+                    &writers,
+                    &constants,
+                    findings,
+                )
             }
         };
         policy.scan(

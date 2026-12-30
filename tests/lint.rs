@@ -1547,6 +1547,17 @@ impl Order {
         charge()?;
         Ok(())
     }
+    fn taken(&mut self) -> Result<(), E> {
+        let items = std::mem::take(&mut self.items); // BAD
+        charge()?;
+        self.items = items;
+        Ok(())
+    }
+    fn handled_elsewhere(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        self.check().map_err(|e| { self.failures += 1; e })?;
+        Ok(())
+    }
     fn leaves_loop(&mut self) -> Result<(), E> {
         loop {
             if self.done { self.n = 1; break; } // BAD
@@ -1589,6 +1600,16 @@ impl Order {
             self.items.pop();
             return Err(e);
         }
+        Ok(())
+    }
+    fn handles(&mut self) -> Result<(), E> {
+        self.n += 1;
+        self.check().map_err(|e| { self.n -= 1; e })?;
+        Ok(())
+    }
+    fn replaces(&mut self) -> Result<(), E> {
+        let old = std::mem::replace(&mut self.n, 3);
+        if let Err(e) = self.check() { self.n = old; return Err(e); }
         Ok(())
     }
     fn restores(&mut self) -> Result<(), E> {
@@ -1663,6 +1684,18 @@ fn a_transition_that_inspects_the_current_state_is_not_a_bypass() {
     pub fn predicate(&mut self) {
         if !self.can_pay() { return; }
         self.state = State::Paid;
+    }
+    pub fn local_copy(&mut self) -> Result<(), E> {
+        let now = self.state.clone();
+        if now != State::Draft { return Err(E::Bad); }
+        self.state = State::Paid;
+        Ok(())
+    }
+    pub fn other_copy(&mut self) -> Result<(), E> {
+        let now = self.kind;
+        if matches!(now, Kind::A) { return Err(E::Bad); }
+        self.state = State::Paid; // BAD
+        Ok(())
     }
     pub fn unguarded(&mut self) {
         self.phase = Phase::Old; // BAD
@@ -1963,4 +1996,41 @@ fn merges_and_joined_deletes_of_state_tables_need_guards() {
         let ds = report(persistence(ORDERS, &sql(accepted), ""), 0);
         assert!(ds.is_empty(), "{accepted}: {ds:#?}");
     }
+}
+
+#[test]
+fn every_way_to_ignore_a_row_count_is_reported() {
+    let update = "UPDATE orders SET a = 1 WHERE state = $1 AND version = $2";
+    let source = r##"
+fn run() -> Result<(), E> {
+    sqlx::query(PAY).execute(db).await?; // BAD
+    sqlx::query(sql::PAY).execute(db).await?; // BAD
+    let _done = conn.execute("$UPDATE", [])?; // BAD
+    drop(conn.execute("$UPDATE", [])?); // BAD
+    if conn.execute("$UPDATE", []).is_err() { return Err(E); } // BAD
+    if let Ok(_) = conn.execute("$UPDATE", []) { log(); } // BAD
+    match conn.execute("$UPDATE", []) { Ok(_) => {} Err(e) => return Err(e) } // BAD
+    match conn.execute("$UPDATE", []) { Ok(0) => return Err(E), Ok(_) => {} Err(e) => return Err(e) }
+    if let Ok(n) = conn.execute("$UPDATE", []) { check(n)?; }
+    sqlx::query(AMBIGUOUS).execute(db).await?;
+    sqlx::query(LOCAL).execute(db).await?;
+    Ok(())
+}
+const LOCAL: &str = "SELECT 1";
+mod a { const AMBIGUOUS: &str = "SELECT 1"; }
+"##
+    .replace("$UPDATE", update);
+    let other = "const PAY: &str = \"$UPDATE\"; const LOCAL: &str = \"$UPDATE\"; const AMBIGUOUS: &str = \"$UPDATE\";"
+        .replace("$UPDATE", update);
+    let config = ORDERS.replace("src/store.rs", "src");
+    let ds = report(persistence(&config, &source, &other), 0);
+    let found: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-unchecked-update", "{d:#?}");
+            assert_eq!(d["file"], "./src/store.rs");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(found, marked(&source));
 }

@@ -48,6 +48,7 @@ pub(super) fn check<'f>(
     path: &Path,
     tables: &[StateTable],
     writers: &[Vec<PathBuf>],
+    shared: &Constants,
     findings: Findings<'f>,
 ) -> Findings<'f> {
     let mut lint = Persistence {
@@ -59,18 +60,61 @@ pub(super) fn check<'f>(
         findings,
         discarded: false,
         guarded: Vec::new(),
+        constants: shared.clone(),
+        locals: BTreeMap::new(),
+    };
+    // A name defined in this file takes precedence over one from another file.
+    lint.constants.extend(constants(syntax, tables));
+    lint.visit_file(syntax);
+    lint.findings
+}
+
+/// Tables whose guarded changes a constant holds, by the constant's name.
+pub(super) type Constants = BTreeMap<String, Vec<String>>;
+
+/// Read the constants of one file. They can follow the functions that use them.
+pub(super) fn constants(syntax: &syn::File, tables: &[StateTable]) -> Constants {
+    let mut lint = Persistence {
+        tables: tables.iter().map(|table| (table, true)).collect(),
+        findings: Findings {
+            file: "",
+            diagnostics: Vec::new(),
+        },
+        discarded: false,
+        guarded: Vec::new(),
         constants: BTreeMap::new(),
         locals: BTreeMap::new(),
     };
-    // A constant can follow the function that uses it, so collect them first.
-    let mut constants = Constants(Vec::new());
-    constants.visit_file(syntax);
-    for (name, value) in constants.0 {
-        let tables = lint.quietly(value);
-        lint.constants.entry(name).or_default().extend(tables);
+    let mut values = Values(Vec::new());
+    values.visit_file(syntax);
+    let mut found = Constants::new();
+    for (name, value) in values.0 {
+        lint.visit_expr(value);
+        found.entry(name).or_default().append(&mut lint.guarded);
     }
-    lint.visit_file(syntax);
-    lint.findings
+    found
+}
+
+/// Combine the constants of several files. Names with different contents are ambiguous.
+pub(super) fn shared<'a>(
+    files: impl Iterator<Item = &'a syn::File>,
+    tables: &[StateTable],
+) -> Constants {
+    let mut all = BTreeMap::<String, Option<Vec<String>>>::new();
+    for file in files {
+        for (name, tables) in constants(file, tables) {
+            all.entry(name)
+                .and_modify(|known| {
+                    if known.as_ref() != Some(&tables) {
+                        *known = None;
+                    }
+                })
+                .or_insert(Some(tables));
+        }
+    }
+    all.into_iter()
+        .filter_map(|(name, tables)| Some((name, tables?)))
+        .collect()
 }
 
 struct Persistence<'a, 'f> {
@@ -82,14 +126,14 @@ struct Persistence<'a, 'f> {
     /// Tables whose guarded changes were read so far.
     guarded: Vec<String>,
     /// Constants and locals that hold a guarded change, with its tables.
-    constants: BTreeMap<String, Vec<String>>,
+    constants: Constants,
     locals: BTreeMap<String, Vec<String>>,
 }
 
 /// Every constant in a file outside of development-only code.
-struct Constants<'a>(Vec<(String, &'a Expr)>);
+struct Values<'a>(Vec<(String, &'a Expr)>);
 
-impl<'ast> Visit<'ast> for Constants<'ast> {
+impl<'ast> Visit<'ast> for Values<'ast> {
     fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
         if production(&item.attrs) {
             visit::visit_item_mod(self, item);
@@ -111,6 +155,10 @@ fn executes(expr: &Expr) -> bool {
     match unparen(expr) {
         Expr::Try(e) => executes(&e.expr),
         Expr::Await(e) => executes(&e.base),
+        Expr::Call(call) => {
+            matches!(&*call.func, Expr::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "drop"))
+                && call.args.first().is_some_and(executes)
+        }
         Expr::MethodCall(call) => match call.method.to_string().as_str() {
             "execute" | "fetch_optional" | "fetch_all" => true,
             "unwrap" | "expect" | "map_err" | "context" | "with_context" | "ok" => {
@@ -122,10 +170,31 @@ fn executes(expr: &Expr) -> bool {
     }
 }
 
-/// `.map(|_| ..)` ignores the row count.
+/// Whether a pattern names nothing that the code reads.
+fn ignores(pat: &Pat) -> bool {
+    match pat {
+        Pat::Wild(_) => true,
+        Pat::Ident(name) => name.ident.to_string().starts_with('_'),
+        Pat::Type(typed) => ignores(&typed.pat),
+        _ => false,
+    }
+}
+
+/// Whether a pattern on the result distinguishes only success from failure.
+fn hides_count(pat: &Pat) -> bool {
+    match pat {
+        Pat::TupleStruct(p) if p.path.is_ident("Ok") => p.elems.iter().all(ignores),
+        Pat::TupleStruct(p) => p.path.is_ident("Err"),
+        _ => ignores(pat),
+    }
+}
+
+/// `.map(|_| ..)`, `.is_ok()` and `.is_err()` ignore the row count.
 fn drops_value(call: &syn::ExprMethodCall) -> bool {
-    call.method == "map"
-        && matches!(call.args.first(), Some(Expr::Closure(c)) if matches!(c.inputs.first(), Some(Pat::Wild(_))))
+    call.method == "is_ok"
+        || call.method == "is_err"
+        || call.method == "map"
+            && matches!(call.args.first(), Some(Expr::Closure(c)) if matches!(c.inputs.first(), Some(Pat::Wild(_))))
 }
 
 fn unchecked(findings: &mut Findings<'_>, span: proc_macro2::Span, table: &str) {
@@ -140,14 +209,6 @@ fn unchecked(findings: &mut Findings<'_>, span: proc_macro2::Span, table: &str) 
 }
 
 impl Persistence<'_, '_> {
-    /// Read the guarded changes in a value without reporting them.
-    fn quietly(&mut self, value: &Expr) -> Vec<String> {
-        let reported = self.findings.diagnostics.len();
-        self.visit_expr(value);
-        self.findings.diagnostics.truncate(reported);
-        std::mem::take(&mut self.guarded)
-    }
-
     fn statement(&mut self, span: proc_macro2::Span, text: &str) {
         let tokens = sql::parse(text);
         for (table, writer) in &self.tables {
@@ -329,7 +390,7 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         let discarded = match stmt {
             Stmt::Expr(expr, Some(_)) => executes(expr),
-            Stmt::Local(local) if matches!(local.pat, Pat::Wild(_)) => {
+            Stmt::Local(local) if ignores(&local.pat) => {
                 local.init.as_ref().is_some_and(|i| executes(&i.expr))
             }
             _ => false,
@@ -339,9 +400,19 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
         self.discarded = outer;
     }
 
+    fn visit_expr_match(&mut self, node: &'ast syn::ExprMatch) {
+        let discarded = node.arms.iter().all(|arm| hides_count(&arm.pat)) && executes(&node.expr);
+        let outer = std::mem::replace(&mut self.discarded, discarded);
+        self.visit_expr(&node.expr);
+        self.discarded = outer;
+        for arm in &node.arms {
+            self.visit_arm(arm);
+        }
+    }
+
     fn visit_expr_let(&mut self, node: &'ast syn::ExprLet) {
-        let error = matches!(&*node.pat, Pat::TupleStruct(p) if p.path.is_ident("Err"));
-        let outer = std::mem::replace(&mut self.discarded, error && executes(&node.expr));
+        let discarded = hides_count(&node.pat) && executes(&node.expr);
+        let outer = std::mem::replace(&mut self.discarded, discarded);
         visit::visit_expr_let(self, node);
         self.discarded = outer;
     }

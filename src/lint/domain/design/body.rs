@@ -1,6 +1,7 @@
 use super::{Design, production, transitions::call_arg};
-use crate::lint::{development_expr, unparen};
+use crate::lint::{development_expr, pattern_names, unparen};
 use proc_macro2::{TokenStream, TokenTree};
+use std::collections::BTreeMap;
 use syn::{
     Block, Expr, Member, Pat, Stmt,
     visit::{self, Visit},
@@ -11,6 +12,7 @@ pub(super) fn check(lint: &mut Design<'_>, block: &Block, public_method: bool) {
         lint,
         public_method,
         guards: Vec::new(),
+        copies: BTreeMap::new(),
     }
     .visit_block(block);
 }
@@ -20,6 +22,18 @@ struct Body<'a, 'b> {
     public_method: bool,
     /// What the conditions that hold here have inspected on `self`.
     guards: Vec<Guard>,
+    /// Locals that hold a copy of a field on `self`.
+    copies: BTreeMap<String, String>,
+}
+
+/// The field on `self` that this value copies or borrows.
+fn copied(expr: &Expr) -> Option<String> {
+    match unparen(expr) {
+        Expr::Field(field) => own_field(field).map(ToString::to_string),
+        Expr::Reference(r) => copied(&r.expr),
+        Expr::MethodCall(call) if call.method == "clone" => copied(&call.receiver),
+        _ => None,
+    }
 }
 
 #[derive(PartialEq)]
@@ -27,6 +41,8 @@ enum Guard {
     Field(String),
     /// A method on `self` can inspect any field.
     Method,
+    /// A local, which matters only when it copies a field.
+    Local(String),
 }
 
 fn state(name: &syn::Ident) -> bool {
@@ -42,6 +58,11 @@ fn inspected(expr: &Expr) -> Vec<Guard> {
                 self.0.push(Guard::Field(name.to_string()));
             }
             visit::visit_expr_field(self, field);
+        }
+        fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+            if let Some(name) = node.path.get_ident() {
+                self.0.push(Guard::Local(name.to_string()));
+            }
         }
         fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
             if is_self(&call.receiver) {
@@ -77,6 +98,7 @@ fn mentioned(mac: &syn::Macro) -> Vec<Guard> {
                         });
                     }
                 }
+                TokenTree::Ident(name) => found.push(Guard::Local(name.to_string())),
                 _ => {}
             }
         }
@@ -150,11 +172,24 @@ fn validation(expr: &Expr) -> bool {
 }
 
 impl Body<'_, '_> {
+    fn guard(&mut self, found: Vec<Guard>) {
+        for guard in found {
+            match guard {
+                Guard::Local(name) => {
+                    if let Some(field) = self.copies.get(&name) {
+                        self.guards.push(Guard::Field(field.clone()));
+                    }
+                }
+                guard => self.guards.push(guard),
+            }
+        }
+    }
+
     /// Apply a condition to the code it controls, and to the code after it when
     /// one of the branches leaves.
     fn guarded(&mut self, condition: &Expr, leaves: bool, visit: impl FnOnce(&mut Self)) {
         let outer = self.guards.len();
-        self.guards.extend(inspected(condition));
+        self.guard(inspected(condition));
         visit(self);
         if !leaves {
             self.guards.truncate(outer);
@@ -186,7 +221,7 @@ impl<'ast> Visit<'ast> for Body<'_, '_> {
 
     fn visit_expr_try(&mut self, node: &'ast syn::ExprTry) {
         visit::visit_expr_try(self, node);
-        self.guards.extend(inspected(&node.expr));
+        self.guard(inspected(&node.expr));
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
@@ -194,7 +229,7 @@ impl<'ast> Visit<'ast> for Body<'_, '_> {
             let name = s.ident.to_string();
             name == "ensure" || name.starts_with("assert")
         }) {
-            self.guards.extend(mentioned(mac));
+            self.guard(mentioned(mac));
         }
     }
 
@@ -218,6 +253,15 @@ impl<'ast> Visit<'ast> for Body<'_, '_> {
             );
         }
         visit::visit_stmt(self, stmt);
+        if let Stmt::Local(local) = stmt {
+            let field = local.init.as_ref().and_then(|init| copied(&init.expr));
+            for name in pattern_names(&local.pat) {
+                match &field {
+                    Some(field) => self.copies.insert(name, field.clone()),
+                    None => self.copies.remove(&name),
+                };
+            }
+        }
     }
 
     fn visit_expr_assign(&mut self, assign: &'ast syn::ExprAssign) {
@@ -228,6 +272,7 @@ impl<'ast> Visit<'ast> for Body<'_, '_> {
             && !self.guards.iter().any(|guard| match guard {
                 Guard::Field(field) => name == field,
                 Guard::Method => true,
+                Guard::Local(_) => false,
             })
             && matches!(
                 unparen(&assign.right),

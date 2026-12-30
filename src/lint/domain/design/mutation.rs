@@ -121,6 +121,14 @@ fn add<'a>(writes: &mut Vec<Write<'a>>, more: &[Write<'a>]) {
     }
 }
 
+/// The first write that no later write to the same place undoes.
+fn remaining<'a>(writes: &[Write<'a>], undone: &[Write<'a>]) -> Option<&'a Expr> {
+    writes
+        .iter()
+        .find(|w| !undone.iter().any(|u| w.place.starts_with(&u.place)))
+        .map(|w| w.expr)
+}
+
 /// Whether a standard collection or `Option` of this type changes in `method`.
 fn mutates(ty: &str, method: &str) -> bool {
     match ty {
@@ -238,9 +246,31 @@ impl<'a> Flow<'a> {
     }
 
     /// An error can return here, after the first `count` writes.
-    fn may_fail(&mut self, count: usize) {
+    fn may_fail(&mut self, count: usize, handled: &[Write<'a>]) {
         if self.live && self.found.is_none() {
-            self.found = self.writes[..count].first().map(|w| w.expr);
+            self.found = remaining(&self.writes[..count], handled);
+        }
+    }
+
+    /// Writes in the error handlers of a call chain, such as `.map_err(|e| ..)`.
+    fn handlers(&self, expr: &'a Expr) -> Vec<Write<'a>> {
+        match unparen(expr) {
+            Expr::Try(e) => self.handlers(&e.expr),
+            Expr::Await(e) => self.handlers(&e.base),
+            Expr::MethodCall(call) => {
+                let mut writes = self.handlers(&call.receiver);
+                if (call.method == "map_err"
+                    || call.method == "inspect_err"
+                    || call.method == "or_else")
+                    && let Some(Expr::Closure(closure)) = call.args.first()
+                {
+                    let mut flow = Flow::new(self.names, self.owner);
+                    flow.expr(&closure.body, false);
+                    writes.append(&mut flow.writes);
+                }
+                writes
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -252,11 +282,7 @@ impl<'a> Flow<'a> {
                 before: len,
                 body: len,
             });
-            let (before, handled) = (&self.writes[..branch.before], &self.writes[branch.body..]);
-            self.found = before
-                .iter()
-                .find(|w| !handled.iter().any(|h| w.place.starts_with(&h.place)))
-                .map(|w| w.expr);
+            self.found = remaining(&self.writes[..branch.before], &self.writes[branch.body..]);
         }
         self.live = false;
     }
@@ -360,7 +386,7 @@ impl<'a> Flow<'a> {
         };
         match name.ident.to_string().as_str() {
             "bail" => self.fails(),
-            "ensure" => self.may_fail(self.writes.len()),
+            "ensure" => self.may_fail(self.writes.len(), &[]),
             "panic" | "unreachable" | "todo" | "unimplemented" => self.live = false,
             _ => {}
         }
@@ -372,6 +398,11 @@ impl<'a> Flow<'a> {
             return;
         }
         let before = self.writes.len();
+        let handled = match expr {
+            Expr::Try(_) => self.handlers(expr),
+            Expr::MethodCall(_) | Expr::Await(_) if tail => self.handlers(expr),
+            _ => Vec::new(),
+        };
         match expr {
             Expr::Paren(e) => self.expr(&e.expr, tail),
             Expr::Group(e) => self.expr(&e.expr, tail),
@@ -397,25 +428,34 @@ impl<'a> Flow<'a> {
                 }
                 // A failed lookup such as remove().ok_or(..) wrote nothing.
                 if tail {
-                    self.may_fail(before);
+                    self.may_fail(before, &handled);
                 }
             }
             Expr::Try(e) => {
                 self.expr(&e.expr, false);
-                self.may_fail(before);
+                self.may_fail(before, &handled);
             }
             Expr::Await(e) => {
                 self.expr(&e.base, false);
                 if tail {
-                    self.may_fail(before);
+                    self.may_fail(before, &handled);
                 }
             }
             Expr::Call(call) => {
                 visit::visit_expr(self, expr);
+                // mem::take(&mut self.items) and mem::replace leave another value behind.
+                if let Expr::Path(callee) = &*call.func
+                    && let [.., module, name] = &callee.path.segments.iter().collect::<Vec<_>>()[..]
+                    && module.ident == "mem"
+                    && (name.ident == "take" || name.ident == "replace")
+                    && let Some(Expr::Reference(target)) = call.args.first()
+                {
+                    self.write(&target.expr, expr);
+                }
                 if tail && call_arg(expr, "Err").is_some() {
                     self.fails();
                 } else if tail && call_arg(expr, "Ok").is_none() && !call.args.is_empty() {
-                    self.may_fail(before);
+                    self.may_fail(before, &handled);
                 }
             }
             Expr::Return(e) => {
