@@ -2685,6 +2685,13 @@ impl Order<'_> {
         }
         Ok(())
     }
+    fn bound_after_test(&mut self, id: Id) -> Result<(), E> {
+        if self.open && let Some(line) = self.lines.get_mut(&id) {
+            line.count -= 1; // BAD
+            charge()?;
+        }
+        Ok(())
+    }
     fn condition(&mut self) -> Result<(), E> {
         self.n += 1; // BAD
         if self.check()? { log(); }
@@ -2801,6 +2808,10 @@ impl Order {
         self.check().or_else(|e| { self.n -= 1; Err(e) })?;
         Ok(())
     }
+    fn returns_handled_error(&mut self) -> Result<(), E> {
+        self.n += 1;
+        self.check().map_err(|e| { self.n -= 1; e })
+    }
     fn tests_only(&mut self) -> Result<(), E> {
         self.n += 1;
         #[cfg(test)]
@@ -2836,7 +2847,7 @@ impl Order {
     }
     fn returns_early(&mut self) -> Result<(), E> {
         self.n += 1;
-        keep(return Ok(()), if self.open { 1 } else { 2 });
+        keep(return Ok(()), loop { break 1; });
         charge()?;
         Ok(())
     }
@@ -2935,9 +2946,9 @@ fn only_the_pieces_of_one_sql_string_are_joined_in_a_macro() {
     let source = r##"
 #[inline]
 fn run() {
-    log!("UPDATE orders SET a = 1", "WHERE state = $1 AND version = $2"); // BAD
-    log!("UPDATE orders SET a = 1" "WHERE state = $1 AND version = $2"); // BAD
-    log!(other!("UPDATE orders SET a = 1", "WHERE state = $1 AND version = $2")); // BAD
+    log!("UPDATE orders SET a = 1 ", "WHERE state = $1 AND version = $2"); // BAD
+    log!("UPDATE orders SET a = 1 " "WHERE state = $1 AND version = $2"); // BAD
+    log!(other!("UPDATE orders SET a = 1 ", "WHERE state = $1 AND version = $2")); // BAD
     log!(vec!["UPDATE orders SET a = 1"]); // BAD
     log!(concat!("UPDATE orders SET a = 1 ", "WHERE state = $1 AND version = $2"));
     items! { #[doc = "UPDATE orders SET a = 1"] struct Documented; }
@@ -2958,7 +2969,12 @@ fn run() {
 fn unusual_sql_is_read_without_losing_a_condition() {
     for (statement, missing) in [
         ("{ UPDATE orders SET a = 1", "state, version"),
+        (") UPDATE orders SET a = 1", "state, version"),
         ("UPDATE orders SET ?", "state, version"),
+        (
+            "WITH known AS (SELECT state FROM orders) UPDATE orders SET a = 1 WHERE state IN known AND version = $1",
+            "state",
+        ),
         (
             "UPDATE orders SET a = 1 WHERE state = $1 AND id IN (",
             "version",
@@ -2995,15 +3011,18 @@ fn unusual_sql_is_read_without_losing_a_condition() {
     }
     for accepted in [
         "DELETE FROM orders o USING jobs j WHERE o.state = j.state AND o.version = j.version",
+        "UPDATE orders SET a = 1 WHERE state = {state} AND version = {version}",
+        "MERGE INTO orders o USING jobs j ON o.state = j.state AND o.version = j.version WHEN MATCHED THEN DELETE",
         "Do not truncate orders",
+        "Then merge orders using jobs on id when matched then delete",
         "You must replace orders manually",
     ] {
         let ds = report(persistence(ORDERS, &sql(accepted), ""), 0);
         assert!(ds.is_empty(), "{accepted}: {ds:#?}");
     }
-    // The exponent of a number is not a column.
-    let config = ORDERS.replace(r#"["state", "version"]"#, r#"["e3"]"#);
-    let update = sql("UPDATE orders SET a = 1 WHERE e3 = 1e3");
+    // The exponent of a number and the name of a parameter are not columns.
+    let config = ORDERS.replace(r#"["state", "version"]"#, r#"["e3", "n"]"#);
+    let update = sql("UPDATE orders SET a = 1 WHERE e3 = 1e3 AND n = :n");
     assert!(report(persistence(&config, &update, ""), 0).is_empty());
 
     let config = format!("{ORDERS}conflict-key = 'any'\n");
