@@ -2053,7 +2053,7 @@ fn files_of_development_only_modules_are_not_checked() {
     let impure = "fn f() { std::env::vars(); }";
     write(
         "lib.rs",
-        "mod store; #[cfg(test)] mod tests; #[cfg(test)] #[path = \"other/fixture.rs\"] mod f; #[cfg(unix)] mod unix;",
+        "mod store; /** docs */ #[cfg(test)] mod tests; #[cfg(test)] #[path = \"other/fixture.rs\"] mod f; #[cfg(unix)] mod unix;",
     );
     write("tests.rs", "mod nested;");
     write("tests/nested.rs", impure);
@@ -2067,6 +2067,7 @@ fn files_of_development_only_modules_are_not_checked() {
     write("store/checks/deep.rs", impure);
     write("store/rows.rs", impure);
     write("unix.rs", impure);
+    write("notes.txt", "This is not Rust.");
     let ds = report(
         Command::new(env!("CARGO_BIN_EXE_tenkei"))
             .args(["lint", "--domain-design", "src"])
@@ -2077,4 +2078,51 @@ fn files_of_development_only_modules_are_not_checked() {
     );
     let files: Vec<_> = ds.iter().map(|d| d["file"].as_str().unwrap()).collect();
     assert_eq!(files, ["src/store/rows.rs", "src/unix.rs"]);
+}
+
+#[test]
+fn declarations_in_modules_and_traits_are_known_to_other_items() {
+    let source = r#"
+mod bank {
+    trait Ledger { fn transfer(from: u64, to: u64); }
+    fn refund(from: u64, to: u64) {}
+}
+#[cfg(test)]
+mod tests { fn audit(from: u64, to: u64) {} }
+fn run(from: u64, to: u64) {
+    Ledger::transfer(to, from); // BAD
+    bank::refund(to, from); // BAD
+    Ledger::transfer(from, to);
+    audit(to, from);
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-swapped-arguments", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn writes_are_followed_through_several_methods_and_modules() {
+    let source = r#"
+pub struct Order { items: Vec<u32>, total: u32 }
+impl Order {
+    pub fn place(&mut self) -> Result<(), Error> {
+        self.first(); // BAD
+        check()?;
+        Ok(())
+    }
+    fn first(&mut self) { self.second() }
+    fn second(&mut self) { self.third() }
+    pub fn read(&mut self) -> Result<(), Error> {
+        self.look();
+        check()?;
+        Ok(())
+    }
+    fn look(&mut self) -> u32 { self.total }
+}
+mod stock {
+    impl Order { pub fn third(&mut self) { self.items.push(1); } }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert_eq!(found, marked(source));
 }
