@@ -5,8 +5,23 @@ use std::{
 
 use serde_json::Value;
 
+/// Rules that stay silent until `tenkei.toml` sets their level.
+const OPT_IN: &str = r#"[lint.rules]
+domain-async = "warn"
+domain-multiple-options = "warn"
+domain-primitive = "warn"
+domain-primitive-argument = "warn"
+domain-public-field = "warn"
+domain-public-setter = "warn"
+"#;
+
 fn lint(source: &str, targets: &[&str]) -> Output {
+    lint_with("", source, targets)
+}
+
+fn lint_with(config: &str, source: &str, targets: &[&str]) -> Output {
     let workspace = tempfile::tempdir().unwrap();
+    fs::write(workspace.path().join("tenkei.toml"), config).unwrap();
     fs::write(workspace.path().join("oracle.rs"), source).unwrap();
     Command::new(env!("CARGO_BIN_EXE_tenkei"))
         .arg("lint")
@@ -499,8 +514,7 @@ impl Label { pub fn empty()->Self { todo!() } }
             "domain-constructor",
             "domain-derive",
             "domain-derive",
-            "domain-private-field",
-            "domain-primitive"
+            "domain-private-field"
         ]
     );
 }
@@ -533,6 +547,41 @@ fn deserialize_through_try_from_is_checked_construction() {
             "Sometimes:derive(Deserialize)",
         ]
     );
+}
+
+#[test]
+fn a_handwritten_deserialize_that_can_reject_values_is_checked_construction() {
+    let source = r#"
+struct Checked(String);
+impl<'de> Deserialize<'de> for Checked {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::try_new(String::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
+}
+struct Ranged(u8);
+impl<'de> Deserialize<'de> for Ranged {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Range;
+        impl<'de> Visitor<'de> for Range {
+            fn visit_u64<E: Error>(self, n: u64) -> Result<Ranged, E> {
+                if n > 9 { return Err(E::invalid_value(Unexpected::Unsigned(n), &self)); }
+                Ok(Ranged(n as u8))
+            }
+        }
+        d.deserialize_u8(Range)
+    }
+}
+struct Wrapped(String);
+impl<'de> Deserialize<'de> for Wrapped {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        String::deserialize(d).map(Self)
+    }
+}
+"#;
+    let ds = report(lint(source, &["--domain", "oracle.rs"]), 1);
+    assert_eq!(ds.len(), 1);
+    assert_eq!(ds[0]["rule"], "domain-impl");
+    assert_eq!(ds[0]["line"], 22);
 }
 
 #[test]
@@ -570,14 +619,15 @@ struct Ignored { state: Phase, reason: Option<Reason> }
         .collect();
     assert_eq!(
         actual,
-        [("domain-state-option", 1), ("domain-multiple-options", 2)]
+        [("domain-state-option", 1), ("domain-state-option", 2)]
     );
 }
 
 #[test]
 fn primitive_fields_only_warn_and_ignore_is_rule_and_line_specific() {
     let diagnostics = report(
-        lint(
+        lint_with(
+            OPT_IN,
             r#"struct Label(String);
 struct Draft {
     // tenkei-ignore domain-primitive legacy representation
@@ -726,17 +776,35 @@ fn private(x: bool) -> Result<(), ()> { Ok(()) }
 #[cfg(test)] mod fixtures { pub async fn f(x: String) {} }
 "#;
     assert!(report(lint(source, &["--domain", "oracle.rs"]), 0).is_empty());
-    let ds = report(lint(source, &["--domain-design", "oracle.rs"]), 0);
-    let actual: Vec<_> = ds
+    let rules = |config| -> Vec<_> {
+        report(
+            lint_with(config, source, &["--domain-design", "oracle.rs"]),
+            0,
+        )
         .iter()
         .map(|d| {
             assert_eq!(d["level"], "warning");
-            (d["rule"].as_str().unwrap(), d["line"].as_u64().unwrap())
+            (
+                d["rule"].as_str().unwrap().to_owned(),
+                d["line"].as_u64().unwrap(),
+            )
         })
-        .collect();
+        .collect()
+    };
+    let expected = |rules: &[(&str, u64)]| -> Vec<_> {
+        rules.iter().map(|(r, l)| (r.to_string(), *l)).collect()
+    };
     assert_eq!(
-        actual,
-        [
+        rules(""),
+        expected(&[
+            ("domain-primitive-alias", 1),
+            ("domain-string-error", 10),
+            ("domain-string-error", 15),
+        ])
+    );
+    assert_eq!(
+        rules(OPT_IN),
+        expected(&[
             ("domain-primitive-alias", 1),
             ("domain-multiple-options", 2),
             ("domain-public-field", 3),
@@ -745,7 +813,7 @@ fn private(x: bool) -> Result<(), ()> { Ok(()) }
             ("domain-primitive-argument", 10),
             ("domain-string-error", 10),
             ("domain-string-error", 15),
-        ]
+        ])
     );
 }
 
@@ -964,10 +1032,10 @@ impl Order {
         self.state = State::Moving;
         let _ = self.validate();
         validate_owner(from).is_ok();
-        if self.validate().is_err() { return; }
-        self.status = transition();
         // tenkei-ignore domain-transition-bypass explicit recovery
         self.status = Status::Reset;
+        if self.validate().is_err() { return; }
+        self.status = transition();
         #[cfg(test)] validate_test();
     }
     fn internal(&mut self, a: Id, b: Id) { self.state = State::New; }
@@ -988,7 +1056,6 @@ pub fn checked(a: Id<Src>, b: Id<Dst>) -> Result<(), Invalid> {
     assert_eq!(
         actual,
         [
-            ("domain-multiple-options", 1),
             ("domain-untyped-event", 2),
             ("domain-optional-collection", 3),
             ("domain-untyped-event", 8),
@@ -1133,7 +1200,7 @@ fn persistence(config: &str, store: &str, other: &str) -> Output {
 }
 
 fn sql(statement: &str) -> String {
-    format!("fn run(db: &Db) {{ db.execute(r#\"{statement}\"#); }}")
+    format!("fn run(db: &Db) {{ check(db.execute(r#\"{statement}\"#)); }}")
 }
 
 #[test]
@@ -1207,7 +1274,7 @@ fn state_table_updates_are_limited_to_writers() {
     assert_eq!(ds[0]["file"], "./src/other.rs");
 
     let ignored = format!(
-        "fn run(db: &Db) {{\n    // tenkei-ignore domain-persistence-bypass one-off repair\n    db.execute(\"{update}\");\n}}"
+        "fn run(db: &Db) {{\n    // tenkei-ignore domain-persistence-bypass one-off repair\n    check(db.execute(\"{update}\"));\n}}"
     );
     assert!(report(persistence(ORDERS, "", &ignored), 0).is_empty());
 
@@ -1230,6 +1297,7 @@ fn state_table_updates_need_every_guard_to_hold() {
         "UPDATE orders SET state = 'paid' WHERE id = $3 AND (state, version) = ($1, $2)",
         "UPDATE orders SET state = 'paid' WHERE (id, state, version) IN (($1, $2, $3))",
         "UPDATE orders SET state = 'paid' WHERE state == ?1 && version == :version",
+        "UPDATE orders o SET state = 'paid' WHERE o.state IS NULL AND version IS NOT DISTINCT FROM $1",
         // These are not updates of the declared table.
         "INSERT INTO stats (n) SELECT count(*) FROM orders ON CONFLICT (day) DO UPDATE SET n = excluded.n",
         "INSERT INTO stats (n) SELECT count(*) FROM orders ON DUPLICATE KEY UPDATE n = VALUES(n)",
@@ -1273,6 +1341,10 @@ fn state_table_updates_need_every_guard_to_hold() {
             "state, version",
         ),
         ("UPDATE orders SET state = 'paid'", "state, version"),
+        (
+            "UPDATE orders SET a = 1 WHERE state IS NOT NULL AND version IS DISTINCT FROM $1",
+            "state, version",
+        ),
         (
             "UPDATE orders SET state = 'paid' WHERE state = 'draft'",
             "version",
@@ -1385,4 +1457,624 @@ fn state_table_checks_reject_missing_or_invalid_configuration() {
         0,
     );
     assert_eq!(ds[0]["level"], "warning");
+}
+
+/// Lines where `rule` fires, asserting that nothing else does.
+fn lines(source: &str, target: &str, rule: &str, status: i32) -> Vec<u64> {
+    report(lint(source, &[target, "oracle.rs"]), status)
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], rule, "{d:#?}");
+            d["line"].as_u64().unwrap()
+        })
+        .collect()
+}
+
+/// Lines that end with the `// BAD` marker.
+fn marked(source: &str) -> Vec<u64> {
+    (1..)
+        .zip(source.lines())
+        .filter(|(_, line)| line.ends_with("// BAD"))
+        .map(|(n, _)| n)
+        .collect()
+}
+
+#[test]
+fn partial_updates_are_followed_through_branches_loops_and_collections() {
+    let source = r#"struct Order { items: Vec<Item>, lines: HashMap<Id, Line>, seen: HashSet<Id>, inner: Inner, pending: Option<Id>, repo: Repo }
+struct Inner { log: Vec<Item> }
+impl Order {
+    fn push(&mut self, x: Item) -> Result<(), E> {
+        self.items.push(x); // BAD
+        self.check()?;
+        Ok(())
+    }
+    fn deep(&mut self, x: Item) -> Result<(), E> {
+        self.inner.log.push(x); // BAD
+        self.check()?;
+        Ok(())
+    }
+    fn repeated(&mut self, xs: Vec<Item>) -> Result<(), E> {
+        for x in xs {
+            self.total += x.price()?; // BAD
+        }
+        Ok(())
+    }
+    fn drained(&mut self, ids: Vec<Id>) -> Result<(), E> {
+        for id in ids {
+            self.lines.remove(&id).ok_or(E::Missing)?; // BAD
+        }
+        Ok(())
+    }
+    fn let_else(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        let Some(x) = self.next else { return Err(E::Bad) };
+        Ok(())
+    }
+    fn macros(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        ensure!(self.n < 3, "limit");
+        Ok(())
+    }
+    fn bail(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        if self.n > 3 { bail!("limit"); }
+        Ok(())
+    }
+    fn tail(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        if self.n > 3 { Err(E::Bad) } else { Ok(()) }
+    }
+    fn delegated(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        self.check()
+    }
+    fn branch(&mut self) -> Result<(), E> {
+        if self.open {
+            self.n += 1; // BAD
+        }
+        self.check()?;
+        Ok(())
+    }
+    fn arm(&mut self) -> Result<(), E> {
+        match self.state {
+            State::Draft => {
+                self.state = State::Paid; // BAD
+                charge()?;
+                Ok(())
+            }
+            _ => Err(E::Bad),
+        }
+    }
+    fn borrowed(&mut self, id: Id) -> Result<(), E> {
+        let line = self.lines.get_mut(&id).ok_or(E::Missing)?;
+        line.count -= 1; // BAD
+        charge()?;
+        Ok(())
+    }
+    fn taken(&mut self) -> Result<(), E> {
+        let items = std::mem::take(&mut self.items); // BAD
+        charge()?;
+        self.items = items;
+        Ok(())
+    }
+    fn handled_elsewhere(&mut self) -> Result<(), E> {
+        self.n += 1; // BAD
+        self.check().map_err(|e| { self.failures += 1; e })?;
+        Ok(())
+    }
+    fn leaves_loop(&mut self) -> Result<(), E> {
+        loop {
+            if self.done { self.n = 1; break; } // BAD
+        }
+        self.check()?;
+        Ok(())
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn updates_that_cannot_precede_an_error_are_not_reported() {
+    let source = r#"struct Order { items: Vec<Item>, lines: HashMap<Id, Line>, seen: HashSet<Id>, repo: Repo, pending: Option<Id> }
+impl SerializeSeq for Order {
+    fn serialize_element(&mut self, x: &Item) -> Result<(), E> { self.n += 1; x.serialize(self) }
+}
+impl Order {
+    fn exclusive(&mut self) -> Result<(), E> {
+        if self.open { self.n += 1; return Ok(()); }
+        self.check()?;
+        Ok(())
+    }
+    fn siblings(&mut self) -> Result<(), E> {
+        match self.kind { Kind::A => self.n += 1, Kind::B => self.check()? }
+        Ok(())
+    }
+    fn records_failure(&mut self) -> Result<(), E> {
+        if self.expired() {
+            self.failed = true;
+            return Err(E::Expired);
+        }
+        Ok(())
+    }
+    fn rolls_back(&mut self, x: Item) -> Result<(), E> {
+        self.items.push(x);
+        if let Err(e) = self.check() {
+            self.items.pop();
+            return Err(e);
+        }
+        Ok(())
+    }
+    fn handles(&mut self) -> Result<(), E> {
+        self.n += 1;
+        self.check().map_err(|e| { self.n -= 1; e })?;
+        Ok(())
+    }
+    fn replaces(&mut self) -> Result<(), E> {
+        let old = std::mem::replace(&mut self.n, 3);
+        if let Err(e) = self.check() { self.n = old; return Err(e); }
+        Ok(())
+    }
+    fn restores(&mut self) -> Result<(), E> {
+        let before = self.clone();
+        self.inner.n += 1;
+        if let Err(e) = self.check() { *self = before; return Err(e); }
+        Ok(())
+    }
+    fn removes(&mut self, id: Id) -> Result<Line, E> {
+        self.lines.remove(&id).ok_or(E::Missing)
+    }
+    fn duplicate(&mut self, id: Id) -> Result<(), E> {
+        if !self.seen.insert(id) { return Err(E::Duplicate); }
+        Ok(())
+    }
+    fn port(&mut self, x: Item) -> Result<(), E> {
+        self.repo.insert(x);
+        self.check()?;
+        Ok(())
+    }
+    fn stops(&mut self) -> Result<(), E> {
+        for x in self.list() {
+            if x.last { self.n = 1; return Ok(()); }
+            x.check()?;
+        }
+        Ok(())
+    }
+    fn local(&mut self) -> Result<(), E> {
+        let mut line = self.lines.get(&id).cloned().ok_or(E::Missing)?;
+        line.count -= 1;
+        charge()?;
+        Ok(())
+    }
+    fn consumes(&mut self) -> Result<(), E> {
+        let id = self.pending.take();
+        charge(id)?;
+        Ok(())
+    }
+    fn panics(&mut self) -> Result<(), E> {
+        if self.broken { self.n = 1; unreachable!(); }
+        self.check()?;
+        Ok(())
+    }
+}
+"#;
+    assert!(report(lint(source, &["--domain-design", "oracle.rs"]), 0).is_empty());
+}
+
+#[test]
+fn a_transition_that_inspects_the_current_state_is_not_a_bypass() {
+    let source = r#"impl Order {
+    pub fn guarded(&mut self) -> Result<(), E> {
+        if self.state != State::Draft { return Err(E::Bad); }
+        self.state = State::Paid;
+        Ok(())
+    }
+    pub fn matched(&mut self) {
+        match self.state { State::Draft => self.state = State::Paid, _ => {} }
+    }
+    pub fn tested(&mut self) {
+        if matches!(self.phase, Phase::New) { self.phase = Phase::Old; }
+    }
+    pub fn checked(&mut self) -> Result<(), E> {
+        self.ensure_draft()?;
+        self.state = State::Paid;
+        Ok(())
+    }
+    pub fn asserted(&mut self) {
+        assert_eq!(self.state, State::Draft);
+        self.state = State::Paid;
+    }
+    pub fn predicate(&mut self) {
+        if !self.can_pay() { return; }
+        self.state = State::Paid;
+    }
+    pub fn local_copy(&mut self) -> Result<(), E> {
+        let now = self.state.clone();
+        if now != State::Draft { return Err(E::Bad); }
+        self.state = State::Paid;
+        Ok(())
+    }
+    pub fn other_copy(&mut self) -> Result<(), E> {
+        let now = self.kind;
+        if matches!(now, Kind::A) { return Err(E::Bad); }
+        self.state = State::Paid; // BAD
+        Ok(())
+    }
+    pub fn unguarded(&mut self) {
+        self.phase = Phase::Old; // BAD
+    }
+    pub fn unrelated(&mut self) {
+        if self.verbose() { log(); }
+        self.state = State::Paid; // BAD
+    }
+    pub fn other_field(&mut self) {
+        if self.status == Status::Open { return; }
+        self.state = State::Paid; // BAD
+    }
+    pub fn copied(&mut self) {
+        let before = self.state;
+        self.state = State::Paid; // BAD
+    }
+    pub fn too_late(&mut self) {
+        self.state = State::Paid; // BAD
+        if self.state == State::Draft { return; }
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-transition-bypass", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn effects_are_found_in_function_values_macros_and_id_generators() {
+    let body = r#"
+    let a = known.unwrap_or_else(Utc::now); // BAD
+    let b = Uuid::new_v4(); // BAD
+    let c = format!("{}", Utc::now()); // BAD
+    let d = vec![(1, uuid::Uuid::now_v7())]; // BAD
+    let e = json!({ "at": Utc::now() }); // BAD
+    let f = rand::rngs::StdRng::from_os_rng(); // BAD
+    let g = Uuid::from_u128(1);
+    let h = quote! { Utc::now() };
+    let i = match given { Some(vars) => vars, None => 0 };
+    if let Some(vars) = given { keep(vars); }
+    for vars in list { keep(vars); }
+    let j = stringify!(Utc::now());
+"#;
+    let source = format!(
+        "use chrono::Utc;
+use std::env::vars;
+use uuid::Uuid;
+fn model() {{{body}}}
+"
+    );
+    let found = lines(&source, "--domain-design", "domain-impure", 1);
+    assert_eq!(found, marked(&source));
+    let model = report(lint(&source, &["--model", "oracle.rs#model"]), 1);
+    let found: Vec<_> = model.iter().map(|d| d["line"].as_u64().unwrap()).collect();
+    assert_eq!(found, marked(&source));
+
+    let helper = "fn step(x: u64) -> u64 { std::env::vars(); x }
+fn model() { list.map(step); check!(step(1)); }";
+    assert_eq!(
+        report(lint(helper, &["--model", "oracle.rs#model"]), 1).len(),
+        1
+    );
+}
+
+#[test]
+fn arguments_passed_in_each_others_place_are_reported() {
+    let source = r#"fn transfer(from: Id, to: Id, amount: Money) {}
+fn compare(left: Id, right: Id) {}
+fn mixed(name: Name, id: Id) {}
+struct Range;
+impl Range {
+    fn new(start: u32, end: u32) -> Self { Self }
+    fn shift(&self, start: u32, end: u32) { Self::new(end, start); } // BAD
+    fn mirror(&self, start: u32, end: u32) { self.mirror(end, start); }
+}
+impl Range { fn reversed(&self) -> Self { Self::new(self.end, self.start) } }
+fn matrix(m01: f32, m10: f32) {}
+struct Other;
+impl Other { fn new(end: u32, start: u32) -> Self { Self } }
+fn run(from: Id, to: Id, order: Order) {
+    transfer(from, to, amount);
+    transfer(to, from, amount); // BAD
+    transfer(order.to, &order.from, amount); // BAD
+    transfer(to, other, amount);
+    compare(right, left);
+    mixed(id, name);
+    Range::new(end, start); // BAD
+    Other::new(end, start);
+    range.shift(end, start); // BAD
+    unknown(to, from);
+    matrix(m10, m01);
+    #[cfg(test)] transfer(to, from, amount);
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-swapped-arguments", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn state_table_rows_must_not_be_removed_or_replaced_without_guards() {
+    for (statement, missing) in [
+        ("DELETE FROM orders WHERE id = $1", "state, version"),
+        ("DELETE FROM orders", "state, version"),
+        (
+            "delete from only public.orders o using jobs j where o.version = $1 and j.id = o.job",
+            "state",
+        ),
+        (
+            "WITH gone AS (DELETE FROM orders WHERE state = 'draft' RETURNING id) SELECT * FROM gone",
+            "version",
+        ),
+        ("REPLACE INTO orders (id) VALUES (?)", "state, version"),
+        (
+            "INSERT OR REPLACE INTO orders (id) VALUES (?)",
+            "state, version",
+        ),
+        ("TRUNCATE TABLE orders CASCADE", "state, version"),
+        ("TRUNCATE jobs, orders", "state, version"),
+    ] {
+        let ds = report(persistence(ORDERS, &sql(statement), ""), 1);
+        assert_eq!(ds.len(), 1, "{statement}: {ds:#?}");
+        assert_eq!(ds[0]["rule"], "domain-unguarded-update");
+        let message = ds[0]["message"].as_str().unwrap();
+        assert!(message.ends_with(&format!(": {missing}")), "{message}");
+    }
+    let guarded = "DELETE FROM orders WHERE id = $1 AND state = 'draft' AND version = $2";
+    let ds = report(persistence(ORDERS, &sql(guarded), &sql(guarded)), 1);
+    assert_eq!(ds.len(), 1, "{ds:#?}");
+    assert_eq!(ds[0]["rule"], "domain-persistence-bypass");
+    for other in [
+        "DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders)",
+        "DELETE FROM items USING orders WHERE items.order_id = orders.id",
+        "REPLACE INTO stats (n) SELECT count(*) FROM orders",
+        "SELECT replace(name, 'a', 'b') FROM orders",
+        "CREATE TABLE items (id int REFERENCES orders ON DELETE CASCADE)",
+        "Failed to delete from orders",
+        "Delete from orders failed",
+        "TRUNCATE jobs",
+    ] {
+        let ds = report(persistence(ORDERS, &sql(other), ""), 0);
+        assert!(ds.is_empty(), "{other}: {ds:#?}");
+    }
+}
+
+#[test]
+fn a_guarded_update_needs_its_row_count_checked() {
+    let source = r##"
+async fn run(db: &Db) -> Result<(), E> {
+    sqlx::query("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2").execute(db).await?; // BAD
+    let _ = sqlx::query!("DELETE FROM orders WHERE state = $1 AND version = $2", s, v).execute(db).await; // BAD
+    conn.execute("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2", []).map_err(E::Db)?; // BAD
+    if let Err(e) = conn.execute("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2", []) { return Err(e); } // BAD
+    let done = sqlx::query("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2").execute(db).await?;
+    if done.rows_affected() == 0 { return Err(E::Conflict); }
+    sqlx::query("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2 RETURNING id").fetch_one(db).await?;
+    sqlx::query("UPDATE jobs SET a = 1 WHERE state = $1 AND version = $2").execute(db).await?;
+    check(conn.execute("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2", [])?)?;
+    transaction(|tx| { let n = tx.execute("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2", [])?; check(n) }).execute()?;
+    conn.execute("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2", []).map(|_| ()) // BAD
+}
+"##;
+    let ds = report(persistence(ORDERS, source, ""), 0);
+    let found: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-unchecked-update", "{d:#?}");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn partial_updates_are_followed_into_methods_on_self() {
+    let source = r#"struct Order { items: Vec<Item> }
+impl Order {
+    fn bump(&mut self) { self.n += 1; }
+    fn add(&mut self, x: Item) { self.items.push(x); }
+    fn outer(&mut self) { self.bump(); }
+    fn size(&mut self) -> usize { self.items.len() }
+    fn direct(&mut self) -> Result<(), E> {
+        self.bump(); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn collection(&mut self, x: Item) -> Result<(), E> {
+        self.add(x); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn nested(&mut self) -> Result<(), E> {
+        self.outer(); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn reads(&mut self) -> Result<(), E> {
+        self.size();
+        self.unknown();
+        charge()?;
+        Ok(())
+    }
+    fn undone(&mut self, x: Item) -> Result<(), E> {
+        self.add(x);
+        if let Err(e) = charge() { self.outer(); return Err(e); }
+        Ok(())
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn row_counts_are_followed_through_sql_in_variables_and_constants() {
+    let update = "UPDATE orders SET a = 1 WHERE state = $1 AND version = $2";
+    let source = r##"
+async fn run(db: &Db) -> Result<(), E> {
+    sqlx::query(PAY).execute(db).await?; // BAD
+    sqlx::query(Self::HOLD).execute(db).await?; // BAD
+    let sql = "$UPDATE";
+    conn.execute(sql, [])?; // BAD
+    let text: String = format!("$UPDATE");
+    conn.execute(&text, [])?; // BAD
+    let query = sqlx::query("$UPDATE");
+    query.execute(db).await?; // BAD
+    let n = conn.execute(sql, [])?;
+    check(n)?;
+    sqlx::query(PAY).fetch_one(db).await?;
+    { let sql = "SELECT 1"; conn.execute(sql, [])?; }
+    conn.execute(sql, [])?; // BAD
+    let sql = "UPDATE jobs SET a = 1";
+    conn.execute(sql, [])?;
+    conn.execute(OTHER, [])?;
+}
+fn separate() { conn.execute(text, []); }
+const PAY: &str = "$UPDATE";
+const OTHER: &str = "SELECT 1";
+impl Store { const HOLD: &'static str = "$UPDATE"; }
+"##
+    .replace("$UPDATE", update);
+    let ds = report(persistence(ORDERS, &source, ""), 0);
+    let found: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-unchecked-update", "{d:#?}");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(found, marked(&source));
+}
+
+#[test]
+fn merges_and_joined_deletes_of_state_tables_need_guards() {
+    for (statement, missing) in [
+        (
+            "MERGE INTO orders o USING jobs j ON o.id = j.id WHEN MATCHED THEN UPDATE SET state = j.state",
+            "state, version",
+        ),
+        (
+            "MERGE INTO orders AS o USING jobs j ON o.id = j.id AND o.version = j.version WHEN MATCHED THEN DELETE",
+            "state",
+        ),
+        (
+            "MERGE orders USING jobs j ON orders.id = j.id WHEN NOT MATCHED THEN INSERT (id) VALUES (j.id) WHEN MATCHED AND orders.state = 'draft' THEN UPDATE SET a = 1",
+            "version",
+        ),
+        (
+            "MERGE INTO orders o USING jobs j ON o.state = j.state AND o.version = j.version WHEN NOT MATCHED BY SOURCE THEN DELETE",
+            "state, version",
+        ),
+        (
+            "DELETE o FROM orders o JOIN jobs j ON j.id = o.job WHERE o.version = ?",
+            "state",
+        ),
+        (
+            "DELETE i, orders FROM items i JOIN orders ON orders.id = i.order_id WHERE i.id = ?",
+            "state, version",
+        ),
+    ] {
+        let ds = report(persistence(ORDERS, &sql(statement), ""), 1);
+        assert_eq!(ds.len(), 1, "{statement}: {ds:#?}");
+        assert_eq!(ds[0]["rule"], "domain-unguarded-update");
+        let message = ds[0]["message"].as_str().unwrap();
+        assert!(
+            message.ends_with(&format!(": {missing}")),
+            "{statement}: {message}"
+        );
+    }
+    for accepted in [
+        "MERGE INTO orders o USING jobs j ON o.id = j.id AND o.version = j.version WHEN MATCHED AND o.state = 'draft' THEN UPDATE SET a = 1",
+        "MERGE INTO orders o USING jobs j ON o.id = j.id WHEN NOT MATCHED THEN INSERT (id) VALUES (j.id)",
+        "MERGE INTO orders o USING jobs j ON o.id = j.id WHEN MATCHED THEN DO NOTHING",
+        "MERGE INTO items i USING orders o ON o.id = i.order_id WHEN MATCHED THEN UPDATE SET a = 1",
+        "DELETE i FROM items i JOIN orders o ON o.id = i.order_id WHERE i.id = ?",
+        "DELETE o FROM orders o WHERE o.state = ? AND o.version = ?",
+        "Merge orders when matched",
+        "Delete old rows from orders where possible",
+    ] {
+        let ds = report(persistence(ORDERS, &sql(accepted), ""), 0);
+        assert!(ds.is_empty(), "{accepted}: {ds:#?}");
+    }
+}
+
+#[test]
+fn every_way_to_ignore_a_row_count_is_reported() {
+    let update = "UPDATE orders SET a = 1 WHERE state = $1 AND version = $2";
+    let source = r##"
+fn run() -> Result<(), E> {
+    sqlx::query(PAY).execute(db).await?; // BAD
+    sqlx::query(sql::PAY).execute(db).await?; // BAD
+    let _done = conn.execute("$UPDATE", [])?; // BAD
+    drop(conn.execute("$UPDATE", [])?); // BAD
+    sqlx::query("$UPDATE").execute(db).trace_query().await?; // BAD
+    sqlx::query("$UPDATE").execute(db).await?.require_one()?;
+    if conn.execute("$UPDATE", []).is_err() { return Err(E); } // BAD
+    if let Ok(_) = conn.execute("$UPDATE", []) { log(); } // BAD
+    match conn.execute("$UPDATE", []) { Ok(_) => {} Err(e) => return Err(e) } // BAD
+    match conn.execute("$UPDATE", []) { Ok(0) => return Err(E), Ok(_) => {} Err(e) => return Err(e) }
+    if let Ok(n) = conn.execute("$UPDATE", []) { check(n)?; }
+    sqlx::query(AMBIGUOUS).execute(db).await?;
+    sqlx::query(LOCAL).execute(db).await?;
+    Ok(())
+}
+const LOCAL: &str = "SELECT 1";
+mod a { const AMBIGUOUS: &str = "SELECT 1"; }
+"##
+    .replace("$UPDATE", update);
+    let other = "const PAY: &str = \"$UPDATE\"; const LOCAL: &str = \"$UPDATE\"; const AMBIGUOUS: &str = \"$UPDATE\";"
+        .replace("$UPDATE", update);
+    let config = ORDERS.replace("src/store.rs", "src");
+    let ds = report(persistence(&config, &source, &other), 0);
+    let found: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-unchecked-update", "{d:#?}");
+            assert_eq!(d["file"], "./src/store.rs");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(found, marked(&source));
+}
+
+#[test]
+fn files_of_development_only_modules_are_not_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, source: &str| {
+        let path = dir.path().join("src").join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
+    };
+    let impure = "fn f() { std::env::vars(); }";
+    write(
+        "lib.rs",
+        "mod store; #[cfg(test)] mod tests; #[cfg(test)] #[path = \"other/fixture.rs\"] mod f; #[cfg(unix)] mod unix;",
+    );
+    write("tests.rs", "mod nested;");
+    write("tests/nested.rs", impure);
+    write("other/fixture.rs", impure);
+    write(
+        "store.rs",
+        "#[cfg(test)] mod tests; mod inline { #[cfg(test)] mod tests; } #[cfg(test)] mod checks { mod deep; }",
+    );
+    write("store/tests/mod.rs", impure);
+    write("store/inline/tests.rs", impure);
+    write("store/checks/deep.rs", impure);
+    write("store/rows.rs", impure);
+    write("unix.rs", impure);
+    let ds = report(
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["lint", "--domain-design", "src"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap(),
+        1,
+    );
+    let files: Vec<_> = ds.iter().map(|d| d["file"].as_str().unwrap()).collect();
+    assert_eq!(files, ["src/store/rows.rs", "src/unix.rs"]);
 }

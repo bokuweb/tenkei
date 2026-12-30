@@ -1,4 +1,4 @@
-//! Find SQL updates of one table and the columns their WHERE clause pins.
+//! Find SQL statements that change rows of one table and the columns their WHERE clause pins.
 //!
 //! This reads enough SQL to answer that question without choosing a dialect.
 //! When a condition is unclear, it counts as missing.
@@ -136,35 +136,175 @@ fn matches_key(columns: &[Token], key: &[String]) -> bool {
     expected.is_empty()
 }
 
-/// For each update of `table`, list the guard columns its WHERE clause leaves open.
+/// For each statement that changes rows of `table`, list the guard columns its conditions leave open.
 pub(super) fn updates<'a>(
     tokens: &[Token],
     table: &str,
     guards: &'a [String],
 ) -> Vec<Vec<&'a str>> {
+    let table = &table.to_lowercase();
     let mut found = Vec::new();
     for statement in tokens.split(|t| *t == Symbol(";")) {
         for (i, token) in statement.iter().enumerate() {
             if let Group(inner) = token {
                 found.extend(updates(inner, table, guards));
-            } else if is(token, "update")
-                && let Some((names, condition)) = update(statement, i, &table.to_lowercase())
-            {
-                let reread = reads(statement, &table.to_lowercase());
-                found.push(
-                    guards
-                        .iter()
-                        .map(String::as_str)
-                        .filter(|column| !pinned(condition, &column.to_lowercase(), &names, reread))
-                        .collect(),
-                );
+                continue;
+            }
+            // The FROM of a DELETE names its target instead of a second read.
+            let own = match statement[i..].iter().position(|t| is(t, "from")) {
+                Some(from) if is(token, "delete") => i + from + 1,
+                _ => 0,
+            };
+            let reread = reads(&statement[own..], table);
+            let open = |names: &[&str], conditions: &[&[Token]]| {
+                guards
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|column| {
+                        let column = &column.to_lowercase();
+                        !conditions
+                            .iter()
+                            .any(|condition| pinned(condition, column, names, reread))
+                    })
+                    .collect()
+            };
+            if let Some((names, condition)) = change(statement, i, table) {
+                found.push(open(&names, &[condition]));
+            } else if let Some((names, clauses)) = merge(statement, i, table) {
+                found.extend(clauses.iter().map(|clause| open(&names, clause)));
             }
         }
     }
     found
 }
 
+/// Whether a statement can begin here. Prose rarely starts with a SQL keyword.
+fn starts(before: &[Token]) -> bool {
+    matches!(before.last(), None | Some(Group(_)))
+}
+
+/// Conditions that must all hold before a row changes.
+type Conditions<'a> = Vec<&'a [Token]>;
+
+/// For each clause of a MERGE that changes existing rows, list its conditions.
+fn merge<'a>(
+    statement: &'a [Token],
+    at: usize,
+    table: &str,
+) -> Option<(Vec<&'a str>, Vec<Conditions<'a>>)> {
+    if !is(&statement[at], "merge") || !starts(&statement[..at]) {
+        return None;
+    }
+    let target = skip(skip(&statement[at + 1..], "into"), "only");
+    let names = named(target, table)?;
+    let using = target.iter().position(|t| is(t, "using"))?;
+    let mut parts = target[using + 1..].split(|t| is(t, "when"));
+    let source = parts.next()?;
+    let on = &source[source.iter().position(|t| is(t, "on"))? + 1..];
+    let clauses = parts.filter_map(|part| {
+        let then = part.iter().position(|t| is(t, "then"))?;
+        let (when, action) = (&part[..then], &part[then + 1..]);
+        if !action
+            .first()
+            .is_some_and(|t| is(t, "update") || is(t, "delete"))
+        {
+            return None;
+        }
+        let matched = when.first().is_some_and(|t| is(t, "matched"));
+        let own = when
+            .iter()
+            .position(|t| is(t, "and"))
+            .map_or(&[][..], |i| &when[i + 1..]);
+        // NOT MATCHED BY SOURCE applies to rows that failed the ON condition.
+        Some(if matched { vec![on, own] } else { vec![own] })
+    });
+    Some((names, clauses.collect()))
+}
+
 /// Return the names that refer to `table` and the WHERE clause, which can be empty.
+fn change<'a>(
+    statement: &'a [Token],
+    at: usize,
+    table: &str,
+) -> Option<(Vec<&'a str>, &'a [Token])> {
+    let Word(keyword) = &statement[at] else {
+        return None;
+    };
+    let (before, after) = (&statement[..at], &statement[at + 1..]);
+    let starts = starts(before);
+    match keyword.as_str() {
+        "update" => update(statement, at, table),
+        "delete" if starts => delete(after, table),
+        "truncate" if starts => {
+            let tables = skip(skip(after, "table"), "only");
+            tables
+                .split(|t| *t == Symbol(","))
+                .find_map(|part| named(part, table))
+                .map(|names| (names, &[][..]))
+        }
+        "replace"
+            if starts || matches!(before, [insert, or] if is(insert, "insert") && is(or, "or")) =>
+        {
+            let (_, rest) = path(skip(after, "into"))?;
+            matches!(rest.first(), Some(Group(_) | Word(_))).then_some(())?;
+            Some((named(skip(after, "into"), table)?, &[]))
+        }
+        _ => None,
+    }
+}
+
+fn skip<'a>(tokens: &'a [Token], keyword: &str) -> &'a [Token] {
+    match tokens {
+        [first, rest @ ..] if is(first, keyword) => rest,
+        _ => tokens,
+    }
+}
+
+fn delete<'a>(after: &'a [Token], table: &str) -> Option<(Vec<&'a str>, &'a [Token])> {
+    let from = after.iter().position(|t| is(t, "from"))?;
+    let target = &after[from + 1..];
+    if from > 0 {
+        // MySQL and SQL Server list the tables to delete from before a join.
+        let names = self::target(target, table)?;
+        let listed = after[..from].split(|t| *t == Symbol(",")).any(|part| {
+            path(part).is_some_and(|(parts, rest)| {
+                rest.is_empty() && parts.last().is_some_and(|name| names.contains(name))
+            })
+        });
+        return listed.then(|| (names, condition(target)));
+    }
+    let target = skip(target, "only");
+    let names = named(target, table)?;
+    let (_, rest) = path(target)?;
+    let clause = |t: &Token| {
+        ["where", "using", "returning"]
+            .iter()
+            .any(|word| is(t, word))
+    };
+    // Without a clause, the next word can be prose instead of an alias.
+    if !rest.is_empty() && !rest.iter().any(clause) {
+        return None;
+    }
+    Some((names, condition(rest)))
+}
+
+/// The WHERE clause among the clauses that follow a table or an assignment.
+fn condition(clauses: &[Token]) -> &[Token] {
+    let condition = clauses
+        .iter()
+        .position(|t| is(t, "where"))
+        .map_or(&[][..], |i| &clauses[i + 1..]);
+    let end = condition
+        .iter()
+        .position(|t| {
+            ["returning", "order", "limit"]
+                .iter()
+                .any(|word| is(t, word))
+        })
+        .unwrap_or(condition.len());
+    &condition[..end]
+}
+
 fn update<'a>(
     statement: &'a [Token],
     at: usize,
@@ -205,19 +345,7 @@ fn update<'a>(
     {
         return None;
     }
-    let condition = assignments
-        .iter()
-        .position(|t| is(t, "where"))
-        .map_or(&[][..], |i| &assignments[i + 1..]);
-    let end = condition
-        .iter()
-        .position(|t| {
-            ["returning", "order", "limit"]
-                .iter()
-                .any(|word| is(t, word))
-        })
-        .unwrap_or(condition.len());
-    Some((names, &condition[..end]))
+    Some((names, condition(assignments)))
 }
 
 /// The names of an INSERT's destination. Tables after it are only read.
@@ -293,6 +421,20 @@ fn pinned(condition: &[Token], column: &str, table: &[&str], reread: bool) -> bo
         .any(|part| {
             if let [Group(inner)] = part {
                 return pinned(inner, column, table, reread);
+            }
+            // Both compare with one known value, including NULL.
+            if let Some(i) = part.iter().position(|t| is(t, "is")) {
+                return compares(&part[..i])
+                    && match &part[i + 1..] {
+                        [null] => is(null, "null"),
+                        [not, distinct, from, value @ ..] => {
+                            is(not, "not")
+                                && is(distinct, "distinct")
+                                && is(from, "from")
+                                && supplied(value)
+                        }
+                        _ => false,
+                    };
             }
             if let Some(i) = part.iter().position(|t| is(t, "in")) {
                 return compares(&part[..i]) && supplied(&part[i + 1..]);
