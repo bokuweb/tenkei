@@ -115,7 +115,11 @@ fn place(expr: &Expr) -> Option<Vec<String>> {
 
 fn add<'a>(writes: &mut Vec<Write<'a>>, more: &[Write<'a>]) {
     for write in more {
-        if !writes.iter().any(|w| std::ptr::eq(w.expr, write.expr)) {
+        // One call to mem::swap writes to two places.
+        if !writes
+            .iter()
+            .any(|w| std::ptr::eq(w.expr, write.expr) && w.place == write.place)
+        {
             writes.push(write.clone());
         }
     }
@@ -443,14 +447,21 @@ impl<'a> Flow<'a> {
             }
             Expr::Call(call) => {
                 visit::visit_expr(self, expr);
-                // mem::take(&mut self.items) and mem::replace leave another value behind.
+                // These leave another value behind. Only swap writes to its second argument.
                 if let Expr::Path(callee) = &*call.func
                     && let [.., module, name] = &callee.path.segments.iter().collect::<Vec<_>>()[..]
                     && module.ident == "mem"
-                    && (name.ident == "take" || name.ident == "replace")
-                    && let Some(Expr::Reference(target)) = call.args.first()
                 {
-                    self.write(&target.expr, expr);
+                    let targets = match name.ident.to_string().as_str() {
+                        "take" | "replace" => 1,
+                        "swap" => 2,
+                        _ => 0,
+                    };
+                    for arg in call.args.iter().take(targets) {
+                        if let Expr::Reference(target) = arg {
+                            self.write(&target.expr, expr);
+                        }
+                    }
                 }
                 if tail && call_arg(expr, "Err").is_some() {
                     self.fails();

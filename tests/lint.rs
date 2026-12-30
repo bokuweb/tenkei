@@ -2234,6 +2234,9 @@ fn run(probe: &mut Probes, parens: &mut (Probes), alias: <Other as tenkei::probe
     alias.record(name, true);
     (probe).record(name, true); // BAD
     (&mut probe).record(name, true); // BAD
+    (&mut *probe).record(name, true); // BAD
+    (*probe).record(name, true); // BAD
+    (!probe).record(name, true);
     let fresh = Probes::new();
     fresh.record(name, true); // BAD
     let built = Recorder::new();
@@ -2727,6 +2730,25 @@ impl Order<'_> {
             self.n += 1; // BAD
         }
     }
+    fn swapped(&mut self, mut items: Vec<Item>) -> Result<(), E> {
+        std::mem::swap(&mut self.items, &mut items); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn swapped_from_local(&mut self, mut items: Vec<Item>) -> Result<(), E> {
+        mem::swap(&mut items, &mut self.items); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn swapped_and_half_restored(&mut self) -> Result<(), E> {
+        if self.open {
+            log();
+        } else {
+            mem::swap(&mut self.first, &mut self.second); // BAD
+        }
+        if let Err(e) = charge() { self.first = old(); return Err(e); }
+        Ok(())
+    }
     fn in_parentheses(&mut self) -> Result<(), E> {
         self.n += 1; // BAD
         (self.check())
@@ -2836,6 +2858,19 @@ impl Order {
         charge()?;
         Ok(())
     }
+    fn swaps_locals(&mut self, mut a: Item, mut b: Item) -> Result<(), E> {
+        std::mem::swap(&mut a, &mut b);
+        charge()?;
+        Ok(())
+    }
+    fn swaps_back(&mut self, mut items: Vec<Item>) -> Result<(), E> {
+        std::mem::swap(&mut self.items, &mut items);
+        if let Err(e) = charge() {
+            std::mem::swap(&mut self.items, &mut items);
+            return Err(e);
+        }
+        Ok(())
+    }
     fn finishes(&mut self) -> Result<(), E> {
         self.n += 1;
         done()
@@ -2923,6 +2958,18 @@ fn run() -> Result<(), E> {
     conn.execute(PAY, [])?; // BAD
     let _: usize = conn.execute("$UPDATE", [])?; // BAD
     conn.execute("$UPDATE", []).map(|n| check(n))?;
+    conn.execute("$UPDATE", []).and_then(|n| check(n))?;
+    conn.execute("$UPDATE", []).and_then(|_| next())?; // BAD
+    conn.execute("$UPDATE", []).map(|_done| ())?; // BAD
+    let next = conn.execute("$UPDATE", []).and_then(|_| next())?; // BAD
+    let n = conn
+        .execute("$UPDATE", []) // BAD
+        .and_then(|_| conn.execute("$UPDATE", []))?;
+    check(n)?;
+    conn.execute("SELECT 1", [])
+        .and_then(|_| conn.execute("$UPDATE", []))?; // BAD
+    conn.execute("$UPDATE", []) // BAD
+        .and_then(|_| check(conn.execute("$UPDATE", [])?))?;
     Ok(())
 }
 "##

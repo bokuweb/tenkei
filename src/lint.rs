@@ -332,6 +332,9 @@ impl SourceLint<'_> {
                 .and_then(|ident| self.binding(&ident.to_string()))
                 .is_some_and(|binding| binding.probe),
             Expr::Reference(reference) => self.probe_receiver(&reference.expr),
+            Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Deref(_)) => {
+                self.probe_receiver(&unary.expr)
+            }
             Expr::Call(call) => self.callee(call) == ["tenkei", "probe", "Probes", "new"],
             _ => false,
         }

@@ -196,12 +196,12 @@ fn hides_count(pat: &Pat) -> bool {
     }
 }
 
-/// `.map(|_| ..)`, `.is_ok()` and `.is_err()` ignore the row count.
+/// `.map(|_| ..)`, `.and_then(|_| ..)`, `.is_ok()` and `.is_err()` ignore the row count.
 fn drops_value(call: &syn::ExprMethodCall) -> bool {
     call.method == "is_ok"
         || call.method == "is_err"
-        || call.method == "map"
-            && matches!(call.args.first(), Some(Expr::Closure(c)) if matches!(c.inputs.first(), Some(Pat::Wild(_))))
+        || (call.method == "map" || call.method == "and_then")
+            && matches!(call.args.first(), Some(Expr::Closure(c)) if c.inputs.first().is_some_and(ignores))
 }
 
 fn unchecked(findings: &mut Findings<'_>, span: proc_macro2::Span, table: &str) {
@@ -355,9 +355,20 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if !development_expr(expr) {
             let outer = self.discarded;
-            self.discarded |=
-                matches!(expr, Expr::MethodCall(call) if drops_value(call)) && executes(expr);
-            visit::visit_expr(self, expr);
+            if let Expr::MethodCall(call) = expr
+                && drops_value(call)
+                && executes(&call.receiver)
+            {
+                self.discarded = true;
+                self.visit_expr(&call.receiver);
+                // The closure returns a new result, which the caller may still read.
+                for arg in &call.args {
+                    self.discarded = outer && matches!(arg, Expr::Closure(c) if executes(&c.body));
+                    self.visit_expr(arg);
+                }
+            } else {
+                visit::visit_expr(self, expr);
+            }
             self.discarded = outer;
         }
     }
