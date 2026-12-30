@@ -91,13 +91,14 @@ export function authored(pkg: string, path: string): Candidate[] {
 
 export function failedKeys(path: string, pkg: string) {
   const data = JSON.parse(read(statSync(path).isDirectory() ? join(path, "results.json") : path));
-  if (data.provisional !== false || !Array.isArray(data.results)) throw new Error("Expected a completed gap report");
+  if (typeof data.provisional !== "boolean" || data.evidence?.mismatches?.length || !Array.isArray(data.results)) throw new Error("Expected a completed gap report");
+  if (data.options?.noMutants) throw new Error("--gaps-of refers to a report from --no-mutants, which judged no mutant");
   if (data.options?.pkg !== undefined && realpathSync(data.options.pkg) !== pkg) {
     throw new Error("--gaps-of refers to a different package");
   }
   const keys: string[] = [];
   for (const result of data.results) {
-    if (result.probeGuard || result.outcome === "killed" || result.outcome === "unowned") continue;
+    if (result.probeGuard || result.outcome === "killed" || result.outcome === "unowned" || result.outcome === "uncovered") continue;
     if (typeof result.key !== "string" || !result.key || typeof result.outcome !== "string") {
       throw new Error("Invalid gap report entry");
     }

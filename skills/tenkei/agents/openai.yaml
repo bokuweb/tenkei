@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tenkei"
+  short_description: "Choose and run the right Tenkei verification"
+  default_prompt: "Use $tenkei to verify the current change and show the evidence and its limits."

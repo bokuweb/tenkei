@@ -33,6 +33,8 @@ pub fn run_with_id(
     let started = Instant::now();
     let mut child = command.spawn()?;
     let id = child.id();
+    #[cfg(target_os = "linux")]
+    wait_for_exit(&child, started, timeout);
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok((Completion::Exited(status), id));
@@ -43,6 +45,23 @@ pub fn run_with_id(
             return Ok((Completion::TimedOut, id));
         }
         thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
+}
+
+// Short-lived drivers can finish well before the first 10 ms sleep would end.
+// A pidfd becomes readable on exit without reaping the child. The loop above
+// still handles status, timeout and fallback on older or restricted kernels.
+#[cfg(target_os = "linux")]
+fn wait_for_exit(child: &Child, started: Instant, timeout: Duration) {
+    use rustix::{
+        event::{PollFd, PollFlags, Timespec, poll},
+        process::{Pid, PidfdFlags, pidfd_open},
+    };
+
+    if let Ok(fd) = pidfd_open(Pid::from_child(child), PidfdFlags::empty())
+        && let Ok(remaining) = Timespec::try_from(timeout.saturating_sub(started.elapsed()))
+    {
+        let _ = poll(&mut [PollFd::new(&fd, PollFlags::IN)], Some(&remaining));
     }
 }
 

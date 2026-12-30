@@ -1,5 +1,5 @@
 import * as api from "../../npm/dist/npm/vitest.js";
-import * as upstream from "@tanstack/oracles";
+import * as upstream from "oracles9";
 
 // Check the shared surface separately from the raw module comparison.
 export const adapter: api.PortableOracleApi = api;

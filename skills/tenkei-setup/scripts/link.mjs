@@ -13,7 +13,7 @@ for (const parent of [destination, folder]) {
 }
 const pending = [];
 for (const entry of readdirSync(source, { withFileTypes: true })) {
-  if (!entry.isDirectory() || !entry.name.startsWith("tenkei-")) continue;
+  if (!entry.isDirectory() || (entry.name !== "tenkei" && !entry.name.startsWith("tenkei-"))) continue;
   const skill = join(source, entry.name);
   if (!stat(join(skill, "SKILL.md"))?.isFile()) throw new Error(`Missing SKILL.md in ${skill}`);
   const link = join(folder, entry.name);

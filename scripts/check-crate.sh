@@ -10,9 +10,24 @@ version=$(cargo pkgid | sed 's/.*[@#]//')
 crate="$CARGO_TARGET_DIR/package/tenkei-$version"
 test -f "$crate/Cargo.toml"
 test ! -e "$crate/node_modules"
-for skill in skills/tenkei-*/SKILL.md skills/tenkei-*/agents/openai.yaml skills/tenkei-*/scripts/*.mjs; do
+for skill in skills/*/SKILL.md skills/*/agents/openai.yaml skills/*/scripts/*.mjs skills/*/scripts/*.sh skills/*/references/*.md; do
   cmp "$skill" "$crate/$skill"
 done
+(
+  cd "$scratch"
+  installer="$crate/skills/tenkei-setup/scripts/link.sh"
+  for folder in .agents .claude; do
+    sh "$installer" "$folder"
+    test -z "$(sh "$installer" "$folder")"
+    for file in "$crate"/skills/*/SKILL.md; do
+      cmp "$file" "$folder/${file#"$crate"/}"
+    done
+  done
+  mkdir -p conflict/.agents/skills/tenkei-setup
+  cd conflict
+  if sh "$installer" .agents; then exit 1; fi
+  test ! -L .agents/skills/tenkei
+)
 cargo install --quiet --offline --locked --root "$scratch/tools" --path "$crate"
 "$scratch/tools/bin/tenkei" --version
 "$scratch/tools/bin/tenkei" init "$scratch/stock" --path "$crate"

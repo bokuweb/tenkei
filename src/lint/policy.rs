@@ -40,6 +40,7 @@ pub(super) const DESIGN: &[&str] = &[
 ];
 pub(super) const PERSISTENCE: &[&str] = &[
     "domain-persistence-bypass",
+    "domain-conflict-key",
     "domain-unchecked-update",
     "domain-unguarded-update",
 ];
@@ -78,6 +79,11 @@ struct Directive {
     used: bool,
 }
 
+pub(super) enum ConflictKey {
+    Columns(Vec<String>),
+    Any,
+}
+
 /// A table whose rows carry a state machine, declared under `[lint.state-tables]`.
 pub(super) struct StateTable {
     pub(super) name: String,
@@ -85,6 +91,8 @@ pub(super) struct StateTable {
     pub(super) writers: Vec<String>,
     /// Columns that every update must compare with an expected value.
     pub(super) guards: Vec<String>,
+    /// Which constraint violations an INSERT may handle.
+    pub(super) conflict_key: Option<ConflictKey>,
 }
 
 #[derive(Default)]
@@ -278,7 +286,7 @@ fn state_table(name: &str, item: &toml_edit::Item) -> Result<StateTable, String>
     let table = item.as_table_like().ok_or("expected a table")?;
     if let Some((key, _)) = table
         .iter()
-        .find(|(key, _)| !matches!(*key, "writers" | "guards"))
+        .find(|(key, _)| !matches!(*key, "writers" | "guards" | "conflict-key"))
     {
         return Err(format!("unknown key '{key}'"));
     }
@@ -298,10 +306,27 @@ fn state_table(name: &str, item: &toml_edit::Item) -> Result<StateTable, String>
     if guards.is_empty() {
         return Err("guards needs at least one column".into());
     }
+    let conflict_key = match table.get("conflict-key") {
+        None => None,
+        Some(value) if value.as_str() == Some("any") => Some(ConflictKey::Any),
+        Some(_) => {
+            let columns = strings("conflict-key")?;
+            let mut seen = std::collections::BTreeSet::new();
+            if columns.is_empty()
+                || columns
+                    .iter()
+                    .any(|c| c.trim().is_empty() || !seen.insert(c.to_lowercase()))
+            {
+                return Err("conflict-key needs distinct nonempty columns".into());
+            }
+            Some(ConflictKey::Columns(columns))
+        }
+    };
     Ok(StateTable {
         name: name.to_owned(),
         writers,
         guards,
+        conflict_key,
     })
 }
 

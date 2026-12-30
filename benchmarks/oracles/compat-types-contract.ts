@@ -1,5 +1,5 @@
 import * as api from "../../npm/dist/npm/compat.js";
-import * as upstream from "@tanstack/oracles";
+import * as upstream from "oracles9";
 
 // The shared entry has no Tenkei-only values. The two fixed-seed markers
 // use private unique symbols, so exercise their common parameters both ways.

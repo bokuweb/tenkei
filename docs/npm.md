@@ -59,6 +59,8 @@ CI ではマージ先のコミットを取得し、`--base` にその SHA を渡
 
 この例では Quint、Java 21、ネイティブ CLI のパスを指定した `TENKEI_NATIVE` を使います。不変条件に違反した場合は反例を実装に渡し、検査を通過した場合は指定したシードで履歴を生成します。保存済みの違反レポートには `--counterexample model.json` を使えます。
 
+`--view` を付けると、JSON を出力した後に [Fukan](https://github.com/bokuweb/fukan) で最初の不一致を開きます。`--spec` で生成した履歴や反例も表示できます。準備は [README](../README.md#see-where-a-history-diverged) を参照してください。
+
 すべての状態で実行できる決定的な操作なら、ビルド済みのリポジトリで次のように操作順を列挙できます。
 
 ```sh
@@ -82,6 +84,8 @@ tenkei oracle-gaps --ordinary --test price.test.js --source price.js --seed 42 -
 ```
 
 既定では毎回検査する。すべての入力を把握できる場合に限り `--store` で結果を再利用する。パッケージ外や `target` 内の入力ファイルは `--input ../policy.json` のように個別に指定する。未宣言の外部入力の変更は検出できない。`--audit-reuse 1` は再利用対象を全件検査する。不一致があれば暫定結果を保存して終了コード 2 を返す。Unix の `--daemon` は Wasm とソース解析結果を保持する。テストは個別の子プロセスで実行する。解析プロセスは `tenkei oracle-gaps --stop-daemon` または 60 秒間の待機で終了する。独自の環境変数名を使う場合は `configureOracles({ envPrefix: "SHOP" })` に合わせ、`oracle-gaps` と `oracle-replay` に `--env-prefix SHOP` を指定する。
+
+時間のかかる検査は `tenkei oracle-gaps start [検査の引数]` でバックグラウンド実行できる。表示されたログと pid を `tenkei oracle-gaps watch --log <path> --pid <n>` に渡すと、ベースラインの失敗、検出漏れ、完了の行が出るまで待つ。読んだ位置は `<log>.cursor` に残る。`done` を書かずに終了した実行は終了コード 1 になる。`tenkei oracle-gaps stop --log <path>` は実行と子プロセスを終了する。解析デーモンは残る。
 
 Quint 0.33.1 を PATH に追加し、Java 21 を用意して、`TENKEI_NATIVE` にネイティブ版 Tenkei の絶対パスを設定する。`npm run --silent verify:model >model.json` は予約を 3 回まで調べる。違反時は `./node_modules/.bin/tenkei replay-counterexample stock.no_oversell model.json driver.js` で反例と実装を比較する。一致しても仕様の違反は残る。Anneal も準備すると `npm run verify` でモデル検査、上記の法則と変異の検査、Rust の履歴照合と直接証明を順に実行できる。
 

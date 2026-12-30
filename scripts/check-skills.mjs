@@ -7,10 +7,14 @@ const root = resolve(import.meta.dirname, "..");
 const installed = resolve("node_modules/tenkei/skills");
 const link = join(installed, "tenkei-setup/scripts/link.mjs");
 const run = (...args) => execFileSync(process.execPath, args, { encoding: "utf8" });
-const skills = readdirSync(join(root, "skills")).filter(name => name.startsWith("tenkei-"));
+const skills = readdirSync(join(root, "skills")).filter(name => name === "tenkei" || name.startsWith("tenkei-"));
+assert.ok(skills.includes("tenkei"));
 for (const folder of [".agents", ".claude"]) {
   run(link, folder);
   assert.equal(run(link, folder), "");
+  const entry = join(folder, "skills/tenkei");
+  const routes = readFileSync(join(entry, "SKILL.md"), "utf8").matchAll(/\]\(\.\.\/(tenkei-[a-z-]+)\/SKILL\.md\)/g);
+  assert.deepEqual(new Set(Array.from(routes, match => match[1])), new Set(skills.filter(name => name !== "tenkei")));
   for (const name of skills) {
     const dir = join(folder, "skills", name);
     assert.equal(realpathSync(dir), realpathSync(join(installed, name)));

@@ -4,7 +4,7 @@
 
 Tenkei is a Rust verification framework for testing design decisions against running code. Describe the behavior in [Quint](https://quint-lang.org/), run the same commands against your application and keep failing histories as regression tests.
 
-[Start with Rust](#start-a-rust-project) · [Add a Cargo test](#use-tenkei-in-an-existing-crate) · [Run in CI](#verify-a-rust-project-in-ci) · [Choose a proof](#choose-a-rust-check) · [TypeScript and WebAssembly](#typescript-and-webassembly)
+[Start with Rust](#start-a-rust-project) · [Add a Cargo test](#use-tenkei-in-an-existing-crate) · [Run in CI](#verify-a-rust-project-in-ci) · [Choose a proof](#choose-a-rust-check) · [TypeScript and WebAssembly](#typescript-and-webassembly) · [Agent skills](#agent-skills)
 
 ## Start a Rust project
 
@@ -103,11 +103,13 @@ A checked transition in Rust does not stop another module from running `UPDATE o
 [lint.state-tables.orders]
 writers = ["src/store/orders.rs"]
 guards = ["state", "version"]
+conflict-key = ["tenant_id", "id"]
 ```
 
 - `domain-persistence-bypass` reports a write outside `writers`. List files or directories relative to the working directory.
 - `domain-unguarded-update` reports an `UPDATE` or `DELETE` whose `WHERE` clause does not compare every column in `guards` with a supplied value. Use the source state to restrict the transition and a version to reject stale requests. `REPLACE`, `INSERT OR REPLACE` and `TRUNCATE` cannot compare these columns, so they are always reported.
 - `domain-unchecked-update` warns when a guarded write runs through `execute`, `fetch_optional` or `fetch_all` and the code drops the result. Zero changed rows means that a guard rejected the write.
+- `domain-conflict-key` checks the optional `conflict-key` when an INSERT uses `ON CONFLICT`. For this table, use `ON CONFLICT (tenant_id, id) DO NOTHING` to handle only the intended conflict. Omitting the target could silently discard a row after an unrelated unique index is added. The rule also covers `DO UPDATE`. It compares simple column names in any order, ignoring case. Named constraints and expressions are reported because the check cannot resolve them. It does not inspect the database, check partial index predicates or require plain inserts to handle conflicts. Use `conflict-key = "any"` to require untargeted `ON CONFLICT DO NOTHING` when multiple unique indexes represent the same retry. A concurrent insert can violate either index. Use this only if all unique conflicts are safe to ignore.
 
 This statement passes in `src/store/orders.rs`.
 
@@ -116,7 +118,7 @@ UPDATE orders SET state = 'paid', version = version + 1
 WHERE id = $1 AND state = 'draft' AND version = $2
 ```
 
-The first two rules are errors by default. A guard counts when it is joined with `AND` and uses `=` or `IN`. A guard next to `OR` or `CASE`, a negated condition and a value read again from the table do not count. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
+These rules are errors by default, except `domain-unchecked-update`. A guard counts when it is joined with `AND` and uses `=` or `IN`. A guard next to `OR` or `CASE`, a negated condition and a value read again from the table do not count. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
 
 The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. In a `MERGE`, each clause that updates or deletes rows needs the guards in its own condition or in `ON`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. `domain-unchecked-update` follows SQL through local variables and through constants in the same file. It does not check how the code uses a row count that it keeps. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
 
@@ -167,6 +169,19 @@ target/debug/tenkei conform stock.no_oversell --trace target/stock/stock.itf.jso
 ```
 
 Repeat `--trace` for each run. Use `--reference` for additional required coverage without executing that file. The JSON report includes missing and unexpected states and edges. Exit codes are 0 for agreement, 1 for divergence or missing coverage and 2 for invalid input or driver failure.
+
+### See where a history diverged
+
+Add `--view` to open the result in [Fukan](https://github.com/bokuweb/fukan) at the first divergence. Fukan is optional and needs Node.js 24. Put its command on PATH from a Fukan checkout with `npm ci && npm run build && npm link`.
+
+```sh
+target/debug/tenkei conform stock.no_oversell --trace target/stock/stock.itf.json \
+  --view -- ./my-driver
+```
+
+Fukan also lists the required transitions that no run confirmed. If a transition appears only in a `--reference` trace, select it to open that trace.
+
+Tenkei prints the JSON report first, then waits for the viewer. Press **Ctrl+C** to close it. The exit code still reports the check, even if Fukan is missing. Leave `--view` out of CI. The npm `conform` command accepts the same option, including for histories generated with `--spec`.
 
 ### Use a Cargo test as the driver
 
@@ -328,20 +343,33 @@ JavaScript projects use `oracleProperty` and the npm CLI’s `verify-laws`. The 
 
 ## Agent skills
 
-Tenkei ships nine [skills](skills/) with the Rust crate and npm package. This checkout links them under `.agents/skills` and `.claude/skills`. For Cargo projects, start with [tenkei-setup](skills/tenkei-setup/SKILL.md) from the matching source checkout.
+Start with [`$tenkei`](skills/tenkei/SKILL.md). Describe the behavior you care about. The skill selects the relevant checks, runs them and reports their limits. With no additional instructions it looks at the current change or failing check. Use [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) for initial adoption or an upgrade.
 
-In a Node project with Tenkei installed, run the following from the package root to add project-local links for Codex. Use `.claude` in place of `.agents` for Claude Code. The script preserves existing skills and requires symlink support.
+```text
+$tenkei Verify that retrying a reservation cannot deduct stock twice.
+$tenkei Replay this failure and fix the first divergence.
+$tenkei-setup Connect this crate to Tenkei and run a passing and failing check.
+```
+
+This checkout already exposes the skills to Codex and Claude Code. In another project, run one of these commands from its root. Use `.claude` instead of `.agents` for Claude Code.
 
 ```sh
+# Rust projects can use a matching checkout or unpacked crate without Node
+sh /absolute/path/to/tenkei/skills/tenkei-setup/scripts/link.sh .agents
+
+# Projects with the npm package installed
 node node_modules/tenkei/skills/tenkei-setup/scripts/link.mjs .agents
 ```
 
-You can also open `node_modules/tenkei/skills/<name>/SKILL.md` directly.
+The shell installer uses absolute links to local files. Keep them out of version control. The npm installer uses relative links. Both preserve existing skills. You can also open `skills/tenkei/SKILL.md` in either distribution directly.
+
+### Specialized skills
 
 | Skill | Example request |
 | --- | --- |
 | [`$tenkei-poteto`](skills/tenkei-poteto/SKILL.md) | Verify a retry fix in pstack poteto-mode with the same history before and after. |
 | [`$tenkei-explore`](skills/tenkei-explore/SKILL.md) | Find a rule that would catch a duplicate reservation and show the shortest failing history. |
+| [`$tenkei-explain`](skills/tenkei-explain/SKILL.md) | Show me what this law promises before I approve it. |
 | [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) | Connect this package to Tenkei and run a passing and failing example. |
 | [`$tenkei-design`](skills/tenkei-design/SKILL.md) | Write a Tenkei law for a rejected order that must leave stock intact. |
 | [`$tenkei-quint`](skills/tenkei-quint/SKILL.md) | Model the inventory transitions and check a bounded invariant. |

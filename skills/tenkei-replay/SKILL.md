@@ -7,6 +7,8 @@ description: Reproduce a Tenkei mismatch using saved ITF, a reduced campaign, or
 
 Identify the artifact before choosing a command. Preserve the original failure, runtime, law, seed and driver revision. Check that the driver runs against isolated resources before invoking it. Recording can perform real writes or send requests. A replay can still execute unsupported operations.
 
+For the generated Rust starter, run `cargo test --locked saved_history` after the initial build. Confirm one test ran. Use `cargo run --locked` to see the first mismatch as JSON. Both use the saved ITF without Node or Quint. For an existing crate run its focused integration test or use the native CLI with `tenkei conform <law> --trace <file> -- <driver>`.
+
 | Input | Command in a Node consumer with an initialized stock fixture |
 | --- | --- |
 | ITF containing `states` | `./node_modules/.bin/tenkei replay stock.no_oversell stock/stock.itf.json stock/driver.js` |

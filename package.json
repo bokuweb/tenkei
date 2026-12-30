@@ -49,6 +49,7 @@
     "./oracles/vitest": "./npm/dist/npm/vitest.js",
     "./oracles/compat": "./npm/dist/npm/compat.js",
     "./oracles/core": "./npm/dist/npm/oracle-core.js",
+    "./oracles/declarations": "./npm/dist/npm/declarations.js",
     "./oracles/route": {
       "import": "./npm/dist/npm/route.js",
       "require": "./npm/dist/npm/route.cjs"

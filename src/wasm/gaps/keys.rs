@@ -18,6 +18,23 @@ pub(super) struct Keys<'a> {
     pub super_until: u32,
 }
 
+#[derive(serde::Serialize)]
+pub(super) struct Unit {
+    name: String,
+    start: u32,
+    end: u32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    data: bool,
+}
+
+/// Looks through parentheses and chains such as `module.exports = exports = fn`.
+fn assigns_function(value: &Expression<'_>) -> bool {
+    match value.without_parentheses() {
+        Expression::AssignmentExpression(a) => assigns_function(&a.right),
+        value => value.is_function(),
+    }
+}
+
 struct SuperCall(bool);
 
 impl<'a> VisitJs<'a> for SuperCall {
@@ -66,6 +83,45 @@ impl Keys<'_> {
     }
 
     fn owner(&self, text: &str) -> Option<String> {
+        (0..self.path.len())
+            .rev()
+            .find_map(|i| self.name_at(i, text))
+    }
+
+    /// The node just entered, if it is a function or module data that an
+    /// `owns` entry can name. Data does not cover the functions it holds.
+    pub fn unit(&self, text: &str) -> Option<Unit> {
+        let last = self.path.len() - 1;
+        let node = self.path[last];
+        // Overloads, abstract methods and bare declarations hold no code.
+        if match node {
+            AstKind::Function(f) => f.body.is_none(),
+            AstKind::MethodDefinition(m) => m.value.body.is_none(),
+            AstKind::VariableDeclarator(v) => v.init.is_none(),
+            _ => false,
+        } {
+            return None;
+        }
+        let name = self.name_at(last, text).or_else(|| {
+            let exported = self.path[..last]
+                .iter()
+                .rposition(|kind| !matches!(kind, AstKind::ParenthesizedExpression(_)))?;
+            (node.is_function_like()
+                && matches!(self.path[exported], AstKind::ExportDefaultDeclaration(_)))
+            .then(|| "default".into())
+        })?;
+        let data = matches!(node, AstKind::VariableDeclarator(v)
+            if !v.init.as_ref().is_some_and(Expression::is_function));
+        let Span { start, end, .. } = node.span();
+        Some(Unit {
+            name,
+            start,
+            end,
+            data,
+        })
+    }
+
+    fn name_at(&self, i: usize, text: &str) -> Option<String> {
         let member = |span: Span| {
             let class = self.path.iter().rev().find_map(|kind| match kind {
                 AstKind::Class(c) => Some(c.id.as_ref().map_or("<class>", |id| id.name.as_str())),
@@ -73,69 +129,67 @@ impl Keys<'_> {
             });
             format!("{}.{}", class.unwrap_or("<class>"), span.source_text(text))
         };
-        for (i, kind) in self.path.iter().enumerate().rev() {
-            match kind {
-                AstKind::Function(f) if f.is_declaration() => {
-                    return Some(
-                        f.id.as_ref()
-                            .map_or("default", |id| id.name.as_str())
-                            .into(),
-                    );
+        match &self.path[i] {
+            AstKind::Function(f) if f.is_declaration() => {
+                return Some(
+                    f.id.as_ref()
+                        .map_or("default", |id| id.name.as_str())
+                        .into(),
+                );
+            }
+            AstKind::MethodDefinition(m) => return Some(member(self.name_span(&m.key))),
+            AstKind::PropertyDefinition(p)
+                if p.key.is_identifier()
+                    && p.value.as_ref().is_some_and(Expression::is_function) =>
+            {
+                return Some(member(p.key.span()));
+            }
+            AstKind::AccessorProperty(p)
+                if p.key.is_identifier()
+                    && p.value.as_ref().is_some_and(Expression::is_function) =>
+            {
+                return Some(member(p.key.span()));
+            }
+            AstKind::ObjectMethodProperty(p) => {
+                return Some(self.name_span(&p.key).source_text(text).into());
+            }
+            AstKind::ObjectProperty(p) if p.key.is_identifier() && p.value.is_function() => {
+                return Some(p.key.span().source_text(text).into());
+            }
+            AstKind::VariableDeclarator(v)
+                if v.init.as_ref().is_some_and(Expression::is_function)
+                    || self.path[..i].iter().all(|k| {
+                        matches!(
+                            k,
+                            AstKind::Program(_)
+                                | AstKind::VariableDeclaration(_)
+                                | AstKind::ExportDeclaration(_)
+                        )
+                    }) =>
+            {
+                if let Some(id) = v.id.get_binding_identifier() {
+                    return Some(id.name.to_string());
                 }
-                AstKind::MethodDefinition(m) => return Some(member(self.name_span(&m.key))),
-                AstKind::PropertyDefinition(p)
-                    if p.key.is_identifier()
-                        && p.value.as_ref().is_some_and(Expression::is_function) =>
-                {
-                    return Some(member(p.key.span()));
-                }
-                AstKind::AccessorProperty(p)
-                    if p.key.is_identifier()
-                        && p.value.as_ref().is_some_and(Expression::is_function) =>
-                {
-                    return Some(member(p.key.span()));
-                }
-                AstKind::ObjectMethodProperty(p) => {
-                    return Some(self.name_span(&p.key).source_text(text).into());
-                }
-                AstKind::ObjectProperty(p) if p.key.is_identifier() && p.value.is_function() => {
-                    return Some(p.key.span().source_text(text).into());
-                }
-                AstKind::VariableDeclarator(v)
-                    if v.init.as_ref().is_some_and(Expression::is_function)
-                        || self.path[..i].iter().all(|k| {
-                            matches!(
-                                k,
-                                AstKind::Program(_)
-                                    | AstKind::VariableDeclaration(_)
-                                    | AstKind::ExportDeclaration(_)
-                            )
-                        }) =>
-                {
-                    if let Some(id) = v.id.get_binding_identifier() {
-                        return Some(id.name.to_string());
-                    }
-                }
-                AstKind::AssignmentExpression(a) if a.right.is_function() => {
-                    let target = a.left.span().source_text(text);
-                    if target == "module.exports" {
-                        return Some("default".into());
-                    }
-                    if let Some(name) = target
-                        .strip_prefix("module.exports.")
-                        .or_else(|| target.strip_prefix("exports."))
-                        && !name.contains('.')
-                    {
-                        return Some(name.into());
-                    }
-                }
-                AstKind::ExportDefaultDeclaration(_)
-                    if self.path[i + 1..].iter().any(|k| k.is_function_like()) =>
-                {
+            }
+            AstKind::AssignmentExpression(a) if assigns_function(&a.right) => {
+                let target = a.left.span().source_text(text);
+                if target == "module.exports" {
                     return Some("default".into());
                 }
-                _ => {}
+                if let Some(name) = target
+                    .strip_prefix("module.exports.")
+                    .or_else(|| target.strip_prefix("exports."))
+                    && !name.contains('.')
+                {
+                    return Some(name.into());
+                }
             }
+            AstKind::ExportDefaultDeclaration(_)
+                if self.path[i + 1..].iter().any(|k| k.is_function_like()) =>
+            {
+                return Some("default".into());
+            }
+            _ => {}
         }
         None
     }
