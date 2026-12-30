@@ -91,7 +91,7 @@ tenkei lint --domain-clippy Cargo.toml
 
 Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about optional fields beside a state enum, primitive aliases and string errors. It also flags writes to `self` that can remain after an error return, calls whose argument names appear in each other's place, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
 
-The check for remaining writes follows branches, loops, `let ... else` and changes to standard collections held in fields. It skips an error branch that writes the same field again, since that is a rollback. It does not follow writes made inside other methods. A state change passes `domain-transition-bypass` when the method first tests the current state, or calls a method on `self` with `?` or in a condition.
+The check for remaining writes follows branches, loops, `let ... else` and changes to standard collections held in fields. It skips an error branch that writes the same field again, since that is a rollback. It also counts a call to another method on `self` that writes to it, when that method is in the scanned files. A state change passes `domain-transition-bypass` when the method first tests the current state, or calls a method on `self` with `?` or in a condition.
 
 The design checks also flag direct assignments to state fields, adjacent parameters of the same type, discarded validation results, optional collections and string event tags. These syntax-based warnings are prompts for review.
 
@@ -105,8 +105,9 @@ writers = ["src/store/orders.rs"]
 guards = ["state", "version"]
 ```
 
-- `domain-persistence-bypass` reports an update outside `writers`. List files or directories relative to the working directory.
-- `domain-unguarded-update` reports an update whose `WHERE` clause does not compare every column in `guards` with a supplied value. Use the source state to restrict the transition and a version to reject stale requests.
+- `domain-persistence-bypass` reports a write outside `writers`. List files or directories relative to the working directory.
+- `domain-unguarded-update` reports an `UPDATE` or `DELETE` whose `WHERE` clause does not compare every column in `guards` with a supplied value. Use the source state to restrict the transition and a version to reject stale requests. `REPLACE`, `INSERT OR REPLACE` and `TRUNCATE` cannot compare these columns, so they are always reported.
+- `domain-unchecked-update` warns when a guarded write runs through `execute`, `fetch_optional` or `fetch_all` and the code drops the result. Zero changed rows means that a guard rejected the write.
 
 This statement passes in `src/store/orders.rs`.
 
@@ -115,9 +116,9 @@ UPDATE orders SET state = 'paid', version = version + 1
 WHERE id = $1 AND state = 'draft' AND version = $2
 ```
 
-Both rules are errors by default. A guard counts when it is joined with `AND` and uses `=` or `IN`. A guard next to `OR` or `CASE`, a negated condition and a value read again from the table do not count. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
+The first two rules are errors by default. A guard counts when it is joined with `AND` and uses `=` or `IN`. A guard next to `OR` or `CASE`, a negated condition and a value read again from the table do not count. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
 
-The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. It does not check `DELETE`, `MERGE` or `REPLACE`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. The rule cannot tell whether the code handles an update of zero rows or decides again after a conflict. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
+The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. In a `MERGE`, each clause that updates or deletes rows needs the guards in its own condition or in `ON`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. `domain-unchecked-update` follows SQL through local variables and through constants in the same file. It does not check how the code uses a row count that it keeps. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
 
 ### Adjust lint levels
 

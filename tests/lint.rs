@@ -1200,7 +1200,7 @@ fn persistence(config: &str, store: &str, other: &str) -> Output {
 }
 
 fn sql(statement: &str) -> String {
-    format!("fn run(db: &Db) {{ db.execute(r#\"{statement}\"#); }}")
+    format!("fn run(db: &Db) {{ check(db.execute(r#\"{statement}\"#)); }}")
 }
 
 #[test]
@@ -1213,7 +1213,7 @@ fn state_table_updates_are_limited_to_writers() {
     assert_eq!(ds[0]["file"], "./src/other.rs");
 
     let ignored = format!(
-        "fn run(db: &Db) {{\n    // tenkei-ignore domain-persistence-bypass one-off repair\n    db.execute(\"{update}\");\n}}"
+        "fn run(db: &Db) {{\n    // tenkei-ignore domain-persistence-bypass one-off repair\n    check(db.execute(\"{update}\"));\n}}"
     );
     assert!(report(persistence(ORDERS, "", &ignored), 0).is_empty());
 
@@ -1697,4 +1697,209 @@ fn run(from: Id, to: Id, order: Order) {
 "#;
     let found = lines(source, "--domain-design", "domain-swapped-arguments", 0);
     assert_eq!(found, marked(source));
+}
+
+#[test]
+fn state_table_rows_must_not_be_removed_or_replaced_without_guards() {
+    for (statement, missing) in [
+        ("DELETE FROM orders WHERE id = $1", "state, version"),
+        ("DELETE FROM orders", "state, version"),
+        (
+            "delete from only public.orders o using jobs j where o.version = $1 and j.id = o.job",
+            "state",
+        ),
+        (
+            "WITH gone AS (DELETE FROM orders WHERE state = 'draft' RETURNING id) SELECT * FROM gone",
+            "version",
+        ),
+        ("REPLACE INTO orders (id) VALUES (?)", "state, version"),
+        (
+            "INSERT OR REPLACE INTO orders (id) VALUES (?)",
+            "state, version",
+        ),
+        ("TRUNCATE TABLE orders CASCADE", "state, version"),
+        ("TRUNCATE jobs, orders", "state, version"),
+    ] {
+        let ds = report(persistence(ORDERS, &sql(statement), ""), 1);
+        assert_eq!(ds.len(), 1, "{statement}: {ds:#?}");
+        assert_eq!(ds[0]["rule"], "domain-unguarded-update");
+        let message = ds[0]["message"].as_str().unwrap();
+        assert!(message.ends_with(&format!(": {missing}")), "{message}");
+    }
+    let guarded = "DELETE FROM orders WHERE id = $1 AND state = 'draft' AND version = $2";
+    let ds = report(persistence(ORDERS, &sql(guarded), &sql(guarded)), 1);
+    assert_eq!(ds.len(), 1, "{ds:#?}");
+    assert_eq!(ds[0]["rule"], "domain-persistence-bypass");
+    for other in [
+        "DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders)",
+        "DELETE FROM items USING orders WHERE items.order_id = orders.id",
+        "REPLACE INTO stats (n) SELECT count(*) FROM orders",
+        "SELECT replace(name, 'a', 'b') FROM orders",
+        "CREATE TABLE items (id int REFERENCES orders ON DELETE CASCADE)",
+        "Failed to delete from orders",
+        "Delete from orders failed",
+        "TRUNCATE jobs",
+    ] {
+        let ds = report(persistence(ORDERS, &sql(other), ""), 0);
+        assert!(ds.is_empty(), "{other}: {ds:#?}");
+    }
+}
+
+#[test]
+fn a_guarded_update_needs_its_row_count_checked() {
+    let source = r##"
+async fn run(db: &Db) -> Result<(), E> {
+    sqlx::query("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2").execute(db).await?; // BAD
+    let _ = sqlx::query!("DELETE FROM orders WHERE state = $1 AND version = $2", s, v).execute(db).await; // BAD
+    conn.execute("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2", []).map_err(E::Db)?; // BAD
+    if let Err(e) = conn.execute("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2", []) { return Err(e); } // BAD
+    let done = sqlx::query("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2").execute(db).await?;
+    if done.rows_affected() == 0 { return Err(E::Conflict); }
+    sqlx::query("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2 RETURNING id").fetch_one(db).await?;
+    sqlx::query("UPDATE jobs SET a = 1 WHERE state = $1 AND version = $2").execute(db).await?;
+    check(conn.execute("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2", [])?)?;
+    transaction(|tx| { let n = tx.execute("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2", [])?; check(n) }).execute()?;
+    conn.execute("UPDATE orders SET a = 1 WHERE state = $1 AND version = $2", []).map(|_| ()) // BAD
+}
+"##;
+    let ds = report(persistence(ORDERS, source, ""), 0);
+    let found: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-unchecked-update", "{d:#?}");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn partial_updates_are_followed_into_methods_on_self() {
+    let source = r#"struct Order { items: Vec<Item> }
+impl Order {
+    fn bump(&mut self) { self.n += 1; }
+    fn add(&mut self, x: Item) { self.items.push(x); }
+    fn outer(&mut self) { self.bump(); }
+    fn size(&mut self) -> usize { self.items.len() }
+    fn direct(&mut self) -> Result<(), E> {
+        self.bump(); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn collection(&mut self, x: Item) -> Result<(), E> {
+        self.add(x); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn nested(&mut self) -> Result<(), E> {
+        self.outer(); // BAD
+        charge()?;
+        Ok(())
+    }
+    fn reads(&mut self) -> Result<(), E> {
+        self.size();
+        self.unknown();
+        charge()?;
+        Ok(())
+    }
+    fn undone(&mut self, x: Item) -> Result<(), E> {
+        self.add(x);
+        if let Err(e) = charge() { self.outer(); return Err(e); }
+        Ok(())
+    }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn row_counts_are_followed_through_sql_in_variables_and_constants() {
+    let update = "UPDATE orders SET a = 1 WHERE state = $1 AND version = $2";
+    let source = r##"
+async fn run(db: &Db) -> Result<(), E> {
+    sqlx::query(PAY).execute(db).await?; // BAD
+    sqlx::query(Self::HOLD).execute(db).await?; // BAD
+    let sql = "$UPDATE";
+    conn.execute(sql, [])?; // BAD
+    let text: String = format!("$UPDATE");
+    conn.execute(&text, [])?; // BAD
+    let query = sqlx::query("$UPDATE");
+    query.execute(db).await?; // BAD
+    let n = conn.execute(sql, [])?;
+    check(n)?;
+    sqlx::query(PAY).fetch_one(db).await?;
+    { let sql = "SELECT 1"; conn.execute(sql, [])?; }
+    conn.execute(sql, [])?; // BAD
+    let sql = "UPDATE jobs SET a = 1";
+    conn.execute(sql, [])?;
+    conn.execute(OTHER, [])?;
+}
+fn separate() { conn.execute(text, []); }
+const PAY: &str = "$UPDATE";
+const OTHER: &str = "SELECT 1";
+impl Store { const HOLD: &'static str = "$UPDATE"; }
+"##
+    .replace("$UPDATE", update);
+    let ds = report(persistence(ORDERS, &source, ""), 0);
+    let found: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-unchecked-update", "{d:#?}");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(found, marked(&source));
+}
+
+#[test]
+fn merges_and_joined_deletes_of_state_tables_need_guards() {
+    for (statement, missing) in [
+        (
+            "MERGE INTO orders o USING jobs j ON o.id = j.id WHEN MATCHED THEN UPDATE SET state = j.state",
+            "state, version",
+        ),
+        (
+            "MERGE INTO orders AS o USING jobs j ON o.id = j.id AND o.version = j.version WHEN MATCHED THEN DELETE",
+            "state",
+        ),
+        (
+            "MERGE orders USING jobs j ON orders.id = j.id WHEN NOT MATCHED THEN INSERT (id) VALUES (j.id) WHEN MATCHED AND orders.state = 'draft' THEN UPDATE SET a = 1",
+            "version",
+        ),
+        (
+            "MERGE INTO orders o USING jobs j ON o.state = j.state AND o.version = j.version WHEN NOT MATCHED BY SOURCE THEN DELETE",
+            "state, version",
+        ),
+        (
+            "DELETE o FROM orders o JOIN jobs j ON j.id = o.job WHERE o.version = ?",
+            "state",
+        ),
+        (
+            "DELETE i, orders FROM items i JOIN orders ON orders.id = i.order_id WHERE i.id = ?",
+            "state, version",
+        ),
+    ] {
+        let ds = report(persistence(ORDERS, &sql(statement), ""), 1);
+        assert_eq!(ds.len(), 1, "{statement}: {ds:#?}");
+        assert_eq!(ds[0]["rule"], "domain-unguarded-update");
+        let message = ds[0]["message"].as_str().unwrap();
+        assert!(
+            message.ends_with(&format!(": {missing}")),
+            "{statement}: {message}"
+        );
+    }
+    for accepted in [
+        "MERGE INTO orders o USING jobs j ON o.id = j.id AND o.version = j.version WHEN MATCHED AND o.state = 'draft' THEN UPDATE SET a = 1",
+        "MERGE INTO orders o USING jobs j ON o.id = j.id WHEN NOT MATCHED THEN INSERT (id) VALUES (j.id)",
+        "MERGE INTO orders o USING jobs j ON o.id = j.id WHEN MATCHED THEN DO NOTHING",
+        "MERGE INTO items i USING orders o ON o.id = i.order_id WHEN MATCHED THEN UPDATE SET a = 1",
+        "DELETE i FROM items i JOIN orders o ON o.id = i.order_id WHERE i.id = ?",
+        "DELETE o FROM orders o WHERE o.state = ? AND o.version = ?",
+        "Merge orders when matched",
+        "Delete old rows from orders where possible",
+    ] {
+        let ds = report(persistence(ORDERS, &sql(accepted), ""), 0);
+        assert!(ds.is_empty(), "{accepted}: {ds:#?}");
+    }
 }

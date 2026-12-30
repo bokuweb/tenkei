@@ -850,7 +850,7 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 | --- | --- | --- |
 | `domain-mutable-access` | エラー | プリミティブ型を直接包む newtype での `DerefMut`、`AsMut`、`BorrowMut` の実装や、プリミティブ型の可変参照を直接返す公開メソッド |
 | `domain-impure` | エラー | 時計、乱数、環境変数、ファイル、通信、ID生成（`Uuid::new_v4` など）を扱う既知の関数の使用。`unwrap_or_else(Utc::now)` のように値として渡す場合や、`format!` などのマクロの引数も対象。`quote!` と `stringify!` の中は除く |
-| `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` を書き換えた後にエラーを返す経路がある。分岐、ループの次の周回、`let ... else`、`bail!`、`ensure!`、末尾の呼び出しをたどる。フィールドの標準コレクションへの `push` や `insert`、`get_mut` などで借用した値への代入も書き換えに含む。エラーを返す分岐で同じフィールドを書き戻す場合と、その分岐だけで失敗を記録する場合は除く |
+| `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` を書き換えた後にエラーを返す経路がある。分岐、ループの次の周回、`let ... else`、`bail!`、`ensure!`、末尾の呼び出しをたどる。フィールドの標準コレクションへの `push` や `insert`、`get_mut` などで借用した値への代入と、検査対象にある `self` の別メソッド経由の書き換えも含む。エラーを返す分岐で同じフィールドを書き戻す場合と、その分岐だけで失敗を記録する場合は除く |
 | `domain-unchecked-try-from` | 警告 | プリミティブ型を直接包む newtype の `TryFrom` が、入力をそのまま `Ok(Self(value))` などで返す。`Error = Infallible` と `!` は除く |
 | `domain-erased-error` | 警告 | 公開 API の戻り値で `anyhow::Result<T>`、`eyre::Result<T>`、`Result<T, Box<dyn Error>>` などを使い、具体的なエラー型を隠している |
 | `domain-transition-bypass` | 警告 | 公開メソッドが現在の状態を調べずに、`self.state`、`self.status`、`self.phase` へ変数・列挙子・リテラル・構造体を直接代入する。同じフィールドを条件や `match`、`assert!` で調べた後の代入と、`self` のメソッドを `?` や条件で使った後の代入は除く |
@@ -880,7 +880,7 @@ fn pay(&mut self, receipt: Receipt) -> Result<(), PaymentError> {
 }
 ```
 
-この例では `receipt.validate()?` を代入の前に移すと、検証に失敗したときに元の状態を保てます。検査対象はメソッド直下の代入と複合代入です。`self.state = next_state()?` は右辺の成功後に代入されるため、この文だけでは警告しません。分岐ごとの状態や、別のメソッドでの変更、失敗時の復元処理までは追跡しません。
+この例では `receipt.validate()?` を代入の前に移すと、検証に失敗したときに元の状態を保てます。`self.state = next_state()?` は右辺の成功後に代入されるため、この文だけでは警告しません。`self` の別メソッドでの変更は、その実装が検査対象のファイルにある場合だけ追跡します。クロージャの中の変更は追跡しません。
 
 ### 状態を迂回する SQL の更新を検査する
 
@@ -894,8 +894,9 @@ guards = ["state", "version"]
 
 | 規則名 | 重大度 | 検査内容 |
 | --- | --- | --- |
-| `domain-persistence-bypass` | エラー | `writers` 以外の場所にある更新。`writers` には実行ディレクトリからの相対パスでファイルかディレクトリを指定する |
-| `domain-unguarded-update` | エラー | `guards` のいずれかの列について、渡された値との比較が `WHERE` にない更新 |
+| `domain-persistence-bypass` | エラー | `writers` 以外の場所にある更新や削除。`writers` には実行ディレクトリからの相対パスでファイルかディレクトリを指定する |
+| `domain-unguarded-update` | エラー | `guards` のいずれかの列について、渡された値との比較が `WHERE` にない `UPDATE` と `DELETE`。`REPLACE`、`INSERT OR REPLACE`、`TRUNCATE` は比較できないため常に対象 |
+| `domain-unchecked-update` | 警告 | `guards` をすべて比較する更新や削除を `execute`、`fetch_optional`、`fetch_all` で実行し、結果を捨てている。0 件なら条件に合わず書き込まれていない |
 
 `guards` に遷移元の状態を入れると許可する遷移を絞れ、版を入れると古い要求を拒否できます。次の更新は `src/store/orders.rs` にあれば通ります。
 
@@ -906,7 +907,7 @@ WHERE id = $1 AND state = 'draft' AND version = $2
 
 条件として数えるのは、`AND` で結ばれた `=` と `IN` です。`OR` や `CASE` と並ぶ条件、否定した条件、同じテーブルから読み直した値との比較は数えません。`DO UPDATE` と `ON DUPLICATE KEY UPDATE` による upsert も更新として扱います。
 
-対象は、マクロの引数を含む Rust の文字列リテラルに書かれた SQL です。実行時に埋め込むテーブル名、SQL ファイル、Diesel などのクエリビルダー、別のプログラムからの書き込みは検出しません。`DELETE`、`MERGE`、`REPLACE` も対象外です。`UPDATE` と `SET` は同じリテラルにある必要があります。`WHERE` を実行時に連結する場合は、前半の文字列に指摘が出ます。MySQL の `#` コメントと、文字列内のバックスラッシュによるエスケープには対応していません。更新が 0 件だった場合の処理や、競合後に判定をやり直しているかまでは分かりません。DB の制約と権限で実際に防ぎ、[競合する更新の再生](crates/tenkei-refine/db/README.md)も併用してください。
+対象は、マクロの引数を含む Rust の文字列リテラルに書かれた SQL です。実行時に埋め込むテーブル名、SQL ファイル、Diesel などのクエリビルダー、別のプログラムからの書き込みは検出しません。`MERGE` では、行を更新または削除する節ごとに、その節の条件か `ON` で `guards` を比較する必要があります。`UPDATE` と `SET` は同じリテラルにある必要があります。`WHERE` を実行時に連結する場合は、前半の文字列に指摘が出ます。MySQL の `#` コメントと、文字列内のバックスラッシュによるエスケープには対応していません。`domain-unchecked-update` は、ローカル変数と同じファイルの定数に入れた SQL も追跡します。受け取った件数の扱いや、競合後に判定をやり直しているかまでは分かりません。DB の制約と権限で実際に防ぎ、[競合する更新の再生](crates/tenkei-refine/db/README.md)も併用してください。
 
 ### Clippy で補える検査
 

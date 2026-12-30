@@ -38,7 +38,11 @@ pub(super) const DESIGN: &[&str] = &[
     "domain-optional-collection",
     "domain-untyped-event",
 ];
-pub(super) const PERSISTENCE: &[&str] = &["domain-persistence-bypass", "domain-unguarded-update"];
+pub(super) const PERSISTENCE: &[&str] = &[
+    "domain-persistence-bypass",
+    "domain-unchecked-update",
+    "domain-unguarded-update",
+];
 pub(super) const DEPS: &[&str] = &["domain-dependency"];
 pub(super) const CLIPPY: &[&str] = &["domain-wildcard"];
 /// Rules that match ordinary code too often to run unless `[lint.rules]` sets their level.

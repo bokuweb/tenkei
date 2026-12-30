@@ -66,6 +66,19 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
             files.push((file, source, syntax));
         }
     }
+    if matches!(checks, Checks::Design) {
+        // A method can write through another one, so repeat until nothing is added.
+        loop {
+            let known = names.mutators.len();
+            for (_, _, syntax) in &files {
+                let found = design::mutation::mutators(syntax, &names);
+                names.mutators.extend(found);
+            }
+            if names.mutators.len() == known {
+                break;
+            }
+        }
+    }
     let mut diagnostics = Vec::new();
     for (file, source, syntax) in files {
         let findings = Findings {
@@ -108,6 +121,8 @@ struct Names {
     /// Field types by owner. `None` marks owners that disagree.
     fields: BTreeMap<(String, String), Option<String>>,
     functions: BTreeMap<String, Vec<Function>>,
+    /// Methods that write to `self`, by owner.
+    mutators: BTreeSet<(String, String)>,
 }
 
 struct Function {

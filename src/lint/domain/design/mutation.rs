@@ -37,6 +37,52 @@ struct Flow<'a> {
     /// Writes carried out of the innermost loop by `break` or `continue`.
     exits: Vec<Write<'a>>,
     found: Option<&'a Expr>,
+    /// Whether any path writes to `self`.
+    wrote: bool,
+}
+
+/// List the methods in this file that write to `self`.
+pub(in crate::lint::domain) fn mutators(file: &syn::File, names: &Names) -> Vec<(String, String)> {
+    struct Methods<'n> {
+        names: &'n Names,
+        found: Vec<(String, String)>,
+    }
+    impl<'ast> Visit<'ast> for Methods<'_> {
+        fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
+            if production(&item.attrs) {
+                visit::visit_item_mod(self, item);
+            }
+        }
+        fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
+            let Some(owner) = type_name(&item.self_ty).filter(|_| production(&item.attrs)) else {
+                return;
+            };
+            for member in &item.items {
+                let syn::ImplItem::Fn(f) = member else {
+                    continue;
+                };
+                let key = (owner.clone(), f.sig.ident.to_string());
+                if production(&f.attrs)
+                    && f.sig
+                        .receiver()
+                        .is_some_and(|r| r.reference.is_some() && r.mutability.is_some())
+                    && !self.names.mutators.contains(&key)
+                {
+                    let mut flow = Flow::new(self.names, Some(&owner));
+                    flow.block(&f.block, false);
+                    if flow.wrote {
+                        self.found.push(key);
+                    }
+                }
+            }
+        }
+    }
+    let mut methods = Methods {
+        names,
+        found: Vec::new(),
+    };
+    methods.visit_file(file);
+    methods.found
 }
 
 /// Return the first write that can remain after this body returns an error.
@@ -45,16 +91,7 @@ pub(super) fn before_failure<'a>(
     names: &'a Names,
     owner: Option<&'a str>,
 ) -> Option<&'a Expr> {
-    let mut flow = Flow {
-        names,
-        owner,
-        borrows: BTreeSet::new(),
-        writes: Vec::new(),
-        live: true,
-        branch: None,
-        exits: Vec::new(),
-        found: None,
-    };
+    let mut flow = Flow::new(names, owner);
     flow.block(body, true);
     flow.found
 }
@@ -116,6 +153,30 @@ fn mutates(ty: &str, method: &str) -> bool {
 }
 
 impl<'a> Flow<'a> {
+    fn new(names: &'a Names, owner: Option<&'a str>) -> Self {
+        Self {
+            names,
+            owner,
+            borrows: BTreeSet::new(),
+            writes: Vec::new(),
+            live: true,
+            branch: None,
+            exits: Vec::new(),
+            found: None,
+            wrote: false,
+        }
+    }
+
+    /// Whether this calls a method on `self` that writes to it.
+    fn delegates(&self, call: &syn::ExprMethodCall) -> bool {
+        matches!(unparen(&call.receiver), Expr::Path(p) if p.path.is_ident("self"))
+            && self.owner.is_some_and(|owner| {
+                self.names
+                    .mutators
+                    .contains(&(owner.to_owned(), call.method.to_string()))
+            })
+    }
+
     fn own(&self, place: &[String]) -> bool {
         place[0] == "self" || self.borrows.contains(&place[0])
     }
@@ -171,6 +232,7 @@ impl<'a> Flow<'a> {
                 || place[0] == "self"
                 || matches!(unparen(target), Expr::Unary(_) | Expr::Index(_)))
         {
+            self.wrote = true;
             self.writes.push(Write { place, expr });
         }
     }
@@ -329,6 +391,7 @@ impl<'a> Flow<'a> {
                 if place(&call.receiver)
                     .and_then(|p| self.collection(&p).map(|ty| mutates(ty, &method)))
                     == Some(true)
+                    || self.delegates(call)
                 {
                     self.write(&call.receiver, expr);
                 }
