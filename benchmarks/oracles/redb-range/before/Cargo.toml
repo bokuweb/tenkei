@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "redb-range"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "redb-range"
+path = "../main.rs"
+
+[dependencies]
+redb = { git = "https://github.com/cberner/redb.git", rev = "e54ec37e3a25025567fc1716d8029b758b284a6d" }
+serde_json = "1"
