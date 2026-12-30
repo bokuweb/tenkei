@@ -861,7 +861,7 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 | --- | --- | --- |
 | `domain-mutable-access` | エラー | プリミティブ型を直接包む newtype での `DerefMut`、`AsMut`、`BorrowMut` の実装や、プリミティブ型の可変参照を直接返す公開メソッド |
 | `domain-impure` | エラー | 時計、乱数、環境変数、ファイル、通信、ID生成（`Uuid::new_v4` など）を扱う既知の関数の使用。`unwrap_or_else(Utc::now)` のように値として渡す場合や、`format!` などのマクロの引数も対象。`quote!` と `stringify!` の中は除く |
-| `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` を書き換えた後にエラーを返す経路がある。分岐、ループの次の周回、`let ... else`、`bail!`、`ensure!`、末尾の呼び出しをたどる。フィールドの標準コレクションへの `push` や `insert`、`get_mut` などで借用した値への代入と、検査対象にある `self` の別メソッド経由の書き換えも含む。エラーを返す分岐で同じフィールドを書き戻す場合と、その分岐だけで失敗を記録する場合は除く |
+| `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` を書き換えた後にエラーを返す経路がある。分岐、ループの次の周回、`let ... else`、`bail!`、`ensure!`、末尾の呼び出しをたどる。フィールドの標準コレクションへの `push` や `insert`、`get_mut` などで借用した値への代入と、検査対象にある `self` の別メソッド経由の書き換えも含む。エラーを返す分岐で同じフィールドを書き戻す場合と、その分岐だけで失敗を記録する場合は除く。失敗すると値ごと捨てられるメソッドも除く（下記） |
 | `domain-unchecked-try-from` | 警告 | プリミティブ型を直接包む newtype の `TryFrom` が、入力をそのまま `Ok(Self(value))` などで返す。`Error = Infallible` と `!` は除く |
 | `domain-erased-error` | 警告 | 公開 API の戻り値で `anyhow::Result<T>`、`eyre::Result<T>`、`Result<T, Box<dyn Error>>` などを使い、具体的なエラー型を隠している |
 | `domain-transition-bypass` | 警告 | 公開メソッドが現在の状態を調べずに、`self.state`、`self.status`、`self.phase` へ変数・列挙子・リテラル・構造体を直接代入する。同じフィールドを条件や `match`、`assert!` で調べた後の代入と、`self` のメソッドを `?` や条件で使った後の代入は除く |
@@ -882,6 +882,13 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 公開範囲に `pub(crate)` なども含めます。構文による検査なので、例えば `domain-impure` は `use std::time::SystemTime as Clock` を経由した `Clock::now()` を検出できますが、外部関数の内部やレシーバーの型までは追跡しません。警告だけなら終了コードは `0` です。
 
 例えば支払い処理で、検証が失敗しても注文が支払い済みのまま残る可能性があれば、状態を書き換える行に `domain-mutation-before-error` が出ます。
+
+読み取りや集計のために関数の中で作った値は、エラーと一緒に捨てられるので、途中まで書き換わっていても問題になりません。`pub` でもトレイトの実装でもないメソッドで、検査対象にあるすべての呼び出しが次の両方を満たす場合は、`domain-mutation-before-error` を出しません。
+
+- その関数で `T { .. }`、`T::new`、`T::default` から作った値に対して呼ぶ。または、同じ条件を満たすメソッドが `self` に対して呼ぶ。
+- エラーを `?`、`return`、関数の末尾の式でそのまま返す。
+
+読み込んだ値や引数で受け取った値に対する呼び出しが1つでもあれば警告します。`&mut` の借用や型引数をフィールドに持つ型も、値を捨てた後に変更が残る可能性があるので対象外です。ほかのファイルからの呼び出しも確認できるように、クレートの `src` 全体を指定してください。
 
 ```rust
 fn pay(&mut self, receipt: Receipt) -> Result<(), PaymentError> {
