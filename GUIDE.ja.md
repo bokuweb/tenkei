@@ -851,7 +851,7 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 
 `domain-primitive` は既定で無効です。`tenkei.toml` で `warn` にすると JSON に `"level": "warning"` が付き、警告だけなら終了コードは `0` です。ほかの規則に違反すると `1`、入力やビルドのエラーは `2` です。
 
-`--domain` には Rust ファイルかソースディレクトリを指定します。ディレクトリ内の `.rs` を再帰的に読み、ファイルをまたぐ型と impl を末尾の型名で対応付けます。同名の型は区別できず、型エイリアスの解決やマクロ展開は行いません。`--domain-clippy` だけが Cargo でライブラリをビルドするため、Clippy が必要です。
+`--domain` には Rust ファイルかソースディレクトリを指定します。ディレクトリ内の `.rs` を再帰的に読み、ファイルをまたぐ型と impl を末尾の型名で対応付けます。`#[cfg(test)] mod tests;` のように開発時だけ使うモジュールのファイルは、宣言元のファイルも対象に含まれていれば除きます。同名の型は区別できず、型エイリアスの解決やマクロ展開は行いません。`--domain-clippy` だけが Cargo でライブラリをビルドするため、Clippy が必要です。
 
 ### ドメイン設計を追加で検査する
 
@@ -920,7 +920,7 @@ WHERE id = $1 AND state = 'draft' AND version = $2
 
 たとえば `ON CONFLICT (tenant_id, id) DO NOTHING` と書くと、このキーの競合だけを処理できます。対象を省略すると、別の一意制約を追加したときに、その競合でも行を挿入せずに処理が進みます。任意の `conflict-key` を指定すると、`DO NOTHING` と `DO UPDATE` の両方で列名を順不同、大文字小文字を区別せずに比較します。制約名や式は列を特定できないため指摘します。DB の制約や部分インデックスの条件は確認しません。`ON CONFLICT` を使わない INSERT は対象外です。 複数の一意制約が同じ再試行を表す表では、並行 INSERT がどちらの制約にも抵触し得ます。すべての競合を無視できる場合に限り、`conflict-key = "any"` で対象を限定しない `ON CONFLICT DO NOTHING` を要求できます。
 
-条件として数えるのは、`AND` で結ばれた `=` と `IN` です。`OR` や `CASE` と並ぶ条件、否定した条件、同じテーブルから読み直した値との比較は数えません。`DO UPDATE` と `ON DUPLICATE KEY UPDATE` による upsert も更新として扱います。
+条件として数えるのは、`AND` で結ばれた `=`、`IN`、`IS NULL`、`IS NOT DISTINCT FROM` です。`OR` や `CASE` と並ぶ条件、否定した条件、同じテーブルから読み直した値との比較は数えません。`DO UPDATE` と `ON DUPLICATE KEY UPDATE` による upsert も更新として扱います。
 
 対象は、マクロの引数を含む Rust の文字列リテラルに書かれた SQL です。実行時に埋め込むテーブル名、SQL ファイル、Diesel などのクエリビルダー、別のプログラムからの書き込みは検出しません。`MERGE` では、行を更新または削除する節ごとに、その節の条件か `ON` で `guards` を比較する必要があります。`UPDATE` と `SET` は同じリテラルにある必要があります。`WHERE` を実行時に連結する場合は、前半の文字列に指摘が出ます。MySQL の `#` コメントと、文字列内のバックスラッシュによるエスケープには対応していません。`domain-unchecked-update` は、ローカル変数と、検査対象にある定数に入れた SQL も追跡します。別のファイルの定数は、同じ名前で内容の異なる定義が複数あれば追跡しません。受け取った件数の扱いや、競合後に判定をやり直しているかまでは分かりません。DB の制約と権限で実際に防ぎ、[競合する更新の再生](crates/tenkei-refine/db/README.md)も併用してください。
 

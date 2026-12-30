@@ -164,6 +164,13 @@ fn executes(expr: &Expr) -> bool {
             "unwrap" | "expect" | "map_err" | "context" | "with_context" | "ok" => {
                 executes(&call.receiver)
             }
+            // Observability adapters return the same result.
+            name if ["trace", "instrument", "log", "boxed", "current_span"]
+                .iter()
+                .any(|part| name.contains(part)) =>
+            {
+                executes(&call.receiver)
+            }
             _ => drops_value(call) && executes(&call.receiver),
         },
         _ => false,

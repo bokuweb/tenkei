@@ -87,7 +87,7 @@ tenkei lint --domain-deps Cargo.toml
 tenkei lint --domain-clippy Cargo.toml
 ```
 
-`--domain` scans a file or source directory for exposed newtype fields and construction paths that can bypass validation. A handwritten `Deserialize` passes if it can reject a value with `Error::custom`, `invalid_value` or `invalid_length`. The scan matches types by name within each target. `--domain-deps` flags normal and build dependencies in a package manifest. Only `--domain-clippy` builds the library, using Clippy to check wildcard enum match arms.
+`--domain` scans a file or source directory for exposed newtype fields and construction paths that can bypass validation. A handwritten `Deserialize` passes if it can reject a value with `Error::custom`, `invalid_value` or `invalid_length`. The scan matches types by name within each target. Source checks skip development-only code, including the files of a module declared as `#[cfg(test)] mod tests;` when the declaring file is scanned too. `--domain-deps` flags normal and build dependencies in a package manifest. Only `--domain-clippy` builds the library, using Clippy to check wildcard enum match arms.
 
 Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about optional fields beside a state enum, primitive aliases and string errors. It also flags writes to `self` that can remain after an error return, calls whose argument names appear in each other's place, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
 
@@ -118,7 +118,7 @@ UPDATE orders SET state = 'paid', version = version + 1
 WHERE id = $1 AND state = 'draft' AND version = $2
 ```
 
-These rules are errors by default, except `domain-unchecked-update`. A guard counts when it is joined with `AND` and uses `=` or `IN`. A guard next to `OR` or `CASE`, a negated condition and a value read again from the table do not count. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
+These rules are errors by default, except `domain-unchecked-update`. A guard counts when it is joined with `AND` and uses `=`, `IN`, `IS NULL` or `IS NOT DISTINCT FROM`. A guard next to `OR` or `CASE`, a negated condition and a value read again from the table do not count. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
 
 The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. In a `MERGE`, each clause that updates or deletes rows needs the guards in its own condition or in `ON`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. `domain-unchecked-update` follows SQL through local variables and through constants in the scanned files. It skips a constant from another file when files define the same name differently. It does not check how the code uses a row count that it keeps. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
 

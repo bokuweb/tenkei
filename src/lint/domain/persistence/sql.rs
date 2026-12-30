@@ -422,6 +422,20 @@ fn pinned(condition: &[Token], column: &str, table: &[&str], reread: bool) -> bo
             if let [Group(inner)] = part {
                 return pinned(inner, column, table, reread);
             }
+            // Both compare with one known value, including NULL.
+            if let Some(i) = part.iter().position(|t| is(t, "is")) {
+                return compares(&part[..i])
+                    && match &part[i + 1..] {
+                        [null] => is(null, "null"),
+                        [not, distinct, from, value @ ..] => {
+                            is(not, "not")
+                                && is(distinct, "distinct")
+                                && is(from, "from")
+                                && supplied(value)
+                        }
+                        _ => false,
+                    };
+            }
             if let Some(i) = part.iter().position(|t| is(t, "in")) {
                 return compares(&part[..i]) && supplied(&part[i + 1..]);
             }

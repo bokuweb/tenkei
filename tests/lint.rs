@@ -1297,6 +1297,7 @@ fn state_table_updates_need_every_guard_to_hold() {
         "UPDATE orders SET state = 'paid' WHERE id = $3 AND (state, version) = ($1, $2)",
         "UPDATE orders SET state = 'paid' WHERE (id, state, version) IN (($1, $2, $3))",
         "UPDATE orders SET state = 'paid' WHERE state == ?1 && version == :version",
+        "UPDATE orders o SET state = 'paid' WHERE o.state IS NULL AND version IS NOT DISTINCT FROM $1",
         // These are not updates of the declared table.
         "INSERT INTO stats (n) SELECT count(*) FROM orders ON CONFLICT (day) DO UPDATE SET n = excluded.n",
         "INSERT INTO stats (n) SELECT count(*) FROM orders ON DUPLICATE KEY UPDATE n = VALUES(n)",
@@ -1340,6 +1341,10 @@ fn state_table_updates_need_every_guard_to_hold() {
             "state, version",
         ),
         ("UPDATE orders SET state = 'paid'", "state, version"),
+        (
+            "UPDATE orders SET a = 1 WHERE state IS NOT NULL AND version IS DISTINCT FROM $1",
+            "state, version",
+        ),
         (
             "UPDATE orders SET state = 'paid' WHERE state = 'draft'",
             "version",
@@ -2007,6 +2012,8 @@ fn run() -> Result<(), E> {
     sqlx::query(sql::PAY).execute(db).await?; // BAD
     let _done = conn.execute("$UPDATE", [])?; // BAD
     drop(conn.execute("$UPDATE", [])?); // BAD
+    sqlx::query("$UPDATE").execute(db).trace_query().await?; // BAD
+    sqlx::query("$UPDATE").execute(db).await?.require_one()?;
     if conn.execute("$UPDATE", []).is_err() { return Err(E); } // BAD
     if let Ok(_) = conn.execute("$UPDATE", []) { log(); } // BAD
     match conn.execute("$UPDATE", []) { Ok(_) => {} Err(e) => return Err(e) } // BAD
@@ -2033,4 +2040,41 @@ mod a { const AMBIGUOUS: &str = "SELECT 1"; }
         })
         .collect();
     assert_eq!(found, marked(&source));
+}
+
+#[test]
+fn files_of_development_only_modules_are_not_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, source: &str| {
+        let path = dir.path().join("src").join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
+    };
+    let impure = "fn f() { std::env::vars(); }";
+    write(
+        "lib.rs",
+        "mod store; #[cfg(test)] mod tests; #[cfg(test)] #[path = \"other/fixture.rs\"] mod f; #[cfg(unix)] mod unix;",
+    );
+    write("tests.rs", "mod nested;");
+    write("tests/nested.rs", impure);
+    write("other/fixture.rs", impure);
+    write(
+        "store.rs",
+        "#[cfg(test)] mod tests; mod inline { #[cfg(test)] mod tests; } #[cfg(test)] mod checks { mod deep; }",
+    );
+    write("store/tests/mod.rs", impure);
+    write("store/inline/tests.rs", impure);
+    write("store/checks/deep.rs", impure);
+    write("store/rows.rs", impure);
+    write("unix.rs", impure);
+    let ds = report(
+        Command::new(env!("CARGO_BIN_EXE_tenkei"))
+            .args(["lint", "--domain-design", "src"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap(),
+        1,
+    );
+    let files: Vec<_> = ds.iter().map(|d| d["file"].as_str().unwrap()).collect();
+    assert_eq!(files, ["src/store/rows.rs", "src/unix.rs"]);
 }

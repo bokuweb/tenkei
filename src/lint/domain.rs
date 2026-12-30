@@ -55,13 +55,21 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
     } else {
         paths.push(PathBuf::from(path));
     }
-    let mut files = Vec::new();
-    let mut names = Names::default();
+    let mut parsed = Vec::new();
+    let mut excluded = Vec::new();
     for path in paths {
         let file = path.display().to_string();
         let source = fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?;
         let syntax = syn::parse_file(&source).map_err(|e| format!("{file}: {e}"))?;
-        if !syntax.attrs.iter().any(development_only) {
+        development_files(&path, &syntax, &mut excluded);
+        parsed.push((path, file, source, syntax));
+    }
+    let mut files = Vec::new();
+    let mut names = Names::default();
+    for (path, file, source, syntax) in parsed {
+        if !syntax.attrs.iter().any(development_only)
+            && !excluded.iter().any(|module| path.starts_with(module))
+        {
             names.visit_file(&syntax);
             files.push((file, source, syntax));
         }
@@ -125,6 +133,53 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
         diagnostics.extend(result.diagnostics);
     }
     Ok(diagnostics)
+}
+
+/// List the files and directories of modules such as `#[cfg(test)] mod tests;`.
+fn development_files(file: &Path, syntax: &syn::File, excluded: &mut Vec<PathBuf>) {
+    fn modules(
+        items: &[syn::Item],
+        dir: &Path,
+        parent: &Path,
+        development: bool,
+        excluded: &mut Vec<PathBuf>,
+    ) {
+        for item in items {
+            let syn::Item::Mod(module) = item else {
+                continue;
+            };
+            let name = module.ident.to_string();
+            let name = name.trim_start_matches("r#");
+            let development = development || module.attrs.iter().any(development_only);
+            if let Some((_, items)) = &module.content {
+                modules(items, &dir.join(name), parent, development, excluded);
+            } else if development {
+                let path = module.attrs.iter().find_map(|attr| match &attr.meta {
+                    Meta::NameValue(v) if v.path.is_ident("path") => match &v.value {
+                        syn::Expr::Lit(syn::ExprLit {
+                            lit: syn::Lit::Str(path),
+                            ..
+                        }) => Some(parent.join(path.value())),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                match path {
+                    Some(path) => excluded.push(path),
+                    None => {
+                        excluded.push(dir.join(format!("{name}.rs")));
+                        excluded.push(dir.join(name));
+                    }
+                }
+            }
+        }
+    }
+    let parent = file.parent().unwrap_or(Path::new(""));
+    let dir = match file.file_stem().and_then(|stem| stem.to_str()) {
+        Some("lib" | "main" | "mod") | None => parent.to_owned(),
+        Some(stem) => parent.join(stem),
+    };
+    modules(&syntax.items, &dir, parent, false, excluded);
 }
 
 #[derive(Default)]
