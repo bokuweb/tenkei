@@ -362,7 +362,7 @@ cargo install cargo-mutants --version 27.1.0 --locked
 cargo run --locked -- gap --file src/itf.rs --output target/itf-gap
 ```
 
-`--file` は複数回指定できます。Tenkei は作業ツリーをコピーして変異を実行し、集計 JSON を標準出力に書きます。`caught` は Cargo のテストが変異を検出したことを示します。`survived`、`timeout`、`unviable` は別件として扱います。終了コードは、全候補検出が `0`、生存が `1`、入力やツールの異常が `2`、時間切れが `3`、ベースライン失敗が `4`、検査できる変異がない場合が `5` です。
+`--file` は複数回指定できます。Tenkei は作業ツリーをコピーして変異を実行し、集計 JSON を標準出力に書きます。ビルド結果もコピーごとに分けるため、共通の `target` を設定するビルドキャッシュを使っていても、別の変異のバイナリは混ざりません。`caught` は Cargo のテストが変異を検出したことを示します。`survived`、`timeout`、`unviable` は別件として扱います。終了コードは、全候補検出が `0`、生存が `1`、入力やツールの異常が `2`、時間切れが `3`、ベースライン失敗が `4`、検査できる変異がない場合が `5` です。
 
 `--test-timeout-ms` でベースラインと変異適用後のテストに実行上限を、`--build-timeout-ms` で変異適用後のビルドに実行上限を設定できます。どちらも正のミリ秒です。変異での時間切れは `timeout` と記録されます。上限を変えた場合は新しく検査します。
 
@@ -843,44 +843,52 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 | --- | --- | --- |
 | `--domain` | `domain-private-field` | 単一の文字列型やスカラー型を直接持つ構造体で、そのフィールドを公開している |
 | `--domain` | `domain-derive` | 上記の型で `Default` または `Deserialize` を derive している。入れ子の `cfg_attr` も対象。`#[serde(try_from = "...")]` があれば読み込み時に `TryFrom` を通るため、`Deserialize` は除く |
-| `--domain` | `domain-impl` | 上記の型に `From`、`Default`、`Deserialize` を実装している |
+| `--domain` | `domain-impl` | 上記の型に `From`、`Default`、`Deserialize` を実装している。手書きの `Deserialize` は、`Error::custom`、`invalid_value`、`invalid_length` のいずれかで値を拒否できれば除く |
 | `--domain` | `domain-constructor` | 上記の型の公開関連関数が `Self` またはその型を直接返している。レシーバーを持つメソッドは対象外 |
-| `--domain` | `domain-primitive` | 構造体や enum のフィールドに `String`、`str`、数値型、`bool`、`char` がある。型引数の内側も調べる。非公開の単一フィールドを直接包むタプル newtype は除く |
+| `--domain` | `domain-primitive` | 構造体や enum のフィールドに `String`、`str`、数値型、`bool`、`char` がある。型引数の内側も調べる。非公開の単一フィールドを直接包むタプル newtype は除く。既定では無効 |
 | `--domain-deps` | `domain-dependency` | パッケージの Cargo.toml に通常依存またはビルド依存がある。開発依存は対象外 |
 | `--domain-clippy` | `domain-wildcard` | enum の match で Clippy の `wildcard_enum_match_arm` に該当する分岐がある |
 
-`domain-primitive` は JSON に `"level": "warning"` が付き、警告だけなら終了コードは `0` です。ほかの規則に違反すると `1`、入力やビルドのエラーは `2` です。
+`domain-primitive` は既定で無効です。`tenkei.toml` で `warn` にすると JSON に `"level": "warning"` が付き、警告だけなら終了コードは `0` です。ほかの規則に違反すると `1`、入力やビルドのエラーは `2` です。
 
-`--domain` には Rust ファイルかソースディレクトリを指定します。ディレクトリ内の `.rs` を再帰的に読み、ファイルをまたぐ型と impl を末尾の型名で対応付けます。同名の型は区別できず、型エイリアスの解決やマクロ展開は行いません。`--domain-clippy` だけが Cargo でライブラリをビルドするため、Clippy が必要です。
+`--domain` には Rust ファイルかソースディレクトリを指定します。ディレクトリ内の `.rs` を再帰的に読み、ファイルをまたぐ型と impl を末尾の型名で対応付けます。`#[cfg(test)] mod tests;` のように開発時だけ使うモジュールのファイルは、宣言元のファイルも対象に含まれていれば除きます。同名の型は区別できず、型エイリアスの解決やマクロ展開は行いません。`--domain-clippy` だけが Cargo でライブラリをビルドするため、Clippy が必要です。
 
 ### ドメイン設計を追加で検査する
 
-`tenkei lint --domain-design src` で以下の18規則を有効にします。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
+`tenkei lint --domain-design src` で以下の19規則を検査します。重大度が「無効」の5規則は、`tenkei.toml` で指定した場合だけ動きます。ファイル単体も指定できます。`--domain` と独立しているので、両方使う場合は `tenkei lint --domain src --domain-design src` と指定します。
 
 | 規則名 | 重大度 | 検査内容 |
 | --- | --- | --- |
 | `domain-mutable-access` | エラー | プリミティブ型を直接包む newtype での `DerefMut`、`AsMut`、`BorrowMut` の実装や、プリミティブ型の可変参照を直接返す公開メソッド |
-| `domain-impure` | エラー | 時計、乱数、環境変数、ファイル、通信などを扱う既知の関数の直接呼び出し |
-| `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` への代入後に `?`、`return Err(...)`、末尾の `Err(...)` がある |
+| `domain-impure` | エラー | 時計、乱数、環境変数、ファイル、通信、ID生成（`Uuid::new_v4` など）を扱う既知の関数の使用。`unwrap_or_else(Utc::now)` のように値として渡す場合や、`format!` などのマクロの引数も対象。`quote!` と `stringify!` の中は除く |
+| `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` を書き換えた後にエラーを返す経路がある。分岐、ループの次の周回、`let ... else`、`bail!`、`ensure!`、末尾の呼び出しをたどる。フィールドの標準コレクションへの `push` や `insert`、`get_mut` などで借用した値への代入と、検査対象にある `self` の別メソッド経由の書き換えも含む。エラーを返す分岐で同じフィールドを書き戻す場合と、その分岐だけで失敗を記録する場合は除く。失敗すると値ごと捨てられるメソッドも除く（下記） |
 | `domain-unchecked-try-from` | 警告 | プリミティブ型を直接包む newtype の `TryFrom` が、入力をそのまま `Ok(Self(value))` などで返す。`Error = Infallible` と `!` は除く |
 | `domain-erased-error` | 警告 | 公開 API の戻り値で `anyhow::Result<T>`、`eyre::Result<T>`、`Result<T, Box<dyn Error>>` などを使い、具体的なエラー型を隠している |
-| `domain-transition-bypass` | 警告 | 公開メソッドが `self.state` や `self.status` に変数・列挙子・リテラル・構造体を直接代入する。検証済みの代入も候補になる |
+| `domain-transition-bypass` | 警告 | 公開メソッドが現在の状態を調べずに、`self.state`、`self.status`、`self.phase` へ変数・列挙子・リテラル・構造体を直接代入する。同じフィールドを条件や `match`、`assert!` で調べた後の代入と、`self` のメソッドを `?` や条件で使った後の代入は除く |
 | `domain-swappable-arguments` | 警告 | 公開関数やメソッドで隣り合う引数の型の表記が同じ。例は `from: AccountId, to: AccountId` |
+| `domain-swapped-arguments` | 警告 | 検査対象の関数を呼ぶとき、同じ型の2つの引数の名前が仮引数と逆になっている。例は `fn transfer(from: Id, to: Id)` に対する `transfer(to, from)`。`left` と `right`、1文字の名前、数字を含む名前、`reverse` や `swap` などを名前に含む関数の中は除く |
 | `domain-validation-discarded` | 警告 | `validate()` や `validate_*` の結果を文末のセミコロンや `let _ =` で破棄する。`is_ok()`、`is_err()`、`ok()`、`err()` を経由した場合も対象 |
 | `domain-optional-collection` | 警告 | 構造体や enum のフィールドに `Option<Vec<T>>` や `Option<HashMap<K, V>>` などがあり、未設定と空を区別する必要があるか確認したい場合 |
 | `domain-untyped-event` | 警告 | `event_type`、`command_kind` などのフィールドや、名前が `Event` または `Command` で終わる型の `kind` などに文字列を使う |
-| `domain-multiple-options` | 警告 | 同じ構造体に直接の `Option` フィールドが2つ以上ある |
-| `domain-state-option` | 警告 | 検査対象の enum を型とする `state`、`status`、`phase` と、直接の `Option` フィールド1つが同じ構造体にある。`Closed` なのに終了日時がない、といった値を作れる。`Option` が2つ以上なら `domain-multiple-options` だけを出す |
-| `domain-public-field` | 警告 | 構造体のフィールドを公開している |
+| `domain-multiple-options` | 無効 | 同じ構造体に直接の `Option` フィールドが2つ以上ある |
+| `domain-state-option` | 警告 | 検査対象の enum を型とする `state`、`status`、`phase` と、直接の `Option` フィールドが同じ構造体にある。`Closed` なのに終了日時がない、といった値を作れる。この規則が出る構造体に `domain-multiple-options` は出さない |
+| `domain-public-field` | 無効 | 構造体のフィールドを公開している |
 | `domain-primitive-alias` | 警告 | `type UserId = u64` のようにプリミティブ型やその参照に別名を付けている |
-| `domain-primitive-argument` | 警告 | 公開関数の引数がプリミティブ型やその参照になっている |
-| `domain-public-setter` | 警告 | `&mut self` を受け取る公開メソッドの名前が `set_` で始まる |
+| `domain-primitive-argument` | 無効 | 公開関数の引数がプリミティブ型やその参照になっている |
+| `domain-public-setter` | 無効 | `&mut self` を受け取る公開メソッドの名前が `set_` で始まる |
 | `domain-string-error` | 警告 | 戻り値の `Result` のエラー型が `String` や `&str` になっている |
-| `domain-async` | 警告 | 関数やメソッドが `async fn` で宣言されている |
+| `domain-async` | 無効 | 関数やメソッドが `async fn` で宣言されている |
 
 公開範囲に `pub(crate)` なども含めます。構文による検査なので、例えば `domain-impure` は `use std::time::SystemTime as Clock` を経由した `Clock::now()` を検出できますが、外部関数の内部やレシーバーの型までは追跡しません。警告だけなら終了コードは `0` です。
 
 例えば支払い処理で、検証が失敗しても注文が支払い済みのまま残る可能性があれば、状態を書き換える行に `domain-mutation-before-error` が出ます。
+
+読み取りや集計のために関数の中で作った値は、エラーと一緒に捨てられるので、途中まで書き換わっていても問題になりません。`pub` でもトレイトの実装でもないメソッドで、検査対象にあるすべての呼び出しが次の両方を満たす場合は、`domain-mutation-before-error` を出しません。
+
+- その関数で `T { .. }`、`T::new`、`T::default` から作った値に対して呼ぶ。または、同じ条件を満たすメソッドが `self` に対して呼ぶ。
+- エラーを `?`、`return`、関数の末尾の式でそのまま返す。
+
+読み込んだ値や引数で受け取った値に対する呼び出しが1つでもあれば警告します。`&mut` の借用や型引数をフィールドに持つ型も、値を捨てた後に変更が残る可能性があるので対象外です。ほかのファイルからの呼び出しも確認できるように、クレートの `src` 全体を指定してください。
 
 ```rust
 fn pay(&mut self, receipt: Receipt) -> Result<(), PaymentError> {
@@ -890,7 +898,7 @@ fn pay(&mut self, receipt: Receipt) -> Result<(), PaymentError> {
 }
 ```
 
-この例では `receipt.validate()?` を代入の前に移すと、検証に失敗したときに元の状態を保てます。検査対象はメソッド直下の代入と複合代入です。`self.state = next_state()?` は右辺の成功後に代入されるため、この文だけでは警告しません。分岐ごとの状態や、別のメソッドでの変更、失敗時の復元処理までは追跡しません。
+この例では `receipt.validate()?` を代入の前に移すと、検証に失敗したときに元の状態を保てます。`self.state = next_state()?` は右辺の成功後に代入されるため、この文だけでは警告しません。`self` の別メソッドでの変更は、その実装が検査対象のファイルにある場合だけ追跡します。クロージャの中の変更は追跡しません。
 
 ### 状態を迂回する SQL の更新を検査する
 
@@ -900,12 +908,15 @@ Rust で遷移を検証しても、別のモジュールが `UPDATE orders SET s
 [lint.state-tables.orders]
 writers = ["src/store/orders.rs"]
 guards = ["state", "version"]
+conflict-key = ["tenant_id", "id"]
 ```
 
 | 規則名 | 重大度 | 検査内容 |
 | --- | --- | --- |
-| `domain-persistence-bypass` | エラー | `writers` 以外の場所にある更新。`writers` には実行ディレクトリからの相対パスでファイルかディレクトリを指定する |
-| `domain-unguarded-update` | エラー | `guards` のいずれかの列について、渡された値との比較が `WHERE` にない更新 |
+| `domain-persistence-bypass` | エラー | `writers` 以外の場所にある更新や削除。`writers` には実行ディレクトリからの相対パスでファイルかディレクトリを指定する |
+| `domain-unguarded-update` | エラー | `guards` のいずれかの列について、渡された値との比較が `WHERE` にない `UPDATE` と `DELETE`。`REPLACE`、`INSERT OR REPLACE`、`TRUNCATE` は比較できないため常に対象 |
+| `domain-unchecked-update` | 警告 | `guards` をすべて比較する更新や削除を `execute`、`fetch_optional`、`fetch_all` で実行し、結果を捨てている。0 件なら条件に合わず書き込まれていない |
+| `domain-conflict-key` | エラー | `conflict-key` を設定した表で、`ON CONFLICT` の対象列が省略されているか、指定と異なる INSERT |
 
 `guards` に遷移元の状態を入れると許可する遷移を絞れ、版を入れると古い要求を拒否できます。次の更新は `src/store/orders.rs` にあれば通ります。
 
@@ -914,9 +925,11 @@ UPDATE orders SET state = 'paid', version = version + 1
 WHERE id = $1 AND state = 'draft' AND version = $2
 ```
 
-条件として数えるのは、`AND` で結ばれた `=` と `IN` です。`OR` や `CASE` と並ぶ条件、否定した条件、同じテーブルから読み直した値との比較は数えません。`DO UPDATE` と `ON DUPLICATE KEY UPDATE` による upsert も更新として扱います。
+たとえば `ON CONFLICT (tenant_id, id) DO NOTHING` と書くと、このキーの競合だけを処理できます。対象を省略すると、別の一意制約を追加したときに、その競合でも行を挿入せずに処理が進みます。任意の `conflict-key` を指定すると、`DO NOTHING` と `DO UPDATE` の両方で列名を順不同、大文字小文字を区別せずに比較します。制約名や式は列を特定できないため指摘します。DB の制約や部分インデックスの条件は確認しません。`ON CONFLICT` を使わない INSERT は対象外です。 複数の一意制約が同じ再試行を表す表では、並行 INSERT がどちらの制約にも抵触し得ます。すべての競合を無視できる場合に限り、`conflict-key = "any"` で対象を限定しない `ON CONFLICT DO NOTHING` を要求できます。
 
-対象は、マクロの引数を含む Rust の文字列リテラルに書かれた SQL です。実行時に埋め込むテーブル名、SQL ファイル、Diesel などのクエリビルダー、別のプログラムからの書き込みは検出しません。`DELETE`、`MERGE`、`REPLACE` も対象外です。`UPDATE` と `SET` は同じリテラルにある必要があります。`WHERE` を実行時に連結する場合は、前半の文字列に指摘が出ます。MySQL の `#` コメントと、文字列内のバックスラッシュによるエスケープには対応していません。更新が 0 件だった場合の処理や、競合後に判定をやり直しているかまでは分かりません。DB の制約と権限で実際に防ぎ、[競合する更新の再生](crates/tenkei-refine/db/README.md)も併用してください。
+条件として数えるのは、`AND` で結ばれた `=`、`IN`、`IS NULL`、`IS NOT DISTINCT FROM` です。`OR` や `CASE` と並ぶ条件、否定した条件、同じテーブルから読み直した値との比較は数えません。`DO UPDATE` と `ON DUPLICATE KEY UPDATE` による upsert も更新として扱います。
+
+対象は、マクロの引数を含む Rust の文字列リテラルに書かれた SQL です。実行時に埋め込むテーブル名、SQL ファイル、Diesel などのクエリビルダー、別のプログラムからの書き込みは検出しません。`MERGE` では、行を更新または削除する節ごとに、その節の条件か `ON` で `guards` を比較する必要があります。`UPDATE` と `SET` は同じリテラルにある必要があります。`WHERE` を実行時に連結する場合は、前半の文字列に指摘が出ます。MySQL の `#` コメントと、文字列内のバックスラッシュによるエスケープには対応していません。`domain-unchecked-update` は、ローカル変数と、検査対象にある定数に入れた SQL も追跡します。別のファイルの定数は、同じ名前で内容の異なる定義が複数あれば追跡しません。受け取った件数の扱いや、競合後に判定をやり直しているかまでは分かりません。DB の制約と権限で実際に防ぎ、[競合する更新の再生](crates/tenkei-refine/db/README.md)も併用してください。
 
 ### Clippy で補える検査
 
@@ -952,6 +965,18 @@ unused-ignore = "warn"
 
 `deny` はエラー、`warn` は警告、`off` は無効です。省略した規則には既定値を使います。設定に未知の規則名や無効な重大度がある場合は終了コード `2` で設定エラーを返します。既存の `pure-model` や `no-disabled` などにも適用できます。
 
+次の6規則は、データ転送用の型やアプリケーション層の通常のコードにも多く一致するため、既定で無効です。ドメイン型だけを置く crate で有効にしてください。
+
+```toml
+[lint.rules]
+domain-async = "warn"
+domain-multiple-options = "warn"
+domain-primitive = "warn"
+domain-primitive-argument = "warn"
+domain-public-field = "warn"
+domain-public-setter = "warn"
+```
+
 ### Rust の lint をコメントで除外する
 
 Tenkei の診断の行の直前に、独立した行で `// tenkei-ignore 規則名` を書きます。対象は直後の1行の指定規則だけです。規則名の後に理由を添えられます。Tenkei の既存の Rust lint にも使えます。単独で実行した Clippy には適用されません。
@@ -960,8 +985,8 @@ Tenkei の診断の行の直前に、独立した行で `// tenkei-ignore 規則
 
 ```rust
 struct Draft {
-    // tenkei-ignore domain-primitive 外部仕様で文字列のまま保持する
-    external_id: String,
+    // tenkei-ignore domain-optional-collection 未設定と空を区別する
+    tags: Option<Vec<Tag>>,
     title: Title,
 }
 ```

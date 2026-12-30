@@ -876,6 +876,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "ra-ap-rustc_lexer",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

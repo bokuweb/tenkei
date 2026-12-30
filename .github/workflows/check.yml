@@ -6,6 +6,9 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
   CARGO_PROFILE_DEV_DEBUG: 0
   RUST_TEST_THREADS: 4
+  WASM_BINDGEN_VERSION: 0.2.128
+  CARGO_ANNEAL_VERSION: 0.2.0-alpha.18
+  CARGO_MUTANTS_VERSION: 27.1.0
 jobs:
   quota-z3:
     runs-on: ubuntu-24.04
@@ -89,7 +92,15 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
-      - run: cargo install wasm-bindgen-cli --version 0.2.128 --locked
+      - &cache-wasm-bindgen
+        uses: actions/cache@v4
+        id: wasm-bindgen
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-linux-amd64-${{ env.WASM_BINDGEN_VERSION }}
+      - &install-wasm-bindgen
+        if: steps.wasm-bindgen.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
       - run: npm ci --ignore-scripts
       - run: ./scripts/install-quint-linux.sh
       - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
@@ -221,7 +232,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: cargo install --locked cargo-anneal@0.2.0-alpha.18
+      - uses: actions/cache@v4
+        id: cargo-anneal
+        with:
+          path: ~/.cargo/bin/cargo-anneal
+          key: cargo-anneal-linux-amd64-${{ env.CARGO_ANNEAL_VERSION }}
+      - if: steps.cargo-anneal.outputs.cache-hit != 'true'
+        run: cargo install --locked "cargo-anneal@$CARGO_ANNEAL_VERSION"
       - run: cargo anneal setup
       - uses: actions/setup-java@v4
         with:
@@ -234,7 +251,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: ./scripts/install-quint-linux.sh
       - run: rustup target add wasm32-unknown-unknown
-      - run: cargo install wasm-bindgen-cli --version 0.2.128 --locked
+      - *cache-wasm-bindgen
+      - *install-wasm-bindgen
       - run: ./scripts/build-npm.sh
       - run: PATH="$PWD/node_modules/.bin:$PATH" vitest run examples/oracles/recording.test.ts
       - run: ./scripts/check-anneal.sh
@@ -264,7 +282,13 @@ jobs:
       - run: rustup component add llvm-tools-preview
       - run: sudo apt-get update && sudo apt-get install -y strace
       - run: ./scripts/check-collect.sh --io
-      - run: cargo install cargo-mutants --version 27.1.0 --locked
+      - uses: actions/cache@v4
+        id: cargo-mutants
+        with:
+          path: ~/.cargo/bin/cargo-mutants
+          key: cargo-mutants-linux-amd64-${{ env.CARGO_MUTANTS_VERSION }}
+      - if: steps.cargo-mutants.outputs.cache-hit != 'true'
+        run: cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked
       - run: >-
           cargo test --locked --test gap --test gap_law_baseline --test gap_law_discovery
           --test gap_rerun --test gap_selection --test gap_timeouts -- --ignored

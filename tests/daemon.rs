@@ -88,6 +88,8 @@ fn runs_gap_in_the_server_workspace_and_remains_responsive() {
 set -eu
 test "$1" = mutants
 test "$2" = --no-config
+test "$3" = --cargo-arg=--target-dir=target
+shift
 test "$3" = --output
 test "$5" = --file=src/model.rs
 test -f workspace-marker

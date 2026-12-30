@@ -1,4 +1,7 @@
 mod body;
+mod calls;
+pub(super) mod discarded;
+pub(super) mod mutation;
 mod transitions;
 
 use quote::ToTokens;
@@ -178,19 +181,19 @@ impl<'a> Design<'a> {
                             state = Some(name);
                         }
                     }
-                    if options > 1 {
-                        self.warn(
-                            &s.ident,
-                            "domain-multiple-options",
-                            "Consider an enum if the optional fields represent exclusive states",
-                        );
-                    } else if options == 1
+                    if options > 0
                         && let Some(state) = state
                     {
                         self.warn(
                             state,
                             "domain-state-option",
-                            "Move the optional field into the states that need it",
+                            "Move each optional field into the states that need it",
+                        );
+                    } else if options > 1 {
+                        self.warn(
+                            &s.ident,
+                            "domain-multiple-options",
+                            "Consider an enum if the optional fields represent exclusive states",
                         );
                     }
                 }
@@ -209,7 +212,7 @@ impl<'a> Design<'a> {
                     );
                 }
                 Item::Fn(f) if production(&f.attrs) => {
-                    self.function(&f.sig, Some(&f.block), visible(&f.vis));
+                    self.function(&f.sig, Some(&f.block), visible(&f.vis), None);
                 }
                 Item::Impl(i) if production(&i.attrs) => self.implementation(i),
                 Item::Trait(t) if production(&t.attrs) => {
@@ -217,7 +220,10 @@ impl<'a> Design<'a> {
                         if let TraitItem::Fn(f) = member
                             && production(&f.attrs)
                         {
-                            self.function(&f.sig, f.default.as_ref(), visible(&t.vis));
+                            self.function(&f.sig, f.default.as_ref(), visible(&t.vis), None);
+                            if let Some(block) = &f.default {
+                                self.partial_update(&f.sig, block, None);
+                            }
                         }
                     }
                 }
@@ -227,7 +233,10 @@ impl<'a> Design<'a> {
     }
 
     fn implementation(&mut self, item: &'a syn::ItemImpl) {
-        let newtype = type_name(&item.self_ty).is_some_and(|n| self.names.newtypes.contains(&n));
+        let owner = type_name(&item.self_ty);
+        let newtype = owner
+            .as_ref()
+            .is_some_and(|n| self.names.newtypes.contains(n));
         if newtype
             && let Some((None, path, _)) = &item.trait_
             && let Some(part) = path.segments.last()
@@ -249,13 +258,29 @@ impl<'a> Design<'a> {
                 "TryFrom wraps its input directly. Consider validating it first",
             );
         }
+        // Serde discards a serializer or an access object after an error.
+        let serde = item.trait_.as_ref().is_some_and(|(_, path, _)| {
+            path.segments.last().is_some_and(|part| {
+                let name = part.ident.to_string();
+                name.starts_with("Serialize") || name.ends_with("Access")
+            })
+        });
         for member in &item.items {
             let ImplItem::Fn(f) = member else { continue };
             if !production(&f.attrs) {
                 continue;
             }
             let public = item.trait_.is_none() && visible(&f.vis);
-            self.function(&f.sig, Some(&f.block), public);
+            self.function(&f.sig, Some(&f.block), public, owner.as_deref());
+            let discarded = owner.as_ref().is_some_and(|owner| {
+                let method = (owner.clone(), f.sig.ident.to_string());
+                item.trait_.is_none()
+                    && !matches!(f.vis, Visibility::Public(_))
+                    && self.names.discarded.contains(&method)
+            });
+            if !serde && !discarded {
+                self.partial_update(&f.sig, &f.block, owner.as_deref());
+            }
             if !public {
                 continue;
             }
@@ -286,7 +311,13 @@ impl<'a> Design<'a> {
         }
     }
 
-    fn function(&mut self, sig: &Signature, body: Option<&'a Block>, public: bool) {
+    fn function(
+        &mut self,
+        sig: &Signature,
+        body: Option<&'a Block>,
+        public: bool,
+        owner: Option<&str>,
+    ) {
         if let Some(token) = sig.asyncness {
             self.warn(
                 &token,
@@ -324,22 +355,31 @@ impl<'a> Design<'a> {
                 let default_erased =
                     matches!(resolved.as_slice(), [lib, _] if lib == "anyhow" || lib == "eyre");
                 self.result_error(ty, type_arg(part, 1), public, default_erased);
-                if sig
-                    .receiver()
-                    .is_some_and(|r| r.reference.is_some() && r.mutability.is_some())
-                    && let Some(write) = body.and_then(transitions::write_before_failure)
-                {
-                    self.warn(
-                        write,
-                        "domain-mutation-before-error",
-                        "A later error may leave self partially updated. Validate before writing",
-                    );
-                }
             }
         }
         if let Some(block) = body {
             body::check(self, block, public && sig.receiver().is_some());
+            calls::check(self, block, &sig.ident.to_string(), owner);
             self.effects.visit_body(sig, block);
+        }
+    }
+
+    fn partial_update(&mut self, sig: &Signature, body: &'a Block, owner: Option<&str>) {
+        if let ReturnType::Type(_, ty) = &sig.output
+            && let Type::Path(path) = &**ty
+            && resolve(&path.path, &self.effects.imports)
+                .last()
+                .is_some_and(|name| name == "Result")
+            && sig
+                .receiver()
+                .is_some_and(|r| r.reference.is_some() && r.mutability.is_some())
+            && let Some(write) = mutation::before_failure(body, self.names, owner)
+        {
+            self.warn(
+                write,
+                "domain-mutation-before-error",
+                "A later error may leave self partially updated. Validate before writing",
+            );
         }
     }
 

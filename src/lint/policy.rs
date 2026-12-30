@@ -33,13 +33,28 @@ pub(super) const DESIGN: &[&str] = &[
     "domain-unchecked-try-from",
     "domain-transition-bypass",
     "domain-swappable-arguments",
+    "domain-swapped-arguments",
     "domain-validation-discarded",
     "domain-optional-collection",
     "domain-untyped-event",
 ];
-pub(super) const PERSISTENCE: &[&str] = &["domain-persistence-bypass", "domain-unguarded-update"];
+pub(super) const PERSISTENCE: &[&str] = &[
+    "domain-persistence-bypass",
+    "domain-conflict-key",
+    "domain-unchecked-update",
+    "domain-unguarded-update",
+];
 pub(super) const DEPS: &[&str] = &["domain-dependency"];
 pub(super) const CLIPPY: &[&str] = &["domain-wildcard"];
+/// Rules that match ordinary code too often to run unless `[lint.rules]` sets their level.
+const OPT_IN: &[&str] = &[
+    "domain-async",
+    "domain-multiple-options",
+    "domain-primitive",
+    "domain-primitive-argument",
+    "domain-public-field",
+    "domain-public-setter",
+];
 const COMMENTS: &[&str] = &["unknown-rule", "unused-ignore"];
 
 fn known(rule: &str) -> bool {
@@ -64,6 +79,11 @@ struct Directive {
     used: bool,
 }
 
+pub(super) enum ConflictKey {
+    Columns(Vec<String>),
+    Any,
+}
+
 /// A table whose rows carry a state machine, declared under `[lint.state-tables]`.
 pub(super) struct StateTable {
     pub(super) name: String,
@@ -71,6 +91,8 @@ pub(super) struct StateTable {
     pub(super) writers: Vec<String>,
     /// Columns that every update must compare with an expected value.
     pub(super) guards: Vec<String>,
+    /// Which constraint violations an INSERT may handle.
+    pub(super) conflict_key: Option<ConflictKey>,
 }
 
 #[derive(Default)]
@@ -83,7 +105,10 @@ pub(super) struct Policy {
 
 impl Policy {
     pub(super) fn load() -> Result<Self, Box<dyn Error>> {
-        let mut policy = Self::default();
+        let mut policy = Self {
+            levels: OPT_IN.iter().map(|rule| (rule.to_string(), None)).collect(),
+            ..Self::default()
+        };
         let text = match fs::read_to_string("tenkei.toml") {
             Ok(text) => text,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(policy),
@@ -261,7 +286,7 @@ fn state_table(name: &str, item: &toml_edit::Item) -> Result<StateTable, String>
     let table = item.as_table_like().ok_or("expected a table")?;
     if let Some((key, _)) = table
         .iter()
-        .find(|(key, _)| !matches!(*key, "writers" | "guards"))
+        .find(|(key, _)| !matches!(*key, "writers" | "guards" | "conflict-key"))
     {
         return Err(format!("unknown key '{key}'"));
     }
@@ -281,10 +306,27 @@ fn state_table(name: &str, item: &toml_edit::Item) -> Result<StateTable, String>
     if guards.is_empty() {
         return Err("guards needs at least one column".into());
     }
+    let conflict_key = match table.get("conflict-key") {
+        None => None,
+        Some(value) if value.as_str() == Some("any") => Some(ConflictKey::Any),
+        Some(_) => {
+            let columns = strings("conflict-key")?;
+            let mut seen = std::collections::BTreeSet::new();
+            if columns.is_empty()
+                || columns
+                    .iter()
+                    .any(|c| c.trim().is_empty() || !seen.insert(c.to_lowercase()))
+            {
+                return Err("conflict-key needs distinct nonempty columns".into());
+            }
+            Some(ConflictKey::Columns(columns))
+        }
+    };
     Ok(StateTable {
         name: name.to_owned(),
         writers,
         guards,
+        conflict_key,
     })
 }
 

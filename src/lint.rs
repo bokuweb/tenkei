@@ -4,7 +4,7 @@ use std::{
     fs,
 };
 
-use proc_macro2::Span;
+use proc_macro2::{Delimiter, Span, TokenStream, TokenTree};
 use serde::Serialize;
 use syn::{
     Attribute, BinOp, Block, Expr, ExprCall, ExprMethodCall, FnArg, Item, ItemFn, ItemMod, Macro,
@@ -332,6 +332,9 @@ impl SourceLint<'_> {
                 .and_then(|ident| self.binding(&ident.to_string()))
                 .is_some_and(|binding| binding.probe),
             Expr::Reference(reference) => self.probe_receiver(&reference.expr),
+            Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Deref(_)) => {
+                self.probe_receiver(&unary.expr)
+            }
             Expr::Call(call) => self.callee(call) == ["tenkei", "probe", "Probes", "new"],
             _ => false,
         }
@@ -355,7 +358,16 @@ impl SourceLint<'_> {
                 let parts: Vec<_> = path.iter().map(String::as_str).collect();
                 if matches!(
                     parts.first(),
-                    Some(&("rand" | "chrono" | "time" | "getrandom"))
+                    Some(
+                        &("rand"
+                            | "chrono"
+                            | "time"
+                            | "getrandom"
+                            | "uuid"
+                            | "ulid"
+                            | "jiff"
+                            | "fastrand")
+                    )
                 ) && ambient(&parts)
                     || matches!(
                         parts.as_slice(),
@@ -1024,6 +1036,82 @@ impl<'ast> EffectLint<'_, 'ast> {
         self.visit_block(body);
         self.bindings = caller_bindings;
     }
+
+    fn reference(&mut self, callee: &Path) {
+        if callee.get_ident().is_some_and(|name| {
+            self.bindings
+                .iter()
+                .any(|scope| scope.contains(&name.to_string()))
+        }) {
+            return;
+        }
+        let path = resolve(callee, &self.imports);
+        let parts: Vec<_> = path.iter().map(String::as_str).collect();
+        match &self.scope {
+            EffectScope::Domain if ambient(&parts) || domain_io(&parts) => {
+                self.findings.report(
+                    callee.span(),
+                    "domain-impure",
+                    format!(
+                        "Move {} outside the domain and pass in its result",
+                        path.join("::")
+                    ),
+                );
+            }
+            EffectScope::Model { .. } if ambient(&parts) => {
+                self.findings.report(
+                    callee.span(),
+                    "pure-model",
+                    format!(
+                        "move {} into the driver and pass its result as an observation",
+                        path.join("::")
+                    ),
+                );
+            }
+            EffectScope::Model { functions, .. } => {
+                if let [function] | ["self", function] = parts.as_slice()
+                    && let Some(function) = functions.get(*function)
+                {
+                    self.visit_function(function);
+                }
+            }
+            EffectScope::Domain => {}
+        }
+    }
+
+    /// Macro input has no syntax tree. Read qualified paths and direct calls from it.
+    fn tokens(&mut self, tokens: TokenStream) {
+        let tokens: Vec<_> = tokens.into_iter().collect();
+        let colon =
+            |i: usize| matches!(tokens.get(i), Some(TokenTree::Punct(p)) if p.as_char() == ':');
+        let mut i = 0;
+        while i < tokens.len() {
+            let start = i;
+            i += 1;
+            match &tokens[start] {
+                TokenTree::Group(group) => self.tokens(group.stream()),
+                TokenTree::Ident(_) => {
+                    while colon(i)
+                        && colon(i + 1)
+                        && matches!(tokens.get(i + 2), Some(TokenTree::Ident(_)))
+                    {
+                        i += 3;
+                    }
+                    let called = matches!(tokens.get(i), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis);
+                    let member = start > 0
+                        && matches!(&tokens[start - 1], TokenTree::Punct(p) if p.as_char() == '.');
+                    if !member
+                        && (called || i > start + 1)
+                        && let Ok(path) =
+                            syn::parse2::<Path>(tokens[start..i].iter().cloned().collect())
+                    {
+                        self.reference(&path);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 fn resolve(path: &Path, imports: &[Imports]) -> Vec<String> {
@@ -1092,49 +1180,62 @@ impl<'ast> Visit<'ast> for EffectLint<'_, 'ast> {
         self.bindings.pop();
     }
 
-    fn visit_expr_call(&mut self, call: &'ast ExprCall) {
-        if let Expr::Path(callee) = call.func.as_ref()
-            && callee.qself.is_none()
-            && !callee.path.get_ident().is_some_and(|name| {
-                self.bindings
-                    .iter()
-                    .any(|scope| scope.contains(&name.to_string()))
-            })
-        {
-            let path = resolve(&callee.path, &self.imports);
-            let parts: Vec<_> = path.iter().map(String::as_str).collect();
-            match &self.scope {
-                EffectScope::Domain if ambient(&parts) || domain_io(&parts) => {
-                    self.findings.report(
-                        callee.path.span(),
-                        "domain-impure",
-                        format!(
-                            "Move {} outside the domain and pass in its result",
-                            path.join("::")
-                        ),
-                    );
-                }
-                EffectScope::Model { .. } if ambient(&parts) => {
-                    self.findings.report(
-                        callee.path.span(),
-                        "pure-model",
-                        format!(
-                            "move {} into the driver and pass its result as an observation",
-                            path.join("::")
-                        ),
-                    );
-                }
-                EffectScope::Model { functions, .. } => {
-                    if let [function] | ["self", function] = parts.as_slice()
-                        && let Some(function) = functions.get(*function)
-                    {
-                        self.visit_function(function);
-                    }
-                }
-                EffectScope::Domain => {}
-            }
+    fn visit_arm(&mut self, node: &'ast syn::Arm) {
+        self.bindings
+            .push(pattern_names(&node.pat).into_iter().collect());
+        syn::visit::visit_arm(self, node);
+        self.bindings.pop();
+    }
+
+    fn visit_expr_for_loop(&mut self, node: &'ast syn::ExprForLoop) {
+        self.visit_expr(&node.expr);
+        self.bindings
+            .push(pattern_names(&node.pat).into_iter().collect());
+        self.visit_block(&node.body);
+        self.bindings.pop();
+    }
+
+    fn visit_expr_if(&mut self, node: &'ast syn::ExprIf) {
+        self.bindings.push(BTreeSet::new());
+        self.visit_expr(&node.cond);
+        self.visit_block(&node.then_branch);
+        self.bindings.pop();
+        if let Some((_, otherwise)) = &node.else_branch {
+            self.visit_expr(otherwise);
         }
-        syn::visit::visit_expr_call(self, call);
+    }
+
+    fn visit_expr_while(&mut self, node: &'ast syn::ExprWhile) {
+        self.bindings.push(BTreeSet::new());
+        syn::visit::visit_expr_while(self, node);
+        self.bindings.pop();
+    }
+
+    fn visit_expr_let(&mut self, node: &'ast syn::ExprLet) {
+        syn::visit::visit_expr_let(self, node);
+        if let Some(scope) = self.bindings.last_mut() {
+            scope.extend(pattern_names(&node.pat));
+        }
+    }
+
+    // Covers calls and functions passed as values, such as unwrap_or_else(Utc::now).
+    fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+        if node.qself.is_none() {
+            self.reference(&node.path);
+        }
+        syn::visit::visit_expr_path(self, node);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        // These produce code or text instead of running their input.
+        let inert = mac.path.segments.last().is_some_and(|s| {
+            ["quote", "quote_spanned", "parse_quote", "stringify"]
+                .iter()
+                .any(|name| s.ident == name)
+        });
+        if !inert {
+            self.tokens(mac.tokens.clone());
+        }
     }
 }
 
@@ -1172,6 +1273,10 @@ fn ambient(parts: &[&str]) -> bool {
         ["std", "time", "SystemTime" | "Instant", "now"]
             | ["tokio", "time", "Instant", "now"]
             | ["chrono", "Utc" | "Local", "now"]
+            | ["chrono", "offset" | "prelude", "Utc" | "Local", "now"]
+            | ["jiff", "Timestamp" | "Zoned", "now"]
+            | ["uuid", "Uuid", "new_v4" | "now_v1" | "now_v6" | "now_v7"]
+            | ["ulid", "Ulid", "new"]
             | ["time", "OffsetDateTime", "now_utc" | "now_local"]
             | ["time", "UtcDateTime", "now"]
             | ["std", "thread", "sleep" | "sleep_ms"]
@@ -1197,6 +1302,24 @@ fn ambient(parts: &[&str]) -> bool {
             | [
                 "rand",
                 "random" | "random_range" | "random_bool" | "random_ratio" | "thread_rng" | "rng"
+            ]
+            | ["rand", "rngs", "OsRng"]
+            | ["rand", "rngs", _, "from_entropy" | "from_os_rng"]
+            | [
+                "fastrand",
+                "bool"
+                    | "u8"
+                    | "u16"
+                    | "u32"
+                    | "u64"
+                    | "usize"
+                    | "i32"
+                    | "i64"
+                    | "f32"
+                    | "f64"
+                    | "shuffle"
+                    | "choice"
+                    | "alphanumeric"
             ]
             | ["getrandom", "getrandom" | "fill" | "u32" | "u64"]
             | ["std", "fs", ..]

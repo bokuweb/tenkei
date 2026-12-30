@@ -55,17 +55,45 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
     } else {
         paths.push(PathBuf::from(path));
     }
-    let mut files = Vec::new();
-    let mut names = Names::default();
+    let mut parsed = Vec::new();
+    let mut excluded = Vec::new();
     for path in paths {
         let file = path.display().to_string();
         let source = fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?;
         let syntax = syn::parse_file(&source).map_err(|e| format!("{file}: {e}"))?;
-        if !syntax.attrs.iter().any(development_only) {
+        development_files(&path, &syntax, &mut excluded);
+        parsed.push((path, file, source, syntax));
+    }
+    let mut files = Vec::new();
+    let mut names = Names::default();
+    for (path, file, source, syntax) in parsed {
+        if !syntax.attrs.iter().any(development_only)
+            && !excluded.iter().any(|module| path.starts_with(module))
+        {
             names.visit_file(&syntax);
             files.push((file, source, syntax));
         }
     }
+    if matches!(checks, Checks::Design) {
+        // A method can write through another one, so repeat until nothing is added.
+        loop {
+            let known = names.mutators.len();
+            for (_, _, syntax) in &files {
+                let found = design::mutation::mutators(syntax, &names);
+                names.mutators.extend(found);
+            }
+            if names.mutators.len() == known {
+                break;
+            }
+        }
+        names.discarded = design::discarded::methods(files.iter().map(|(_, _, f)| f), &names);
+    }
+    let constants = match checks {
+        Checks::Persistence => {
+            persistence::shared(files.iter().map(|(_, _, f)| f), &policy.state_tables)
+        }
+        Checks::Types | Checks::Design => Default::default(),
+    };
     let mut diagnostics = Vec::new();
     for (file, source, syntax) in files {
         let findings = Findings {
@@ -84,7 +112,14 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
             Checks::Design => design::check(&syntax, &names, findings),
             Checks::Persistence => {
                 let path = fs::canonicalize(&file).map_err(|e| format!("{file}: {e}"))?;
-                persistence::check(&syntax, &path, &policy.state_tables, &writers, findings)
+                persistence::check(
+                    &syntax,
+                    &path,
+                    &policy.state_tables,
+                    &writers,
+                    &constants,
+                    findings,
+                )
             }
         };
         policy.scan(
@@ -101,17 +136,208 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
     Ok(diagnostics)
 }
 
+/// List the files and directories of modules such as `#[cfg(test)] mod tests;`.
+fn development_files(file: &Path, syntax: &syn::File, excluded: &mut Vec<PathBuf>) {
+    fn modules(
+        items: &[syn::Item],
+        dir: &Path,
+        parent: &Path,
+        development: bool,
+        excluded: &mut Vec<PathBuf>,
+    ) {
+        for item in items {
+            let syn::Item::Mod(module) = item else {
+                continue;
+            };
+            let name = module.ident.to_string();
+            let name = name.trim_start_matches("r#");
+            let development = development || module.attrs.iter().any(development_only);
+            if let Some((_, items)) = &module.content {
+                modules(items, &dir.join(name), parent, development, excluded);
+            } else if development {
+                let path = module.attrs.iter().find_map(|attr| match &attr.meta {
+                    Meta::NameValue(v) if v.path.is_ident("path") => match &v.value {
+                        syn::Expr::Lit(syn::ExprLit {
+                            lit: syn::Lit::Str(path),
+                            ..
+                        }) => Some(parent.join(path.value())),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                match path {
+                    Some(path) => excluded.push(path),
+                    None => {
+                        excluded.push(dir.join(format!("{name}.rs")));
+                        excluded.push(dir.join(name));
+                    }
+                }
+            }
+        }
+    }
+    let parent = file.parent().unwrap_or(Path::new(""));
+    let dir = match file.file_stem().and_then(|stem| stem.to_str()) {
+        Some("lib" | "main" | "mod") | None => parent.to_owned(),
+        Some(stem) => parent.join(stem),
+    };
+    modules(&syntax.items, &dir, parent, false, excluded);
+}
+
 #[derive(Default)]
 struct Names {
     newtypes: BTreeSet<String>,
     enums: BTreeSet<String>,
+    /// Field types by owner. `None` marks owners that disagree.
+    fields: BTreeMap<(String, String), Option<String>>,
+    functions: BTreeMap<String, Vec<Function>>,
+    /// Methods that write to `self`, by owner.
+    mutators: BTreeSet<(String, String)>,
+    /// Methods whose object is always thrown away when they fail, by owner.
+    discarded: BTreeSet<(String, String)>,
+    /// What the fields of each struct hold.
+    parts: BTreeMap<String, BTreeSet<Part>>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Type(String),
+    MutableBorrow,
+    /// A type parameter, which can stand for a mutable borrow.
+    Parameter,
+}
+
+struct Function {
+    owner: Option<String>,
+    method: bool,
+    /// Names and types, without the receiver.
+    params: Vec<(String, String)>,
+}
+
+impl Names {
+    fn field(&self, owner: &str, name: &str) -> Option<&str> {
+        self.fields
+            .get(&(owner.to_owned(), name.to_owned()))?
+            .as_deref()
+    }
+
+    /// Whether a value of this struct holds everything that its methods change.
+    fn owns_its_data(&self, owner: &str) -> bool {
+        let Some(own) = self.parts.get(owner) else {
+            return false;
+        };
+        // The argument for a parameter of another type is among the parts of its user.
+        if own.contains(&Part::Parameter) {
+            return false;
+        }
+        let mut seen = BTreeSet::from([owner]);
+        let mut open = vec![own];
+        while let Some(parts) = open.pop() {
+            for part in parts {
+                match part {
+                    Part::MutableBorrow => return false,
+                    Part::Parameter => {}
+                    Part::Type(name) => {
+                        if seen.insert(name) {
+                            open.extend(self.parts.get(name));
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    fn function(&mut self, sig: &syn::Signature, owner: Option<String>) {
+        let params = sig.inputs.iter().filter_map(|input| {
+            let syn::FnArg::Typed(arg) = input else {
+                return None;
+            };
+            let name = match &*arg.pat {
+                syn::Pat::Ident(name) => name.ident.to_string(),
+                _ => String::new(),
+            };
+            Some((name, arg.ty.to_token_stream().to_string()))
+        });
+        let function = Function {
+            owner,
+            method: sig.receiver().is_some(),
+            params: params.collect(),
+        };
+        self.functions
+            .entry(sig.ident.to_string())
+            .or_default()
+            .push(function);
+    }
 }
 
 impl<'ast> Visit<'ast> for Names {
     fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
-        if !item.attrs.iter().any(development_only) && raw_field(item).is_some() {
-            self.newtypes.insert(item.ident.to_string());
+        if item.attrs.iter().any(development_only) {
+            return;
         }
+        let owner = item.ident.to_string();
+        if raw_field(item).is_some() {
+            self.newtypes.insert(owner.clone());
+        }
+        let mut parts = Parts {
+            parameters: item.generics.type_params().map(|p| &p.ident).collect(),
+            found: BTreeSet::new(),
+        };
+        parts.visit_fields(&item.fields);
+        self.parts
+            .entry(owner.clone())
+            .or_default()
+            .append(&mut parts.found);
+        for (index, field) in item.fields.iter().enumerate() {
+            let name = field
+                .ident
+                .as_ref()
+                .map_or_else(|| index.to_string(), ToString::to_string);
+            let ty = design::mutation::field_type(&field.ty);
+            self.fields
+                .entry((owner.clone(), name))
+                .and_modify(|known| {
+                    if *known != ty {
+                        *known = None;
+                    }
+                })
+                .or_insert(ty);
+        }
+    }
+
+    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
+        if design::production(&item.attrs) {
+            self.function(&item.sig, None);
+            visit::visit_item_fn(self, item);
+        }
+    }
+
+    fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
+        if item.attrs.iter().any(development_only) {
+            return;
+        }
+        for member in &item.items {
+            if let ImplItem::Fn(f) = member
+                && design::production(&f.attrs)
+            {
+                self.function(&f.sig, type_name(&item.self_ty));
+            }
+        }
+        visit::visit_item_impl(self, item);
+    }
+
+    fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
+        if item.attrs.iter().any(development_only) {
+            return;
+        }
+        for member in &item.items {
+            if let syn::TraitItem::Fn(f) = member
+                && design::production(&f.attrs)
+            {
+                self.function(&f.sig, Some(item.ident.to_string()));
+            }
+        }
+        visit::visit_item_trait(self, item);
     }
 
     fn visit_item_enum(&mut self, item: &'ast syn::ItemEnum) {
@@ -124,6 +350,29 @@ impl<'ast> Visit<'ast> for Names {
         if !item.attrs.iter().any(development_only) {
             visit::visit_item_mod(self, item);
         }
+    }
+}
+
+struct Parts<'a> {
+    parameters: BTreeSet<&'a syn::Ident>,
+    found: BTreeSet<Part>,
+}
+
+impl<'ast> Visit<'ast> for Parts<'_> {
+    fn visit_type_reference(&mut self, ty: &'ast syn::TypeReference) {
+        // Nothing is written through a shared borrow.
+        if ty.mutability.is_some() {
+            self.found.insert(Part::MutableBorrow);
+        }
+    }
+
+    fn visit_path_segment(&mut self, part: &'ast syn::PathSegment) {
+        self.found.insert(if self.parameters.contains(&part.ident) {
+            Part::Parameter
+        } else {
+            Part::Type(part.ident.to_string())
+        });
+        visit::visit_path_segment(self, part);
     }
 }
 
@@ -195,6 +444,25 @@ fn serde_try_from(meta: &Meta) -> bool {
     }))
 }
 
+/// A handwritten Deserialize can only refuse a value through a `serde::de::Error` constructor.
+fn can_reject(item: &ItemImpl) -> bool {
+    struct Rejection(bool);
+    impl<'ast> Visit<'ast> for Rejection {
+        fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+            self.0 |= node.path.segments.len() > 1
+                && node.path.segments.last().is_some_and(|part| {
+                    part.ident == "custom"
+                        || part.ident == "invalid_value"
+                        || part.ident == "invalid_length"
+                });
+            visit::visit_expr_path(self, node);
+        }
+    }
+    let mut rejection = Rejection(false);
+    rejection.visit_item_impl(item);
+    rejection.0
+}
+
 impl<'ast> Visit<'ast> for DomainLint<'_> {
     fn visit_item_mod(&mut self, item: &'ast ItemMod) {
         if !item.attrs.iter().any(development_only) {
@@ -256,6 +524,7 @@ impl<'ast> Visit<'ast> for DomainLint<'_> {
                     part.ident.to_string().as_str(),
                     "From" | "Default" | "Deserialize"
                 )
+                && !(part.ident == "Deserialize" && can_reject(item))
             {
                 self.findings.report(
                     part.ident.span(),

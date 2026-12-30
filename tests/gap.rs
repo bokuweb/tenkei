@@ -68,6 +68,8 @@ fn run_fixture(mutants: &[Value], outcomes: &[Value], exit: i32) -> Output {
 set -eu
 test "$1" = mutants
 test "$2" = --no-config
+test "$3" = --cargo-arg=--target-dir=target
+shift
 test "$3" = --output
 test "$RUST_TEST_NOCAPTURE" = 1
 test -d "$4"
@@ -249,6 +251,8 @@ case "$*" in
 esac
 test "$1" = mutants
 test "$2" = --no-config
+test "$3" = --cargo-arg=--target-dir=target
+shift
 test "$3" = --output
 test "$RUST_TEST_NOCAPTURE" = 1
 test "$5" = --file=src/lib.rs
@@ -490,6 +494,7 @@ ${arg#--re=}";;
     --test-workspace=false) ;;
     --cargo-arg=--workspace) mode=yes;;
     --cargo-arg=--locked) locked=yes;;
+    --cargo-arg=--target-dir=target) ;;
     *) dir="$arg";;
   esac
 done
