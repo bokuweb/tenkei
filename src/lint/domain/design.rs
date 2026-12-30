@@ -1,5 +1,6 @@
 mod body;
 mod calls;
+pub(super) mod discarded;
 pub(super) mod mutation;
 mod transitions;
 
@@ -271,7 +272,13 @@ impl<'a> Design<'a> {
             }
             let public = item.trait_.is_none() && visible(&f.vis);
             self.function(&f.sig, Some(&f.block), public, owner.as_deref());
-            if !serde {
+            let discarded = owner.as_ref().is_some_and(|owner| {
+                let method = (owner.clone(), f.sig.ident.to_string());
+                item.trait_.is_none()
+                    && !matches!(f.vis, Visibility::Public(_))
+                    && self.names.discarded.contains(&method)
+            });
+            if !serde && !discarded {
                 self.partial_update(&f.sig, &f.block, owner.as_deref());
             }
             if !public {

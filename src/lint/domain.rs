@@ -86,6 +86,7 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
                 break;
             }
         }
+        names.discarded = design::discarded::methods(files.iter().map(|(_, _, f)| f), &names);
     }
     let constants = match checks {
         Checks::Persistence => {
@@ -191,6 +192,18 @@ struct Names {
     functions: BTreeMap<String, Vec<Function>>,
     /// Methods that write to `self`, by owner.
     mutators: BTreeSet<(String, String)>,
+    /// Methods whose object is always thrown away when they fail, by owner.
+    discarded: BTreeSet<(String, String)>,
+    /// What the fields of each struct hold.
+    parts: BTreeMap<String, BTreeSet<Part>>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Type(String),
+    MutableBorrow,
+    /// A type parameter, which can stand for a mutable borrow.
+    Parameter,
 }
 
 struct Function {
@@ -205,6 +218,33 @@ impl Names {
         self.fields
             .get(&(owner.to_owned(), name.to_owned()))?
             .as_deref()
+    }
+
+    /// Whether a value of this struct holds everything that its methods change.
+    fn owns_its_data(&self, owner: &str) -> bool {
+        let Some(own) = self.parts.get(owner) else {
+            return false;
+        };
+        // The argument for a parameter of another type is among the parts of its user.
+        if own.contains(&Part::Parameter) {
+            return false;
+        }
+        let mut seen = BTreeSet::from([owner]);
+        let mut open = vec![own];
+        while let Some(parts) = open.pop() {
+            for part in parts {
+                match part {
+                    Part::MutableBorrow => return false,
+                    Part::Parameter => {}
+                    Part::Type(name) => {
+                        if seen.insert(name) {
+                            open.extend(self.parts.get(name));
+                        }
+                    }
+                }
+            }
+        }
+        true
     }
 
     fn function(&mut self, sig: &syn::Signature, owner: Option<String>) {
@@ -239,6 +279,15 @@ impl<'ast> Visit<'ast> for Names {
         if raw_field(item).is_some() {
             self.newtypes.insert(owner.clone());
         }
+        let mut parts = Parts {
+            parameters: item.generics.type_params().map(|p| &p.ident).collect(),
+            found: BTreeSet::new(),
+        };
+        parts.visit_fields(&item.fields);
+        self.parts
+            .entry(owner.clone())
+            .or_default()
+            .append(&mut parts.found);
         for (index, field) in item.fields.iter().enumerate() {
             let name = field
                 .ident
@@ -301,6 +350,29 @@ impl<'ast> Visit<'ast> for Names {
         if !item.attrs.iter().any(development_only) {
             visit::visit_item_mod(self, item);
         }
+    }
+}
+
+struct Parts<'a> {
+    parameters: BTreeSet<&'a syn::Ident>,
+    found: BTreeSet<Part>,
+}
+
+impl<'ast> Visit<'ast> for Parts<'_> {
+    fn visit_type_reference(&mut self, ty: &'ast syn::TypeReference) {
+        // Nothing is written through a shared borrow.
+        if ty.mutability.is_some() {
+            self.found.insert(Part::MutableBorrow);
+        }
+    }
+
+    fn visit_path_segment(&mut self, part: &'ast syn::PathSegment) {
+        self.found.insert(if self.parameters.contains(&part.ident) {
+            Part::Parameter
+        } else {
+            Part::Type(part.ident.to_string())
+        });
+        visit::visit_path_segment(self, part);
     }
 }
 

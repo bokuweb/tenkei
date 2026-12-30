@@ -3033,3 +3033,248 @@ fn unusual_sql_is_read_without_losing_a_condition() {
     assert_eq!(ds.len(), 1, "{ds:#?}");
     assert_eq!(ds[0]["rule"], "domain-conflict-key");
 }
+
+#[test]
+fn an_object_thrown_away_with_its_error_cannot_stay_half_updated() {
+    let source = r#"
+struct Total { sum: u64, rows: Vec<Row>, names: BTreeMap<Id, Name> }
+impl Total {
+    fn read(rows: &[Row]) -> Result<Self, E> {
+        let mut total = Self { sum: 0, rows: vec![], names: BTreeMap::new() };
+        total.add_all(rows)?;
+        Ok(total)
+    }
+    fn add_all(&mut self, rows: &[Row]) -> Result<(), E> {
+        for row in rows {
+            self.rows.push(row.clone());
+            self.add(row)?;
+        }
+        self.add_last()
+    }
+    pub(crate) fn add(&mut self, row: &Row) -> Result<(), E> {
+        self.sum += row.amount;
+        if self.sum > LIMIT { return Err(E::Limit); }
+        Ok(())
+    }
+    fn add_last(&mut self) -> Result<(), E> {
+        self.sum += 1;
+        check()?;
+        Ok(())
+    }
+    async fn load(&mut self) -> Result<(), E> {
+        self.sum += 1;
+        fetch().await?;
+        Ok(())
+    }
+    fn skip(&mut self) -> Result<(), E> {
+        self.sum += 1;
+        check()?;
+        Ok(())
+    }
+    fn finish(&mut self) -> Result<(), E> {
+        self.sum += 1;
+        check()?;
+        Ok(())
+    }
+    fn into_report(mut self) -> Result<Report, E> {
+        self.finish()?;
+        Ok(Report(self.sum))
+    }
+}
+async fn total() -> Result<Total, E> {
+    let mut total = Total::default();
+    total.load().await.map_err(E::Load)?;
+    let mut other = Total::new(1).await?;
+    return other.skip();
+}
+fn unrelated() {
+    let done = report::finish();
+    log!("{}", query.finish(1, 2));
+    let finish = 1;
+    keep(finish);
+}
+#[cfg(test)]
+fn fixture(total: &mut Total) { total.skip().unwrap(); }
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn an_object_that_can_outlive_its_error_must_not_stay_half_updated() {
+    // Each caller could still use the object, or cannot be checked.
+    for caller in [
+        "",
+        "fn run(order: &mut Order) -> Result<(), E> { order.pay(1)?; Ok(()) }",
+        "fn run(id: Id) -> Result<(), E> { let mut order = find(id)?; order.pay(1)?; Ok(()) }",
+        "fn run(id: Id) -> Result<(), E> { let mut order = Order::find(id)?; order.pay(1)?; Ok(()) }",
+        "fn run() { let mut order = Order { n: 0 }; if order.pay(1).is_err() { keep(order); } }",
+        "fn run() { let mut order = Order { n: 0 }; let paid = order.pay(1); keep(order); }",
+        "fn run() -> Result<(), E> { let mut order = Order { n: 0 }; let order = &mut stored; order.pay(1)?; Ok(()) }",
+        "fn run() -> Result<(), E> { let mut order = Order { n: 0 }; for order in stored { order.pay(1)?; } Ok(()) }",
+        "fn run() -> Result<(), E> { let mut order = Order { n: 0 }; order = find()?; order.pay(1)?; Ok(()) }",
+        "fn run() -> Result<(), E> { { let mut order = Order { n: 0 }; } order.pay(1)?; Ok(()) }",
+        "fn run() { let mut order = Order { n: 0 }; let paid = (|| { order.pay(1)?; Ok(()) })(); keep(order); }",
+        "async fn run() { let mut order = Order { n: 0 }; let paid = async { order.pay(1)?; Ok(()) }.await; keep(order); }",
+        "fn run() { let mut order = Order { n: 0 }; let paid = try { order.pay(1)?; }; keep(order); }",
+        "fn run() { let mut order = Order { n: 0 }; assert!(order.pay(1).is_err()); keep(order); }",
+        "fn run() { let mut order = Order { n: 0 }; log!(\"{}\", [order.pay(1)]); keep(order); }",
+        "fn run() { let mut order = Order { n: 0 }; let paid = Order::pay(&mut order, 1); keep(order); }",
+        "fn run() { let mut order = Order { n: 0 }; log!(Order::pay(&mut order, 1)); keep(order); }",
+        "fn run() { let mut order = Order { n: 0 }; log!(order.pay(n: 1)); keep(order); }",
+        "fn run() -> Result<(), E> { let mut order = Order { n: 0 }; order.pay(1).or_else(|e| retry(e))?; Ok(()) }",
+        "impl Order { pub fn retry(&mut self) -> Result<(), E> { self.pay(1)?; Ok(()) } }",
+        "impl Order { fn merge(&mut self, other: &mut Order) -> Result<(), E> { other.pay(1)?; Ok(()) } }
+fn run(other: &mut Order) -> Result<(), E> { let mut order = Order { n: 0 }; order.merge(other)?; Ok(()) }",
+        "impl Order { fn unused(&mut self) -> Result<(), E> { self.pay(1)?; Ok(()) } }",
+        "impl Payable for Order { fn retry(&mut self) -> Result<(), E> { self.pay(1)?; Ok(()) } }",
+        "trait Payable { fn retry(&mut self) -> Result<(), E> { self.pay(1)?; Ok(()) } }",
+    ] {
+        for built in [
+            "",
+            "fn new() -> Result<Order, E> { let mut order = Order { n: 0 }; order.pay(1)?; Ok(order) }",
+        ] {
+            // One harmless call does not excuse the others.
+            let harmless = caller.is_empty() && !built.is_empty();
+            let source = format!(
+                "struct Order {{ n: u32 }}
+impl Order {{
+    fn pay(&mut self, n: u32) -> Result<(), E> {{
+        self.n += n;
+        check()?;
+        Ok(())
+    }}
+}}
+{built}
+{caller}"
+            );
+            let found = lines(
+                &source,
+                "--domain-design",
+                "domain-mutation-before-error",
+                0,
+            );
+            assert_eq!(found, if harmless { vec![] } else { vec![4] }, "{source}");
+        }
+    }
+}
+
+#[test]
+fn only_a_private_method_of_an_object_that_owns_its_data_is_excused() {
+    for (declaration, implementation, reported) in [
+        ("struct Order { n: u32 }", "impl Order { fn", false),
+        (
+            "struct Order<'a> { log: &'a Log }",
+            "impl Order<'_> { fn",
+            false,
+        ),
+        (
+            "struct Order { next: Option<Box<Order>> }",
+            "impl Order { fn",
+            false,
+        ),
+        ("struct Order { n: u32 }", "impl Order { pub fn", true),
+        (
+            "struct Order { n: u32 }",
+            "impl Payable for Order { fn",
+            true,
+        ),
+        (
+            "struct Order<'a> { log: &'a mut Log }",
+            "impl Order<'_> { fn",
+            true,
+        ),
+        (
+            "struct Order<'a> { log: Vec<&'a mut Log> }",
+            "impl Order<'_> { fn",
+            true,
+        ),
+        (
+            "struct Order<'a> { inner: Option<Inner<'a>> } struct Inner<'a> { log: &'a mut Log }",
+            "impl Order<'_> { fn",
+            true,
+        ),
+        (
+            "struct Order<'a> { app: &'a App, rows: Rows<u32> } struct App { log: &'static mut Log } struct Rows<T> { all: Vec<T> }",
+            "impl Order<'_> { fn",
+            false,
+        ),
+        (
+            "struct Order<'a> { rows: Rows<&'a mut Log> } struct Rows<T> { all: Vec<T> }",
+            "impl Order<'_> { fn",
+            true,
+        ),
+        ("struct Order<T> { log: T }", "impl<T> Order<T> { fn", true),
+        ("use other::Order;", "impl Order { fn", true),
+    ] {
+        let source = format!(
+            "{declaration}
+{implementation} pay(&mut self) -> Result<(), E> {{
+        self.n += 1;
+        check()?;
+        Ok(())
+    }}
+}}
+fn run() -> Result<Order, E> {{ let mut order = Order::new(); order.pay()?; Ok(order) }}
+"
+        );
+        let found = lines(
+            &source,
+            "--domain-design",
+            "domain-mutation-before-error",
+            0,
+        );
+        assert_eq!(found, if reported { vec![3] } else { vec![] }, "{source}");
+    }
+}
+
+#[test]
+fn a_public_method_of_another_type_with_the_same_name_is_reported() {
+    let source = r#"
+mod a {
+    struct Order { n: u32 }
+    impl Order { fn pay(&mut self) -> Result<(), E> { self.n += 1; check()?; Ok(()) } }
+    fn run(pay: u32) -> Result<(), E> { let mut order = Order::new(pay); order.pay()?; Ok(()) }
+}
+mod b {
+    struct Order { n: u32 }
+    impl Order { pub fn pay(&mut self) -> Result<(), E> { self.n += 1; check()?; Ok(()) } } // BAD
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-mutation-before-error", 0);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn callers_in_other_files_decide_whether_an_object_is_thrown_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |caller: &str| {
+        fs::write(
+            dir.path().join("a.rs"),
+            "struct Order { n: u32 }
+impl Order {
+    pub(super) fn pay(&mut self) -> Result<(), E> {
+        self.n += 1;
+        check()?;
+        Ok(())
+    }
+}
+",
+        )
+        .unwrap();
+        fs::write(dir.path().join("b.rs"), caller).unwrap();
+        report(
+            Command::new(env!("CARGO_BIN_EXE_tenkei"))
+                .args(["lint", "--domain-design", "."])
+                .current_dir(dir.path())
+                .output()
+                .unwrap(),
+            0,
+        )
+        .len()
+    };
+    let built =
+        "fn run() -> Result<(), E> { let mut order = Order::default(); order.pay()?; Ok(()) }";
+    assert_eq!(run(built), 0);
+    assert_eq!(run(&built.replace("Order::default()", "load()?")), 1);
+}
