@@ -258,6 +258,8 @@ if [ "$3" = --list ]; then
   cat "${file%.rs}.json"
   exit 0
 fi
+test "$3" = --cargo-arg=--target-dir=target
+shift
 test "$3" = --output
 test "$5" = --file=src/first.rs
 dir="$4/mutants.out"
