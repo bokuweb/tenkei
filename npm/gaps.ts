@@ -1,5 +1,5 @@
 import { analyzeInDaemon, stopDaemon } from "./gap-daemon.ts";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { projectCheck } from "./gap-project.ts";
 import { createGapStore } from "./gap-store.ts";
+import { assignments, escapePattern, launcher, quote, repositoryPath } from "./shell.ts";
 import { workFailure, type WorkEvidence } from "./gap-work.ts";
 import type { Patch } from "./gap-hook.ts";
 import { anchorScanner, authored, candidates, changedLines, failedKeys, local, sample, type Candidate, type Edit } from "./gap-catalog.ts";
@@ -19,13 +20,20 @@ type LawEvent = {
   id: string; kind: "registered" | "passed" | "failed" | "replay"; owns?: string[]; work?: { ratio: number };
   ordinary?: boolean; checkpoint?: string; difference?: string; path?: string; unit?: string; seed?: number; law?: string;
 };
-type Judgment = { outcome: string; laws: string[] };
+type Judgment = {
+  outcome: string; laws: string[]; evidence?: unknown[];
+  /** No passing baseline entered the function that holds the mutant. */
+  executed?: false;
+  cause?: string; replay?: string;
+};
+type Reach = { source: string; bodies: { start: number; end: number }[] };
 type Settings = {
   explicit?: boolean; vitest?: string[];
-  ordinary: boolean; pkg: string; seed: string; timeout: number; testTimeout: number; prefix: string;
+  ordinary: boolean; pkg: string; seed: string; timeout: number; budget: number; config?: string; testTimeout: number; prefix: string;
 };
 
 const hook = new URL(import.meta.url.endsWith(".ts") ? "./gap-hook.ts" : "./gap-hook.js", import.meta.url);
+const recorder = new URL(import.meta.url.endsWith(".ts") ? "./gap-reach.ts" : "./gap-reach.js", import.meta.url);
 const reporter = new URL(import.meta.url.endsWith(".ts") ? "./gap-reporter.ts" : "./gap-reporter.js", import.meta.url);
 const read = (file: string) => readFileSync(file, "utf8");
 const stream = (line: string) => console.error("oracle-gaps: " + line.replace(/[\r\n]+/g, " "));
@@ -63,7 +71,24 @@ function discoverVitest(settings: Settings, args: string[]): { file: string; pro
   }
 }
 
-async function execute(settings: Settings, file: string, project: string | undefined, patch?: Patch, count = false) {
+/** Kill a run with its children. A Vitest fork in an endless loop outlives its parent. */
+function killTree(root: number) {
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/T", "/F", "/PID", String(root)], { stdio: "ignore" });
+    return;
+  }
+  const rows = (spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }).stdout ?? "")
+    .split("\n").map(row => row.trim().split(/\s+/).map(Number));
+  const tree = new Set([root]);
+  for (const parent of tree) for (const [pid, ppid] of rows) if (ppid === parent) tree.add(pid);
+  for (const pid of tree) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {}
+  }
+}
+
+async function execute(settings: Settings, file: string, project: string | undefined, patch?: Patch, { count = false, reach = false, limit = settings.timeout }: { count?: boolean; reach?: boolean; limit?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "tenkei-gap-"));
   const eventLog = join(dir, "events.jsonl");
   const patchFile = join(dir, "patch.json");
@@ -73,6 +98,7 @@ async function execute(settings: Settings, file: string, project: string | undef
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
     delete env.TENKEI_PATCH;
+    delete env.TENKEI_REACH;
     for (const key of Object.keys(env)) {
       if (key.startsWith(settings.prefix + "_") || key.startsWith("ORACLE_")) delete env[key];
     }
@@ -91,15 +117,38 @@ async function execute(settings: Settings, file: string, project: string | undef
       writeFileSync(patchFile, JSON.stringify(patch));
       if (!settings.vitest) args.unshift("--import", hook.href);
       env.TENKEI_PATCH = patchFile;
+      if (reach) {
+        env.TENKEI_REACH = eventLog + ".entered";
+        if (!settings.vitest) args.unshift("--import", recorder.href);
+      }
     }
-    const run = await new Promise<{ passed: boolean; timeout: boolean; output: string }>((done, reject) => {
-      execFile(process.execPath, args, {
-        cwd: settings.pkg, env, timeout: settings.timeout, killSignal: "SIGKILL", maxBuffer: 8 << 20,
-      }, (error, stdout, stderr) => {
+    const start = performance.now();
+    const run = await new Promise<{ passed: boolean; timeout: boolean; stopped: boolean; ms: number; output: string }>((done, reject) => {
+      let stopped = false;
+      let ms = 0;
+      const child = execFile(process.execPath, args, { cwd: settings.pkg, env, maxBuffer: 8 << 20 }, (error, stdout, stderr) => {
+        clearTimeout(timer);
         if (typeof error?.code === "string") return reject(error);
-        const timeout = !!error?.killed || existsSync(eventLog + ".timeout") || /failureType: 'testTimeoutFailure'/.test(stdout);
-        done({ passed: !error, timeout, output: stdout + stderr });
+        const timeout = stopped || existsSync(eventLog + ".timeout") || /failureType: 'testTimeoutFailure'/.test(stdout);
+        done({ passed: !error, timeout, stopped, ms, output: stdout + stderr });
       });
+      // A process that a test left behind can hold these open after the run ends.
+      const close = () => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      };
+      child.once("exit", () => {
+        ms = Math.ceil(performance.now() - start);
+        clearTimeout(timer);
+        timer = setTimeout(close, 5000);
+      });
+      let timer = setTimeout(() => {
+        if (child.pid && child.exitCode === null && child.signalCode === null) {
+          stopped = true;
+          killTree(child.pid);
+        }
+        close();
+      }, Math.min(limit, settings.timeout));
     });
     const events = readLog<LawEvent>(eventLog);
     if (!settings.vitest && ordinary && !events.some(event => event.kind === "registered")) {
@@ -112,7 +161,8 @@ async function execute(settings: Settings, file: string, project: string | undef
     const laws = new Set(events.filter(event => event.kind === "failed").map(event => event.id));
     const failures = existsSync(eventLog + ".failures") ? read(eventLog + ".failures").length : 0;
     const otherFailure = settings.vitest ? existsSync(eventLog + ".other") : !ordinary && failures > laws.size;
-    return { ...run, events, work, otherFailure, ordinaryFailure: !run.timeout && existsSync(eventLog + ".ordinary"), loaded: existsSync(patchFile + ".loaded") };
+    const entered = new Set(existsSync(eventLog + ".entered") ? readLog<number>(eventLog + ".entered") : []);
+    return { ...run, events, work, entered, otherFailure, ordinaryFailure: !run.timeout && existsSync(eventLog + ".ordinary"), loaded: existsSync(patchFile + ".loaded") };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -191,28 +241,36 @@ async function baseline(settings: Settings, file: string, project?: string) {
   const skipped = Number(first.output.match(/^# skipped (\d+)$/m)?.[1] ?? 0);
   const unowned = ordinary ? undefined : registrations.find(law => !law.ordinary && !law.owns?.length);
   if (unowned) throw new Error(`${unowned.id} in ${file} needs owns to name the code it judges, such as owns: ["src/x.ts#fn"]`);
-  return { file, project, ordinary, passed: passed.length, failed: failing.size, failing: [...failing].sort(), skipped, replays: true, registrations };
+  return { file, project, ordinary, passed: passed.length, failed: failing.size, failing: [...failing].sort(), skipped, replays: true, registrations, ms: Math.max(first.ms, repeat.ms) };
 }
 
 type Baseline = Awaited<ReturnType<typeof baseline>>;
-type Owner = { onlyOrdinary: boolean; file: string; project?: string; ids: Set<string>; failing: string[]; work: WorkEvidence[] };
+type Owner = {
+  test: Baseline; onlyOrdinary: boolean; ids: Set<string>; work: WorkEvidence[];
+  /** Bodies a passing run entered, or undefined when it is unknown. */
+  entered?: Set<number>;
+  /** The longest clean run that counted evaluations, which is slower than a plain one. */
+  countMs: number;
+};
+type Run = Awaited<ReturnType<typeof execute>>;
 
-async function collectOwners(settings: Settings, baselines: Baseline[], source: string, body: string, select: (test: Baseline) => boolean) {
+async function collectOwners(settings: Settings, baselines: Baseline[], patch: Patch, reach: Reach | undefined, select: (test: Baseline) => boolean) {
   const owners: Owner[] = [];
   for (const test of baselines) {
     // A test file runs whole, so every passing law in it can detect a mutant.
     const laws = test.registrations.filter(law => !test.failing.includes(law.id));
     if (!laws.length || !select(test)) continue;
-    const owner: Owner = {
-      onlyOrdinary: laws.every(law => law.ordinary), file: test.file, project: test.project, failing: test.failing,
-      ids: new Set(laws.map(law => law.id)), work: [],
-    };
+    const owner: Owner = { test, onlyOrdinary: laws.every(law => law.ordinary), ids: new Set(laws.map(law => law.id)), work: [], countMs: 0 };
+    if (reach) {
+      const run = await execute(settings, test.file, test.project, { ...patch, body: reach.source }, { reach: true });
+      if (run.loaded && run.entered.has(-1) && clean(run, owner)) owner.entered = run.entered;
+    }
     if (laws.some(law => law.work)) {
-      const patch = { file: join(settings.pkg, source), body };
-      const first = await execute(settings, test.file, test.project, patch, true);
-      const second = await execute(settings, test.file, test.project, patch, true);
+      const first = await execute(settings, test.file, test.project, patch, { count: true });
+      const second = await execute(settings, test.file, test.project, patch, { count: true });
       if (clean(first, owner) && clean(second, owner) && first.loaded && second.loaded &&
           JSON.stringify(first.work) === JSON.stringify(second.work)) owner.work = first.work;
+      owner.countMs = Math.max(first.ms, second.ms);
     }
     owners.push(owner);
   }
@@ -220,34 +278,78 @@ async function collectOwners(settings: Settings, baselines: Baseline[], source: 
 }
 
 /** A run that failed only where its baseline already did. */
-function clean(run: Awaited<ReturnType<typeof execute>>, { failing }: Owner) {
+function clean(run: Run, { test }: Owner) {
   const failed = run.events.filter(event => event.kind === "failed");
-  return run.passed || (!run.timeout && !run.otherFailure && failed.length > 0 && failed.every(event => failing.includes(event.id)));
+  return run.passed || (!run.timeout && !run.otherFailure && failed.length > 0 && failed.every(event => test.failing.includes(event.id)));
 }
 
-async function trial(settings: Settings, owners: Owner[], patch: Patch) {
+/** Runs one mutant. Time beyond twice each test file's baseline comes out of one budget. */
+function budgeted(settings: Settings, patch: Patch, clear: Patch) {
+  let left = settings.budget;
+  return async (owner: Owner, count = false) => {
+    const { file, project, ms } = owner.test;
+    let allowance = 2 * (count ? owner.countMs : ms);
+    let run = await execute(settings, file, project, patch, { count, limit: allowance + left });
+    if (run.stopped || run.ms > allowance) {
+      // The machine can be slower now than during the baseline. Charge only the mutant's own time.
+      const now = await execute(settings, file, project, clear, { count });
+      if (2 * now.ms > allowance) {
+        allowance = 2 * now.ms;
+        if (run.stopped) run = await execute(settings, file, project, patch, { count, limit: allowance + left });
+      }
+    }
+    if (run.stopped) throw new OutOfTime(owner, run);
+    left -= Math.max(0, run.ms - allowance);
+    return run;
+  };
+}
+
+class OutOfTime extends Error {
+  owner: Owner;
+  run: Run;
+  constructor(owner: Owner, run: Run) {
+    super("out of time");
+    this.owner = owner;
+    this.run = run;
+  }
+}
+
+/** Runs the law that was next when time ran out, without the mutant. */
+function replayCommand({ pkg, seed, prefix, vitest, config }: Settings, { owner: { test }, run }: OutOfTime) {
+  const ended = new Set(run.events.filter(event => event.kind === "passed" || event.kind === "failed").map(event => event.id));
+  const next = run.events.find(event => event.kind === "registered" && !ended.has(event.id))?.id;
+  // oracle-replay looks for the file from the repository first.
+  const path = vitest ? repositoryPath(join(pkg, test.file), pkg) : test.file;
+  const file = quote(path.startsWith("-") ? "./" + path : path);
+  const words = vitest ? [launcher(), "oracle-replay", file, "--root ."] : ["node", "--test"];
+  if (vitest && config) words.push("--config", quote(config));
+  if (vitest && test.project) words.push("--project", quote(test.project));
+  if (next && vitest) words.push("-t", quote(`(?:^| )${escapePattern(next)}(?: |$)`));
+  if (next && !vitest) words.push("--test-name-pattern", quote(`^${escapePattern(next)}$`));
+  if (!vitest) words.push(file);
+  return assignments({ [prefix + "_SEED"]: seed }) + words.join(" ");
+}
+
+function witnesses({ test, ids }: Owner, events: { id: string }[]) {
+  return events.filter(event => ids.has(event.id)).map(event => ({ ...event, file: test.file, project: test.project || undefined }));
+}
+
+async function trial(run: ReturnType<typeof budgeted>, observed: [Owner, Run][], loaded: boolean) {
   const failures = [];
-  let loaded = false;
   let timeout = false;
   let passed = true;
-  for (const owner of owners) {
-    const run = await execute(settings, owner.file, owner.project, patch);
-    loaded ||= run.loaded && !owner.onlyOrdinary;
-    timeout ||= run.timeout;
-    passed &&= clean(run, owner) || run.ordinaryFailure;
-    if (!run.loaded || run.passed) continue;
-    for (const event of run.events) {
-      if (event.kind === "failed" && owner.ids.has(event.id)) failures.push({ ...event, file: owner.file, project: owner.project || undefined });
-    }
+  for (const [owner, result] of observed) {
+    loaded ||= result.loaded && !owner.onlyOrdinary;
+    timeout ||= result.timeout;
+    passed &&= clean(result, owner) || result.ordinaryFailure;
+    if (result.loaded && !result.passed) failures.push(...witnesses(owner, result.events.filter(event => event.kind === "failed")));
   }
   if (passed && loaded) {
-    for (const owner of owners) {
+    for (const [owner] of observed) {
       if (!owner.work.length) continue;
-      const measured = await execute(settings, owner.file, owner.project, patch, true);
+      const measured = await run(owner, true);
       if ((!clean(measured, owner) && !measured.ordinaryFailure) || !measured.loaded) continue;
-      for (const event of workFailure(owner.work, measured.work)) {
-        if (owner.ids.has(event.id)) failures.push({ ...event, file: owner.file, project: owner.project || undefined });
-      }
+      failures.push(...witnesses(owner, workFailure(owner.work, measured.work)));
     }
   }
   return { loaded, passed: passed && !failures.length, timeout, failures };
@@ -296,6 +398,7 @@ export function parseGapOptions(args: string[]) {
     "gaps-of": { type: "string" },
     only: { type: "string", multiple: true },
     sample: { type: "string" },
+    "mutant-budget": { type: "string", default: "10000" },
     "sample-seed": { type: "string" },
   } });
   if (options.daemon && options["no-store"]) throw Error("--no-store conflicts with --daemon");
@@ -310,7 +413,7 @@ export function parseGapOptions(args: string[]) {
   }
   if (options["no-store"] && options.store) throw Error("--no-store conflicts with --store");
   if (options.pool !== undefined && !["threads", "forks"].includes(options.pool)) throw new Error("Invalid --pool");
-  for (const key of ["sample", "contexts", "hang-limit", "test-timeout"] as const) {
+  for (const key of ["sample", "contexts", "hang-limit", "test-timeout", "mutant-budget"] as const) {
     if (options[key] !== undefined) positive(options[key], "--" + key);
   }
   for (const key of ["first-limit", "mutant-limit"] as const) {
@@ -331,6 +434,7 @@ export async function runGaps(args: string[]) {
   [--only <id,...>] [--mutants <dir|file>] [--gaps-of <dir|results.json>] [--diff-base <revision>]
   [--config <vitest.config.ts>] [--pool threads|forks]
   [--project <tsconfig.json> | --tsconfig <file>] [--daemon | --stop-daemon] [--sample <count>] [--sample-seed <seed>] [--test-timeout <ms>] [--hang-limit <ms>]
+  [--mutant-budget <ms>]
        tenkei oracle-gaps start [check options]
        tenkei oracle-gaps watch --log <path> [--pid <n>] [--from-line <n>]
        tenkei oracle-gaps stop --pid <n> [--log <path>] | --log <path>
@@ -349,6 +453,9 @@ Sources and tests resolve from the package. Without --test, Tenkei runs *.oracle
 An owns entry names a file, or one function as src/x.ts#run or src/x.ts#Cart.sum. A surviving mutant in
 code that no entry lists is reported as uncovered, a warning. Any oracle that reaches a mutant can detect it.
 A law that fails without a mutant judges nothing. Mutants only it owns are blocked and the report is provisional.
+A mutant runs only the test files that enter its function, owners first. The first reproduced violation ends its runs.
+A mutant whose runs take --mutant-budget (10000 ms) longer than twice their time without it is a timeout. The summary
+gives a command that runs the law that was next without the mutant. --hang-limit still limits each run.
 Use --no-mutants to run the oracles without testing their coverage. Options that select mutants then have no effect.
 Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse with known inputs. Fresh runs are the default. A completed report may contain gaps.`);
   const config = options.project ?? options.tsconfig;
@@ -369,6 +476,7 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   const settings: Settings = {
     explicit: !!options.test, vitest: useVitest ? [fileURLToPath(new URL("./gap-vitest.js", import.meta.url)),
       options.config === undefined ? "" : join(pkg, local(pkg, options.config)), options.pool ?? ""] : undefined,
+    budget: positive(options["mutant-budget"], "--mutant-budget"), config: options.config,
     ordinary: options.ordinary, pkg, seed, timeout: positive(options["hang-limit"], "--hang-limit"),
     testTimeout: positive(options["test-timeout"], "--test-timeout"), prefix: options["env-prefix"],
   };
@@ -430,7 +538,7 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
     return { file: join(pkg, source), body: body.subarray(0, start).toString() + replacement + body.subarray(end).toString() };
   }
   const selected: Candidate[] = [];
-  const bodies = new Map<string, { body: Buffer; units: Unit[]; owners: Owner[]; reaching: () => Promise<Owner[]> }>();
+  const bodies = new Map<string, { body: Buffer; units: Unit[]; functions: Reach["bodies"]; owners: Owner[]; reaching: () => Promise<Owner[]> }>();
   const listed = (test: Baseline, source: string) => test.registrations.some(law => !test.failing.includes(law.id) &&
     (test.ordinary || law.ordinary || entries.get(law)!.some(entry => entry.source === source)));
   for (const source of options["no-mutants"] ? [] : sources) {
@@ -457,16 +565,20 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
     });
     if (edits.length) {
       const text = body.toString();
+      const clear = { file: join(pkg, source), body: text };
+      // An authored mutant can change code outside the function that holds its text.
+      const reach: Reach | undefined = edits.some(edit => edit.operator !== "authored")
+        ? JSON.parse(wasm.instrumentOracleReach(source, text)) : undefined;
       let reaching: Promise<Owner[]> | undefined;
       bodies.set(source, {
-        body, units: analysis.units,
-        owners: await collectOwners(settings, baselines, source, text, test => listed(test, source)),
+        body, units: analysis.units, functions: reach?.bodies ?? [],
+        owners: await collectOwners(settings, baselines, clear, reach, test => listed(test, source)),
         // Oracles of other code run only when the owners miss a mutant.
-        reaching: () => reaching ??= collectOwners(settings, baselines, source, text, test => !listed(test, source)).then(async owners => {
+        reaching: () => reaching ??= collectOwners(settings, baselines, clear, reach, test => !listed(test, source)).then(async owners => {
           const loading: Owner[] = [];
           for (const owner of owners) {
-            const run = await execute(settings, owner.file, owner.project, { file: join(pkg, source), body: text });
-            if (run.loaded && clean(run, owner)) loading.push(owner);
+            const run = owner.entered ? undefined : await execute(settings, owner.test.file, owner.test.project, clear);
+            if (!run || (run.loaded && clean(run, owner))) loading.push(owner);
           }
           return loading;
         }),
@@ -478,25 +590,58 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   async function check(candidate: Candidate) {
     const { source } = candidate;
     if (candidate.line === 0) return { ...candidate, outcome: "does-not-apply", laws: [] };
-    const { body, units, owners, reaching } = bodies.get(source)!;
-    const patch = apply(body, candidate);
-    const judge = async (owners: Owner[]): Promise<Judgment> => JSON.parse(wasm.judgeOracleMutation(JSON.stringify(
-      [await trial(settings, owners, patch), await trial(settings, owners, patch)])));
+    const { body, units, functions, owners, reaching } = bodies.get(source)!;
+    const run = budgeted(settings, apply(body, candidate), { file: join(pkg, source), body: body.toString() });
+    const obliged = baselines.flatMap(test => test.registrations.filter(law => (test.ordinary && !law.ordinary) ||
+      entries.get(law)!.some(entry => lists(entry, units, candidate))).map(law => ({ test, passes: !test.failing.includes(law.id) })));
+    // Measured times vary between checks, and the order decides which laws the report names.
+    const rank = ({ test, ids }: Owner) => [obliged.some(law => law.test === test) ? 0 : 1, ids.size];
+    const ordered = (owners: Owner[]) => [...owners].sort((a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1]);
+    const enters = ({ entered }: Owner) => !entered || candidate.operator === "authored" ||
+      functions.every(({ start, end }, i) => entered.has(i) || candidate.start < start || end < candidate.end);
+    const decide = async (observed: [Owner, Run, Run][], loaded: boolean): Promise<Judgment> => JSON.parse(wasm.judgeOracleMutation(JSON.stringify([
+      await trial(run, observed.map(([owner, first]) => [owner, first]), loaded),
+      await trial(run, observed.map(([owner, , repeat]) => [owner, repeat]), loaded),
+    ])));
+    const judge = async (owners: Owner[]): Promise<Judgment> => {
+      const running = ordered(owners.filter(enters));
+      // A file that loads the module but never enters the function cannot see the mutant.
+      const loaded = owners.some(owner => !enters(owner) && !owner.onlyOrdinary);
+      if (!running.length) return { outcome: loaded ? "survived" : "unreached", laws: [], evidence: [], executed: false };
+      try {
+        const firsts: [Owner, Run, Run?][] = [];
+        for (const owner of running) {
+          const first = await run(owner);
+          let repeat: Run | undefined;
+          if (first.loaded && !first.timeout && first.events.some(event => event.kind === "failed" && !event.ordinary && owner.ids.has(event.id))) {
+            repeat = await run(owner);
+            const judgment = await decide([[owner, first, repeat]], false);
+            if (judgment.outcome === "killed") return judgment;
+          }
+          firsts.push([owner, first, repeat]);
+        }
+        const observed: [Owner, Run, Run][] = [];
+        for (const [owner, first, repeat] of firsts) observed.push([owner, first, repeat ?? await run(owner)]);
+        return await decide(observed, loaded);
+      } catch (error) {
+        if (!(error instanceof OutOfTime)) throw error;
+        return { outcome: "timeout", laws: [], evidence: [], cause: error.message, replay: replayCommand(settings, error) };
+      }
+    };
     let judgment: Judgment = { outcome: "unreached", laws: [] };
     if (owners.some(owner => !settings.vitest || !owner.onlyOrdinary)) judgment = await judge(owners);
     if (judgment.outcome === "survived" || judgment.outcome === "unreached") {
       const others = await reaching();
-      const reached = others.length ? await judge(others) : judgment;
+      const { executed, ...reached } = others.length ? await judge(others) : judgment;
       if (reached.outcome === "killed") judgment = reached;
+      else if (executed !== false) delete judgment.executed;
     }
     if (judgment.outcome === "killed") return { ...candidate, ...judgment };
-    const obliged = baselines.flatMap(test => test.registrations.filter(law => (test.ordinary && !law.ordinary) ||
-      entries.get(law)!.some(entry => lists(entry, units, candidate))).map(law => !test.failing.includes(law.id)));
     if (!obliged.length) return { ...candidate, ...judgment, outcome: "uncovered" };
-    return { ...candidate, ...judgment, outcome: obliged.some(Boolean) ? judgment.outcome : "blocked" };
+    return { ...candidate, ...judgment, outcome: obliged.some(law => law.passes) ? judgment.outcome : "blocked" };
   }
   const store = createGapStore({
-    pkg, out, settings: { ...settings, baselines },
+    pkg, out, settings: { ...settings, baselines: baselines.map(({ ms, ...test }) => test) },
     noStore: !reuse, inputs: options.input, auditReuse: reuse ? options["audit-reuse"] : undefined,
   });
   const results = new Array<Candidate & Judgment>(selected.length);
@@ -517,7 +662,9 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
     provisional: store.stats.mismatches.length > 0 || failing.length > 0, nondeterministic, excluded, results };
   const uncovered = results.filter(result => result.outcome === "uncovered");
   const gaps = results.filter(result => result.outcome !== "killed" && result.outcome !== "uncovered");
-  const line = (result: Candidate & Judgment) => `- ${result.id} at line ${result.line} (${result.operator}) ${result.outcome}`;
+  const line = (result: Candidate & Judgment) => `- ${result.id} at line ${result.line} (${result.operator}) ${result.outcome}` +
+    (result.executed === false ? ". No oracle runs this function" : "") +
+    (result.replay ? `, ${result.cause}. Time the next law without the mutant in ${pkg}:\n\n  \`\`\`sh\n  ${result.replay}\n  \`\`\`\n` : "");
   const summary = (options["no-mutants"] ? `Oracle coverage not tested, seed ${seed}`
     : `${results.length} mutants, ${results.length - gaps.length - uncovered.length} killed, ${gaps.length} gaps, seed ${seed}`) +
     (uncovered.length ? `, ${uncovered.length} uncovered` : "") + (failing.length ? `, ${failing.length} failing laws (provisional)` : "") +

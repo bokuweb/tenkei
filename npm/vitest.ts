@@ -1,7 +1,6 @@
+import { assignments, escapePattern, launcher, quote, repositoryPath } from "./shell.ts";
 import type { CalibrationHistory } from "./law-histories.ts";
 import { enumeratedHistoryName } from "../ts/data.ts";
-import { existsSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
 import { prefix, runConfig, oraclePropertyOptions, oracleRandomParameters, oracleRuns } from "./law-config.ts";
 import fc, { type RunDetails } from "fast-check";
 import * as replay from "./law-config.ts";
@@ -249,20 +248,12 @@ export function oracleProperty<const H, E, P = H>(options: PropertyInput<H, E, P
 
 type Suite = { name: string; suite?: Suite };
 function replayLine(file: string, id: string, suite: Suite | undefined, name: string | undefined, variables?: Record<string, string>) {
-  let root = dirname(file);
-  while (!existsSync(join(root, ".git")) && dirname(root) !== root) root = dirname(root);
-  const path = relative(dirname(root) === root ? process.cwd() : root, file);
-  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const path = repositoryPath(file, process.cwd());
   const windows = process.platform === "win32";
-  const quote = (s: string) => windows ? "'" + s.replaceAll("'", "''") + "'" : "'" + s.replaceAll("'", "'\\''") + "'";
   const names = name ? [name] : [id];
   for (let at = suite; at; at = at.suite) names.unshift(at.name);
-  const pattern = "^" + names.map(escape).join("(?: | > )") + "$";
-  const agent = process.env.npm_config_user_agent ?? "";
-  const runner = agent.startsWith("pnpm/") ? "pnpm exec" : agent.startsWith("yarn/") ? "yarn run" : windows ? "npx --no '--'" : "npx --no --";
-  const command = runner + " oracle-replay " + quote(path.startsWith("-") ? "./" + path : path) + " -t " + quote(pattern);
+  const pattern = "^" + names.map(escapePattern).join("(?: | > )") + "$";
+  const command = launcher() + " oracle-replay " + quote(path.startsWith("-") ? "./" + path : path) + " -t " + quote(pattern);
   const action = variables ? "Replay" : "Rerun";
-  const assignments = Object.entries(variables ?? {}).map(([key, value]) =>
-    windows ? "$env:" + key + "=" + quote(value) + "; " : key + "=" + (/^-?\d+$/.test(value) ? value : quote(value)) + " ");
-  return action + (windows ? " (PowerShell): " : ": ") + assignments.join("") + command;
+  return action + (windows ? " (PowerShell): " : ": ") + assignments(variables ?? {}) + command;
 }

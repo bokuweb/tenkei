@@ -12,7 +12,7 @@ type Options = {
   inputs?: string[];
 };
 
-type Judgment = { outcome: string; laws: string[]; evidence?: unknown; ordinary_evidence?: unknown };
+type Judgment = { outcome: string; laws: string[]; evidence?: unknown; ordinary_evidence?: unknown; executed?: false };
 type Entry = { key: string; result: Judgment };
 
 function stable(result: Judgment) {
@@ -98,6 +98,7 @@ export function createGapStore(options: Options) {
     const result: Judgment = { outcome: fresh.outcome, laws: fresh.laws };
     if (fresh.evidence !== undefined) result.evidence = fresh.evidence;
     if (fresh.ordinary_evidence !== undefined) result.ordinary_evidence = fresh.ordinary_evidence;
+    if (fresh.executed !== undefined) result.executed = fresh.executed;
     if (cached) {
       stats.audited++;
       if (!isDeepStrictEqual(result, cached)) stats.mismatches.push(candidate.id);

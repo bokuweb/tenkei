@@ -272,6 +272,27 @@ jobs:
           cargo test --locked --test version_db --test fjall_version --test fjall_serial -- --ignored
           node benchmarks/oracles/history-db-version.mjs --check
           node benchmarks/oracles/history-serial.mjs --check
+  # These tests wait for time limits, so they run beside the long verify job.
+  gap-schedule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - *cache-wasm-bindgen
+      - *install-wasm-bindgen
+      - run: npm ci --ignore-scripts
+      - run: npm ci --prefix benchmarks/oracles --ignore-scripts
+      - run: ./scripts/build-npm.sh
+        env:
+          RUSTUP_TOOLCHAIN: stable
+      - run: node --test benchmarks/oracles/gaps-schedule.test.mjs
   mutations:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

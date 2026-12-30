@@ -13,9 +13,13 @@ if (patch && process.env.TENKEI_COUNT_WORK === "1") {
   patch.body = (await loadTenkei()).instrumentOracleWork(patch.file, patch.body)
     .replaceAll("__tenkeiGapEvaluation()", "globalThis.__tenkeiGapEvaluation?.()");
 }
+// globalSetup runs the source in this process, not in a worker.
+if (process.env.TENKEI_REACH) await import("./gap-reach.ts");
 const mutation = {
   name: "tenkei-mutation",
   enforce: "pre" as const,
+  config: () => process.env.TENKEI_REACH
+    ? { test: { execArgv: ["--import", new URL("./gap-reach.js", import.meta.url).href] } } : undefined,
   load(id: string) {
     if (!patch || id !== patch.file) return;
     writeFileSync(path + ".loaded", "");
@@ -24,7 +28,8 @@ const mutation = {
 };
 const ctx = await createVitest("test", {
   config: config || undefined,
-  pool: pool || undefined,
+  // An undefined pool would replace the one in the config.
+  ...(pool && { pool }),
   watch: false, maxWorkers: 1, coverage: { enabled: false },
   testTimeout: Number(process.env.TENKEI_ORACLE_TEST_TIMEOUT),
 }, {
