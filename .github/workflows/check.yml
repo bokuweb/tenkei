@@ -293,6 +293,7 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: stable
       - run: node --test benchmarks/oracles/gaps-schedule.test.mjs
+      - run: node --test benchmarks/oracles/gaps-store.test.mjs
   mutations:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

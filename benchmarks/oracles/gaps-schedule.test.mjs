@@ -33,20 +33,21 @@ function project(t, runner) {
   write("price.ts", source);
   // twice.ts calls back into price.ts while price.ts is still loading.
   write("twice.ts", 'import { idle } from "./price.ts";\nexport const early = idle.length;\nexport function twice(n: number) { return n * 2; }\n');
-  const oracle = (id, { call = "total(n)", expected = "n => n * 2 + 1", owns = ["price.ts"], wait = 0, work = "", load = "" } = {}) =>
+  const oracle = (id, { call = "total(n)", expected = "n => n * 2 + 1", owns = ["price.ts"], wait = 0, work = "", load = "", histories = "[2, 3]" } = {}) =>
     write(id + ".oracle.test.ts", `
       import { appendFileSync, readFileSync as read } from "node:fs";
       import { oracleProperty, pass, differs } from "${runners[runner][0]}";
       import { total, idle, strict, fallback, arrow, Cart } from "./price.ts";
       // On a busy machine the check can time the unchanged source again. Count those runs apart.
       const { TENKEI_PATCH: patch, TENKEI_REACH: reach } = process.env;
-      const timing = patch && !reach && JSON.parse(read(patch, "utf8")).body === read("price.ts", "utf8");
+      const change = patch && JSON.parse(read(patch, "utf8"));
+      const timing = change && !reach && change.body === read(change.file, "utf8");
       appendFileSync("runs.log", timing ? "timing ${id}\\n" : "${id}\\n");
       ${load}
       oracleProperty({
         id: "${id}", owns: ${JSON.stringify(owns)},
         law: { statement: "Charge the catalog price", authority: "catalog", limits: "one line" },
-        ${work} histories: [2, 3], model: ${expected},
+        ${work} histories: ${histories}, model: ${expected},
         async driver(n, observe) { ${wait ? `await new Promise(done => setTimeout(done, ${wait}));` : ""} observe("total", ${call}); },
         check(_, trace, expected) { return differs("total", "price", trace[0].value, expected) ?? pass; },
       });
@@ -116,6 +117,38 @@ for (const runner of ["node", "threads"]) {
     const { results } = run("--only", "binary");
     const total = results.find(row => names[row.line] === "total");
     assert.deepEqual([...new Set(total.evidence.map(e => e.file))], ["z.oracle.test.ts"]);
+  });
+
+  test(runner + " tries the files that a forced condition changes first, and still runs the others", t => {
+    const { write, oracle, run } = project(t, runner);
+    // The outer condition starts where the inner one does. No value of calls() changes, but forcing it drops the call.
+    write("fee.ts", `let count = 0;
+export const calls = () => ++count;
+export function fee(n: number) {
+  if (n > 2 ? n < 9 : false) return n * 2;
+  return n;
+}
+export function counted() { if (calls()) return count; return 0; }
+`);
+    const load = 'import { fee, counted } from "./fee.ts";';
+    const price = { owns: ["fee.ts"], load, call: "fee(n)", expected: "n => n > 2 ? n * 2 : n" };
+    oracle("a", { ...price, histories: "[3, 4]" });
+    oracle("b", { ...price, histories: "[1, 2]" });
+    oracle("c", { ...price, histories: "[1]", call: "counted() > 0", expected: "() => true" });
+    write("price.ts", source.replace("this === undefined ? 1 + 1 : 0", "2"));
+    const { results, runs } = run("--source", "fee.ts", "--only", "condition");
+    const found = results.filter(row => row.source === "fee.ts")
+      .map(row => [row.original, row.replacement, row.outcome, ...new Set(row.evidence.map(e => e.file[0]))]);
+    assert.deepEqual(found, [
+      ["n > 2 ? n < 9 : false", "true", "killed", "b"],
+      ["n > 2 ? n < 9 : false", "false", "killed", "a"],
+      ["n > 2", "true", "killed", "b"],
+      ["n > 2", "false", "killed", "a"],
+      ["calls()", "true", "killed", "c"],
+      ["calls()", "false", "killed", "c"],
+    ]);
+    // Each file runs twice for the two mutants it detects and never for another.
+    assert.deepEqual(runs, { a: setup + 4, b: setup + 4, c: setup + 4 });
   });
 
   test(runner + " keeps detections when the test replaces fs functions", t => {

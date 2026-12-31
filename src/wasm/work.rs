@@ -50,13 +50,25 @@ fn insert(source: &str, edits: impl IntoIterator<Item = (usize, impl AsRef<str>)
     result
 }
 
-/// Function bodies in braces. Code outside them, such as a parameter default
-/// or an expression arrow, belongs to the enclosing body or the module.
+/// Function bodies in braces, and the conditions that choose a branch. Code
+/// outside the bodies, such as a parameter default or an expression arrow,
+/// belongs to the enclosing body or the module.
 #[derive(Default)]
-struct Bodies(Vec<(Range<usize>, usize)>);
+struct Bodies {
+    bodies: Vec<(Range<usize>, usize)>,
+    conditions: Vec<Range<usize>>,
+}
 
 impl<'a> VisitJs<'a> for Bodies {
     fn enter_node(&mut self, kind: AstKind<'a>) {
+        let test = match kind {
+            AstKind::IfStatement(node) => Some(node.test.span()),
+            AstKind::ConditionalExpression(node) => Some(node.test.span()),
+            _ => None,
+        };
+        if let Some(span) = test {
+            self.conditions.push(span.start as usize..span.end as usize);
+        }
         if let AstKind::FunctionBody(body) = kind {
             let span = body.span.start as usize..body.span.end as usize;
             // A statement before a directive would turn the directive off.
@@ -64,7 +76,7 @@ impl<'a> VisitJs<'a> for Bodies {
                 .directives
                 .last()
                 .map_or(span.start + 1, |last| last.span.end as usize);
-            self.0.push((span, entry));
+            self.bodies.push((span, entry));
         }
     }
 }
@@ -73,6 +85,7 @@ impl<'a> VisitJs<'a> for Bodies {
 struct Reach {
     source: String,
     bodies: Vec<Range<usize>>,
+    conditions: Vec<Range<usize>>,
 }
 
 /// Report which function bodies a run enters, so that a mutant in a body no
@@ -80,19 +93,38 @@ struct Reach {
 /// index, and the module calls it with -1 when it ends. The call throws where
 /// the recorder is missing, such as in another realm. The run then fails, and
 /// a failed run shows nothing about reach.
+///
+/// The recorder also returns the value of condition c after it reports
+/// `bodies + 2c` for a falsy value or `bodies + 2c + 1` for a truthy one. A run
+/// that saw both, or the opposite of a forced value, is affected by the mutant.
 #[wasm_bindgen(js_name = instrumentOracleReach)]
 pub fn instrument_oracle_reach(file: &str, source: &str) -> Result<String, JsError> {
     let allocator = Allocator::default();
     let parsed = super::gaps::parse_source(&allocator, file, source, false)?;
-    let mut bodies = Bodies::default();
-    bodies.visit_program(&parsed.program);
-    bodies.0.sort_by_key(|&(_, entry)| entry);
-    let calls = bodies.0.iter().enumerate();
-    let mut source = insert(
-        source,
-        calls.map(|(i, &(_, entry))| (entry, format!(";globalThis.__tenkeiReach({i});"))),
-    );
+    let mut found = Bodies::default();
+    found.visit_program(&parsed.program);
+    let Bodies {
+        mut bodies,
+        conditions,
+    } = found;
+    bodies.sort_by_key(|&(_, entry)| entry);
+    let mut edits: Vec<(usize, String)> = Vec::new();
+    for (i, &(_, entry)) in bodies.iter().enumerate() {
+        edits.push((entry, format!(";globalThis.__tenkeiReach({i});")));
+    }
+    for (c, span) in conditions.iter().enumerate() {
+        let index = bodies.len() + 2 * c;
+        edits.push((span.start, format!("globalThis.__tenkeiReach({index},(")));
+        edits.push((span.end, "))".to_owned()));
+    }
+    // A stable sort keeps an outer condition around an inner one that starts at
+    // the same byte. No two conditions end together: a branch follows each one.
+    edits.sort_by_key(|&(index, _)| index);
+    let mut source = insert(source, edits);
     source.push_str("\n;globalThis.__tenkeiReach(-1);");
-    let bodies = bodies.0.into_iter().map(|(span, _)| span).collect();
-    Ok(serde_json::to_string(&Reach { source, bodies })?)
+    Ok(serde_json::to_string(&Reach {
+        source,
+        bodies: bodies.into_iter().map(|(span, _)| span).collect(),
+        conditions,
+    })?)
 }

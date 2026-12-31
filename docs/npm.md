@@ -83,7 +83,11 @@ CI では `quintChecks` を登録し、`verify-laws --strict --require conforman
 tenkei oracle-gaps --ordinary --test price.test.js --source price.js --seed 42 --no-store
 ```
 
-既定では毎回検査する。すべての入力を把握できる場合に限り `--store` で結果を再利用する。パッケージ外や `target` 内の入力ファイルは `--input ../policy.json` のように個別に指定する。未宣言の外部入力の変更は検出できない。`--audit-reuse 1` は再利用対象を全件検査する。不一致があれば暫定結果を保存して終了コード 2 を返す。Unix の `--daemon` は Wasm とソース解析結果を保持する。テストは個別の子プロセスで実行する。解析プロセスは `tenkei oracle-gaps --stop-daemon` または 60 秒間の待機で終了する。独自の環境変数名を使う場合は `configureOracles({ envPrefix: "SHOP" })` に合わせ、`oracle-gaps` と `oracle-replay` に `--env-prefix SHOP` を指定する。
+既定では毎回検査する。すべての入力を把握できる場合に限り `--store` で結果を再利用する。リポジトリ外や `target` 内の入力ファイルは `--input ../policy.json` のように個別に指定する。未宣言の外部入力の変更は検出できない。`--audit-reuse 1` は再利用対象を全件検査する。不一致があれば暫定結果を保存して終了コード 2 を返す。Unix の `--daemon` は Wasm とソース解析結果を保持する。テストは個別の子プロセスで実行する。解析プロセスは `tenkei oracle-gaps --stop-daemon` または 60 秒間の待機で終了する。独自の環境変数名を使う場合は `configureOracles({ envPrefix: "SHOP" })` に合わせ、`oracle-gaps` と `oracle-replay` に `--env-prefix SHOP` を指定する。
+
+`--store` の結果はユーザーのキャッシュ（`$XDG_CACHE_HOME` または `~/.cache`、Windows は `%LOCALAPPDATA%`）の `tenkei/gaps` に保存する。同じマシンの worktree やクローンは、リポジトリ内の全ファイル、`node_modules` の中身、環境変数が同じなら結果を共有する。14 日使わなかった結果と、最近使った 64 組を超える結果は削除する。Git 管理外のパッケージは場所ごとに分ける。
+
+シェルのセッションごとに変わる `SHLVL` や `OLDPWD` などは、`--store` を付けたテストの環境から取り除く。エージェントのセッション ID など、ほかの変数で共有できない場合は `--drop-env "AGENT_*"` のように指定する。指定した変数はテストから読めなくなる。
 
 時間のかかる検査は `tenkei oracle-gaps start [検査の引数]` でバックグラウンド実行できる。表示されたログと pid を `tenkei oracle-gaps watch --log <path> --pid <n>` に渡すと、ベースラインの失敗、検出漏れ、完了の行が出るまで待つ。読んだ位置は `<log>.cursor` に残る。`done` を書かずに終了した実行は終了コード 1 になる。`tenkei oracle-gaps stop --log <path>` は実行と子プロセスを終了する。解析デーモンは残る。
 

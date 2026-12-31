@@ -7,9 +7,13 @@ const log = fs.openSync(process.env.TENKEI_REACH!, "a");
 const seen = new Set<number>();
 
 Object.defineProperty(globalThis, "__tenkeiReach", {
-  value(index: number) {
-    if (seen.has(index)) return;
-    writeSync(log, index + "\n");
-    seen.add(index);
+  value(...call: [index: number, condition?: unknown]) {
+    const [first, condition] = call;
+    const index = call.length > 1 && condition ? first + 1 : first;
+    if (!seen.has(index)) {
+      writeSync(log, index + "\n");
+      seen.add(index);
+    }
+    return condition;
   },
 });

@@ -1,8 +1,25 @@
 # TanStack Oracles の対応範囲
 
-対応表は TanStack Oracles の公開版 `@tanstack/oracles@0.0.7` と `@tanstack/eslint-plugin-oracles@0.0.1` を基準にします。ソースの確認点は [8b8a3d1](https://github.com/TanStack/oracles/tree/8b8a3d1ee4dcfffcc331069c9d2026e39d054902) です。その後の `0.0.8`、`0.0.9` と lint `0.0.2` の変更は[次の表](#009-までの追加分)で扱います。
+対応表は TanStack Oracles の公開版 `@tanstack/oracles@0.0.7` と `@tanstack/eslint-plugin-oracles@0.0.1` を基準にします。ソースの確認点は [8b8a3d1](https://github.com/TanStack/oracles/tree/8b8a3d1ee4dcfffcc331069c9d2026e39d054902) です。その後の `0.0.8`、`0.0.9` と lint `0.0.2` の変更は[次の表](#009-までの追加分)、`0.0.10` と `0.0.11` の変更は[その前の表](#0010-と-0011-の追加分)で扱います。
 
 Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を検査する。TanStack のパッケージやコードは同梱しない。Node.js はアプリの呼び出し、値の受け渡し、ファイル操作、子プロセスを担当する。ブラウザーでも履歴照合と仮想時計を利用できる。
+
+## 0.0.10 と 0.0.11 の追加分
+
+`@tanstack/oracles@0.0.11` を [a554455](https://github.com/TanStack/oracles/tree/a554455eb75338eaf9d2fd482b9fdd1b1e9a0711) のソースと照合した。npm 配布物の `src`、`oracle-replay`、`oracle-gaps/declarations.mjs` と `oracle-gaps --help` の出力は 0.0.9 と同一だった。公開 API とオプションに変更はない。lint プラグインの最新版は 0.0.2 のまま。
+
+| 上流の変更 | Tenkei | 確認方法 |
+| --- | --- | --- |
+| 検査結果を worktree やクローンで共有する | `--store` で対応。上流は既定で有効 | [Node、threads、forks で 2 つのチェックアウトを実行](../benchmarks/oracles/gaps-store.test.mjs) |
+| 条件を強制する変異では、条件の値が変わるテストを先に実行する | ファイル単位で対応。値が変わらないファイルも後から実行する。関数を担当するファイルを優先する順序は変えない | [実行回数を照合](../benchmarks/oracles/gaps-schedule.test.mjs) |
+| 可視化のスキル | [tenkei-visualize](../skills/tenkei-visualize/SKILL.md) | 文章のみ。効果は測定していない |
+| 失敗した目印ファイルの一時ファイルを残さない | 該当なし。Tenkei は対象パッケージに目印を書かない | ソースを確認 |
+
+保存した結果を使う条件は両者で異なる。上流は依存パッケージをバージョンと lockfile の整合性ハッシュで識別し、`node_modules` 内の直接の編集を検出しないと明記している。Tenkei は中身も照合する。[同じ構成](../benchmarks/oracles/gaps-store.test.mjs)でバージョンを変えずに依存を書き換えると、上流 0.0.11 は古い `killed` を 2/2 件返した。`--no-store` では 2 件とも検出漏れになる。Tenkei は 2 件を再実行し、`survived` と報告した。上流の実行は手作業で、CI には含めていない。
+
+一方、上流はテストが読んだファイルと変数だけを照合するので、無関係な編集の後も再利用できる。Tenkei はリポジトリ全体を照合するため、どのファイルの編集でも再実行になる。大きなリポジトリでは照合にも時間がかかる。`.git` の中身、チェックアウトの場所、リポジトリ外のファイルに依存するテストの変化は検出しない。リポジトリ外のファイルは `--input` で指定する。
+
+以前の Tenkei では、Vitest が `node_modules/.vite/vitest` に書く所要時間を入力の変更と判定し、`--store` を付けた検査が必ず失敗していた。この版で修正した。
 
 ## 0.0.9 までの追加分
 

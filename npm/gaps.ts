@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { projectCheck } from "./gap-project.ts";
-import { createGapStore } from "./gap-store.ts";
+import { createGapStore, isolateEnvironment } from "./gap-store.ts";
 import { assignments, escapePattern, launcher, quote, repositoryPath } from "./shell.ts";
 import { workFailure, type WorkEvidence } from "./gap-work.ts";
 import type { Patch } from "./gap-hook.ts";
@@ -26,7 +26,8 @@ type Judgment = {
   executed?: false;
   cause?: string; replay?: string;
 };
-type Reach = { source: string; bodies: { start: number; end: number }[] };
+type Span = { start: number; end: number };
+type Reach = { source: string; bodies: Span[]; conditions: Span[] };
 type Settings = {
   explicit?: boolean; vitest?: string[];
   ordinary: boolean; pkg: string; seed: string; timeout: number; budget: number; config?: string; testTimeout: number; prefix: string;
@@ -247,7 +248,7 @@ async function baseline(settings: Settings, file: string, project?: string) {
 type Baseline = Awaited<ReturnType<typeof baseline>>;
 type Owner = {
   test: Baseline; onlyOrdinary: boolean; ids: Set<string>; work: WorkEvidence[];
-  /** Bodies a passing run entered, or undefined when it is unknown. */
+  /** Bodies a passing run entered and condition values it saw, or undefined when it is unknown. */
   entered?: Set<number>;
   /** The longest clean run that counted evaluations, which is slower than a plain one. */
   countMs: number;
@@ -275,6 +276,14 @@ async function collectOwners(settings: Settings, baselines: Baseline[], patch: P
     owners.push(owner);
   }
   return owners;
+}
+
+/** The recorded value that a forced condition changes. A file that never saw it runs last, not never: its laws can still time or count. */
+function flipped({ operator, replacement, start, end }: Candidate, reach?: Reach) {
+  const index = reach?.conditions.findIndex(span => span.start === start && span.end === end) ?? -1;
+  const forced = operator === "if-true" || replacement === "true";
+  if (index < 0 || !["condition", "if-true", "if-false"].includes(operator)) return;
+  return reach!.bodies.length + 2 * index + (forced ? 0 : 1);
 }
 
 /** A run that failed only where its baseline already did. */
@@ -388,6 +397,7 @@ export function parseGapOptions(args: string[]) {
     "no-store": { type: "boolean" },
     store: { type: "boolean" },
     input: { type: "string", multiple: true },
+    "drop-env": { type: "string", multiple: true },
     daemon: { type: "boolean" },
     "stop-daemon": { type: "boolean" },
     ordinary: { type: "boolean", default: false },
@@ -430,7 +440,7 @@ export function parseGapOptions(args: string[]) {
 export async function runGaps(args: string[]) {
   const options = parseGapOptions(args);
   if (options.help) return console.log(`Usage: tenkei oracle-gaps [--help] [--package <dir>] [--test <test-file>] [--source <path,...>] [--no-mutants]
-  [--out <dir>] [--seed <number>] [--env-prefix <name>] [--contexts <count>] [--ordinary] [--no-store | --store | --audit-reuse <fraction>] [--input <file>]
+  [--out <dir>] [--seed <number>] [--env-prefix <name>] [--contexts <count>] [--ordinary] [--no-store | --store | --audit-reuse <fraction>] [--input <file>] [--drop-env <name>]
   [--only <id,...>] [--mutants <dir|file>] [--gaps-of <dir|results.json>] [--diff-base <revision>]
   [--config <vitest.config.ts>] [--pool threads|forks]
   [--project <tsconfig.json> | --tsconfig <file>] [--daemon | --stop-daemon] [--sample <count>] [--sample-seed <seed>] [--test-timeout <ms>] [--hang-limit <ms>]
@@ -457,7 +467,9 @@ A mutant runs only the test files that enter its function, owners first. The fir
 A mutant whose runs take --mutant-budget (10000 ms) longer than twice their time without it is a timeout. The summary
 gives a command that runs the law that was next without the mutant. --hang-limit still limits each run.
 Use --no-mutants to run the oracles without testing their coverage. Options that select mutants then have no effect.
-Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse with known inputs. Fresh runs are the default. A completed report may contain gaps.`);
+Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse with known inputs. Fresh runs are the default.
+Stored results live in the user cache directory. Worktrees and clones with the same files, packages and environment share them.
+A stored check runs its oracles without shell session variables such as OLDPWD. Use --drop-env to remove others. A completed report may contain gaps.`);
   const config = options.project ?? options.tsconfig;
   const pkg = realpathSync(options.package);
   if (options["stop-daemon"]) {
@@ -469,6 +481,8 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   }
   const reuse = !options["no-store"] && (options.store || options["audit-reuse"] !== undefined);
   if (!reuse && options.input) throw Error("--input requires --store or --audit-reuse");
+  if (!reuse && options["drop-env"]) throw Error("--drop-env requires --store or --audit-reuse");
+  if (reuse) isolateEnvironment(pkg, options["drop-env"]);
   const out = options.out ? resolve(options.out) : join(pkg, "gaps");
   const seed = options.seed ?? String(randomInt(0, 2147483648));
   const contexts = positive(options.contexts, "--contexts");
@@ -538,7 +552,7 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
     return { file: join(pkg, source), body: body.subarray(0, start).toString() + replacement + body.subarray(end).toString() };
   }
   const selected: Candidate[] = [];
-  const bodies = new Map<string, { body: Buffer; units: Unit[]; functions: Reach["bodies"]; owners: Owner[]; reaching: () => Promise<Owner[]> }>();
+  const bodies = new Map<string, { body: Buffer; units: Unit[]; reach?: Reach; owners: Owner[]; reaching: () => Promise<Owner[]> }>();
   const listed = (test: Baseline, source: string) => test.registrations.some(law => !test.failing.includes(law.id) &&
     (test.ordinary || law.ordinary || entries.get(law)!.some(entry => entry.source === source)));
   for (const source of options["no-mutants"] ? [] : sources) {
@@ -571,7 +585,7 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
         ? JSON.parse(wasm.instrumentOracleReach(source, text)) : undefined;
       let reaching: Promise<Owner[]> | undefined;
       bodies.set(source, {
-        body, units: analysis.units, functions: reach?.bodies ?? [],
+        body, units: analysis.units, reach,
         owners: await collectOwners(settings, baselines, clear, reach, test => listed(test, source)),
         // Oracles of other code run only when the owners miss a mutant.
         reaching: () => reaching ??= collectOwners(settings, baselines, clear, reach, test => !listed(test, source)).then(async owners => {
@@ -590,13 +604,17 @@ Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse w
   async function check(candidate: Candidate) {
     const { source } = candidate;
     if (candidate.line === 0) return { ...candidate, outcome: "does-not-apply", laws: [] };
-    const { body, units, functions, owners, reaching } = bodies.get(source)!;
+    const { body, units, reach, owners, reaching } = bodies.get(source)!;
+    const functions = reach?.bodies ?? [];
     const run = budgeted(settings, apply(body, candidate), { file: join(pkg, source), body: body.toString() });
     const obliged = baselines.flatMap(test => test.registrations.filter(law => (test.ordinary && !law.ordinary) ||
       entries.get(law)!.some(entry => lists(entry, units, candidate))).map(law => ({ test, passes: !test.failing.includes(law.id) })));
     // Measured times vary between checks, and the order decides which laws the report names.
-    const rank = ({ test, ids }: Owner) => [obliged.some(law => law.test === test) ? 0 : 1, ids.size];
-    const ordered = (owners: Owner[]) => [...owners].sort((a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1]);
+    const opposite = flipped(candidate, reach);
+    const rank = ({ test, ids, entered }: Owner) => [obliged.some(law => law.test === test) ? 0 : 1,
+      opposite !== undefined && entered && !entered.has(opposite) ? 1 : 0, ids.size];
+    const ordered = (owners: Owner[]) => owners.map(owner => ({ owner, rank: rank(owner) }))
+      .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]).map(({ owner }) => owner);
     const enters = ({ entered }: Owner) => !entered || candidate.operator === "authored" ||
       functions.every(({ start, end }, i) => entered.has(i) || candidate.start < start || end < candidate.end);
     const decide = async (observed: [Owner, Run, Run][], loaded: boolean): Promise<Judgment> => JSON.parse(wasm.judgeOracleMutation(JSON.stringify([
