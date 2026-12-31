@@ -17,14 +17,17 @@ flowchart LR
 
 ## エージェントに検証を頼む
 
-このリポジトリでは Codex と Claude Code から [`$tenkei`](skills/tenkei/SKILL.md) を使えます。普段は検証したい振る舞いを伝えてください。入力が `$tenkei` だけなら、作業中の差分や失敗中のテストから対象を探します。
+このリポジトリでは Codex と Claude Code から Tenkei のスキルを使えます。機能の追加や修正では、まず [`$tenkei-mode`](skills/tenkei-mode/SKILL.md) を使ってください。Quint での仕様化、モデル検査、実装との照合、PBT、処理順の探索、lint、Rust の証明、E2E、変異検査を順に行い、対象外にした検証は理由とともに報告します。
+
+検証を1つだけ頼むときは [`$tenkei`](skills/tenkei/SKILL.md) に、確かめたい振る舞いを伝えてください。入力が `$tenkei` だけなら、作業中の差分や失敗中のテストから対象を探します。
 
 ```text
+$tenkei-mode 予約のキャンセルを追加して
 $tenkei 予約を再試行しても在庫が二重に減らないことを確認して
 $tenkei この失敗を再現して、最初に仕様とずれた箇所を直して
 ```
 
-別のプロジェクトでは [スキルの登録手順](README.md#agent-skills) を参照してください。Rust では Node.js なしで登録できます。初期導入だけを依頼する場合は [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) を使います。
+別のプロジェクトで「Tenkei で検証して」と頼むだけで全部の検証を行うには、[この指示](skills/tenkei-setup/SKILL.md#make-full-verification-the-default)を `AGENTS.md` に加えます。登録の方法は [スキルの登録手順](README.md#agent-skills) を参照してください。Rust では Node.js なしで登録できます。初期導入だけを依頼する場合は [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) を使います。
 
 ## アプリに導入する
 

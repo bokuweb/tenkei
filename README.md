@@ -343,9 +343,10 @@ JavaScript projects use `oracleProperty` and the npm CLI’s `verify-laws`. The 
 
 ## Agent skills
 
-Start with [`$tenkei`](skills/tenkei/SKILL.md). Describe the behavior you care about. The skill selects the relevant checks, runs them and reports their limits. With no additional instructions it looks at the current change or failing check. Use [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) for initial adoption or an upgrade.
+Start with [`$tenkei-mode`](skills/tenkei-mode/SKILL.md) to build or verify a change. It covers a Quint specification, model checking, model-based and property-based tests, interleavings, lint, Rust proofs, E2E and mutation testing. It reports each one as run, not applicable or blocked, with the reason. For one specific check use [`$tenkei`](skills/tenkei/SKILL.md), which looks at the current change or failing check when you give no other instructions. Use [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) for initial adoption or an upgrade.
 
 ```text
+$tenkei-mode Add cancellation to reservations.
 $tenkei Verify that retrying a reservation cannot deduct stock twice.
 $tenkei Replay this failure and fix the first divergence.
 $tenkei-setup Connect this crate to Tenkei and run a passing and failing check.
@@ -367,6 +368,7 @@ The shell installer uses absolute links to local files. Keep them out of version
 
 | Skill | Example request |
 | --- | --- |
+| [`$tenkei-mode`](skills/tenkei-mode/SKILL.md) | Build this feature and run every verification layer that applies. |
 | [`$tenkei-poteto`](skills/tenkei-poteto/SKILL.md) | Verify a retry fix in pstack poteto-mode with the same history before and after. |
 | [`$tenkei-explore`](skills/tenkei-explore/SKILL.md) | Find a rule that would catch a duplicate reservation and show the shortest failing history. |
 | [`$tenkei-explain`](skills/tenkei-explain/SKILL.md) | Show me what this law promises before I approve it. |
@@ -379,6 +381,8 @@ The shell installer uses absolute links to local files. Keep them out of version
 | [`$tenkei-evaluate-review`](skills/tenkei-evaluate-review/SKILL.md) | Reproduce each review finding and verify the fixes. |
 
 In this checkout, the project instructions pair pstack's poteto-mode with Tenkei for changes involving state transitions, retries, ordering or replay. In a consumer project with both skills installed, try `$poteto-mode $tenkei-poteto Fix duplicate reservations on retry`. To reuse the pairing, copy the rule from this repository's `AGENTS.md` into your project instructions and point it at `.agents/skills/tenkei-poteto/SKILL.md` (or `.claude/skills/tenkei-poteto/SKILL.md` for Claude Code).
+
+To make full verification the default in your project, add [this rule](skills/tenkei-setup/SKILL.md#make-full-verification-the-default) to its instructions. A request such as "verify this with Tenkei" then runs every layer.
 
 To try a skill without changing your application, run `node node_modules/tenkei/skills/tenkei-explore/scripts/stock.mjs`. The probe uses a temporary directory and reports the injected error at step 2, path `/accepted`.
 

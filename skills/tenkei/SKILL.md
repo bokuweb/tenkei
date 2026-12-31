@@ -1,6 +1,6 @@
 ---
 name: tenkei
-description: Use Tenkei as the single entry point for deterministic development and verification. Use when the user invokes $tenkei, asks to verify a change with Tenkei, or wants Tenkei to choose between setup, a regression test, replay, a model check, a Rust proof or review.
+description: Route a Tenkei request to the right skill. Use when the user invokes $tenkei or has one specific need, such as setup, a regression test, replay, a model check, a Rust proof or review. To develop or verify a whole change with Tenkei, use tenkei-mode.
 ---
 
 # Tenkei
@@ -19,6 +19,7 @@ Read the linked instructions for the relevant action and carry it out. Follow an
 
 | Signal | Action |
 | --- | --- |
+| The user asks to build or verify a change with Tenkei and names no single check | Run [Tenkei mode](../tenkei-mode/SKILL.md), which covers every layer. The rows below are for narrower requests. |
 | A failure, recording, seed or counterexample already exists | [Replay](../tenkei-replay/SKILL.md) the original input first. Preserve the first divergence. |
 | A required runtime or first check is missing | [Set up](../tenkei-setup/SKILL.md) the missing piece, then resume the original task. |
 | The rule is uncertain | [Explore](../tenkei-explore/SKILL.md) two contrasting histories before encoding an expectation. |

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tenkei mode"
+  short_description: "Run every Tenkei verification layer on a change"
+  default_prompt: "Use $tenkei-mode to build this change and verify it with every applicable layer, from the Quint model to mutation testing."
