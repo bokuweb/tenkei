@@ -21,15 +21,22 @@ Resolve links relative to this file. If a sibling skill is missing, read it from
 
 Write down each user-visible rule the change adds or could break, with its authority. Include refusals, retries, ordering and permissions. If a rule is unclear, [explore](../tenkei-explore/SKILL.md) two contrasting histories. [Explain](../tenkei-explain/SKILL.md) a law the user must approve. For a bug or a saved failure, [replay](../tenkei-replay/SKILL.md) it on the unfixed code first.
 
+### Find unspecified behavior
+
+List the state transitions in the code you will touch, including those a refactor should preserve. Match each one to a Quint model and a named scenario. Mark it **unspecified** if either is missing.
+
+- **Touched by the change**. For behavior that must stay the same, specify it in layer 1, then check and replay it in layers 2 and 3 before editing the code. For behavior the change alters, model the intended result. Existing behavior may be a bug, so label a rule without an authority as a hypothesis and ask the user to confirm it.
+- **Outside the change**. Do not expand the work. In the final report, name the unspecified transitions you noticed, recommend which to specify and verify first, and ask whether to proceed.
+
 ## Layers
 
 Work from top to bottom. Layers 1 to 3 usually come before the implementation, and layer 9 comes last because it tests the tests.
 
 | # | Layer | What to do | Not applicable when |
 | --- | --- | --- | --- |
-| 1 | Specification | [Write or update the Quint model](../tenkei-quint/SKILL.md). Record a command and an observation in every state. Add a named scenario for each rule, including refused commands. | No behavior changes, as in prose, styling or build settings. |
-| 2 | Model checking | State an invariant and run native `tenkei verify <spec> --invariant <name> --max-steps <n>`. Seeded simulation with an invariant is sampling, so it does not replace this layer. | Layer 1 is not applicable. |
-| 3 | Model-based testing | Replay the generated histories against the real implementation with `replay`, `conform` or `quintChecks`, as described in [Quint](../tenkei-quint/SKILL.md) and [design](../tenkei-design/SKILL.md). Compare every step. | Layer 1 is not applicable. |
+| 1 | Specification | [Write or update the Quint model](../tenkei-quint/SKILL.md). Record a command and an observation in every state. Add a named scenario for each rule, including refused commands. | The change touches no state transition and changes no behavior, as in prose, styling or build settings. A refactor qualifies only if every transition it touches is already specified. Layers 2 and 3 still run on those models. |
+| 2 | Model checking | State an invariant and run native `tenkei verify <spec> --invariant <name> --max-steps <n>`. Seeded simulation with an invariant is sampling, so it does not replace this layer. | No Quint model covers the touched code and layer 1 is not applicable. |
+| 3 | Model-based testing | Replay the generated histories against the real implementation with `replay`, `conform` or `quintChecks`, as described in [Quint](../tenkei-quint/SKILL.md) and [design](../tenkei-design/SKILL.md). Compare every step. | No Quint model covers the touched code and layer 1 is not applicable. |
 | 4 | Property-based testing | Generate inputs and command orders for the rule. Use `oracleProperty`, [histories sampled from the model](../tenkei-quint/SKILL.md), or the project's proptest or fast-check. Fix a seed for CI, explore fresh seeds locally and save each failure as a regression case. | The changed code takes no input that can vary. |
 | 5 | Interleavings and I/O | Force the orders that matter: a late response, a concurrent write, a retry after an unknown result. Use `explore_queues` for gated responses, two real connections for a database, and [recorded I/O](../tenkei-replay/SKILL.md) for external calls. | The change has no concurrency, retry or external effect. |
 | 6 | Static checks | Run `tenkei lint`. In Rust pass `--production <source>` and `--oracle <test>` to the native CLI, and add `--domain`, `--domain-design` and `--domain-persistence` where they apply. In Node pass the files to the npm CLI. Read the warnings too. | The change has no supported source file. |
@@ -64,5 +71,7 @@ Report one row per layer, in the user's language. Put the same table in the pull
 | Model checking | ran | `tenkei verify stock.qnt --invariant safe --max-steps 10`, no violation | Orders up to 10 steps |
 | Proof | not applicable | Only TypeScript changed | |
 | Mutation testing | ran | 14 mutants, 13 caught, 1 equivalent with its reason | Changed lines only |
+
+Below the table, list the transitions that remain unspecified, with the recommended next one to specify and verify. Write "none found" if the search found none.
 
 Do not say "verified with Tenkei" while a row is missing. If a layer is blocked, say so in the first sentence. Keep samples, bounded checks and proofs apart, and never present a passing model as evidence about the implementation.

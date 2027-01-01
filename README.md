@@ -343,7 +343,7 @@ JavaScript projects use `oracleProperty` and the npm CLI’s `verify-laws`. The 
 
 ## Agent skills
 
-Start with [`$tenkei-mode`](skills/tenkei-mode/SKILL.md) to build or verify a change. It covers a Quint specification, model checking, model-based and property-based tests, interleavings, lint, Rust proofs, E2E and mutation testing. It reports each one as run, not applicable or blocked, with the reason. For one specific check use [`$tenkei`](skills/tenkei/SKILL.md), which looks at the current change or failing check when you give no other instructions. Use [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) for initial adoption or an upgrade.
+Start with [`$tenkei-mode`](skills/tenkei-mode/SKILL.md) to build or verify a change. It covers a Quint specification, model checking, model-based and property-based tests, interleavings, lint, Rust proofs, E2E and mutation testing. It reports each one as run, not applicable or blocked, with the reason. It also specifies and verifies existing state transitions the change touches, and points out unspecified ones it noticed elsewhere. For one specific check use [`$tenkei`](skills/tenkei/SKILL.md), which looks at the current change or failing check when you give no other instructions. Use [`$tenkei-setup`](skills/tenkei-setup/SKILL.md) for initial adoption or an upgrade.
 
 ```text
 $tenkei-mode Add cancellation to reservations.
