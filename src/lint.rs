@@ -5,6 +5,7 @@ use std::{
 };
 
 use proc_macro2::{Delimiter, Span, TokenStream, TokenTree};
+use quote::ToTokens;
 use serde::Serialize;
 use syn::{
     Attribute, BinOp, Block, Expr, ExprCall, ExprMethodCall, FnArg, Item, ItemFn, ItemMod, Macro,
@@ -163,6 +164,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                     imports: Vec::new(),
                     bindings: Vec::new(),
                     macros: Vec::new(),
+                    mentions: BTreeMap::new(),
                 };
                 lint.visit_file(&syntax);
                 lint.findings
@@ -215,6 +217,8 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
 struct Binding {
     probe: bool,
     ambient_seed: bool,
+    /// A Tenkei report that no other code in this function mentions.
+    unread_report: bool,
 }
 
 struct SourceLint<'a> {
@@ -225,9 +229,120 @@ struct SourceLint<'a> {
     imports: Vec<Imports>,
     bindings: Vec<BTreeMap<String, Binding>>,
     macros: Vec<BTreeSet<String>>,
+    /// How often the current function mentions each name.
+    mentions: BTreeMap<String, usize>,
+}
+
+/// Functions that return `Ok` even if the implementation broke the law.
+fn returns_report(parts: &[&str]) -> bool {
+    matches!(
+        parts,
+        ["tenkei", "conformance", "replay" | "check"]
+            | [
+                "tenkei",
+                "campaign",
+                "evaluate"
+                    | "evaluate_async"
+                    | "evaluate_with_async_model"
+                    | "verify_determinism"
+                    | "verify_determinism_async"
+                    | "verify_determinism_with_async_model"
+            ]
+            | ["tenkei", "verification", "isolation", "audit"]
+    )
+}
+
+fn count_names(tokens: TokenStream, names: &mut BTreeMap<String, usize>) {
+    for token in tokens {
+        match token {
+            TokenTree::Group(group) => count_names(group.stream(), names),
+            TokenTree::Ident(name) => *names.entry(name.to_string()).or_default() += 1,
+            // A format string can name its values.
+            TokenTree::Literal(text) => {
+                let text = text.to_string();
+                for name in text.split('{').skip(1) {
+                    let end = name.find(|c: char| !c.is_alphanumeric() && c != '_');
+                    *names
+                        .entry(name[..end.unwrap_or(name.len())].to_owned())
+                        .or_default() += 1;
+                }
+            }
+            TokenTree::Punct(_) => {}
+        }
+    }
+}
+
+/// Whether a pattern drops the value it matches.
+fn ignored(pattern: &Pat) -> bool {
+    match pattern {
+        Pat::Wild(_) => true,
+        Pat::Ident(name) => name.ident.to_string().starts_with('_'),
+        Pat::Type(typed) => ignored(&typed.pat),
+        _ => false,
+    }
 }
 
 impl SourceLint<'_> {
+    /// Whether this is a report, seen through the handling of execution errors.
+    fn report_value(&self, expr: &Expr) -> bool {
+        match unparen(expr) {
+            Expr::Call(call) => {
+                let path = self.callee(call);
+                returns_report(&path.iter().map(String::as_str).collect::<Vec<_>>())
+            }
+            Expr::Try(e) => self.report_value(&e.expr),
+            Expr::Await(e) => self.report_value(&e.base),
+            Expr::MethodCall(call) => {
+                matches!(
+                    call.method.to_string().as_str(),
+                    "unwrap" | "expect" | "map_err" | "context" | "with_context" | "ok" | "as_ref"
+                ) && self.report_value(&call.receiver)
+            }
+            Expr::Path(path) => path
+                .path
+                .get_ident()
+                .and_then(|name| self.binding(&name.to_string()))
+                .is_some_and(|binding| binding.unread_report),
+            _ => false,
+        }
+    }
+
+    /// Whether this expression leaves a report without reading its verdict.
+    fn drops_report(&self, expr: &Expr) -> bool {
+        match unparen(expr) {
+            Expr::Call(call)
+                if matches!(unparen(&call.func), Expr::Path(p)
+                    if p.path.segments.last().is_some_and(|s| s.ident == "drop")) =>
+            {
+                call.args.first().is_some_and(|arg| self.report_value(arg))
+            }
+            expr => self.report_value(expr),
+        }
+    }
+
+    /// Where an assertion tests only that the histories ran.
+    fn success_only(&self, condition: &Expr) -> Option<Span> {
+        match unparen(condition) {
+            Expr::MethodCall(call)
+                if call.method == "is_ok" && self.report_value(&call.receiver) =>
+            {
+                Some(call.method.span())
+            }
+            Expr::Binary(e) if matches!(e.op, BinOp::And(_)) => self
+                .success_only(&e.left)
+                .or_else(|| self.success_only(&e.right)),
+            _ => None,
+        }
+    }
+
+    fn unread_report(&mut self, span: Span) {
+        self.findings.report(
+            span,
+            "unread-report",
+            "Ok only means that the histories ran. Assert passed(), or that there is no violation",
+        );
+    }
+
     fn resolve(&self, path: &Path) -> Vec<String> {
         if path.leading_colon.is_none()
             && let Some(name) = path.get_ident()
@@ -266,6 +381,10 @@ impl SourceLint<'_> {
 
     fn function<'ast>(&mut self, sig: &'ast Signature, body: &'ast Block) {
         let previous = std::mem::replace(&mut self.bindings, vec![BTreeMap::new()]);
+        let mentions = std::mem::take(&mut self.mentions);
+        if !self.production {
+            count_names(body.to_token_stream(), &mut self.mentions);
+        }
         for input in &sig.inputs {
             if let FnArg::Typed(input) = input {
                 self.bind(
@@ -279,6 +398,7 @@ impl SourceLint<'_> {
         }
         self.visit_block(body);
         self.bindings = previous;
+        self.mentions = mentions;
     }
 
     fn conditional_block(&mut self, condition: &Expr, body: &Block) {
@@ -573,16 +693,35 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
                 .init
                 .as_ref()
                 .is_some_and(|init| self.ambient_seed(&init.expr));
+        let report = !self.production
+            && local
+                .init
+                .as_ref()
+                .is_some_and(|init| self.report_value(&init.expr));
+        if report && ignored(&local.pat) {
+            self.unread_report(local.pat.span());
+        }
+        // The second mention is the one that is being checked.
+        let unread_report = report
+            && matches!(&local.pat, Pat::Ident(name)
+                if self.mentions.get(&name.ident.to_string()) == Some(&2));
         self.bind(
             &local.pat,
             Binding {
                 probe,
                 ambient_seed,
+                unread_report,
             },
         );
     }
 
     fn visit_stmt(&mut self, node: &'ast Stmt) {
+        if !self.production
+            && let Stmt::Expr(expr, Some(_)) = node
+            && self.drops_report(expr)
+        {
+            self.unread_report(expr.span());
+        }
         if self.production
             && let Stmt::Expr(expr, Some(_)) = node
             && let Some((attributes, name, condition)) = self.probe_call(expr)
@@ -612,6 +751,9 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
     }
 
     fn visit_expr_method_call(&mut self, node: &'ast ExprMethodCall) {
+        if !self.production && node.method == "is_ok" && self.report_value(&node.receiver) {
+            self.unread_report(node.method.span());
+        }
         if self.production && self.probe_method(node) {
             self.invalid_probe(node.method.span());
         }
@@ -651,6 +793,19 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
                 "oracle-property-only",
                 "register the history with a Tenkei campaign instead of a raw property macro",
             );
+        }
+        if !self.production
+            && node
+                .path
+                .segments
+                .last()
+                .is_some_and(|s| s.ident == "assert" || s.ident == "debug_assert")
+            && let Ok(args) =
+                Punctuated::<Expr, Token![,]>::parse_terminated.parse2(node.tokens.clone())
+            && let Some(condition) = args.first()
+            && let Some(span) = self.success_only(condition)
+        {
+            self.unread_report(span);
         }
         syn::visit::visit_macro(self, node);
     }
@@ -1143,6 +1298,7 @@ fn resolve(path: &Path, imports: &[Imports]) -> Vec<String> {
                 // A bare function name is more likely to be a local one.
                 (segments.len() > 1 || first == "thread_rng")
                     && (ambient(&parts) || domain_io(&parts))
+                    || returns_report(&parts)
             });
         if let Some(path) = known {
             return path;

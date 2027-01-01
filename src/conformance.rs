@@ -30,6 +30,7 @@ pub struct Divergence {
     pub mismatch: Mismatch,
 }
 
+#[must_use = "a report can hold divergences. Check passed()"]
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Report {
     pub law: String,

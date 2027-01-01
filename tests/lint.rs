@@ -3776,3 +3776,183 @@ fn row_counts_are_lost_in_batches_and_queries() {
         assert_eq!(found, expected, "{code}");
     }
 }
+
+#[test]
+fn dialects_name_the_state_table_in_other_ways() {
+    for (statement, missing) in [
+        (
+            "UPDATE [dbo].[orders] SET [a] = 1 WHERE [state] = @s",
+            "version",
+        ),
+        (
+            "UPDATE o SET o.a = 1 FROM orders o WHERE o.state = @s",
+            "version",
+        ),
+        (
+            "UPDATE o SET a = 1 FROM jobs j, orders AS o WHERE o.version = @v",
+            "state",
+        ),
+        (
+            "UPDATE o SET a = 1 FROM jobs j JOIN orders o ON o.id = j.id WHERE o.version = @v",
+            "state",
+        ),
+        (
+            "UPDATE o SET a = 1 FROM orders o JOIN orders c ON c.id = o.id WHERE o.state = c.state AND o.version = @v",
+            "state",
+        ),
+        ("DELETE orders WHERE state = @s", "version"),
+        (
+            "UPDATE [my order_1] SET a = 1 FROM orders [my order_1] WHERE [my order_1].state = @s",
+            "version",
+        ),
+        (
+            "UPDATE orders SET a = 1 WHERE state = ANY(ARRAY[$1, state]) AND version = $2",
+            "state",
+        ),
+        (
+            "UPDATE orders SET a = 1 FROM orders WHERE state = other.state AND version = $1",
+            "state",
+        ),
+        ("DELETE TOP (1) FROM orders WHERE state = @s", "version"),
+        ("EXPLAIN DELETE FROM orders WHERE state = $1", "version"),
+        (
+            "EXPLAIN ANALYZE DELETE FROM orders WHERE state = $1",
+            "version",
+        ),
+        (
+            "EXPLAIN VERBOSE DELETE FROM orders WHERE state = $1",
+            "version",
+        ),
+        ("BEGIN DELETE FROM orders WHERE state = @s", "version"),
+    ] {
+        let ds = report(persistence(ORDERS, &sql(statement), ""), 1);
+        assert_eq!(ds.len(), 1, "{statement}: {ds:#?}");
+        let message = ds[0]["message"].as_str().unwrap();
+        assert!(
+            message.ends_with(&format!(": {missing}")),
+            "{statement}: {message}"
+        );
+    }
+    for accepted in [
+        "UPDATE o SET a = 1 FROM orders o WHERE o.state = @s AND o.version = @v",
+        "UPDATE o SET a = 1 FROM orders o JOIN jobs j ON j.id = o.id WHERE o.state = j.state AND o.version = j.version",
+        "UPDATE j SET a = 1 FROM jobs j JOIN orders o ON o.id = j.id",
+        "UPDATE jobs j SET a = 1 FROM orders j",
+        "UPDATE dbo.o SET a = 1 FROM orders o",
+        "UPDATE o SET a = 1 WHERE id IN (SELECT id FROM orders o)",
+        "DELETE orders WHERE [state] = @s AND [version] = @v",
+        "DELETE orders from the list",
+        "DELETE jobs (1) FROM orders WHERE state = $1",
+        "DELETE orders",
+        "UPDATE orders SET a = 1 WHERE state = states[1] AND version = (versions)[1]",
+    ] {
+        let ds = report(persistence(ORDERS, &sql(accepted), ""), 0);
+        assert!(ds.is_empty(), "{accepted}: {ds:#?}");
+    }
+}
+
+#[test]
+fn every_alternative_of_a_condition_has_to_pin_the_guards() {
+    for (condition, missing) in [
+        ("state = 'a' OR state = 'b' AND version = $1", "version"),
+        ("(state = 'a' OR id = $2) AND version = $1", "state"),
+        ("(state = 'a' OR state = state) AND version = $1", "state"),
+        ("state = 'a' OR", "state, version"),
+        ("state = $1 || 'x' AND version = $2", "state, version"),
+        ("state = 'a' XOR version = $1", "state, version"),
+        (
+            "CASE WHEN $1 THEN state = 'a' END AND version = $1",
+            "state",
+        ),
+        (
+            "state = CASE WHEN $1 THEN state ELSE 'a' END AND version = $1",
+            "state",
+        ),
+        (
+            "version = $1 AND id = CASE WHEN $2 THEN CASE WHEN a THEN 1 END AND state = 'a' END",
+            "state",
+        ),
+        (
+            "version = $1 AND id = CASE WHEN $2 AND state = 'a' AND b",
+            "state",
+        ),
+        ("state IS other AND version = $1", "state"),
+        ("state IS NOT 'a' AND version = $1", "state"),
+    ] {
+        let statement = format!("UPDATE orders SET a = 1 WHERE {condition}");
+        let ds = report(persistence(ORDERS, &sql(&statement), ""), 1);
+        assert_eq!(ds.len(), 1, "{condition}: {ds:#?}");
+        let message = ds[0]["message"].as_str().unwrap();
+        assert!(
+            message.ends_with(&format!(": {missing}")),
+            "{condition}: {message}"
+        );
+    }
+    for condition in [
+        "(state = 'a' OR state = 'b') AND version = $1",
+        "state = 'a' AND version = $1 OR state = 'b' AND version = $2",
+        "state <=> $1 AND version <=> $2",
+        "state IS 'a' AND version IS ?",
+        "id = CASE WHEN $3 OR b THEN 1 ELSE 2 END AND state = $1 AND version = $2",
+        "state = CASE WHEN $3 THEN 'a' ELSE 'b' END AND version = $2",
+        "state = CASE WHEN j.state = $1 THEN 'a' ELSE 'b' END AND version = $2",
+    ] {
+        let statement = format!("UPDATE orders SET a = 1 WHERE {condition}");
+        let ds = report(persistence(ORDERS, &sql(&statement), ""), 0);
+        assert!(ds.is_empty(), "{condition}: {ds:#?}");
+    }
+}
+
+#[test]
+fn a_report_has_to_be_read_and_not_only_returned() {
+    let source = r#"
+use tenkei::{campaign::{self, evaluate_async}, conformance, verification::isolation};
+#[test]
+fn run() -> Result<(), E> {
+    conformance::replay(a, b)?; // BAD
+    conformance::check(a, b).unwrap(); // BAD
+    let _ = campaign::evaluate(a, b).map_err(E::Run)?; // BAD
+    let _report: Report = campaign::evaluate(a, b)?; // BAD
+    drop(campaign::verify_determinism(a, b)); // BAD
+    evaluate_async(a, b).await.expect("runs"); // BAD
+    isolation::audit(a)?; // BAD
+    assert!(conformance::replay(a, b).is_ok()); // BAD
+    assert!(ready && (conformance::replay(a, b).is_ok()), "{x}"); // BAD
+    assert!(conformance::replay(a, b).is_ok() && ready); // BAD
+    let passed = conformance::replay(a, b).is_ok(); // BAD
+    let only_ran = conformance::replay(a, b);
+    assert!(only_ran.as_ref().is_ok()); // BAD
+    let report = conformance::replay(a, b)?;
+    assert!(report.passed(), "{report:#?}");
+    let first = conformance::replay(a, b);
+    assert!(first.is_ok());
+    assert!(first.unwrap().passed());
+    let shown = conformance::replay(a, b);
+    assert!(shown.is_ok(), "{shown:?}{shown:?}");
+    assert!(conformance::replay(a, b)?.passed());
+    assert!(conformance::replay(a, b).is_err());
+    assert!(conformance::replay(a, b).is_ok() || ready);
+    assert_eq!(campaign::evaluate(a, b)?.violation, None);
+    campaign::run_campaign(a, b)?;
+    campaign::replay(a, b)?;
+    other::replay(a, b)?;
+    log(conformance::replay(a, b));
+    debug_assert!(conformance::replay(a, b).is_ok()); // BAD
+    observe!(conformance::replay(a, b).is_ok());
+    drop(other);
+    Ok(())
+}
+mod globs {
+    use tenkei::conformance::*;
+    fn run() {
+        replay(a, b).unwrap(); // BAD
+        { let replay = other; replay(a, b).unwrap(); }
+    }
+}
+"#;
+    assert_eq!(
+        lines(source, "--oracle", "unread-report", 1),
+        marked(source)
+    );
+    assert!(report(lint(source, &["--production", "oracle.rs"]), 0).is_empty());
+}

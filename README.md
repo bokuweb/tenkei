@@ -120,9 +120,20 @@ UPDATE orders SET state = 'paid', version = version + 1
 WHERE id = $1 AND state = 'draft' AND version = $2
 ```
 
-These rules are errors by default, except `domain-unchecked-update`. A guard counts when it is joined with `AND` and uses `=`, `IN`, `IS NULL` or `IS NOT DISTINCT FROM`. A guard next to `OR` or `CASE`, a negated condition and a value read again from the table do not count. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
+These rules are errors by default, except `domain-unchecked-update`. A guard counts when it is joined with `AND` and uses `=`, `IN`, `IS NULL` or `IS NOT DISTINCT FROM`. With `OR`, every alternative must compare the column. A comparison inside `CASE`, a negated condition and a value read again from the table do not count. Names in SQL Server brackets and `UPDATE o SET ... FROM orders o` are recognized. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
 
 The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. In a `MERGE`, each clause that updates or deletes rows needs the guards in its own condition or in `ON`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. `domain-unchecked-update` follows SQL through local variables and through constants in the scanned files. It skips a constant from another file when files define the same name differently. It does not check how the code uses a row count that it keeps. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
+
+### Find Rust oracles that ignore their report
+
+`conformance::replay`, `conformance::check`, `campaign::evaluate`, `campaign::verify_determinism` and `isolation::audit` return `Ok` even if the implementation broke the law, because the failure is inside the report. `tenkei lint --oracle tests/stock.rs` reports `unread-report` as an error when a test drops that value or asserts only `is_ok()`.
+
+```rust
+assert!(replay(law, histories, &[], driver).is_ok()); // always passes if the driver runs
+assert!(replay(law, histories, &[], driver)?.passed());
+```
+
+The rule follows imports and a local that is used once. It does not follow a report into another function.
 
 ### Adjust lint levels
 

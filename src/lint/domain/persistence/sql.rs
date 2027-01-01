@@ -5,7 +5,7 @@
 
 use super::ConflictKey;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Token {
     /// A keyword or an unquoted name, in lowercase.
     Word(String),
@@ -46,6 +46,11 @@ pub(super) fn parse(text: &str) -> Vec<Token> {
                 let token = if c == '\'' { Value } else { Name(value) };
                 (Some(token), len)
             }
+            // SQL Server quotes names in brackets.
+            '[' if bracketed(rest).is_some() => {
+                let name = bracketed(rest).unwrap();
+                (Some(Name(name.to_lowercase())), name.len() + 2)
+            }
             '{' if rest.contains('}') => (Some(Value), until(rest, "}")),
             '?' => (Some(Value), 1 + word(&rest[1..])),
             '$' | '@' | ':' if word(&rest[1..]) > 0 => (Some(Value), 1 + word(&rest[1..])),
@@ -57,14 +62,14 @@ pub(super) fn parse(text: &str) -> Vec<Token> {
             _ if c.is_whitespace() => (None, c.len_utf8()),
             _ => {
                 let symbol = [
-                    "::", "<=", ">=", "!=", "<>", "==", ":=", "||", "&&", "=", ".", ",", ";",
+                    "::", "<=>", "<=", ">=", "!=", "<>", "==", ":=", "||", "&&", "=", ".", ",", ";",
                 ]
                 .into_iter()
                 .find(|s| rest.starts_with(s));
                 // Other operators only need to keep their neighbors apart.
                 let len = symbol.map_or(c.len_utf8(), str::len);
                 let symbol = match symbol {
-                    Some("==" | ":=") => "=",
+                    Some("==" | ":=" | "<=>") => "=",
                     Some(symbol) => symbol,
                     None => "other",
                 };
@@ -84,6 +89,14 @@ pub(super) fn parse(text: &str) -> Vec<Token> {
 fn close(open: &mut Vec<Vec<Token>>) {
     let group = Group(open.pop().unwrap());
     open.last_mut().unwrap().push(group);
+}
+
+/// Read a name in brackets. An array with values is not a name.
+fn bracketed(text: &str) -> Option<&str> {
+    let (name, _) = text.strip_prefix('[')?.split_once(']')?;
+    name.chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, '_' | ' '))
+        .then_some(name)
 }
 
 // A doubled quote stands for itself.
@@ -150,9 +163,10 @@ pub(super) fn updates<'a>(
                 found.extend(updates(inner, table, guards));
                 continue;
             }
-            // The FROM of a DELETE names its target instead of a second read.
+            // The FROM of a DELETE, or of an UPDATE that starts with an alias,
+            // names the target instead of a second read.
             let own = match statement[i..].iter().position(|t| is(t, "from")) {
-                Some(from) if is(token, "delete") => i + from + 1,
+                Some(from) if is(token, "delete") || by_alias(statement, i, table) => i + from + 1,
                 _ => 0,
             };
             let reread = reads(&statement[own..], table);
@@ -180,7 +194,12 @@ pub(super) fn updates<'a>(
 
 /// Whether a statement can begin here. Prose rarely starts with a SQL keyword.
 fn starts(before: &[Token]) -> bool {
-    matches!(before.last(), None | Some(Group(_)))
+    match before.last() {
+        None | Some(Group(_)) => true,
+        Some(last) => ["begin", "explain", "analyze", "verbose"]
+            .iter()
+            .any(|word| is(last, word)),
+    }
 }
 
 /// Conditions that must all hold before a row changes.
@@ -261,7 +280,16 @@ fn skip<'a>(tokens: &'a [Token], keyword: &str) -> &'a [Token] {
 }
 
 fn delete<'a>(after: &'a [Token], table: &str) -> Option<(Vec<&'a str>, &'a [Token])> {
-    let from = after.iter().position(|t| is(t, "from"))?;
+    let after = match after {
+        [top, Group(_), rest @ ..] if is(top, "top") => rest,
+        _ => after,
+    };
+    let Some(from) = after.iter().position(|t| is(t, "from")) else {
+        // SQL Server and Oracle accept DELETE without FROM.
+        let (_, rest) = path(after)?;
+        let complete = rest.first().is_some_and(|t| is(t, "where"));
+        return complete.then_some((named(after, table)?, condition(rest)));
+    };
     let target = &after[from + 1..];
     if from > 0 {
         // MySQL and SQL Server list the tables to delete from before a join.
@@ -331,7 +359,7 @@ fn update<'a>(
     let names = if set == 0 && before.last().is_some_and(|t| is(t, "do")) {
         inserted(before, table)?
     } else {
-        target(&after[..set], table)?
+        target(&after[..set], table).or_else(|| aliased(&after[..set], assignments, table))?
     };
     // A joined update can leave the state table unchanged.
     let mut columns = assignments
@@ -346,6 +374,28 @@ fn update<'a>(
         return None;
     }
     Some((names, condition(assignments)))
+}
+
+/// Find `table` in the FROM clause of `UPDATE o SET .. FROM orders o`.
+fn aliased<'a>(target: &[Token], clauses: &'a [Token], table: &str) -> Option<Vec<&'a str>> {
+    let (alias, rest) = path(target)?;
+    let [alias] = alias[..] else { return None };
+    let from = clauses.iter().position(|t| is(t, "from"))?;
+    clauses
+        .iter()
+        .enumerate()
+        .skip(from)
+        .filter(|(_, t)| is(t, "from") || is(t, "join") || **t == Symbol(","))
+        .find_map(|(i, _)| named(&clauses[i + 1..], table))
+        .filter(|names| rest.is_empty() && names.contains(&alias))
+}
+
+fn by_alias(statement: &[Token], at: usize, table: &str) -> bool {
+    let after = &statement[at + 1..];
+    is(&statement[at], "update")
+        && after.iter().position(|t| is(t, "set")).is_some_and(|set| {
+            target(&after[..set], table).is_none() && aliased(&after[..set], after, table).is_some()
+        })
 }
 
 /// The names of an INSERT's destination. Tables after it are only read.
@@ -388,13 +438,45 @@ fn reads(tokens: &[Token], table: &str) -> bool {
     })
 }
 
+/// Hide the conditions inside each CASE, which choose a value and not a row.
+fn without_cases(condition: &[Token]) -> Vec<Token> {
+    let mut found = Vec::new();
+    let mut case = Vec::new();
+    let mut depth = 0;
+    for token in condition {
+        depth += usize::from(is(token, "case"));
+        if depth == 0 {
+            found.push(token.clone());
+            continue;
+        }
+        case.push(token.clone());
+        depth -= usize::from(is(token, "end"));
+        if depth == 0 {
+            found.push(Group(std::mem::take(&mut case)));
+        }
+    }
+    if !case.is_empty() {
+        found.push(Group(case));
+    }
+    found
+}
+
 /// Whether the condition can only hold when `column` equals a supplied value.
 fn pinned(condition: &[Token], column: &str, table: &[&str], reread: bool) -> bool {
-    if condition
-        .iter()
-        .any(|t| *t == Symbol("||") || ["or", "xor", "case"].iter().any(|word| is(t, word)))
-    {
+    if condition.iter().any(|t| is(t, "xor")) {
         return false;
+    }
+    let first = condition.first();
+    let condition = &without_cases(condition);
+    // A lone CASE does not say which of its conditions held.
+    if condition.len() == 1 && first.is_some_and(|t| is(t, "case")) {
+        return false;
+    }
+    // Every alternative has to pin the column. This also splits a string that
+    // `||` joins, whose second half pins nothing.
+    let mut alternatives = condition.split(|t| *t == Symbol("||") || is(t, "or"));
+    if alternatives.clone().count() > 1 {
+        return alternatives.all(|part| pinned(part, column, table, reread));
     }
     let refers = |parts: &[&str]| match parts {
         [name] => *name == column,
@@ -426,7 +508,8 @@ fn pinned(condition: &[Token], column: &str, table: &[&str], reread: bool) -> bo
             if let Some(i) = part.iter().position(|t| is(t, "is")) {
                 return compares(&part[..i])
                     && match &part[i + 1..] {
-                        [null] => is(null, "null"),
+                        // SQLite also compares values with IS.
+                        [value] => is(value, "null") || *value == Value,
                         [not, distinct, from, value @ ..] => {
                             is(not, "not")
                                 && is(distinct, "distinct")

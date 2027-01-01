@@ -128,6 +128,7 @@ impl Violation {
     }
 }
 
+#[must_use = "an evaluation can hold a violation. Check that violation is None"]
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Evaluation {
     pub reach: BTreeMap<String, usize>,
@@ -363,7 +364,8 @@ pub fn verify_determinism<D: Driver>(
         .map_err(DeterminismError::SecondExecution)?;
     verify_plan(&plan, &second_plan)?;
     let mut second = Vec::new();
-    drive_history(law, history, second_plan, factory, |value| {
+    // Equal observations have the same violation as the first run.
+    let _ = drive_history(law, history, second_plan, factory, |value| {
         second.push(value.clone())
     })
     .map_err(DeterminismError::SecondExecution)?;
@@ -404,7 +406,8 @@ pub async fn verify_determinism_with_async_model<D: AsyncDriver>(
         .map_err(DeterminismError::SecondExecution)?;
     verify_plan(&plan, &second_plan)?;
     let mut second = Vec::new();
-    drive_history_async(law, history, second_plan, factory, |value| {
+    // Equal observations have the same violation as the first run.
+    let _ = drive_history_async(law, history, second_plan, factory, |value| {
         second.push(value.clone())
     })
     .await

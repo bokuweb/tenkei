@@ -7,6 +7,7 @@ pub(super) const ORACLE: &[&str] = &[
     "oracle-property-only",
     "replayable-seed",
     "no-oracle-disable",
+    "unread-report",
 ];
 pub(super) const PRODUCTION: &[&str] = &["probe-form", "no-oracle-disable"];
 pub(super) const MODEL: &[&str] = &["pure-model"];
