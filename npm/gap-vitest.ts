@@ -1,5 +1,6 @@
 import type {} from "vitest/config";
 import { appendFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 import { createVitest } from "vitest/node";
 import type { Patch } from "./gap-hook.ts";
 
@@ -15,11 +16,23 @@ if (patch && process.env.TENKEI_COUNT_WORK === "1") {
 }
 // globalSetup runs the source in this process, not in a worker.
 if (process.env.TENKEI_REACH) await import("./gap-reach.ts");
+// The same module as the preload, so both write one log.
+const reads = process.env.TENKEI_READS ? await import("./gap-reads.ts") : undefined;
+const preloads = [reads && "./gap-reads.js", process.env.TENKEI_REACH && "./gap-reach.js"].filter(name => name !== undefined && name !== "");
 const mutation = {
   name: "tenkei-mutation",
   enforce: "pre" as const,
-  config: () => process.env.TENKEI_REACH
-    ? { test: { execArgv: ["--import", new URL("./gap-reach.js", import.meta.url).href] } } : undefined,
+  config: () => preloads.length
+    ? { test: { execArgv: preloads.flatMap(name => ["--import", new URL(name!, import.meta.url).href]) } } : undefined,
+  resolveId(source: string) {
+    reads?.record("want", source);
+    return undefined;
+  },
+  transform(code: string) {
+    // Vite can expand this in native code.
+    if (reads && code.includes("import.meta.glob")) reads.record("opaque", "import.meta.glob");
+    return undefined;
+  },
   load(id: string) {
     if (!patch || id !== patch.file) return;
     writeFileSync(path + ".loaded", "");
@@ -45,7 +58,8 @@ const ctx = await createVitest("test", {
   }],
 });
 try {
-  const specs = await ctx.globTestSpecifications(file ? [file] : []);
+  const search = () => ctx.globTestSpecifications(file ? [file] : []);
+  const specs = await (reads && file ? reads.unlisted(search) : search());
   if (!file) {
     const files = specs.filter(spec => ordinary || /\.oracle(?:\.property)?\.test\.[cm]?[jt]sx?$/.test(spec.moduleId))
       .map(spec => ({ file: spec.moduleId, project: spec.project.name }));
@@ -58,6 +72,16 @@ try {
     }
     await ctx.standalone();
     const result = await ctx.runTestSpecifications(selected);
+    if (reads) {
+      if (!["threads", "forks"].includes(selected[0].pool)) reads.record("opaque", "pool " + selected[0].pool);
+      for (const { config, environments } of [ctx.vite, selected[0].project.vite]) {
+        for (const file of [config.configFile, ...config.configFileDependencies]) if (file) reads.record("module", resolve(file));
+        for (const { moduleGraph } of Object.values(environments)) {
+          for (const { file } of moduleGraph.idToModuleMap.values()) if (file && isAbsolute(file)) reads.record("module", file);
+        }
+      }
+      reads.record("end", "");
+    }
     const timedOut = (error: { message?: string }) => /^(Test|Hook) timed out in [0-9.]+ms\./.test(error.message ?? "");
     for (const mod of result.testModules) {
       if (ordinary) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
@@ -148,7 +148,8 @@ export function counted() { if (calls()) return count; return 0; }
       ["calls()", "false", "killed", "c"],
     ]);
     // Each file runs twice for the two mutants it detects and never for another.
-    assert.deepEqual(runs, { a: setup + 4, b: setup + 4, c: setup + 4 });
+    const judged = Object.entries(runs).filter(([id]) => !id.startsWith("timing "));
+    assert.deepEqual(Object.fromEntries(judged), { a: setup + 4, b: setup + 4, c: setup + 4 });
   });
 
   test(runner + " keeps detections when the test replaces fs functions", t => {
@@ -222,7 +223,10 @@ for (const runner of ["node", "threads", "forks"]) {
       env: { ...process.env, npm_config_user_agent: "", NODE_TEST_CONTEXT: undefined } });
     assert.match(output, runner === "node" ? /pass 1\b/ : /oracle-replay: passed: \d+ tests? in .*stuck\.law/);
     for (const pid of readFileSync(join(cwd, "pids.log"), "utf8").trim().split("\n")) {
-      assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" }, "a stopped run left a process behind");
+      // A dead process keeps its number until its parent collects it, which the init of a container can do late.
+      const collected = !existsSync(`/proc/${pid}/stat`) || / Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+      if (process.platform === "linux") assert.ok(collected, "a stopped run left a process behind");
+      else assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" }, "a stopped run left a process behind");
     }
   });
 }

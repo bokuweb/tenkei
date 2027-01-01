@@ -1,13 +1,14 @@
 import { analyzeInDaemon, stopDaemon } from "./gap-daemon.ts";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { projectCheck } from "./gap-project.ts";
-import { createGapStore, isolateEnvironment } from "./gap-store.ts";
+import type { ReadEvent } from "./gap-reads.ts";
+import { createGapStore, isolateEnvironment, type GapStore } from "./gap-store.ts";
 import { assignments, escapePattern, launcher, quote, repositoryPath } from "./shell.ts";
 import { workFailure, type WorkEvidence } from "./gap-work.ts";
 import type { Patch } from "./gap-hook.ts";
@@ -31,12 +32,16 @@ type Reach = { source: string; bodies: Span[]; conditions: Span[] };
 type Settings = {
   explicit?: boolean; vitest?: string[];
   ordinary: boolean; pkg: string; seed: string; timeout: number; budget: number; config?: string; testTimeout: number; prefix: string;
+  /** Present when results can be stored. It learns what each run read. */
+  observe?: GapStore["observe"];
 };
 
 const hook = new URL(import.meta.url.endsWith(".ts") ? "./gap-hook.ts" : "./gap-hook.js", import.meta.url);
 const recorder = new URL(import.meta.url.endsWith(".ts") ? "./gap-reach.ts" : "./gap-reach.js", import.meta.url);
+const reads = new URL(import.meta.url.endsWith(".ts") ? "./gap-reads.ts" : "./gap-reads.js", import.meta.url);
 const reporter = new URL(import.meta.url.endsWith(".ts") ? "./gap-reporter.ts" : "./gap-reporter.js", import.meta.url);
 const read = (file: string) => readFileSync(file, "utf8");
+const digest = (body: Buffer) => createHash("sha256").update(body).digest("hex");
 const stream = (line: string) => console.error("oracle-gaps: " + line.replace(/[\r\n]+/g, " "));
 function readLog<T>(file: string): T[] {
   return read(file).split("\n").filter(Boolean).map(line => JSON.parse(line));
@@ -100,6 +105,7 @@ async function execute(settings: Settings, file: string, project: string | undef
     delete env.NODE_TEST_CONTEXT;
     delete env.TENKEI_PATCH;
     delete env.TENKEI_REACH;
+    delete env.TENKEI_READS;
     for (const key of Object.keys(env)) {
       if (key.startsWith(settings.prefix + "_") || key.startsWith("ORACLE_")) delete env[key];
     }
@@ -122,6 +128,11 @@ async function execute(settings: Settings, file: string, project: string | undef
         env.TENKEI_REACH = eventLog + ".entered";
         if (!settings.vitest) args.unshift("--import", recorder.href);
       }
+    }
+    if (settings.observe) {
+      env.TENKEI_READS = eventLog + ".reads";
+      // It wraps node:fs, so it loads before the other preloads.
+      args.unshift("--import", reads.href);
     }
     const start = performance.now();
     const run = await new Promise<{ passed: boolean; timeout: boolean; stopped: boolean; ms: number; output: string }>((done, reject) => {
@@ -151,6 +162,7 @@ async function execute(settings: Settings, file: string, project: string | undef
         close();
       }, Math.min(limit, settings.timeout));
     });
+    settings.observe?.(existsSync(eventLog + ".reads") ? readLog<ReadEvent>(eventLog + ".reads") : undefined, dir);
     const events = readLog<LawEvent>(eventLog);
     if (!settings.vitest && ordinary && !events.some(event => event.kind === "registered")) {
       for (const event of events) {
@@ -255,24 +267,29 @@ type Owner = {
 };
 type Run = Awaited<ReturnType<typeof execute>>;
 
-async function collectOwners(settings: Settings, baselines: Baseline[], patch: Patch, reach: Reach | undefined, select: (test: Baseline) => boolean) {
+async function collectOwners(settings: Settings, store: GapStore, baselines: Baseline[], patch: Patch, reach: Reach | undefined, select: (test: Baseline) => boolean) {
   const owners: Owner[] = [];
   for (const test of baselines) {
     // A test file runs whole, so every passing law in it can detect a mutant.
     const laws = test.registrations.filter(law => !test.failing.includes(law.id));
     if (!laws.length || !select(test)) continue;
     const owner: Owner = { test, onlyOrdinary: laws.every(law => law.ordinary), ids: new Set(laws.map(law => law.id)), work: [], countMs: 0 };
-    if (reach) {
-      const run = await execute(settings, test.file, test.project, { ...patch, body: reach.source }, { reach: true });
-      if (run.loaded && run.entered.has(-1) && clean(run, owner)) owner.entered = run.entered;
-    }
-    if (laws.some(law => law.work)) {
-      const first = await execute(settings, test.file, test.project, patch, { count: true });
-      const second = await execute(settings, test.file, test.project, patch, { count: true });
-      if (clean(first, owner) && clean(second, owner) && first.loaded && second.loaded &&
-          JSON.stringify(first.work) === JSON.stringify(second.work)) owner.work = first.work;
-      owner.countMs = Math.max(first.ms, second.ms);
-    }
+    const { entered, work, countMs } = await store.unit(["owner", test.file, test.project, [...owner.ids], test.failing, patch, reach?.source], async () => {
+      const seen: Pick<Owner, "entered" | "work" | "countMs"> = { work: [], countMs: 0 };
+      if (reach) {
+        const run = await execute(settings, test.file, test.project, { ...patch, body: reach.source }, { reach: true });
+        if (run.loaded && run.entered.has(-1) && clean(run, owner)) seen.entered = run.entered;
+      }
+      if (laws.some(law => law.work)) {
+        const first = await execute(settings, test.file, test.project, patch, { count: true });
+        const second = await execute(settings, test.file, test.project, patch, { count: true });
+        if (clean(first, owner) && clean(second, owner) && first.loaded && second.loaded &&
+            JSON.stringify(first.work) === JSON.stringify(second.work)) seen.work = first.work;
+        seen.countMs = Math.max(first.ms, second.ms);
+      }
+      return seen;
+    }, seen => seen.entered && { ...seen, entered: [...seen.entered] }, saved => ({ ...saved, entered: new Set(saved.entered) }));
+    Object.assign(owner, { entered, work, countMs });
     owners.push(owner);
   }
   return owners;
@@ -468,8 +485,9 @@ A mutant whose runs take --mutant-budget (10000 ms) longer than twice their time
 gives a command that runs the law that was next without the mutant. --hang-limit still limits each run.
 Use --no-mutants to run the oracles without testing their coverage. Options that select mutants then have no effect.
 Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse with known inputs. Fresh runs are the default.
-Stored results live in the user cache directory. Worktrees and clones with the same files, packages and environment share them.
-A stored check runs its oracles without shell session variables such as OLDPWD. Use --drop-env to remove others. A completed report may contain gaps.`);
+A stored result is reused while every file that its runs read, all of node_modules and the environment stay the same. A run that
+starts a process or loads native code depends on every file of the repository. Results live in the user cache directory, so
+worktrees and clones share them. A stored check runs its oracles without shell and agent session variables such as OLDPWD. Use --drop-env to remove others. A completed report may contain gaps.`);
   const config = options.project ?? options.tsconfig;
   const pkg = realpathSync(options.package);
   if (options["stop-daemon"]) {
@@ -515,8 +533,14 @@ A stored check runs its oracles without shell session variables such as OLDPWD. 
   const typecheck = project ? projectCheck(join(pkg, project)) : undefined;
   const excluded: (Candidate & { diagnostic: string })[] = [];
   const baselines: Baseline[] = [];
+  const store = createGapStore({
+    pkg, out, settings: { ...settings }, vitest: useVitest,
+    noStore: !reuse, inputs: options.input, auditReuse: reuse ? options["audit-reuse"] : undefined,
+  });
+  if (store.stats.enabled) settings.observe = store.observe;
   tests.sort((a, b) => a.file.localeCompare(b.file) || (a.project ?? "").localeCompare(b.project ?? ""));
-  for (const { file, project } of tests) baselines.push(await baseline(settings, local(pkg, file), project).catch(error => {
+  for (const { file, project } of tests) baselines.push(await store.unit(["baseline", file, project], () => baseline(settings, local(pkg, file), project),
+    test => test.failing.length ? undefined : test, test => test).catch(error => {
     stream("baseline fail " + file);
     throw error;
   }));
@@ -586,13 +610,17 @@ A stored check runs its oracles without shell session variables such as OLDPWD. 
       let reaching: Promise<Owner[]> | undefined;
       bodies.set(source, {
         body, units: analysis.units, reach,
-        owners: await collectOwners(settings, baselines, clear, reach, test => listed(test, source)),
+        owners: await collectOwners(settings, store, baselines, clear, reach, test => listed(test, source)),
         // Oracles of other code run only when the owners miss a mutant.
-        reaching: () => reaching ??= collectOwners(settings, baselines, clear, reach, test => !listed(test, source)).then(async owners => {
+        reaching: () => reaching ??= collectOwners(settings, store, baselines, clear, reach, test => !listed(test, source)).then(async owners => {
           const loading: Owner[] = [];
           for (const owner of owners) {
-            const run = owner.entered ? undefined : await execute(settings, owner.test.file, owner.test.project, clear);
-            if (!run || (run.loaded && clean(run, owner))) loading.push(owner);
+            if (owner.entered) {
+              loading.push(owner);
+              continue;
+            }
+            const run = await execute(settings, owner.test.file, owner.test.project, clear);
+            if (run.loaded && clean(run, owner)) loading.push(owner);
           }
           return loading;
         }),
@@ -626,6 +654,11 @@ A stored check runs its oracles without shell session variables such as OLDPWD. 
       // A file that loads the module but never enters the function cannot see the mutant.
       const loaded = owners.some(owner => !enters(owner) && !owner.onlyOrdinary);
       if (!running.length) return { outcome: loaded ? "survived" : "unreached", laws: [], evidence: [], executed: false };
+      // Everything that decides the verdict, except the files that the runs read and the time they take.
+      const plan = [digest(body), loaded, running.map(({ test, onlyOrdinary, ids, work }) => [test.file, test.project, onlyOrdinary, [...ids], test.failing, work])];
+      return store.check(candidate, () => observe(running, loaded), plan);
+    };
+    const observe = async (running: Owner[], loaded: boolean): Promise<Judgment> => {
       try {
         const firsts: [Owner, Run, Run?][] = [];
         for (const owner of running) {
@@ -658,16 +691,12 @@ A stored check runs its oracles without shell session variables such as OLDPWD. 
     if (!obliged.length) return { ...candidate, ...judgment, outcome: "uncovered" };
     return { ...candidate, ...judgment, outcome: obliged.some(law => law.passes) ? judgment.outcome : "blocked" };
   }
-  const store = createGapStore({
-    pkg, out, settings: { ...settings, baselines: baselines.map(({ ms, ...test }) => test) },
-    noStore: !reuse, inputs: options.input, auditReuse: reuse ? options["audit-reuse"] : undefined,
-  });
   const results = new Array<Candidate & Judgment>(selected.length);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(contexts, selected.length) }, async () => {
     while (next < selected.length) {
       const index = next++;
-      const { id, outcome } = results[index] = await store.check(selected[index], check);
+      const { id, outcome } = results[index] = await check(selected[index]);
       if (!["killed", "uncovered", "unowned"].includes(outcome)) stream(`gap ${id} ${outcome}`);
     }
   }));

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import fc from "fast-check";
+import type { ReadEvent } from "../../npm/gap-reads.ts";
 import { createGapStore, isolateEnvironment } from "../../npm/gap-store.ts";
 
 const candidate = { id: "src.js:M1", key: "one", original: "true", replacement: "false" };
@@ -282,7 +283,8 @@ test("old snapshots are removed and other files in the cache stay", async t => {
   utimesSync(join(cache, old), new Date(0), new Date(0));
   mkdirSync(join(cache, "notes"));
   utimesSync(join(cache, "notes"), new Date(0), new Date(0));
-  writeFileSync(join(first, "shared.js"), "2");
+  mkdirSync(join(first, "node_modules"));
+  writeFileSync(join(first, "node_modules/tax.js"), "2");
   await check(first);
   assert.equal(existsSync(join(cache, old)), false);
   assert.equal(existsSync(join(cache, "notes")), true);
@@ -336,4 +338,117 @@ test("results are reused exactly when some checkout already had the same files",
       seen.add(state);
     }
   }), { seed: 42, numRuns: 25 });
+});
+
+/** One check whose only run reads what `events` name. */
+const started: ReadEvent = ["start", "test"];
+async function observed(root: string, events: (shop: string) => ReadEvent[], { edit = () => {}, vitest = false }: { edit?: () => void; vitest?: boolean } = {}) {
+  const pkg = join(root, "packages/shop");
+  const store = createGapStore({ pkg, out: join(pkg, "gaps"), settings: {}, vitest });
+  await store.check(candidate, async entry => {
+    store.observe(events(pkg), join(root, "no-scratch"));
+    edit();
+    return { ...entry, outcome: "killed", laws: ["price"] };
+  });
+  store.finish();
+  return store.stats.reused;
+}
+
+test("a result depends on exactly what its run observed", async t => {
+  type Case = { name: string; events: (shop: string) => ReadEvent[]; vitest?: boolean; same?: string[]; differ?: string[] };
+  const cases: Case[] = [
+    { name: "content", events: shop => [started, ["path", join(shop, "price.js")]], differ: ["packages/shop/price.js"], same: ["shared.js", "packages/shop/new.js"] },
+    { name: "a link", events: shop => [started, ["path", join(shop, "link.js")]], differ: ["shared.js"], same: ["packages/shop/price.js"] },
+    { name: "a missing file", events: shop => [started, ["path", join(shop, "off/flag")]], differ: ["packages/shop/off/flag"], same: ["packages/shop/off.js"] },
+    { name: "a missing directory", events: shop => [started, ["path", join(shop, "off")]], differ: ["packages/shop/off/flag"] },
+    { name: "a listing", events: shop => [started, ["list", shop]], differ: ["packages/shop/new.js", "packages/shop/new/a.js"], same: ["packages/shop/price.js", "new.js"] },
+    { name: "a tree", events: shop => [started, ["tree", shop]], differ: ["packages/shop/deep/new.js"], same: ["packages/shop/price.js", "new.js"] },
+    { name: "a specifier", events: () => [started, ["want", "@/lib/tax?raw"]], differ: ["src/tax.ts", "src/tax/index.ts"], same: ["src/taxes.ts", "src/index.ts"] },
+    { name: "a module", events: shop => [started, ["module", join(shop, "price.js")]], differ: ["packages/shop/price.js", "packages/shop/price.js.snapshot", "other/price.ts"], same: ["other/cost.ts"] },
+    { name: "a directory import", events: () => [started, ["want", "."]], differ: ["src/index.ts"], same: ["src/tax.ts"] },
+    { name: "the repository's own .git", events: shop => [started, ["path", join(shop, "../../.git")]], same: [".git/HEAD"] },
+    { name: "a file in .git", events: shop => [started, ["path", join(shop, "../../.git/HEAD")]], differ: [".git/HEAD"], same: [".git/index"] },
+    { name: "a file in target", events: shop => [started, ["path", join(shop, "target/a.js")]], differ: ["packages/shop/target/a.js"], same: ["packages/shop/target/b.js"] },
+    { name: "a file beside the repository", events: shop => [started, ["path", join(shop, "../../../lerna.json")]], differ: ["../lerna.json"], same: ["../other.json"] },
+    { name: "work that cannot be observed", events: () => [started, ["opaque", "spawn"]], differ: ["shared.js", "new.md"] },
+    { name: "packages and manifests", events: () => [started], differ: ["node_modules/tax/index.js", "packages/shop/package.json", "other/package.json"], same: ["tsconfig.json"] },
+    { name: "Vitest without its end", events: () => [started, ["start", "main"]], vitest: true, differ: ["new.md"] },
+    { name: "Vitest without its worker", events: () => [["start", "main"], ["end", ""]], vitest: true, differ: ["new.md"] },
+    { name: "a run that logged nothing", events: () => [], differ: ["new.md"] },
+    { name: "Vitest", events: () => [started, ["start", "main"], ["end", ""]], vitest: true, differ: ["conf/strict.json"], same: ["new.md"] },
+  ];
+  for (const { name, events, vitest, same = [], differ = [] } of cases) {
+    for (const [files, reused] of [[same, 1], [differ, 0]] as const) for (const file of files) {
+      const { first, second } = checkouts(t);
+      assert.equal(await observed(first, events, { vitest }), 0, name);
+      assert.equal(await observed(second, events, { vitest }), 1, name);
+      mkdirSync(join(first, file, ".."), { recursive: true });
+      writeFileSync(join(first, file), "edited");
+      assert.equal(await observed(first, events, { vitest }), reused, `${name}: ${file}`);
+      if (!file.startsWith("../")) assert.equal(await observed(second, events, { vitest }), 1, name);
+    }
+  }
+});
+
+test("an edit during a check matters only if a run read the file", async t => {
+  const { first } = checkouts(t);
+  const reads = (shop: string): ReadEvent[] => [started, ["path", join(shop, "price.js")]];
+  const write = (file: string) => () => writeFileSync(join(first, "packages/shop", file), "2");
+  assert.equal(await observed(first, reads, { edit: write("notes.md") }), 0);
+  assert.equal(await observed(first, reads), 1);
+  writeFileSync(join(first, "packages/shop/price.js"), "3");
+  await assert.rejects(observed(first, reads, { edit: write("price.js") }), /inputs changed/);
+});
+
+test("results of several branches are kept side by side", async t => {
+  const { first, cache } = checkouts(t);
+  const reads = (shop: string): ReadEvent[] => [started, ["path", join(shop, "price.js")]];
+  const visit = (text: string) => {
+    writeFileSync(join(first, "packages/shop/price.js"), text);
+    return observed(first, reads);
+  };
+  assert.deepEqual([await visit("a"), await visit("b"), await visit("a"), await visit("b")], [0, 0, 1, 1]);
+  for (let i = 0; i < 12; i++) await visit("version " + i);
+  assert.equal(readdirSync(join(cache, readdirSync(cache)[0])).length, 8);
+  assert.equal(await visit("version 11"), 1);
+});
+
+test("a run that walks a directory outside the repository is never reused", async t => {
+  const { first, parent } = checkouts(t);
+  for (let i = 0; i < 2; i++) assert.equal(await observed(first, () => [started, ["tree", parent]]), 0);
+});
+
+test("an edit of a snapshot or of a file beside each checkout runs again", async t => {
+  const { first, second, parent } = checkouts(t);
+  const snapshot = join(first, "packages/shop/price.js.snapshot");
+  const module = (shop: string): ReadEvent[] => [started, ["module", join(shop, "price.js")]];
+  writeFileSync(snapshot, "1");
+  await observed(first, module);
+  assert.equal(await observed(first, module), 1);
+  writeFileSync(snapshot, "2");
+  assert.equal(await observed(first, module), 0);
+  // A worktree has a file where a clone has a directory, and each checkout has its own neighbors.
+  const worktree = join(parent, "deep/app");
+  cpSync(second, worktree, { recursive: true, verbatimSymlinks: true });
+  rmSync(join(worktree, ".git"), { recursive: true });
+  writeFileSync(join(worktree, ".git"), "gitdir: elsewhere");
+  const beside = (shop: string): ReadEvent[] => [started, ["path", join(shop, "../../.git")], ["path", join(shop, "../../../lerna.json")]];
+  for (const dir of [parent, join(parent, "deep")]) writeFileSync(join(dir, "lerna.json"), "1");
+  await observed(second, beside);
+  assert.equal(await observed(worktree, beside), 1);
+  writeFileSync(join(parent, "deep/lerna.json"), "2");
+  assert.equal(await observed(worktree, beside), 0);
+});
+
+test("work that mutants share is reused, except in an audit", async t => {
+  const { first } = checkouts(t);
+  const pkg = join(first, "packages/shop");
+  let calls = 0;
+  async function baseline(auditReuse?: string) {
+    const store = createGapStore({ pkg, out: join(pkg, "gaps"), settings: {}, auditReuse });
+    const entered = await store.unit(["baseline", "price"], async () => new Set([++calls]), set => [...set], saved => new Set(saved));
+    store.finish();
+    return [...entered];
+  }
+  assert.deepEqual([await baseline(), await baseline(), await baseline("1"), await baseline()], [[1], [1], [2], [1]]);
 });
