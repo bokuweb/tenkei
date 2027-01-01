@@ -182,6 +182,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                 let mut lint = EffectLint {
                     findings,
                     imports: vec![imports],
+                    own_elapsed: defines_elapsed(&syntax),
                     scope: EffectScope::Model {
                         functions,
                         visited: BTreeSet::new(),
@@ -972,7 +973,10 @@ fn add_import(tree: &UseTree, prefix: &mut Vec<String>, aliases: &mut Imports) {
                 add_import(tree, prefix, aliases);
             }
         }
-        UseTree::Glob(_) => {}
+        // A star cannot start a name, so this entry never hides one.
+        UseTree::Glob(_) => {
+            aliases.insert(format!("*{}", prefix.join("::")), prefix.clone());
+        }
     }
 }
 
@@ -1006,6 +1010,8 @@ enum EffectScope<'ast> {
 struct EffectLint<'a, 'ast> {
     findings: Findings<'a>,
     imports: Vec<Imports>,
+    /// Whether the scanned code has its own `elapsed` function.
+    own_elapsed: bool,
     scope: EffectScope<'ast>,
     bindings: Vec<BTreeSet<String>>,
 }
@@ -1123,6 +1129,25 @@ fn resolve(path: &Path, imports: &[Imports]) -> Vec<String> {
     if path.leading_colon.is_some() {
         return segments;
     }
+    // An explicit name takes precedence over a glob import.
+    if let Some(first) = segments.first()
+        && !imports.iter().any(|scope| scope.contains_key(first))
+    {
+        let known = imports
+            .iter()
+            .rev()
+            .flat_map(|scope| scope.iter().filter(|(name, _)| name.starts_with('*')))
+            .map(|(_, prefix)| [prefix.as_slice(), &segments].concat())
+            .find(|path| {
+                let parts: Vec<_> = path.iter().map(String::as_str).collect();
+                // A bare function name is more likely to be a local one.
+                (segments.len() > 1 || first == "thread_rng")
+                    && (ambient(&parts) || domain_io(&parts))
+            });
+        if let Some(path) = known {
+            return path;
+        }
+    }
     let mut seen = BTreeSet::new();
     while let Some(first) = segments.first() {
         let Some(target) = imports.iter().rev().find_map(|scope| scope.get(first)) else {
@@ -1226,6 +1251,28 @@ impl<'ast> Visit<'ast> for EffectLint<'_, 'ast> {
         syn::visit::visit_expr_path(self, node);
     }
 
+    fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
+        // Instant::elapsed and SystemTime::elapsed read the clock again.
+        if call.method == "elapsed"
+            && call.args.is_empty()
+            && !self.own_elapsed
+            && !matches!(unparen(&call.receiver), Expr::Path(p) if p.path.is_ident("self"))
+        {
+            let (rule, message) = match self.scope {
+                EffectScope::Domain => (
+                    "domain-impure",
+                    "elapsed() reads the clock. Pass in the current time",
+                ),
+                EffectScope::Model { .. } => (
+                    "pure-model",
+                    "elapsed() reads the clock. Pass its result as an observation",
+                ),
+            };
+            self.findings.report(call.method.span(), rule, message);
+        }
+        syn::visit::visit_expr_method_call(self, call);
+    }
+
     fn visit_macro(&mut self, mac: &'ast Macro) {
         // These produce code or text instead of running their input.
         let inert = mac.path.segments.last().is_some_and(|s| {
@@ -1237,6 +1284,18 @@ impl<'ast> Visit<'ast> for EffectLint<'_, 'ast> {
             self.tokens(mac.tokens.clone());
         }
     }
+}
+
+fn defines_elapsed(file: &syn::File) -> bool {
+    struct Search(bool);
+    impl<'ast> Visit<'ast> for Search {
+        fn visit_signature(&mut self, sig: &'ast Signature) {
+            self.0 |= sig.ident == "elapsed";
+        }
+    }
+    let mut search = Search(false);
+    search.visit_file(file);
+    search.0
 }
 
 fn pattern_names(pattern: &Pat) -> Vec<String> {
@@ -1263,6 +1322,8 @@ fn domain_io(parts: &[&str]) -> bool {
             "bind" | "connect"
         ] | ["reqwest", "get"]
             | ["reqwest", "blocking", "get"]
+            | ["std", "io", "stdout" | "stderr"]
+            | ["std", "process", "exit"]
             | ["std", "env", "set_var" | "remove_var" | "set_current_dir"]
     )
 }
@@ -1272,7 +1333,7 @@ fn ambient(parts: &[&str]) -> bool {
         parts,
         ["std", "time", "SystemTime" | "Instant", "now"]
             | ["tokio", "time", "Instant", "now"]
-            | ["chrono", "Utc" | "Local", "now"]
+            | ["chrono", "Utc" | "Local", "now" | "today"]
             | ["chrono", "offset" | "prelude", "Utc" | "Local", "now"]
             | ["jiff", "Timestamp" | "Zoned", "now"]
             | ["uuid", "Uuid", "new_v4" | "now_v1" | "now_v6" | "now_v7"]
@@ -1304,7 +1365,13 @@ fn ambient(parts: &[&str]) -> bool {
                 "random" | "random_range" | "random_bool" | "random_ratio" | "thread_rng" | "rng"
             ]
             | ["rand", "rngs", "OsRng"]
-            | ["rand", "rngs", _, "from_entropy" | "from_os_rng"]
+            | [
+                "rand",
+                "rngs" | "prelude",
+                _,
+                "from_entropy" | "from_os_rng"
+            ]
+            | ["rand", "prelude", "random" | "thread_rng" | "rng"]
             | [
                 "fastrand",
                 "bool"
@@ -1325,6 +1392,8 @@ fn ambient(parts: &[&str]) -> bool {
             | ["std", "fs", ..]
             | ["tokio", "fs", ..]
             | ["std", "net", "TcpStream" | "UdpSocket", "connect" | "bind"]
-            | ["std", "process", "Command", "new"]
+            | ["std" | "tokio", "process", "Command", "new"]
+            | ["std", "process", "id"]
+            | ["std" | "tokio", "io", "stdin"]
     )
 }

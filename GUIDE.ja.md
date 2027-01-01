@@ -863,14 +863,14 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 | 規則名 | 重大度 | 検査内容 |
 | --- | --- | --- |
 | `domain-mutable-access` | エラー | プリミティブ型を直接包む newtype での `DerefMut`、`AsMut`、`BorrowMut` の実装や、プリミティブ型の可変参照を直接返す公開メソッド |
-| `domain-impure` | エラー | 時計、乱数、環境変数、ファイル、通信、ID生成（`Uuid::new_v4` など）を扱う既知の関数の使用。`unwrap_or_else(Utc::now)` のように値として渡す場合や、`format!` などのマクロの引数も対象。`quote!` と `stringify!` の中は除く |
-| `domain-mutation-before-error` | 警告 | `Result` を返す `&mut self` メソッドで、`self` を書き換えた後にエラーを返す経路がある。分岐、ループの次の周回、`let ... else`、`bail!`、`ensure!`、末尾の呼び出しをたどる。フィールドの標準コレクションへの `push` や `insert`、`get_mut` などで借用した値への代入と、検査対象にある `self` の別メソッド経由の書き換えも含む。エラーを返す分岐で同じフィールドを書き戻す場合と、その分岐だけで失敗を記録する場合は除く。失敗すると値ごと捨てられるメソッドも除く（下記） |
+| `domain-impure` | エラー | 時計、乱数、環境変数、ファイル、通信、ID生成（`Uuid::new_v4` など）を扱う既知の関数の使用。`unwrap_or_else(Utc::now)` のように値として渡す場合や、`format!` などのマクロの引数も対象。`chrono::prelude::*` のようなグロブ import 経由の使用、引数のない `elapsed()`、標準入出力、`process::exit` も含む。検査対象に `elapsed` の定義がある場合、`elapsed()` は除く。`quote!` と `stringify!` の中は除く |
+| `domain-mutation-before-error` | 警告 | `Result` を返し `&mut self` か `&self` を受け取るメソッドで、`self` を書き換えた後にエラーを返す経路がある。分岐、ループの次の周回、`let ... else`、`bail!`、`ensure!`、末尾の呼び出しをたどる。フィールドの標準コレクションへの `push` や `insert`、`get_mut`、`entry`、分割代入、`match` で借用した値への代入、`Mutex`、`RwLock`、`RefCell` のガード経由の変更も含む。検査対象にある、`self` やそのフィールドの別メソッド経由の書き換えも含む。エラーを返す分岐で同じフィールドを書き戻す場合と、その分岐だけで失敗を記録する場合は除く。失敗すると値ごと捨てられるメソッドも除く（下記） |
 | `domain-unchecked-try-from` | 警告 | プリミティブ型を直接包む newtype の `TryFrom` が、入力をそのまま `Ok(Self(value))` などで返す。`Error = Infallible` と `!` は除く |
 | `domain-erased-error` | 警告 | 公開 API の戻り値で `anyhow::Result<T>`、`eyre::Result<T>`、`Result<T, Box<dyn Error>>` などを使い、具体的なエラー型を隠している |
-| `domain-transition-bypass` | 警告 | 公開メソッドが現在の状態を調べずに、`self.state`、`self.status`、`self.phase` へ変数・列挙子・リテラル・構造体を直接代入する。同じフィールドを条件や `match`、`assert!` で調べた後の代入と、`self` のメソッドを `?` や条件で使った後の代入は除く |
+| `domain-transition-bypass` | 警告 | 公開メソッドが現在の状態を調べずに、`self.state`、`self.status`、`self.phase` へ変数・列挙子・リテラル・構造体を直接代入する。`State::Paid(at)` のように値を持つ列挙子と、検査対象の enum を型とする `order_state` などのフィールドも対象。同じフィールドを条件や `match`、`assert!`、`debug_assert!` で調べた後の代入と、`self` のメソッドを `?` や条件で使った後の代入は除く |
 | `domain-swappable-arguments` | 警告 | 公開関数やメソッドで隣り合う引数の型の表記が同じ。例は `from: AccountId, to: AccountId` |
-| `domain-swapped-arguments` | 警告 | 検査対象の関数を呼ぶとき、同じ型の2つの引数の名前が仮引数と逆になっている。例は `fn transfer(from: Id, to: Id)` に対する `transfer(to, from)`。`left` と `right`、1文字の名前、数字を含む名前、`reverse` や `swap` などを名前に含む関数の中は除く |
-| `domain-validation-discarded` | 警告 | `validate()` や `validate_*` の結果を文末のセミコロンや `let _ =` で破棄する。`is_ok()`、`is_err()`、`ok()`、`err()` を経由した場合も対象 |
+| `domain-swapped-arguments` | 警告 | 検査対象の関数を呼ぶとき、同じ型の2つの引数の名前が仮引数と逆になっている。例は `fn transfer(from: Id, to: Id)` に対する `transfer(to, from)`。`left` と `right`、1文字の名前、数字を含む名前、`reverse` や `swap` などを名前に含む関数の中は除く。`r.to()` のようなゲッターや `as_str()` などの変換を通した引数も比べる。`Range { from: to, to: from }` のように、同じ型の2つのフィールドへ互いの名前のローカル変数を入れる構造体リテラルも対象 |
+| `domain-validation-discarded` | 警告 | `validate()`、`validate_*`、`is_valid()` の結果を、文末のセミコロン、`let _ =`、`_` で始まる変数、`drop` で破棄する。`check`、`ensure`、`verify`、`authorize` で始まる関数は、検査対象にある定義が `bool` か `Result<()>` を返す場合に限る。`is_ok()`、`is_err()`、`ok()`、`err()` を経由した場合も対象 |
 | `domain-optional-collection` | 警告 | 構造体や enum のフィールドに `Option<Vec<T>>` や `Option<HashMap<K, V>>` などがあり、未設定と空を区別する必要があるか確認したい場合 |
 | `domain-untyped-event` | 警告 | `event_type`、`command_kind` などのフィールドや、名前が `Event` または `Command` で終わる型の `kind` などに文字列を使う |
 | `domain-multiple-options` | 無効 | 同じ構造体に直接の `Option` フィールドが2つ以上ある |
@@ -891,7 +891,7 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 - その関数で `T { .. }`、`T::new`、`T::default` から作った値に対して呼ぶ。または、同じ条件を満たすメソッドが `self` に対して呼ぶ。
 - エラーを `?`、`return`、関数の末尾の式でそのまま返す。
 
-読み込んだ値や引数で受け取った値に対する呼び出しが1つでもあれば警告します。`&mut` の借用や型引数をフィールドに持つ型も、値を捨てた後に変更が残る可能性があるので対象外です。ほかのファイルからの呼び出しも確認できるように、クレートの `src` 全体を指定してください。
+読み込んだ値や引数で受け取った値に対する呼び出しが1つでもあれば警告します。`&mut` の借用、型引数、ほかの所有者と共有するロック（`Arc<Mutex<T>>` など）をフィールドに持つ型も、値を捨てた後に変更が残る可能性があるので対象外です。ほかのファイルからの呼び出しも確認できるように、クレートの `src` 全体を指定してください。
 
 ```rust
 fn pay(&mut self, receipt: Receipt) -> Result<(), PaymentError> {
@@ -901,7 +901,7 @@ fn pay(&mut self, receipt: Receipt) -> Result<(), PaymentError> {
 }
 ```
 
-この例では `receipt.validate()?` を代入の前に移すと、検証に失敗したときに元の状態を保てます。`self.state = next_state()?` は右辺の成功後に代入されるため、この文だけでは警告しません。`self` の別メソッドでの変更は、その実装が検査対象のファイルにある場合だけ追跡します。クロージャの中の変更は追跡しません。
+この例では `receipt.validate()?` を代入の前に移すと、検証に失敗したときに元の状態を保てます。`self.state = next_state()?` は右辺の成功後に代入されるため、この文だけでは警告しません。`self` の別メソッドでの変更は、その実装が検査対象のファイルにある場合だけ追跡します。`for_each`、`map`、`and_modify` に渡したクロージャは、借用した値を受け取る場合だけ追跡します。アトミック変数の更新は数えません。
 
 ### 状態を迂回する SQL の更新を検査する
 
@@ -918,7 +918,7 @@ conflict-key = ["tenant_id", "id"]
 | --- | --- | --- |
 | `domain-persistence-bypass` | エラー | `writers` 以外の場所にある更新や削除。`writers` には実行ディレクトリからの相対パスでファイルかディレクトリを指定する |
 | `domain-unguarded-update` | エラー | `guards` のいずれかの列について、渡された値との比較が `WHERE` にない `UPDATE` と `DELETE`。`REPLACE`、`INSERT OR REPLACE`、`TRUNCATE` は比較できないため常に対象 |
-| `domain-unchecked-update` | 警告 | `guards` をすべて比較する更新や削除を `execute`、`fetch_optional`、`fetch_all` で実行し、結果を捨てている。0 件なら条件に合わず書き込まれていない |
+| `domain-unchecked-update` | 警告 | `guards` をすべて比較する更新や削除を `execute`、`fetch_optional`、`fetch_all`、`query`、`query_opt`、`simple_query` で実行し、結果を捨てている。件数を返さない `execute_batch` と `batch_execute` は常に対象。0 件なら条件に合わず書き込まれていない |
 | `domain-conflict-key` | エラー | `conflict-key` を設定した表で、`ON CONFLICT` の対象列が省略されているか、指定と異なる INSERT |
 
 `guards` に遷移元の状態を入れると許可する遷移を絞れ、版を入れると古い要求を拒否できます。次の更新は `src/store/orders.rs` にあれば通ります。

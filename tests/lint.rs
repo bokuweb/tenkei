@@ -3325,3 +3325,454 @@ impl Order {
     assert_eq!(run(built), 0);
     assert_eq!(run(&built.replace("Order::default()", "load()?")), 1);
 }
+
+#[test]
+fn writes_through_lookups_locks_and_patterns_can_remain_after_an_error() {
+    let source = r#"
+struct Lines { rows: Vec<Item> }
+impl Lines {
+    fn add(&mut self, x: Item) { self.rows.push(x); }
+    fn size(&self) -> usize { self.rows.len() }
+}
+struct Ledger { n: u32, items: Vec<Item> }
+struct Pair(u32, Vec<Item>);
+struct Order { n: u32, count: Cell<u32>, stock: HashMap<Id, u32>, items: Vec<Item>, lines: Lines, pair: Pair, ledger: Mutex<Ledger>, shared: Arc<RwLock<Ledger>>, cell: RefCell<Ledger> }
+impl Order {
+    fn entry(&mut self) -> Result<(), E> {
+        *self.stock.entry(id).or_insert(0) += 1; // BAD
+        check()?; Ok(())
+    }
+    fn inserted(&mut self) -> Result<(), E> {
+        self.stock.entry(id).or_insert(1); // BAD
+        check()?; Ok(())
+    }
+    fn inserted_lazily(&mut self) -> Result<(), E> {
+        self.stock.entry(id).or_insert_with(one); // BAD
+        check()?; Ok(())
+    }
+    fn modified(&mut self) -> Result<(), E> {
+        self.stock.entry(id).and_modify(|n| *n += 1); // BAD
+        check()?; Ok(())
+    }
+    fn bound_entry(&mut self) -> Result<(), E> {
+        let slot = self.stock.entry(id).or_insert(0);
+        let more = check()?;
+        *slot += more;
+        Ok(())
+    }
+    fn looked_up(&mut self) -> Result<(), E> {
+        self.items.get_mut(0).ok_or(E)?.n -= 1; // BAD
+        check()?; Ok(())
+    }
+    fn lookup_fails_first(&mut self) -> Result<(), E> {
+        self.items.get_mut(0).ok_or(E)?.n -= 1;
+        Ok(())
+    }
+    fn each(&mut self) -> Result<(), E> {
+        self.items.iter_mut().for_each(|x| x.n = 0); // BAD
+        check()?; Ok(())
+    }
+    fn each_pair(&mut self) -> Result<(), E> {
+        self.stock.iter_mut().for_each(|(_, n)| *n = 0); // BAD
+        check()?; Ok(())
+    }
+    fn each_read(&mut self) -> Result<(), E> {
+        self.items.iter_mut().for_each(|x| { let mut n = x.n; n += 1; see(n); });
+        self.items.iter().for_each(|x| see(x));
+        check()?; Ok(())
+    }
+    fn slices(&mut self, more: &[Item]) -> Result<(), E> {
+        self.items.extend_from_slice(more); // BAD
+        check()?; Ok(())
+    }
+    fn set_cell(&self) -> Result<(), E> {
+        self.count.set(1); // BAD
+        check()?; Ok(())
+    }
+    fn local_collection(&mut self, x: Item) -> Result<(), E> {
+        let items = &mut self.items;
+        items.push(x); // BAD
+        check()?; Ok(())
+    }
+    fn moved_borrow(&mut self) -> Result<(), E> {
+        let found = self.items.get_mut(0);
+        let item = found.ok_or(E)?;
+        item.n += 1; // BAD
+        check()?; Ok(())
+    }
+    fn part(&mut self, x: Item) -> Result<(), E> {
+        self.lines.add(x); // BAD
+        check()?; Ok(())
+    }
+    fn part_read(&mut self) -> Result<(), E> {
+        self.lines.size();
+        check()?; Ok(())
+    }
+    fn qualified(&mut self) -> Result<(), E> {
+        Self::bump(self); // BAD
+        check()?; Ok(())
+    }
+    fn qualified_by_name(&mut self) -> Result<(), E> {
+        Order::bump(self); // BAD
+        check()?; Ok(())
+    }
+    fn qualified_read(&mut self) -> Result<(), E> {
+        Self::look(self);
+        Other::bump(self);
+        Self::bump(other);
+        check()?; Ok(())
+    }
+    fn bump(&mut self) { self.n += 1; }
+    fn look(&self) -> u32 { self.n }
+    fn destructured(&mut self, x: Item) -> Result<(), E> {
+        let Self { items: rows, .. } = self;
+        rows.push(x); // BAD
+        check()?; Ok(())
+    }
+    fn destructured_tuple(&mut self, x: Item) -> Result<(), E> {
+        let Pair { 1: rows, .. } = &mut self.pair;
+        rows.push(x); // BAD
+        check()?; Ok(())
+    }
+    fn by_ref(&mut self) -> Result<(), E> {
+        let Order { ref mut n, .. } = *self;
+        *n += 1; // BAD
+        check()?; Ok(())
+    }
+    fn copied(&mut self) -> Result<(), E> {
+        let Self { mut n, .. } = *self;
+        n += 1;
+        let mut total = self.n;
+        total += n;
+        check()?; Ok(())
+    }
+    fn copied_parts(&mut self) -> Result<(), E> {
+        let Self { mut pair, .. } = *self;
+        pair.0 += 1;
+        let mut item = self.items[0];
+        item.n += 1;
+        check()?; Ok(())
+    }
+    fn typed(&mut self, x: Item) -> Result<(), E> {
+        let items: &mut Vec<Item> = &mut self.items;
+        items.push(x); // BAD
+        check()?; Ok(())
+    }
+    fn shadowed(&mut self, x: Item) -> Result<(), E> {
+        let items = &mut self.items;
+        let mut items = Vec::new();
+        items.push(x);
+        check()?; Ok(())
+    }
+    fn locked(&self, x: Item) -> Result<(), E> {
+        let mut ledger = self.ledger.lock().unwrap_or_else(PoisonError::into_inner);
+        ledger.items.push(x); // BAD
+        check()?; Ok(())
+    }
+    async fn locked_async(&self) -> Result<(), E> {
+        let mut ledger = self.shared.write().await;
+        ledger.n += 1; // BAD
+        check().await?; Ok(())
+    }
+    fn ref_cell(&self) -> Result<(), E> {
+        self.cell.borrow_mut().n += 1; // BAD
+        check()?; Ok(())
+    }
+    fn checked_under_lock(&self) -> Result<(), E> {
+        let mut ledger = self.ledger.lock().map_err(|_| E)?;
+        check()?;
+        ledger.n += 1;
+        Ok(())
+    }
+    fn works_on_a_copy(&self) -> Result<(), E> {
+        let mut ledger = self.ledger.lock().unwrap().clone();
+        ledger.n += 1;
+        check()?; Ok(())
+    }
+    fn restores_under_lock(&self) -> Result<(), E> {
+        let mut ledger = self.ledger.lock().unwrap();
+        ledger.n += 1;
+        check().map_err(|e| { ledger.n -= 1; e })?;
+        Ok(())
+    }
+    fn restores_the_field(&mut self) -> Result<(), E> {
+        let items = &mut self.items;
+        items.push(x);
+        if check().is_err() { self.items.pop(); return Err(E); }
+        Ok(())
+    }
+    fn writes_to_a_port(&mut self, bytes: &[u8]) -> Result<(), E> {
+        let mut sent = self.socket.write(bytes);
+        sent.n += 1;
+        check()?; Ok(())
+    }
+    fn next(&mut self) -> Option<Item> { None }
+    fn owns_the_next_item(&mut self) -> Result<(), E> {
+        let mut item = self.next().unwrap();
+        item.n += 1;
+        check()?; Ok(())
+    }
+}
+enum Job { Open { n: u32 }, Retry(u32), Held([u32; 1]), Done }
+impl Job {
+    fn step(&mut self) -> Result<(), E> {
+        match self {
+            Self::Open { n } => { *n += 1; check()?; } // BAD
+            Self::Retry(n) | Self::Held([n]) => see(n),
+            Self::Done => {}
+        }
+        Ok(())
+    }
+    fn retry(&mut self) -> Result<(), E> {
+        if let (Self::Retry(n)) = self {
+            *n += 1; // BAD
+            check()?;
+        }
+        Ok(())
+    }
+    fn held(&mut self) -> Result<(), E> {
+        if let Self::Held([n]) = self {
+            *n += 1; // BAD
+            check()?;
+        }
+        Ok(())
+    }
+    fn either(&mut self) -> Result<(), E> {
+        if let Self::Done | Self::Retry(n) = self {
+            *n += 1; // BAD
+            check()?;
+        }
+        Ok(())
+    }
+}
+struct Cell { n: u32 }
+impl Cell {
+    fn set(&self, n: u32) { see(n); }
+    fn run(&self) -> Result<(), E> {
+        self.set(1);
+        check()?; Ok(())
+    }
+}
+"#;
+    assert_eq!(
+        lines(source, "--domain-design", "domain-mutation-before-error", 0),
+        marked(source)
+    );
+}
+
+#[test]
+fn an_object_shared_behind_a_lock_outlives_its_error() {
+    let source = |field: &str| {
+        format!(
+            r"
+struct Order<'a> {{ inner: {field}, m: Marker<'a> }}
+impl Order<'_> {{
+    fn pay(&self) -> Result<(), E> {{
+        self.inner.lock().unwrap().n += 1;
+        check()?; Ok(())
+    }}
+}}
+struct Shared {{ data: Mutex<Inner> }}
+fn run() -> Result<(), E> {{ let order = Order::new(); order.pay()?; Ok(()) }}
+"
+        )
+    };
+    for (field, expected) in [
+        ("Mutex<Inner>", &[][..]),
+        ("Arc<str>", &[]),
+        ("&'a str", &[]),
+        ("Arc<Mutex<Inner>>", &[5]),
+        ("Arc<Shared>", &[5]),
+        ("Rc<RefCell<Inner>>", &[5]),
+        ("&'a Mutex<Inner>", &[5]),
+        ("&'a RwLock<Inner>", &[5]),
+        ("&'a RefCell<Inner>", &[5]),
+    ] {
+        assert_eq!(
+            lines(
+                &source(field),
+                "--domain-design",
+                "domain-mutation-before-error",
+                0
+            ),
+            expected,
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn a_transition_to_a_variant_with_data_needs_an_inspection() {
+    let source = r"
+enum State { New, Paid(u32) }
+struct Order { state: State, order_state: State, exit_status: u32 }
+impl Order {
+    pub fn pay(&mut self, at: u32) { self.state = State::Paid(at); } // BAD
+    pub fn named(&mut self) { self.order_state = State::New; } // BAD
+    pub fn number(&mut self, n: u32) { self.exit_status = n; }
+    pub fn next(&mut self) { self.state = next(self.state); }
+    pub fn computed(&mut self) { self.state = State::next(1); }
+    pub fn keeps(&mut self) { self.state = State::Paid(self.state.at()); }
+    pub fn keeps_copy(&mut self) { let old = self.state; self.state = State::Paid(old.at()); }
+    pub fn checked(&mut self, at: u32) { if self.open() { self.state = State::Paid(at); } }
+    pub fn asserted(&mut self, at: u32) { debug_assert!(self.state == State::New); self.state = State::Paid(at); }
+}
+";
+    assert_eq!(
+        lines(source, "--domain-design", "domain-transition-bypass", 0),
+        marked(source)
+    );
+}
+
+#[test]
+fn a_verdict_that_nobody_reads_is_discarded() {
+    let source = r"
+struct Order;
+impl Order {
+    async fn submit(&self) {
+        let _ = self.validate().await; // BAD
+        let _ignored = self.validate(); // BAD
+        let _: Result<(), E> = self.validate(); // BAD
+        drop(self.validate()); // BAD
+        self.is_valid(); // BAD
+        let _ = self.check_stock(1); // BAD
+        verify(key); // BAD
+        let named = self.validate();
+        drop(named);
+        if self.is_valid() {}
+        self.check_in();
+        let _permit = self.check_out();
+        let _ = self.check_stock(1, 2);
+        let _ = self.checked();
+        let _ = other.verify_signature();
+        self.ensure_room();
+    }
+    fn check_stock(&self, n: u32) -> Result<(), E> { Ok(()) }
+    fn check_in(&self) {}
+    fn check_out(&self) -> Result<Permit, E> { take() }
+    fn checked(&self) -> Result<(), E> { Ok(()) }
+    fn ensure_room(&self) -> bool { true }
+}
+impl Shelf { fn ensure_room(&self) -> &Room { &self.room } }
+fn verify(key: Key) -> bool { true }
+";
+    assert_eq!(
+        lines(source, "--domain-design", "domain-validation-discarded", 0),
+        marked(source)
+    );
+}
+
+#[test]
+fn swapped_fields_getters_and_conversions_are_reported() {
+    let source = r"
+struct Range { from: u32, to: u32, size: u64, x: u32, y: u32 }
+fn between(from: u32, to: u32) {}
+fn build(from: u32, to: u32, size: u64, x: u32, y: u32, r: Range) {
+    let a = Range { from: to, to: from }; // BAD
+    let a = Range { from, to };
+    let a = Range { from: size, size: from };
+    let a = Range { x: y, y: x };
+    let a = Range { from: r.to, to: r.from };
+    let a = Unknown { from: to, to: from };
+    between(r.to(), r.from()); // BAD
+    between(to.as_str(), from.to_string()); // BAD
+    between(*to, from? as u32); // BAD
+    between(r.to(1), r.from(1));
+    between(-r.to, -r.from);
+    between(r.from(), r.to());
+}
+impl Range {
+    fn new(from: u32, to: u32) -> Self { Self { from: to, to: from } } // BAD
+    fn reply(from: u32, to: u32) -> Self { Self { from: to, to: from } }
+}
+";
+    assert_eq!(
+        lines(source, "--domain-design", "domain-swapped-arguments", 0),
+        marked(source)
+    );
+}
+
+#[test]
+fn effects_are_found_through_glob_imports_and_elapsed() {
+    let source = r"
+use chrono::prelude::*;
+use rand::prelude::*;
+use std::{io, process};
+fn run(started: Started, elapsed: Read) {
+    Utc::now(); // BAD
+    thread_rng(); // BAD
+    StdRng::from_os_rng(); // BAD
+    started.elapsed(); // BAD
+    io::stdin(); // BAD
+    io::stdout(); // BAD
+    process::exit(1); // BAD
+    process::abort();
+    random();
+    started.elapsed(now);
+    Local::later();
+}
+mod own {
+    use chrono::prelude::*;
+    struct Utc;
+    fn run() { Utc::now(); }
+}
+";
+    assert_eq!(
+        lines(source, "--domain-design", "domain-impure", 1),
+        marked(source)
+    );
+    let own = "struct Timer; impl Timer { fn elapsed(&self) -> u32 { 1 } }\nfn run(t: Timer) { t.elapsed(); }";
+    for target in ["--domain-design", "--model"] {
+        let file = if target == "--model" {
+            "oracle.rs#run"
+        } else {
+            "oracle.rs"
+        };
+        assert!(report(lint(own, &[target, file]), 0).is_empty());
+    }
+    assert!(
+        report(
+            lint(
+                "impl Timer { fn run(&self) { self.elapsed(); } }",
+                &["--domain-design", "oracle.rs"]
+            ),
+            0
+        )
+        .is_empty()
+    );
+    let model = report(
+        lint(
+            "fn run(t: Instant) { t.elapsed(); }",
+            &["--model", "oracle.rs#run"],
+        ),
+        1,
+    );
+    assert_eq!(model[0]["rule"], "pure-model");
+}
+
+#[test]
+fn row_counts_are_lost_in_batches_and_queries() {
+    let sql = "UPDATE orders SET state = 'paid' WHERE id = 1 AND state = 'draft' AND version = 2";
+    for (code, expected) in [
+        ("let r = conn.execute_batch(SQL)?;", 1),
+        ("client.batch_execute(SQL).await?;", 1),
+        ("client.query(SQL, &[]).await?;", 1),
+        ("client.query_opt(SQL, &[]).await?;", 1),
+        ("client.simple_query(SQL).await?;", 1),
+        ("query(SQL).execute(db).await?.rows_affected();", 1),
+        ("let n = query(SQL).execute(db).await?.rows_affected();", 0),
+        ("let rows = client.query(SQL, &[]).await?;", 0),
+        ("client.query_one(SQL, &[]).await?;", 0),
+    ] {
+        let source = format!(
+            "fn run() -> Result<(), E> {{ {} Ok(()) }}",
+            code.replace("SQL", &format!("\"{sql}\""))
+        );
+        let output = persistence(ORDERS, &source, "");
+        let found = report(output, 0)
+            .iter()
+            .filter(|d| d["rule"] == "domain-unchecked-update")
+            .count();
+        assert_eq!(found, expected, "{code}");
+    }
+}

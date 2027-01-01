@@ -160,10 +160,11 @@ fn executes(expr: &Expr) -> bool {
                 && call.args.first().is_some_and(executes)
         }
         Expr::MethodCall(call) => match call.method.to_string().as_str() {
-            "execute" | "fetch_optional" | "fetch_all" => true,
-            "unwrap" | "expect" | "map_err" | "context" | "with_context" | "ok" => {
-                executes(&call.receiver)
+            "execute" | "fetch_optional" | "fetch_all" | "query" | "query_opt" | "simple_query" => {
+                true
             }
+            "rows_affected" | "unwrap" | "expect" | "map_err" | "context" | "with_context"
+            | "ok" => executes(&call.receiver),
             // Observability adapters return the same result.
             name if ["trace", "instrument", "log", "boxed", "current_span"]
                 .iter()
@@ -366,6 +367,12 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
                     self.discarded = outer && matches!(arg, Expr::Closure(c) if executes(&c.body));
                     self.visit_expr(arg);
                 }
+            } else if let Expr::MethodCall(call) = expr
+                && (call.method == "execute_batch" || call.method == "batch_execute")
+            {
+                // These never return a row count.
+                self.discarded = true;
+                visit::visit_expr(self, expr);
             } else {
                 visit::visit_expr(self, expr);
             }

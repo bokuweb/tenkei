@@ -34,8 +34,16 @@ fn label(expr: &Expr) -> Option<String> {
             Member::Named(name) => Some(name.to_string()),
             Member::Unnamed(_) => None,
         },
-        Expr::MethodCall(call) if call.method == "clone" && call.args.is_empty() => {
-            label(&call.receiver)
+        Expr::Unary(u) if matches!(u.op, syn::UnOp::Deref(_)) => label(&u.expr),
+        Expr::Try(t) => label(&t.expr),
+        Expr::Cast(c) => label(&c.expr),
+        Expr::MethodCall(call) if call.args.is_empty() => {
+            match call.method.to_string().as_str() {
+                "clone" | "to_owned" | "to_string" | "to_vec" | "into" | "copied" | "cloned"
+                | "as_ref" | "as_str" | "as_slice" | "as_bytes" => label(&call.receiver),
+                // A getter has the name of its field.
+                getter => Some(getter.to_owned()),
+            }
         }
         _ => None,
     }
@@ -62,6 +70,8 @@ fn exchanges(function: &str) -> bool {
         "rotate",
         "mirror",
         "undo",
+        "reply",
+        "opposite",
     ]
     .iter()
     .any(|word| function.contains(word))
@@ -119,6 +129,43 @@ impl Calls<'_, '_> {
 }
 
 impl<'ast> Visit<'ast> for Calls<'_, '_> {
+    /// Only locals count. A reply exchanges the fields of its request on purpose.
+    fn visit_expr_struct(&mut self, node: &'ast syn::ExprStruct) {
+        let ty = node.path.segments.last().map(|s| s.ident.to_string());
+        let ty = match ty.as_deref() {
+            Some("Self") => self.owner.map(ToOwned::to_owned),
+            _ => ty,
+        };
+        let fields: Vec<_> = node
+            .fields
+            .iter()
+            .filter_map(|field| match (&field.member, unparen(&field.expr)) {
+                (Member::Named(name), Expr::Path(value)) => {
+                    Some((name, name.to_string(), value.path.get_ident()?.to_string()))
+                }
+                _ => None,
+            })
+            .collect();
+        for (i, (span, first, value)) in fields.iter().enumerate() {
+            for (_, second, other) in &fields[i + 1..] {
+                if value == second
+                    && other == first
+                    && !symmetric(first)
+                    && !symmetric(second)
+                    && let Some(ty) = &ty
+                    && let Some(known) = self.lint.names.field(ty, first)
+                    && self.lint.names.field(ty, second) == Some(known)
+                {
+                    let message = format!(
+                        "{first} is set to {second} and {second} to {first}. Check these fields"
+                    );
+                    self.lint.warn(*span, "domain-swapped-arguments", &message);
+                }
+            }
+        }
+        visit::visit_expr_struct(self, node);
+    }
+
     fn visit_item(&mut self, _: &'ast syn::Item) {}
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
