@@ -294,6 +294,7 @@ jobs:
           RUSTUP_TOOLCHAIN: stable
       - run: node --test benchmarks/oracles/gaps-schedule.test.mjs
       - run: node --test benchmarks/oracles/gaps-store.test.mjs
+      - run: node --test benchmarks/oracles/gaps-hosts.test.mjs
       - run: sudo apt-get update && sudo apt-get install -y strace
       - run: node --test benchmarks/oracles/gaps-reads.test.mjs
   mutations:

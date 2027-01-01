@@ -14,6 +14,7 @@ for (const [runner, [entry, options]] of Object.entries(runners)) {
     const first = join(parent, "app");
     const second = join(parent, "app-2");
     const tax = "node_modules/tax/index.js";
+    for (const session of "12345") writeFileSync(join(parent, "summary-" + session), "");
     for (const dir of [".git", "node_modules/tax"]) mkdirSync(join(first, dir), { recursive: true });
     const write = (root, name, text) => writeFileSync(join(root, name), text);
     write(first, "package.json", '{"name":"shop","private":true,"type":"module"}');
@@ -36,7 +37,7 @@ for (const [runner, [entry, options]] of Object.entries(runners)) {
     const run = (cwd, session, ...args) => {
       const child = spawnSync(process.execPath, [cli, "oracle-gaps", "--source", "price.js", "--seed", "42", "--only", "binary", ...(args.includes("--store") ? ["--drop-env", "AGENT_*"] : []),
         ...options, ...args], { cwd, encoding: "utf8", timeout: 120000,
-        env: { ...process.env, NODE_TEST_CONTEXT: undefined, XDG_CACHE_HOME: join(parent, "cache"), SHLVL: session, OLDPWD: "/" + session, AGENT_ID: session } });
+        env: { ...process.env, NODE_TEST_CONTEXT: undefined, XDG_CACHE_HOME: join(parent, "cache"), GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: join(parent, "summary-" + session), SHLVL: session, OLDPWD: "/" + session, AGENT_ID: session } });
       assert.equal(child.status, 0, child.stdout + child.stderr);
       const { evidence, results } = JSON.parse(readFileSync(join(cwd, "gaps/results.json"), "utf8"));
       return { ...evidence, results, outcomes: [...new Set(results.map(row => row.outcome))] };

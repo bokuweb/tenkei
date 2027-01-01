@@ -346,7 +346,7 @@ async function observed(root: string, events: (shop: string) => ReadEvent[], { e
   const pkg = join(root, "packages/shop");
   const store = createGapStore({ pkg, out: join(pkg, "gaps"), settings: {}, vitest });
   await store.check(candidate, async entry => {
-    store.observe(events(pkg), join(root, "no-scratch"));
+    store.observe(events(pkg), [join(root, "no-scratch")]);
     edit();
     return { ...entry, outcome: "killed", laws: ["price"] };
   });

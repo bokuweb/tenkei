@@ -1,5 +1,5 @@
 import { analyzeInDaemon, stopDaemon } from "./gap-daemon.ts";
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomInt } from "node:crypto";
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { projectCheck } from "./gap-project.ts";
 import type { ReadEvent } from "./gap-reads.ts";
+import { Hosts, type Host, type RunEnvironment } from "./gap-vitest-hosts.ts";
 import { createGapStore, isolateEnvironment, type GapStore } from "./gap-store.ts";
 import { assignments, escapePattern, launcher, quote, repositoryPath } from "./shell.ts";
 import { workFailure, type WorkEvidence } from "./gap-work.ts";
@@ -30,7 +31,7 @@ type Judgment = {
 type Span = { start: number; end: number };
 type Reach = { source: string; bodies: Span[]; conditions: Span[] };
 type Settings = {
-  explicit?: boolean; vitest?: string[];
+  explicit?: boolean; vitest?: string[]; hosts?: Hosts; compiled?: string;
   ordinary: boolean; pkg: string; seed: string; timeout: number; budget: number; config?: string; testTimeout: number; prefix: string;
   /** Present when results can be stored. It learns what each run read. */
   observe?: GapStore["observe"];
@@ -63,18 +64,30 @@ export async function runLint(args: string[]) {
   console.log(`Checked ${files.length} files.`);
 }
 
-function discoverVitest(settings: Settings, args: string[]): { file: string; project: string }[] {
-  const dir = mkdtempSync(join(tmpdir(), "tenkei-tests-"));
-  const list = join(dir, "files.json");
-  try {
-    execFileSync(process.execPath, args, {
-      cwd: settings.pkg, timeout: settings.timeout,
-      env: { ...process.env, TENKEI_ORDINARY: String(settings.ordinary || !!settings.explicit), TENKEI_TEST_LIST: list, TENKEI_ORACLE_TEST_TIMEOUT: String(settings.testTimeout) },
-    });
-    return JSON.parse(read(list));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+/** The environment of every run. */
+function baseEnvironment(settings: Settings) {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith(settings.prefix + "_") || key.startsWith("ORACLE_")) delete env[key];
   }
+  // Vitest would add the failures of every mutant to the summary of the CI step.
+  for (const key of ["GITHUB_STEP_SUMMARY", "NODE_TEST_CONTEXT", "TENKEI_PATCH", "TENKEI_REACH", "TENKEI_READS", "TENKEI_COUNT_WORK", "TENKEI_GAP_PROJECT"]) delete env[key];
+  env[settings.prefix + "_SEED"] = settings.seed;
+  // Every run loads the same modules. Node checks their text before it uses a compiled copy.
+  if (settings.compiled) env.NODE_COMPILE_CACHE ??= settings.compiled;
+  env.TENKEI_GAP_SEED = settings.seed;
+  env.TENKEI_ORDINARY = String(settings.ordinary);
+  env.TENKEI_ORACLE_TEST_TIMEOUT = String(settings.testTimeout);
+  return env;
+}
+
+async function discoverVitest(settings: Settings): Promise<{ file: string; project: string }[]> {
+  return settings.hosts!.use(undefined, async host => {
+    const list = join(host.dir, "files.json");
+    const { passed, output } = await host.run({ TENKEI_ORDINARY: String(settings.ordinary || !!settings.explicit), TENKEI_TEST_LIST: list });
+    if (!passed) throw new Error("Vitest could not list its test files\n" + output);
+    return JSON.parse(read(list));
+  });
 }
 
 /** Kill a run with its children. A Vitest fork in an endless loop outlives its parent. */
@@ -94,75 +107,71 @@ function killTree(root: number) {
   }
 }
 
-async function execute(settings: Settings, file: string, project: string | undefined, patch?: Patch, { count = false, reach = false, limit = settings.timeout }: { count?: boolean; reach?: boolean; limit?: number } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "tenkei-gap-"));
+async function runNode(settings: Settings, file: string, run: RunEnvironment, limit: number) {
+  const args = ["--test", "--test-isolation=none", "--test-timeout=" + settings.testTimeout, "--test-reporter=" + reporter.href, resolve(settings.pkg, file)];
+  if (run.TENKEI_PATCH) args.unshift("--import", hook.href);
+  if (run.TENKEI_REACH) args.unshift("--import", recorder.href);
+  // It wraps node:fs, so it loads before the other preloads.
+  if (run.TENKEI_READS) args.unshift("--import", reads.href);
+  const env = { ...baseEnvironment(settings), ...Object.fromEntries(Object.entries(run).filter(([, value]) => value !== null)) } as NodeJS.ProcessEnv;
+  const start = performance.now();
+  return new Promise<{ passed: boolean; stale: boolean; stopped: boolean; ms: number; output: string }>((done, reject) => {
+    let stopped = false;
+    let ms = 0;
+    const child = execFile(process.execPath, args, { cwd: settings.pkg, env, maxBuffer: 8 << 20 }, (error, stdout, stderr) => {
+      clearTimeout(timer);
+      if (typeof error?.code === "string") return reject(error);
+      done({ passed: !error, stale: false, stopped, ms, output: stdout + stderr });
+    });
+    // A process that a test left behind can hold these open after the run ends.
+    const close = () => {
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    };
+    child.once("exit", () => {
+      ms = Math.ceil(performance.now() - start);
+      clearTimeout(timer);
+      timer = setTimeout(close, 5000);
+    });
+    let timer = setTimeout(() => {
+      if (child.pid && child.exitCode === null && child.signalCode === null) {
+        stopped = true;
+        killTree(child.pid);
+      }
+      close();
+    }, limit);
+  });
+}
+
+type Limits = { count?: boolean; reach?: boolean; limit?: number };
+
+async function execute(settings: Settings, file: string, project: string | undefined, patch?: Patch, limits?: Limits) {
+  if (!settings.hosts) return observeRun(settings, file, project, patch, limits);
+  // What a host read for one file must not count for another.
+  const key = settings.observe ? JSON.stringify([file, project]) : "";
+  const observed = (host: Host) => observeRun(settings, file, project, patch, limits, host);
+  const run = await settings.hosts.use(key, observed);
+  return run.stale ? settings.hosts.use(key, observed, true) : run;
+}
+
+async function observeRun(settings: Settings, file: string, project: string | undefined, patch?: Patch, { count = false, reach = false, limit = settings.timeout }: Limits = {}, host?: Host) {
+  const dir = mkdtempSync(host ? join(host.dir, "run-") : join(tmpdir(), "tenkei-gap-"));
   const eventLog = join(dir, "events.jsonl");
   const patchFile = join(dir, "patch.json");
   try {
     const ordinary = settings.ordinary && !file.includes(".oracle.test.");
-    const args = settings.vitest ? [...settings.vitest, resolve(settings.pkg, file), project!] : ["--test", "--test-isolation=none", "--test-timeout=" + settings.testTimeout, "--test-reporter=" + reporter.href, resolve(settings.pkg, file)];
-    const env = { ...process.env };
-    delete env.NODE_TEST_CONTEXT;
-    delete env.TENKEI_PATCH;
-    delete env.TENKEI_REACH;
-    delete env.TENKEI_READS;
-    for (const key of Object.keys(env)) {
-      if (key.startsWith(settings.prefix + "_") || key.startsWith("ORACLE_")) delete env[key];
-    }
-    env[settings.prefix + "_SEED"] = settings.seed;
-    if (project) env.TENKEI_GAP_PROJECT = project;
-    else delete env.TENKEI_GAP_PROJECT;
-    env.TENKEI_GAP_SEED = settings.seed;
-    env.TENKEI_ORDINARY = String(settings.ordinary);
-    env.TENKEI_ORACLE_EVENTS = eventLog;
-    env.TENKEI_GAP_ORDINARY_FILE = String(ordinary);
-    env.TENKEI_ORACLE_TEST_TIMEOUT = String(settings.testTimeout);
-    if (count) env.TENKEI_COUNT_WORK = "1";
-    else delete env.TENKEI_COUNT_WORK;
+    const env: RunEnvironment = {
+      TENKEI_ORDINARY: String(settings.ordinary), TENKEI_GAP_ORDINARY_FILE: String(ordinary), TENKEI_GAP_PROJECT: project || null,
+      TENKEI_ORACLE_EVENTS: eventLog, TENKEI_COUNT_WORK: count ? "1" : null, TENKEI_READS: settings.observe ? eventLog + ".reads" : null,
+      TENKEI_PATCH: patch ? patchFile : null, TENKEI_REACH: patch && reach ? eventLog + ".entered" : null, TENKEI_TEST_LIST: null,
+    };
     writeFileSync(eventLog, "");
-    if (patch) {
-      writeFileSync(patchFile, JSON.stringify(patch));
-      if (!settings.vitest) args.unshift("--import", hook.href);
-      env.TENKEI_PATCH = patchFile;
-      if (reach) {
-        env.TENKEI_REACH = eventLog + ".entered";
-        if (!settings.vitest) args.unshift("--import", recorder.href);
-      }
-    }
-    if (settings.observe) {
-      env.TENKEI_READS = eventLog + ".reads";
-      // It wraps node:fs, so it loads before the other preloads.
-      args.unshift("--import", reads.href);
-    }
-    const start = performance.now();
-    const run = await new Promise<{ passed: boolean; timeout: boolean; stopped: boolean; ms: number; output: string }>((done, reject) => {
-      let stopped = false;
-      let ms = 0;
-      const child = execFile(process.execPath, args, { cwd: settings.pkg, env, maxBuffer: 8 << 20 }, (error, stdout, stderr) => {
-        clearTimeout(timer);
-        if (typeof error?.code === "string") return reject(error);
-        const timeout = stopped || existsSync(eventLog + ".timeout") || /failureType: 'testTimeoutFailure'/.test(stdout);
-        done({ passed: !error, timeout, stopped, ms, output: stdout + stderr });
-      });
-      // A process that a test left behind can hold these open after the run ends.
-      const close = () => {
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-      };
-      child.once("exit", () => {
-        ms = Math.ceil(performance.now() - start);
-        clearTimeout(timer);
-        timer = setTimeout(close, 5000);
-      });
-      let timer = setTimeout(() => {
-        if (child.pid && child.exitCode === null && child.signalCode === null) {
-          stopped = true;
-          killTree(child.pid);
-        }
-        close();
-      }, Math.min(limit, settings.timeout));
-    });
-    settings.observe?.(existsSync(eventLog + ".reads") ? readLog<ReadEvent>(eventLog + ".reads") : undefined, dir);
+    if (patch) writeFileSync(patchFile, JSON.stringify(patch));
+    const run = host ? await host.run(env, { file: resolve(settings.pkg, file), project: project ?? "", limit })
+      : await runNode(settings, file, env, Math.min(limit, settings.timeout));
+    const timeout = run.stopped || existsSync(eventLog + ".timeout") || (!host && /failureType: 'testTimeoutFailure'/.test(run.output));
+    const reads = [host?.reads, eventLog + ".reads"].flatMap(log => log && existsSync(log) ? readLog<ReadEvent>(log) : []);
+    settings.observe?.(reads, host?.temporary ?? [dir]);
     const events = readLog<LawEvent>(eventLog);
     if (!settings.vitest && ordinary && !events.some(event => event.kind === "registered")) {
       for (const event of events) {
@@ -175,10 +184,24 @@ async function execute(settings: Settings, file: string, project: string | undef
     const failures = existsSync(eventLog + ".failures") ? read(eventLog + ".failures").length : 0;
     const otherFailure = settings.vitest ? existsSync(eventLog + ".other") : !ordinary && failures > laws.size;
     const entered = new Set(existsSync(eventLog + ".entered") ? readLog<number>(eventLog + ".entered") : []);
-    return { ...run, events, work, entered, otherFailure, ordinaryFailure: !run.timeout && existsSync(eventLog + ".ordinary"), loaded: existsSync(patchFile + ".loaded") };
+    return { ...run, timeout, events, work, entered, otherFailure, ordinaryFailure: !timeout && existsSync(eventLog + ".ordinary"), loaded: existsSync(patchFile + ".loaded") };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** Work on `count` items at a time. The first failure starts no further item. */
+async function each<T>(count: number, items: T[], work: (item: T, index: number) => Promise<void>) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(count, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      await work(items[index], index).catch(error => {
+        next = items.length;
+        throw error;
+      });
+    }
+  }));
 }
 
 type OwnsEntry = { source: string; name?: string };
@@ -519,8 +542,19 @@ worktrees and clones share them. A stored check runs its oracles without shell a
   const normalize = useVitest && !options.daemon ? anchorScanner(pkg) : undefined;
   const pattern = options.ordinary ? "**/*.test.{js,ts,mjs,mts,cjs,cts}" : "**/*.oracle.test.{js,ts,mjs,mts,cjs,cts}";
   const requested = options.test?.map(file => local(pkg, file));
+  const store = createGapStore({
+    pkg, out, settings: { ...settings }, vitest: useVitest,
+    noStore: !reuse, inputs: options.input, auditReuse: reuse ? options["audit-reuse"] : undefined,
+  });
+  if (store.stats.enabled) settings.observe = store.observe;
+  const compiled = settings.compiled = mkdtempSync(join(tmpdir(), "tenkei-compiled-"));
+  using _ = { [Symbol.dispose]: () => rmSync(compiled, { recursive: true, force: true }) };
+  await using hosts = settings.vitest ? new Hosts({
+    args: [...(settings.observe ? ["--import", reads.href] : []), ...settings.vitest], cwd: pkg, env: baseEnvironment(settings), timeout: settings.timeout, kill: killTree,
+  }, contexts) : undefined;
+  settings.hosts = hosts;
   const tests: { file: string; project?: string }[] = settings.vitest
-    ? discoverVitest(settings, settings.vitest).map(spec => ({ ...spec, file: local(pkg, spec.file) }))
+    ? (await discoverVitest(settings)).map(spec => ({ ...spec, file: local(pkg, spec.file) }))
       .filter(spec => !requested || requested.includes(spec.file))
     : (requested ?? globSync(pattern, {
       cwd: pkg, exclude: ["**/node_modules/**", "**/target/**", "**/dist/**"],
@@ -533,17 +567,14 @@ worktrees and clones share them. A stored check runs its oracles without shell a
   const typecheck = project ? projectCheck(join(pkg, project)) : undefined;
   const excluded: (Candidate & { diagnostic: string })[] = [];
   const baselines: Baseline[] = [];
-  const store = createGapStore({
-    pkg, out, settings: { ...settings }, vitest: useVitest,
-    noStore: !reuse, inputs: options.input, auditReuse: reuse ? options["audit-reuse"] : undefined,
-  });
-  if (store.stats.enabled) settings.observe = store.observe;
   tests.sort((a, b) => a.file.localeCompare(b.file) || (a.project ?? "").localeCompare(b.project ?? ""));
-  for (const { file, project } of tests) baselines.push(await store.unit(["baseline", file, project], () => baseline(settings, local(pkg, file), project),
-    test => test.failing.length ? undefined : test, test => test).catch(error => {
-    stream("baseline fail " + file);
-    throw error;
-  }));
+  await each(contexts, tests, async ({ file, project }, index) => {
+    baselines[index] = await store.unit(["baseline", file, project], () => baseline(settings, local(pkg, file), project),
+      test => test.failing.length ? undefined : test, test => test).catch(error => {
+      stream("baseline fail " + file);
+      throw error;
+    });
+  });
   const broken = baselines.filter(test => test.failing.length);
   for (const { file } of broken) stream("baseline fail " + file);
   stream(broken.length ? `baseline ${broken.length} of ${baselines.length} oracle files failed` : `baseline all ${baselines.length} oracle files pass`);
@@ -692,14 +723,10 @@ worktrees and clones share them. A stored check runs its oracles without shell a
     return { ...candidate, ...judgment, outcome: obliged.some(law => law.passes) ? judgment.outcome : "blocked" };
   }
   const results = new Array<Candidate & Judgment>(selected.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(contexts, selected.length) }, async () => {
-    while (next < selected.length) {
-      const index = next++;
-      const { id, outcome } = results[index] = await check(selected[index]);
-      if (!["killed", "uncovered", "unowned"].includes(outcome)) stream(`gap ${id} ${outcome}`);
-    }
-  }));
+  await each(contexts, selected, async (candidate, index) => {
+    const { id, outcome } = results[index] = await check(candidate);
+    if (!["killed", "uncovered", "unowned"].includes(outcome)) stream(`gap ${id} ${outcome}`);
+  });
   store.finish();
   // A failing law that owns none of the judged code hides no gap.
   const failing = baselines.flatMap(test => test.registrations.filter(law => test.failing.includes(law.id) &&

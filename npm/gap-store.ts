@@ -18,7 +18,9 @@ type Options = {
 
 /** Variables that differ between shells or agent sessions of one user. A run that shares results never sees them. */
 const sessionVariables = ["CLAUDECODE", "CLAUDE_CODE_*", "CLAUDE_PID", "CLAUDE_AFTER_LAST_COMPACT", "CODEX_THREAD_ID", "OLDPWD", "SHLVL", "_", "WINDOWID", "TERM_SESSION_ID", "ITERM_SESSION_ID", "TMUX", "TMUX_PANE", "STY",
-  "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "TRACEPARENT"];
+  "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "TRACEPARENT",
+  // GitHub Actions names new files in each step, and Vitest writes to the summary.
+  "GITHUB_STEP_SUMMARY", "GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH", "GITHUB_STATE"];
 // Tools write these in node_modules on every run or install: Vitest's timings, which order files, Vite's
 // temporary configs and pnpm's install records.
 const toolState = /(?:^|[/\\])node_modules[/\\](?:\.vite[/\\]vitest|\.vite-temp|\.modules\.yaml|\.pnpm-workspace-state[^/\\]*\.json)$/;
@@ -171,14 +173,14 @@ function scan({ pkg, out, settings, inputs, vitest }: Options, { runner, root, p
 }
 
 /** Turn the log of one process tree into names that mean the same in every checkout. */
-function parseReads(events: ReadEvent[], scratch: string, vitest: boolean, { root, runner }: Place): Reads {
+function parseReads(events: ReadEvent[], scratch: string[], vitest: boolean, { root, runner }: Place): Reads {
   const paths = new Set<string>();
   const lists = new Set<string>();
   const trees = new Set<string>();
   const stems = new Set<string>();
   const has = (kind: string, value: string) => events.some(event => event[0] === kind && event[1] === value);
   let whole = !has("start", "test") || (vitest && !(has("start", "main") && has("end", "")));
-  const own = [scratch, realpathSync(tmpdir()) + sep + basename(scratch)];
+  const own = scratch.flatMap(dir => [dir, realpathSync(tmpdir()) + sep + basename(dir)]);
   const within = (dir: string, path: string) => path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep);
   function add(into: Set<string>, path: string) {
     if (own.some(dir => within(dir, path)) || /^\/(proc|sys|dev)(\/|$)/.test(path)) return;
@@ -432,7 +434,7 @@ export function createGapStore(options: Options) {
   }
 
   /** Add what one run read to the unit that started it. Without a log the unit depends on every file. */
-  function observe(log: ReadEvent[] | undefined, scratch: string) {
+  function observe(log: ReadEvent[] | undefined, scratch: string[]) {
     const collector = collectors.getStore();
     if (!collector || !snapshot) return;
     const reads = log ? parseReads(log, scratch, !!options.vitest, place) : everything;

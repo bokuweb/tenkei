@@ -150,8 +150,17 @@ for (const runner of Object.keys(runners)) {
     t.after(() => rmSync(logs, { recursive: true, force: true }));
     const [log, calls, events] = ["reads", "calls", "events"].map(name => join(logs, name));
     const npm = resolve(import.meta.dirname, "../../npm/dist/npm");
-    const args = runner === "node" ? ["--test", "--test-isolation=none", "all.mjs"] : [join(npm, "gap-vitest.js"), "", runner, join(root, "all.test.ts"), ""];
-    const child = spawnSync("strace", ["-f", "-qq", "-s", "4096", "-e", "trace=%file", "-o", calls, process.execPath, "--import", join(npm, "gap-reads.js"), ...args], {
+    const host = join(logs, "host.mjs");
+    writeFileSync(host, `import { spawn } from "node:child_process";
+      const host = spawn(process.execPath, ["--import", ${JSON.stringify(join(npm, "gap-reads.js"))}, ${JSON.stringify(join(npm, "gap-vitest.js"))}, "", "${runner}"], { stdio: ["ignore", 2, 2, "ipc"] });
+      host.on("message", ({ done, passed }) => {
+        if (!done) return;
+        process.exitCode = passed ? 0 : 1;
+        host.disconnect();
+      });
+      host.send({ id: 1, env: {}, file: ${JSON.stringify(join(root, "all.test.ts"))}, project: "" });`);
+    const args = runner === "node" ? ["--test", "--test-isolation=none", "--import", join(npm, "gap-reads.js"), "all.mjs"] : [host];
+    const child = spawnSync("strace", ["-f", "-qq", "-s", "4096", "-e", "trace=%file", "-o", calls, process.execPath, ...args], {
       cwd: root, encoding: "utf8", timeout: 60000,
       env: { ...process.env, NODE_TEST_CONTEXT: undefined, TENKEI_READS: log, TENKEI_ORACLE_EVENTS: events, TENKEI_ORDINARY: "true", TENKEI_ORACLE_TEST_TIMEOUT: "20000" } });
     assert.equal(child.status, 0, child.stdout + child.stderr);
