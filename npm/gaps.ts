@@ -721,7 +721,7 @@ worktrees and clones share them. A stored check runs its oracles without shell a
       const loaded = owners.some(owner => !enters(owner) && !owner.onlyOrdinary);
       if (!running.length) return { outcome: "unreached", laws: [], evidence: [] };
       // Everything that decides the verdict, except the files that the runs read and the time they take.
-      const plan = [digest(body), loaded, running.map(({ test, onlyOrdinary, ids, work }) => [test.file, test.project, onlyOrdinary, [...ids], test.failing, work, test.observed, test.unstable]), explained, settings.seeded];
+      const plan = [digest(body), loaded, running.map(({ test, onlyOrdinary, ids, work }) => [test.file, test.project, onlyOrdinary, [...ids], test.failing, work, test.observed, test.unstable]), explained];
       return store.check(candidate, () => observe(running, loaded), plan);
     };
     const observe = async (running: Owner[], loaded: boolean): Promise<Judgment> => {

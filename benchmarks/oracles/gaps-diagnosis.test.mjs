@@ -210,7 +210,7 @@ test("notes what TypeScript says about the test files and never fails for it", t
     "price.oracle.test.ts": classes["price.oracle.test.ts"] + "const wrong: number = price([], 1, 2);\n",
     "other.oracle.test.ts": classes["price.oracle.test.ts"].replaceAll('id: "', 'id: "other.'),
   })("--no-mutants");
-  const error = "price.oracle.test.ts:7 TS2345: Argument of type 'number' is not assignable to parameter of type 'boolean'.";
+  const error = "price.oracle.test.ts:9 TS2345: Argument of type 'number' is not assignable to parameter of type 'boolean'.";
   assert.deepEqual(typecheck, { uncovered: ["other.oracle.test.ts"], diagnostics: [error], skipped: [] });
   for (const text of [output, summary]) {
     assert.ok(text.includes(error));

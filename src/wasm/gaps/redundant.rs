@@ -55,7 +55,11 @@ impl<'s> Locals<'s> {
     }
 
     fn find(&self, name: &str) -> Option<&Local<'s>> {
-        self.0.iter().rev().flatten().find(|local| local.name == name)
+        self.0
+            .iter()
+            .rev()
+            .flatten()
+            .find(|local| local.name == name)
     }
 }
 
@@ -173,9 +177,9 @@ pub fn binary(
     {
         return Some("dead code");
     }
-    let holder = path
-        .iter()
-        .rposition(|kind| test_of(kind).is_some_and(|t| t.span().contains_inclusive(site.span())))?;
+    let holder = path.iter().rposition(|kind| {
+        test_of(kind).is_some_and(|t| t.span().contains_inclusive(site.span()))
+    })?;
     if undecided(path, holder, locals, source) {
         return Some("dead code");
     }

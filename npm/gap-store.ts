@@ -56,7 +56,7 @@ type Judgment = { outcome: string; laws: string[]; evidence?: unknown; ordinary_
 type Entry = { key: string; reads: Reads; state: string; result: unknown };
 
 function stable(result: Judgment) {
-  return result.outcome === "killed" || result.outcome === "survived";
+  return ["killed", "survived", "agreement-only-kill", "random-only-kill"].includes(result.outcome);
 }
 
 function digest(value: unknown) {
