@@ -83,6 +83,8 @@ CI では `quintChecks` を登録し、`verify-laws --strict --require conforman
 tenkei oracle-gaps --ordinary --test price.test.js --source price.js --seed 42 --no-store
 ```
 
+テストファイルと変異は並列に実行する。同時に動く数は CPU 数から 2 を引いた値で、2 から 16 の範囲に収める。変更するには `--contexts <n>` を指定する。同じテストファイルの実行が重なることもあるので、固定のポート、ファイル、データベースを使うテストでは `--contexts 1` を指定する。指定しないと、衝突による失敗を変異の検出と誤ることがある。
+
 既定では毎回検査する。すべての入力を把握できる場合に限り `--store` で結果を再利用する。テストが `node:fs` で直接読むファイルは、リポジトリ外でも自動で照合する。子プロセスなどが読むリポジトリ外や `target` 内のファイルは検出できないので、`--input ../policy.json` のように個別に指定する。`--audit-reuse 1` は再利用対象を全件検査する。不一致があれば暫定結果を保存して終了コード 2 を返す。Unix の `--daemon` は Wasm とソース解析結果を保持する。テストは個別の子プロセスで実行する。解析プロセスは `tenkei oracle-gaps --stop-daemon` または 60 秒間の待機で終了する。独自の環境変数名を使う場合は `configureOracles({ envPrefix: "SHOP" })` に合わせ、`oracle-gaps` と `oracle-replay` に `--env-prefix SHOP` を指定する。
 
 `--store` の結果はユーザーのキャッシュ（`$XDG_CACHE_HOME` または `~/.cache`、Windows は `%LOCALAPPDATA%`）の `tenkei/gaps` に保存する。同じマシンの worktree やクローンは、実行が読んだファイル、`node_modules` の中身、環境変数が同じなら結果を共有する。子プロセスやネイティブモジュールを使う実行は、リポジトリの全ファイルが同じ場合だけ再利用する。14 日使わなかった結果と、最近使った 64 組を超える結果は削除する。Git 管理外のパッケージは場所ごとに分ける。

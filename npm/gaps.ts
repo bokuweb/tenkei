@@ -2,7 +2,7 @@ import { analyzeInDaemon, stopDaemon } from "./gap-daemon.ts";
 import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomInt } from "node:crypto";
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -432,7 +432,7 @@ export function parseGapOptions(args: string[]) {
     mutants: { type: "string" },
     "test-timeout": { type: "string", default: "65000" },
     seed: { type: "string" },
-    contexts: { type: "string", default: "1" },
+    contexts: { type: "string", default: String(Math.min(16, Math.max(2, availableParallelism() - 2))) },
     "env-prefix": { type: "string", default: "ORACLE" },
     "no-store": { type: "boolean" },
     store: { type: "boolean" },
@@ -506,6 +506,8 @@ A law that fails without a mutant judges nothing. Mutants only it owns are block
 A mutant runs only the test files that enter its function, owners first. The first reproduced violation ends its runs.
 A mutant whose runs take --mutant-budget (10000 ms) longer than twice their time without it is a timeout. The summary
 gives a command that runs the law that was next without the mutant. --hang-limit still limits each run.
+--contexts limits how many test files and mutants run at the same time, by default two fewer than the CPUs, from 2 to 16.
+Several runs of one test file can overlap. Use --contexts 1 if a test needs a fixed port, file or database for itself.
 Use --no-mutants to run the oracles without testing their coverage. Options that select mutants then have no effect.
 Use --ordinary to include ordinary Node or Vitest tests, and --store for reuse with known inputs. Fresh runs are the default.
 A stored result is reused while every file that its runs read, all of node_modules and the environment stay the same. A run that

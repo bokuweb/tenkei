@@ -30,10 +30,14 @@ export const made = async n => {
 `,
   calls: ["made"], expected: ["killed", "uncovered"],
   // A fork that takes its time to end still holds what the next run needs.
-  prelude: `import { closeSync, openSync, rmSync } from "node:fs";
+  // Vitest kills a fork that takes longer than 500 ms, so the next run looks for the process and not for a cleanup.
+  prelude: `import { existsSync, readFileSync, writeFileSync } from "node:fs";
     if (process.send) {
-      closeSync(openSync("lock", "wx"));
-      process.on("SIGTERM", () => setTimeout(() => { rmSync("lock"); process.exit(); }, 300));
+      let living = existsSync("fork.pid");
+      try { if (living) process.kill(Number(readFileSync("fork.pid", "utf8")), 0); } catch { living = false; }
+      if (living) throw new Error("the last fork still runs");
+      writeFileSync("fork.pid", String(process.pid));
+      process.on("SIGTERM", () => setTimeout(() => process.exit(), 300));
     }`,
 };
 
