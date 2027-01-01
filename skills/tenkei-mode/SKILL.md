@@ -41,8 +41,14 @@ Work from top to bottom. Layers 1 to 3 usually come before the implementation, a
 | 5 | Interleavings and I/O | Force the orders that matter: a late response, a concurrent write, a retry after an unknown result. Use `explore_queues` for gated responses, two real connections for a database, and [recorded I/O](../tenkei-replay/SKILL.md) for external calls. | The change has no concurrency, retry or external effect. |
 | 6 | Static checks | Run `tenkei lint`. In Rust pass `--production <source>` and `--oracle <test>` to the native CLI, and add `--domain`, `--domain-design` and `--domain-persistence` where they apply. In Node pass the files to the npm CLI. Read the warnings too. | The change has no supported source file. |
 | 7 | Proof | [Choose a proof target](../tenkei-prove/SKILL.md) for a pure Rust decision, calculation or state transition. Run at least one of Kani and Anneal on the original function. The change itself makes this layer apply, even where the linked skill calls a proof optional. | No Rust decision changed, or the changed code only performs I/O. |
-| 8 | End to end | Drive the public entry point, using a browser for a UI, with the shortest history that crosses UI, API and storage. Check the state after a reload and count external effects. | No UI, API, CLI or other running program reaches the change. A library's public function belongs to layer 3. |
+| 8 | End to end | List what layers 1 to 7 [could not check](#end-to-end) and cover that here. Drive the public entry point, using a browser for a UI, with the shortest history that crosses UI, API and storage. Check the state after a reload and count external effects. | No UI, API, CLI or other running program reaches the change. A library's public function belongs to layer 3. |
 | 9 | Mutation testing | Test mutants of the changed production lines, as described below. | No production line changed. |
+
+## End to end
+
+Use E2E for what the other layers cannot reach. Before writing a test, list what they left unchecked, such as real wiring and configuration, serialization, authentication, persistence, rendering and dependencies replaced by a test double. Choose histories that cross those points.
+
+Leave branches, input ranges and orderings to layers 2 to 5 instead of repeating them here. Passing lower layers does not make this layer optional. Put anything E2E still could not check in the **Limits** column.
 
 ## Mutation testing
 
