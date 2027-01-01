@@ -13,7 +13,7 @@ use oxc_syntax::{operator::AssignmentOperator, symbol::SymbolId};
 
 use super::{
     session::{Export, Memo, Session},
-    sources::{GLOBALS, Role, Source, Table},
+    sources::{ASSUMED, GLOBALS, Role, Source, Table},
     syntax::{Definition, ImportName, Module, Node, identifier, is_function, is_string_like},
 };
 
@@ -449,6 +449,11 @@ impl<'s, 'a> Values<'s, 'a> {
             Source::Unknown => {}
         }
         let Some(file) = session.file(from, source) else {
+            if session.sources.assume_tests && !source.starts_with('.') {
+                return ASSUMED
+                    .role(name)
+                    .map(|role| role_value(role, name, &ASSUMED));
+            }
             return (!source.starts_with('.')).then(|| {
                 Value::Unknown(Unknown {
                     source,

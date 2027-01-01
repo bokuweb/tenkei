@@ -23,7 +23,8 @@ const usage = `Usage: tenkei init <new-directory>
        tenkei replay-case <case.json>
        tenkei promote <case.json>
        tenkei lint [--law-block] [--env-prefix <name>] [--implementation-module <path>]
-          [--test-package <package>=<framework>] [--non-test-package <package>] <file>...
+          [--replay-witness-module <path>] [--test-package <package>=<framework>]
+          [--non-test-package <package>] [--unknown-sources <report|test>] <file>...
        tenkei oracle-gaps [options]
        ${replayUsage}
        tenkei verify <spec.qnt> --invariant <name> --max-steps <n> [native verify options] (requires TENKEI_NATIVE)

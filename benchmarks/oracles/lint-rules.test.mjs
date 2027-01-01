@@ -252,6 +252,59 @@ test("settings change the reports as they do in the 0.0.2 rules", () => {
   ]) agree(packages, { settings });
 });
 
+test("unknown sources can count as the framework", () => {
+  const names = ["it", "test", "describe", "suite", "bench", "fcTest", "specify", "context", "fit", "xit", "xtest", "xspecify", "fdescribe", "xdescribe",
+    "xcontext", "skip", "todo", "only", "expectFailure", "step", "xstep", "solo", "testProp", "effect", "live", "scoped", "scopedLive", "module", "Deno",
+    "QUnit", "prop", "authTest", "default", "run"];
+  const settings = { unknownSources: "test" };
+  const reports = names.flatMap(name => [
+    `import { ${name} as law } from 'auth-fixtures'\nlaw('a', ${body})\nlaw.skip('a', ${body})\nlaw(${body})\nlaw.test('a', ${body})`,
+    `import * as kit from 'auth-fixtures'\nkit.${name}('a', ${body})\nkit.${name}.only('a', ${body})`,
+  ].flatMap(text => agree(text, { settings })));
+  assert(reports.length > 50);
+  for (const text of [...Object.values(UNIT_TESTS), `import { suite, authTest } from '../helpers/unknown'\nsuite()\nauthTest('a', ${body})`]) {
+    for (const settings of [{ unknownSources: "test" }, { unknownSources: "report" }, { unknownSources: "test", nonTestPackages: ["auth-fixtures"] }]) agree(text, { settings });
+  }
+});
+
+test("only a serialized record of a witness module may hold a literal run count", () => {
+  const W = "OracleReplayWitness";
+  const fields = "property, seed, path, numRuns: 1, failed";
+  const declared = (object, use = "write(JSON.stringify(record))", type = `: ${W}`, before = "const ") => `${before}record${type} = { ${object} }\n${use}`;
+  const written = (object, { parameter = `witness: ${W}`, use = "write(JSON.stringify(witness))", call = `appendWitness(channel, { ${object} })`, before = "" } = {}) =>
+    `${before}function appendWitness(channel: string, ${parameter}): void { ${use} }\n${call}`;
+  const shapes = [fields, `...rest, ${fields}`, `toJSON() { return 1 }, ${fields}`, `get path() { return 1 }, ${fields}`, `["path"]: 1, ${fields}`, `"path": 1, numRuns: 1`,
+    `other: 1, ${fields}`, `__proto__: hook, ${fields}`, "numRuns: 20", "numRuns: n"];
+  const uses = ["", "write(JSON.stringify(record)); write(JSON.stringify(record))", "write(record)", "write(JSON.stringify(record, null, 2))", "write(JSON?.stringify(record))",
+    "write(JSON.stringify?.(record))", "write(JSON['stringify'](record))", "write(JSON.parse(record))", "type T = typeof record", "type T = typeof record.seed\nwrite(JSON.stringify(record))",
+    "write(JSON.stringify(record as never))", "record = other; write(JSON.stringify(record))", "export { record }", "{ const record = 1; use(record) }\nwrite(JSON.stringify(record))",
+    "function f(JSON) { write(JSON.stringify(record)) }", "type JSON = 1\nwrite(JSON.stringify(record))", "import type { JSON } from 'x'\nwrite(JSON.stringify(record))",
+    "import { type JSON } from 'x'\nwrite(JSON.stringify(record))", "import { JSON } from 'x'\nwrite(JSON.stringify(record))", "declare const JSON: any\nwrite(JSON.stringify(record))",
+    "function f(JSON) { type JSON = 1; write(JSON.stringify(record)) }", "class JSON {}\nwrite(JSON.stringify(record))", "namespace JSON { export const a = 1 }\nwrite(JSON.stringify(record))",
+    "enum JSON { a }\nwrite(JSON.stringify(record))", "interface JSON { a: 1 }\nwrite(JSON.stringify(record))"];
+  const sources = [
+    ...shapes.flatMap(shape => [declared(shape), written(shape)]),
+    ...uses.map(use => declared(fields, use)), ...uses.map(use => written(fields, { use: use.startsWith("import") || use.startsWith("export") ? "" : use.replaceAll("record", "witness") })),
+    declared(fields, undefined, ""), declared(fields, undefined, ": Other"), declared(fields, undefined, `: kit.${W}`), declared(fields, undefined, `: ${W}[]`), declared(fields, undefined, `: ${W}<1>`),
+    declared(fields, undefined, undefined, "export const "), declared(fields, undefined, undefined, "let "), declared(fields, undefined, undefined, "var record = 1; var "),
+    `const record: ${W} = { ${fields} } as const\nwrite(JSON.stringify(record))`, `const { a }: ${W} = { ${fields} }`, `write({ ${fields} })`,
+    ...["witness: Other", "witness", `witness: ${W} = {}`, `{ seed }: ${W}`, `...witness: ${W}`, `witness?: ${W}`].map(parameter => written(fields, { parameter })),
+    ...[`appendWitness({ ${fields} })`, `appendWitness({ ${fields} }, channel)`, `appendWitness(channel, { ${fields} }, 1)`, `appendWitness?.(channel, { ${fields} })`,
+      `kit.appendWitness(channel, { ${fields} })`, `function f(appendWitness) { appendWitness(channel, { ${fields} }) }`, `other(channel, { ${fields} })`].map(call => written(fields, { call })),
+    written(fields, { before: `function appendWitness(channel: string, witness: ${W}): void\n` }), written(fields, { before: `declare function appendWitness(a: string): void\n` }),
+    `const appendWitness = (channel: string, witness: ${W}) => { write(JSON.stringify(witness)) }\nappendWitness(channel, { ${fields} })`,
+    `import { appendWitness } from './writer'\nappendWitness(channel, { ${fields} })`,
+  ];
+  const file = "tests/oracle-replay-witness.ts";
+  const allowed = sources.filter(text => {
+    const outside = agree(text, { file });
+    const inside = agree(text, { file, settings: { replayWitnessModules: [file] } });
+    agree(text, { file, settings: { replayWitnessModules: ["replay-witness.ts"] } });
+    return outside.length > inside.length;
+  });
+  assert(allowed.length > 10 && allowed.length < sources.length - 30, `${allowed.length} of ${sources.length}`);
+});
+
 test("the shared machinery and JavaScript files get the reports of the 0.0.2 rules", () => {
   const text = `${V}\nimport { authTest } from 'auth-fixtures'\nit('a', ${body})\nit.skip('a', ${body})\nauthTest('a', ${body})`;
   for (const file of ["oracle-replay.test.ts", "case.oracle.test.js", "case.oracle.test.mjs", "helpers/case.oracle.test.ts"]) agree(text, { file });

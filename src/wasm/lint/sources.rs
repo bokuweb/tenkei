@@ -186,23 +186,50 @@ static LAB: Table<'static> = Table::new(&[&[(
     ]))),
 )]]);
 
+const GLOBAL_ROLES: Roles<'static> = &[
+    ("fcTest", TEST),
+    ("specify", TEST),
+    ("context", SUITE),
+    ("fit", ONLY),
+    ("xit", SKIP),
+    ("xtest", SKIP),
+    ("xspecify", SKIP),
+    ("fdescribe", ONLY_SUITE),
+    ("xdescribe", SKIP_SUITE),
+    ("xcontext", SKIP_SUITE),
+];
+
+/// The names that some framework exports as a test or a suite.
+pub(super) static ASSUMED: Table<'static> = Table::new(&[
+    TESTS,
+    SUITES,
+    BENCH,
+    GLOBAL_ROLES,
+    &[
+        ("skip", SKIP),
+        ("todo", TODO),
+        ("only", ONLY),
+        ("expectFailure", TEST),
+        ("step", TEST),
+        ("xstep", SKIP),
+        ("solo", ONLY),
+        ("testProp", TEST),
+        ("effect", TEST),
+        ("live", TEST),
+        ("scoped", TEST),
+        ("scopedLive", TEST),
+        ("module", SUITE),
+    ],
+]);
+
 /// The globals of the test environments. `fcTest` is the usual local name of
 /// `@fast-check/vitest`'s `test`.
 pub(super) static GLOBALS: Table<'static> = Table::new(&[
     TESTS,
     SUITES,
     BENCH,
+    GLOBAL_ROLES,
     &[
-        ("fcTest", TEST),
-        ("specify", TEST),
-        ("context", SUITE),
-        ("fit", ONLY),
-        ("xit", SKIP),
-        ("xtest", SKIP),
-        ("xspecify", SKIP),
-        ("fdescribe", ONLY_SUITE),
-        ("xdescribe", SKIP_SUITE),
-        ("xcontext", SKIP_SUITE),
         (
             "Deno",
             Role::Namespace(&Table::untitled(&[&[("test", TEST)]])),
@@ -298,6 +325,9 @@ pub(super) enum ExportRole {
 pub(super) struct Sources<'a> {
     tables: Vec<(&'a str, &'a Table<'a>)>,
     non_test: &'a [String],
+    /// Whether an unknown package's `it` is a test function, as is any other name that a
+    /// framework exports.
+    pub assume_tests: bool,
 }
 
 impl<'a> Sources<'a> {
@@ -305,6 +335,7 @@ impl<'a> Sources<'a> {
         allocator: &'a Allocator,
         packages: &'a BTreeMap<String, TestPackage>,
         non_test: &'a [String],
+        assume_tests: bool,
     ) -> Result<Self, String> {
         let table = |package: &'a TestPackage| -> Result<&'a Table<'a>, String> {
             match package {
@@ -331,7 +362,11 @@ impl<'a> Sources<'a> {
             .iter()
             .map(|(pattern, package)| Ok((pattern.as_str(), table(package)?)))
             .collect::<Result<_, String>>()?;
-        Ok(Self { tables, non_test })
+        Ok(Self {
+            tables,
+            non_test,
+            assume_tests,
+        })
     }
 
     pub fn classify(&self, specifier: &str) -> Source<'a> {

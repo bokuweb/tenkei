@@ -13,6 +13,7 @@ mod sources;
 mod syntax;
 mod unit_tests;
 mod values;
+mod witness;
 
 use std::{collections::BTreeMap, rc::Rc};
 
@@ -37,8 +38,21 @@ struct Settings {
     env_prefix: String,
     /// The modules that implement replay selection, by the end of their paths.
     implementation_modules: Vec<String>,
+    /// The modules that write a replay witness, named in the same way.
+    replay_witness_modules: Vec<String>,
     test_packages: BTreeMap<String, TestPackage>,
     non_test_packages: Vec<String>,
+    unknown_sources: UnknownSources,
+}
+
+/// What an import is that no table and no setting classifies.
+#[derive(Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum UnknownSources {
+    #[default]
+    Report,
+    /// A test function, if it has the name of one.
+    Test,
 }
 
 impl Default for Settings {
@@ -48,19 +62,30 @@ impl Default for Settings {
             probes: false,
             env_prefix: "ORACLE".into(),
             implementation_modules: Vec::new(),
+            replay_witness_modules: Vec::new(),
             test_packages: BTreeMap::new(),
             non_test_packages: Vec::new(),
+            unknown_sources: UnknownSources::Report,
         }
     }
 }
 
+/// Whether a path in `modules` is the end of `file`.
+fn lists(modules: &[String], file: &str) -> bool {
+    let file = file.replace('\\', "/");
+    modules.iter().any(|module| {
+        file.strip_suffix(module.as_str())
+            .is_some_and(|directory| directory.is_empty() || directory.ends_with('/'))
+    })
+}
+
 impl Settings {
     fn implements(&self, file: &str) -> bool {
-        let file = file.replace('\\', "/");
-        self.implementation_modules.iter().any(|module| {
-            file.strip_suffix(module.as_str())
-                .is_some_and(|directory| directory.is_empty() || directory.ends_with('/'))
-        })
+        lists(&self.implementation_modules, file)
+    }
+
+    fn writes_witness(&self, file: &str) -> bool {
+        lists(&self.replay_witness_modules, file)
     }
 }
 
@@ -113,6 +138,7 @@ pub fn lint_oracle_rules(
             &allocator,
             &settings.test_packages,
             &settings.non_test_packages,
+            settings.unknown_sources == UnknownSources::Test,
         )?;
         let module = Rc::new(Module::parse(&allocator, file, source)?);
         let session = Session::new(&allocator, Project { resolve, read }, sources);
