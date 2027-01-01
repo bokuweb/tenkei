@@ -37,12 +37,23 @@ Work from top to bottom. Layers 1 to 3 usually come before the implementation, a
 | 1 | Specification | [Write or update the Quint model](../tenkei-quint/SKILL.md). Record a command and an observation in every state. Add a named scenario for each rule, including refused commands. | The change touches no state transition and changes no behavior, as in prose, styling or build settings. A refactor qualifies only if every transition it touches is already specified. Layers 2 and 3 still run on those models. |
 | 2 | Model checking | State an invariant and run native `tenkei verify <spec> --invariant <name> --max-steps <n>`. Seeded simulation with an invariant is sampling, so it does not replace this layer. | No Quint model covers the touched code and layer 1 is not applicable. |
 | 3 | Model-based testing | Replay the generated histories against the real implementation with `replay`, `conform` or `quintChecks`, as described in [Quint](../tenkei-quint/SKILL.md) and [design](../tenkei-design/SKILL.md). Compare every step. | No Quint model covers the touched code and layer 1 is not applicable. |
-| 4 | Property-based testing | Generate inputs and command orders for the rule. Use `oracleProperty`, [histories sampled from the model](../tenkei-quint/SKILL.md), or the project's proptest or fast-check. Fix a seed for CI, explore fresh seeds locally and save each failure as a regression case. | The changed code takes no input that can vary. |
+| 4 | Property-based testing | [Plan the properties](#property-based-testing) before the implementation. Generate inputs for a pure calculation and command sequences for stateful code. Use `oracleProperty`, [histories sampled from the model](../tenkei-quint/SKILL.md), or the project's proptest or fast-check. Fix a seed for CI, explore fresh seeds locally and save each failure as a regression case. | The changed code takes no input that can vary. |
 | 5 | Interleavings and I/O | Force the orders that matter: a late response, a concurrent write, a retry after an unknown result. Use `explore_queues` for gated responses, two real connections for a database, and [recorded I/O](../tenkei-replay/SKILL.md) for external calls. | The change has no concurrency, retry or external effect. |
 | 6 | Static checks | Run `tenkei lint`. In Rust pass `--production <source>` and `--oracle <test>` to the native CLI, and add `--domain`, `--domain-design` and `--domain-persistence` where they apply. In Node pass the files to the npm CLI. Read the warnings too. | The change has no supported source file. |
 | 7 | Proof | [Choose a proof target](../tenkei-prove/SKILL.md) for a pure Rust decision, calculation or state transition. Run at least one of Kani and Anneal on the original function. The change itself makes this layer apply, even where the linked skill calls a proof optional. | No Rust decision changed, or the changed code only performs I/O. |
 | 8 | End to end | List what layers 1 to 7 [could not check](#end-to-end) and cover that here. Drive the public entry point, using a browser for a UI, with the shortest history that crosses UI, API and storage. Check the state after a reload and count external effects. | No UI, API, CLI or other running program reaches the change. A library's public function belongs to layer 3. |
 | 9 | Mutation testing | Test mutants of the changed production lines, as described below. | No production line changed. |
+
+## Property-based testing
+
+Plan this layer with the rules, before editing. For each rule write the property, the inputs or commands to generate and what judges the result, such as a model, an invariant or a round trip. The judge must not reuse the production logic.
+
+- **Pure calculation**. Generate inputs, including boundaries and invalid values.
+- **Stateful code**. Stateful PBT is required. Generate command sequences that include refused commands, repeated IDs and retries. Run them on a fresh instance and compare the implementation with the model after every command, not only at the end. Single generated inputs do not satisfy this layer.
+
+Layer 3 replays histories that come from the Quint model. Use this layer for inputs, values and longer sequences that those histories leave out.
+
+Count how often the generated cases reach success, refusal, retry and each boundary. If one that matters is never reached, fix the generator before accepting a pass. Report the seed, number of cases, longest sequence and states reached.
 
 ## End to end
 
