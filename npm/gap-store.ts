@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import type { Diagnosis } from "./gap-diagnosis.ts";
 import type { ReadEvent } from "./gap-reads.ts";
 
 type Options = {
@@ -23,7 +24,7 @@ const sessionVariables = ["CLAUDECODE", "CLAUDE_CODE_*", "CLAUDE_PID", "CLAUDE_A
   "GITHUB_STEP_SUMMARY", "GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH", "GITHUB_STATE"];
 // Tools write these in node_modules on every run or install: Vitest's timings, which order files, Vite's
 // temporary configs and pnpm's install records.
-const toolState = /(?:^|[/\\])node_modules[/\\](?:\.vite[/\\]vitest|\.vite-temp|\.modules\.yaml|\.pnpm-workspace-state[^/\\]*\.json)$/;
+const toolState = /(?:^|[/\\])node_modules[/\\](?:\.vite[/\\]vitest|\.vite-temp|\.vitest-cache|\.experimental-vitest-cache|\.modules\.yaml|\.pnpm-workspace-state[^/\\]*\.json)$/;
 const keepDays = 14;
 const keepSnapshots = 64;
 /** Versions of one result, such as those of several branches. */
@@ -51,7 +52,7 @@ function ancestors(path: string) {
   return found;
 }
 
-type Judgment = { outcome: string; laws: string[]; evidence?: unknown; ordinary_evidence?: unknown; executed?: false };
+type Judgment = { outcome: string; laws: string[]; evidence?: unknown; ordinary_evidence?: unknown } & Diagnosis;
 type Entry = { key: string; reads: Reads; state: string; result: unknown };
 
 function stable(result: Judgment) {
@@ -482,7 +483,8 @@ export function createGapStore(options: Options) {
       const result: Judgment = { outcome: fresh.outcome, laws: fresh.laws };
       if (fresh.evidence !== undefined) result.evidence = fresh.evidence;
       if (fresh.ordinary_evidence !== undefined) result.ordinary_evidence = fresh.ordinary_evidence;
-      if (fresh.executed !== undefined) result.executed = fresh.executed;
+      const { changed, unstable, work, detail, by } = fresh;
+      for (const [name, value] of Object.entries({ changed, unstable, work, detail, by })) if (value !== undefined) Object.assign(result, { [name]: value });
       return result;
     };
     const fresh = await compute(key, () => run(candidate), result => stable(result) ? kept(result) : undefined);

@@ -234,7 +234,7 @@ owns: ["src/stock.ts#reserve", "src/cart.ts#Cart.sum", "src/rates.ts"]
 
 `oracle-gaps` stops if a law in a selected test file has no `owns`. `tenkei/oracles/compat` also refuses it when the test loads.
 
-A mutant runs only the test files that enter its function without the mutant. Files whose laws own the function run first, and the first violation that repeats ends the runs. `laws` and `evidence` in `results.json` therefore name one detecting file, not every one. A survivor marked `executed: false` sits in a function that no oracle runs. Add a history that reaches it before you change the law.
+A mutant runs only the test files that reach its code without the mutant. Files whose laws own the function run first, and the first violation that repeats ends the runs. `laws` and `evidence` in `results.json` therefore name one detecting file, not every one. A mutant that no oracle reaches is `unreached`. Add a history that reaches it before you change the law. `summary.md` gives the cause of every other survivor and the next test to write.
 
 Each mutant has 10 seconds beyond twice the normal time of its test files. A work-bound run is slower because it counts evaluations, so it is compared with a counted run without the mutant. When a run takes longer than twice its normal time, the check times the same file without the mutant again. If the machine has become slower, only the time beyond the new measurement counts, and a stopped mutant gets one more run. A short stall that ends before that measurement can still stop a mutant. When the time runs out, the outcome is `timeout` and `summary.md` gives a command that runs the next law without the mutant. If that law is slow by itself, raise `--mutant-budget`.
 
@@ -247,7 +247,7 @@ Use `--no-mutants` to run the oracles without testing their coverage.
 Install the two optional peers in your test project.
 
 ```sh
-npm install -D vitest@4.1.12 fast-check@4.10.2
+npm install -D vitest fast-check@4.10.2
 ```
 
 Save this as `double.test.ts` and run `ORACLE_SEED=42 npx vitest run double.test.ts`.

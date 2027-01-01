@@ -166,7 +166,9 @@ process.env = new Proxy(process.env, {
     const keys = Reflect.ownKeys(env);
     const caller = getCallSites(2)[1]?.scriptName.replaceAll("\\", "/") ?? "";
     if (copies.test(caller)) ["VITE_*", "VITEST_*"].forEach(name => record("env", name));
-    else record("env", "*");
+    // These loggers look for their own options, in either case.
+    else if (/\/node_modules\/(obug|debug)\//.test(caller)) ["DEBUG_*", "debug_*"].forEach(name => record("env", name));
+    else if (!/\/npm\/law-config\.[jt]s$/.test(caller)) record("env", "*");
     listed = keys.filter(key => typeof key === "string");
     return keys;
   },

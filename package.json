@@ -78,7 +78,7 @@
   },
   "peerDependencies": {
     "fast-check": "^4.10.2",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12 || ^5.0.0"
   },
   "peerDependenciesMeta": {
     "fast-check": { "optional": true },

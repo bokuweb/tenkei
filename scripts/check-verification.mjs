@@ -126,10 +126,10 @@ try {
     assert.equal(audit(0, "--store").results[0].outcome, outcome);
     assert.equal(audit(0, "--store").evidence.reused, 1);
   }
-  // No hook sees what another process reads outside the package.
-  reads('execFileSync(process.execPath, ["-p", "fs.readFileSync(\'../policy\', \'utf8\')"], { encoding: "utf8" }).trim()');
+  // No hook sees what a program other than Node reads outside the package.
+  reads('execFileSync("cat", ["../policy"], { encoding: "utf8" }).trim()');
   writeFileSync(join(parent, "policy"), "enforce");
-  assert.equal(audit(0).options.noStore, true);
+  assert.equal(audit(0, "--no-store").options.noStore, true);
   assert.equal(audit(0, "--store").results[0].outcome, "killed");
   assert.equal(audit(0, "--store").evidence.reused, 1);
   writeFileSync(join(parent, "policy"), "ignore");

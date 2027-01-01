@@ -4,6 +4,7 @@ import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createVitest, type TestSpecification, type Vitest } from "vitest/node";
 import type { Patch } from "./gap-hook.ts";
+import type { Failure } from "./gap-reporter.ts";
 import { marker, type HostReply, type HostRequest } from "./gap-vitest-hosts.ts";
 
 const [config, pool] = process.argv.slice(2);
@@ -32,12 +33,15 @@ const mutation = {
   },
 };
 
+// Vitest would read a module from its cache on disk without asking the mutation plugin. Vitest 5 has the
+// option at the top level and turns it on by default.
+const uncached = { fsModuleCache: false, experimental: { fsModuleCache: false } };
 let starting: Promise<Vitest> | undefined;
 const start = () => createVitest("test", {
   config: config || undefined,
   // An undefined pool would replace the one in the config.
   ...(pool && { pool }),
-  watch: false, maxWorkers: 1, coverage: { enabled: false },
+  ...uncached, watch: false, maxWorkers: 1, coverage: { enabled: false },
   testTimeout: Number(process.env.TENKEI_ORACLE_TEST_TIMEOUT),
 }, {
   plugins: [mutation, {
@@ -46,6 +50,7 @@ const start = () => createVitest("test", {
       for (const entry of config.test?.projects ?? []) {
         if (entry && typeof entry === "object" && !("then" in entry)) {
           entry.plugins = [mutation, ...entry.plugins ?? []];
+          entry.test = { ...entry.test, ...uncached, experimental: { ...entry.test?.experimental, ...uncached.experimental } };
         }
       }
     },
@@ -125,6 +130,12 @@ async function run(ctx: Vitest, file: string, project: string) {
     }
     const suites = [mod, ...mod.children.allSuites()];
     const failed = [...mod.children.allTests("failed")];
+    const fail = (failure: Failure) => appendFileSync(events + ".failures", JSON.stringify(failure) + "\n");
+    for (const test of failed) {
+      const unit = Reflect.get(test.meta(), "tenkeiOracle");
+      fail({ test: test.fullName, message: test.result().errors?.[0]?.message ?? "", kind: ["calibration", "determinism", "reach"].includes(unit as string) ? "framework" : "test" });
+    }
+    for (const error of suites.flatMap(suite => suite.errors())) fail({ test: "", message: error.message ?? "", kind: "setup" });
     if (ordinary && !result.unhandledErrors.length && result.testModules.length === 1 &&
         failed.length && failed.every(test => !("tenkeiOracle" in test.meta())) &&
         suites.every(suite => !suite.errors().length)) {

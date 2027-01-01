@@ -70,7 +70,7 @@ for (const [runner, [entry, options]] of Object.entries(runners)) {
 
   test(runner + " reuses a result until something changes that a child read", t => {
     const names = ["execFileSync", "fork", "worker"];
-    const { write, run } = project(t, entry, names, 'if (process.env.REGION === "off" || process.getBuiltinModule("fs").existsSync("off")) return 0;');
+    const { write, run } = project(t, entry, names, 'if (["off"].includes(process.env.REGION)) return 0; if (process.getBuiltinModule("fs").existsSync("off")) return 0;');
     const env = { REGION: "on", OTHER: "1" };
     assert.deepEqual(run(options, env).ran, 6);
     write("README.md", "1");

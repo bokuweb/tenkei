@@ -11,6 +11,8 @@ export function anchorScanner(pkg: string) {
   try { compiler = require.resolve("typescript"); }
   catch { return undefined; }
   const ts: typeof import("typescript") = require(compiler);
+  // TypeScript 7 has no scanner for JavaScript.
+  if (!ts.createScanner) return undefined;
   return (text: string) => {
     const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, text);
     const tokens: string[] = [];
@@ -24,6 +26,8 @@ export function anchorScanner(pkg: string) {
 
 export type Edit = {
   oracleKey?: string;
+  /** What the text alone shows: no input shows the change, only 0 and -0 do, or only values that the annotation excludes. */
+  note?: "dead code" | "signed zero" | "outside annotation";
   start: number; end: number; line: number; original: string; replacement: string; operator: string;
 };
 

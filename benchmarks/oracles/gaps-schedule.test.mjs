@@ -88,16 +88,17 @@ for (const runner of ["node", "threads"]) {
       assert.deepEqual([...new Set(row.evidence.map(e => e.file))], [file]);
     }
     for (const row of [...rows.idle, ...rows.strict]) {
-      assert.equal(row.outcome, "survived");
-      assert.equal(row.executed, false);
+      assert.equal(row.outcome, "unreached");
     }
-    assert.match(summary, /survived\. No oracle runs this function/);
-    // A parameter default and an expression arrow count as module code, so every file runs for them.
-    const open = rows.fallback.length + rows.arrow.length;
-    assert.ok(open > 0);
-    assert.equal(runs.b, setup + 2 * open);
-    assert.equal(runs.a, setup + 2 * open + 2 * rows.total.length);
-    assert.equal(runs.cart, setup + 2 * open + 2 * rows["Cart.sum"].length);
+    assert.match(summary, /No oracle runs line 3/);
+    // A parameter default is not in a function body, so every file runs for it. It survives in each, and a survivor's
+    // work is compared: once with the mutant, after three runs without it.
+    assert.deepEqual([...new Set(rows.arrow.map(row => row.outcome))], ["unreached"]);
+    assert.equal(rows.fallback.length, 1);
+    const open = setup + 2 + 1 + 3;
+    assert.equal(runs.b, open);
+    assert.equal(runs.a, open + 2 * rows.total.length);
+    assert.equal(runs.cart, open + 2 * rows["Cart.sum"].length);
   });
 
   test(runner + " keeps detections in code that function entry cannot see", t => {
@@ -163,7 +164,7 @@ export function counted() { if (calls()) return count; return 0; }
       }` });
     const { results } = run("--only", "binary");
     for (const row of results.filter(row => names[row.line] === "total")) assert.equal(row.outcome, "killed");
-    assert.equal(results.find(row => names[row.line] === "idle").executed, false);
+    assert.equal(results.find(row => names[row.line] === "idle").outcome, "unreached");
   });
 
   test(runner + " keeps detections in a function whose text runs in another realm", t => {

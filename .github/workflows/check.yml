@@ -297,6 +297,35 @@ jobs:
       - run: node --test benchmarks/oracles/gaps-hosts.test.mjs
       - run: sudo apt-get update && sudo apt-get install -y strace
       - run: node --test benchmarks/oracles/gaps-reads.test.mjs
+  gap-vitest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        vitest: ["4.1.12", "5"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - *cache-wasm-bindgen
+      - *install-wasm-bindgen
+      - run: npm ci --ignore-scripts
+      - run: npm install --no-save --ignore-scripts vitest@${{ matrix.vitest }}
+      - run: ./scripts/build-npm.sh
+        env:
+          RUSTUP_TOOLCHAIN: stable
+      - run: node --test benchmarks/oracles/gaps-diagnosis.test.mjs
+      - run: node --test benchmarks/oracles/gaps-children.test.mjs
+      - if: matrix.vitest == '5'
+        run: |
+          ORACLE_SEED=42 node_modules/.bin/vitest run examples/oracles/vitest.test.ts examples/oracles/vitest-clock.test.ts examples/oracles/vitest-probe.test.ts examples/oracles/compat.test.ts
+          node --test benchmarks/oracles/gaps-hosts.test.mjs
   mutations:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

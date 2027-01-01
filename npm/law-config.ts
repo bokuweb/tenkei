@@ -27,6 +27,8 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 function read(environment: Environment, settings: OracleConfigOptions) {
   const prefix = (settings.prefix ?? "ORACLE") + "_";
+  // Finding every name lists the whole environment. These lookups tell gap-reads.ts which names count.
+  for (const name of [prefix + "*", ...settings.retired ?? []]) void (name in environment);
   const selected = Object.fromEntries(Object.entries(environment)
     .filter(([key]) => key.startsWith(prefix) || settings.retired?.includes(key)));
   const input = { ...settings, oracle_messages: true };

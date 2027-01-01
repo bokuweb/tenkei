@@ -246,6 +246,11 @@ if (scenario === "probe" || scenario === "missing-probe") {
     }
   });
 
+  /** A replay names its history, so its failure is not random. */
+  function assertReplayed(replay: Record<string, unknown>, { random: _, ...original }: Record<string, unknown>) {
+    assert.deepEqual(replay, original);
+  }
+
   test("replay includes the budget that made a later history reachable", () => {
     const first = run("scaled", { ORACLE_RUNS_MULTIPLIER: "2" });
     assert.equal(first.event.path, "1", first.output);
@@ -254,7 +259,7 @@ if (scenario === "probe" || scenario === "missing-probe") {
       ORACLE_PROPERTY: first.event.id, ORACLE_UNIT: first.event.unit, ORACLE_PATH: first.event.path,
       ORACLE_RUNS_MULTIPLIER: "2",
     });
-    assert.deepEqual(replay.event, first.event);
+    assertReplayed(replay.event, first.event);
     assert.match(run("calibration", { ORACLE_RUNS_MULTIPLIER: "2" }).output, /Replay: .*ORACLE_RUNS_MULTIPLIER=2/);
   });
 
@@ -269,7 +274,8 @@ if (scenario === "probe" || scenario === "missing-probe") {
     const replay = { ORACLE_PROPERTY: first.event.id, ORACLE_UNIT: first.event.unit, ORACLE_PATH: first.event.path };
     const failed = run("generated", replay);
     assert.equal(failed.status, 1);
-    assert.deepEqual(failed.event, first.event);
+    assert.equal(first.event.random, true);
+    assertReplayed(failed.event, first.event);
     assert.match(failed.output, /Original: 2\b/);
     const fixed = run("repaired", replay);
     assert.equal(fixed.status, 0, fixed.output);
@@ -315,7 +321,7 @@ if (scenario === "probe" || scenario === "missing-probe") {
         ...(original.event.unit ? { ORACLE_UNIT: original.event.unit } : {}),
       });
       assert.equal(replay.status, 1);
-      assert.deepEqual(replay.event, original.event);
+      assertReplayed(replay.event, original.event);
       assert.equal(replay.output.match(/Original: (\d+)/)?.[1], original.output.match(/Reduced: (\d+)/)?.[1]);
     });
   }
