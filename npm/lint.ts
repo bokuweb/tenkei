@@ -51,18 +51,22 @@ function parseIssue(text: string): Issue {
 
 export async function runLint(args: string[]) {
   const usage = `Usage: tenkei lint [--law-block] [--env-prefix <name>] [--implementation-module <path>]
-  [--test-package <package>=<framework or export:test,...>] [--non-test-package <package>] <file>...`;
+  [--replay-witness-module <path>] [--test-package <package>=<framework or export:test,...>]
+  [--non-test-package <package>] [--unknown-sources <report or test>] <file>...`;
   const { values, positionals: files } = parseArgs({ args, allowPositionals: true, options: {
     help: { type: "boolean" },
     "law-block": { type: "boolean", default: false },
     "env-prefix": { type: "string", default: "ORACLE" },
     "implementation-module": { type: "string", multiple: true, default: [] },
+    "replay-witness-module": { type: "string", multiple: true, default: [] },
+    "unknown-sources": { type: "string", default: "report" },
     "test-package": { type: "string", multiple: true, default: [] },
     "non-test-package": { type: "string", multiple: true, default: [] },
   } });
   if (values.help) return console.log(usage);
   if (!files.length) throw new Error("Expected a JavaScript or TypeScript file");
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(values["env-prefix"])) throw new Error("--env-prefix must be an environment variable prefix");
+  if (!["report", "test"].includes(values["unknown-sources"])) throw new Error("--unknown-sources must be report or test");
   const testPackages: TestPackages = Object.fromEntries(values["test-package"].map(testPackage));
   const wasm = await loadTenkei();
   const issues = files.flatMap(file => {
@@ -71,6 +75,8 @@ export async function runLint(args: string[]) {
       ...rulesFor(file),
       envPrefix: values["env-prefix"],
       implementationModules: values["implementation-module"],
+      replayWitnessModules: values["replay-witness-module"],
+      unknownSources: values["unknown-sources"],
       testPackages,
       nonTestPackages: values["non-test-package"],
     };

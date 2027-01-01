@@ -354,6 +354,8 @@ export type OraclePropertyOptions<H, E, P = H> = {
 };
 
 declare global {
+  /** `oracle-gaps` records here what each law reaches. */
+  var __tenkeiLaw: (<T>(id: string, run: () => T) => T) | undefined;
   var __oracleProbe: ((name: string, condition: unknown) => void) | undefined;
   var __oracleObserve: ((checkpoint: string, value: unknown) => void) | undefined;
   var __oracleVerdict: ((verdict: { property: string; law: string; checkpoint: string }) => void) | undefined;
@@ -479,11 +481,15 @@ export function oracleProperty<const H, E, P = H>(options: OraclePropertyOptions
   if (typeof registerTest !== "function" || !oracleReplaySkips(id)) {
     const timeout = channel && process.env.TENKEI_ORACLE_TEST_TIMEOUT
       ? Number(process.env.TENKEI_ORACLE_TEST_TIMEOUT) : options.timeout ?? 120_000;
+    const run = (test?: CampaignTest) => {
+      const judge = () => campaign(options, source, event, file, saved, test);
+      return globalThis.__tenkeiLaw ? globalThis.__tenkeiLaw(id, judge) : judge();
+    };
     if (typeof registerTest === "function") {
-      registerTest(id, () => campaign(options, source, event, file, saved), timeout);
+      registerTest(id, () => run(), timeout);
     } else {
       globalThis.__oracleProbe = recordProbe;
-      registerTest.register(file, timeout, test => campaign(options, source, event, file, saved, test));
+      registerTest.register(file, timeout, run);
     }
   }
 }

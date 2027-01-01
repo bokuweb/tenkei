@@ -238,7 +238,7 @@ A mutant runs only the test files that reach its code without the mutant. Files 
 
 Each mutant has 10 seconds beyond twice the normal time of its test files. A work-bound run is slower because it counts evaluations, so it is compared with a counted run without the mutant. When a run takes longer than twice its normal time, the check times the same file without the mutant again. If the machine has become slower, only the time beyond the new measurement counts, and a stopped mutant gets one more run. A short stall that ends before that measurement can still stop a mutant. When the time runs out, the outcome is `timeout` and `summary.md` gives a command that runs the next law without the mutant. If that law is slow by itself, raise `--mutant-budget`.
 
-With `--source`, a failing law that does not own the selected code does not stop the check. If a law that does own it fails without a mutant, the other laws still judge. Mutants that only the failing law owns are `blocked`, and `results.json` has `"provisional": true`. The command still exits with 0, so read that field in CI. Fix the law, then pass the report to `--gaps-of` to run those mutants again.
+With `--source`, a failing law that does not own the selected code does not stop the check. If a law that does own it fails without a mutant, the other laws still judge. Mutants that only the failing law owns or reaches are `blocked`, and `results.json` has `"provisional": true`. The command still exits with 0, so read that field in CI. Fix the law, then pass the report to `--gaps-of` to run those mutants again.
 
 Use `--no-mutants` to run the oracles without testing their coverage.
 

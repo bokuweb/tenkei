@@ -12,6 +12,7 @@ use super::{
     frameworks::{fixed_seed_call, is_replay_condition, is_runner_call},
     syntax::{Definition, Module, Node, identifier, is_string_like, key_name, number, runs_when},
     values::{CONDITIONAL, DISABLING, TestFunction, Values, is_alias_modifier, selected},
+    witness::is_serialized,
 };
 
 const RULE: &str = "no-disabled";
@@ -579,14 +580,15 @@ impl<'a> Check<'_, 'a> {
     }
 
     /// Whether `count` is the `numRuns` of options that fix the history, or of a record
-    /// that a matcher compares.
+    /// that a matcher compares or a replay witness holds.
     fn has_fixed_history(&self, count: Node<'a>) -> bool {
         let property = self.module.parent(count);
         let Some((Some("numRuns"), _)) = self.module.property(property) else {
             return false;
         };
         let object = self.module.parent(property);
-        matches!(object, AstKind::ObjectExpression(at) if self.fixes_history(at, object))
+        matches!(object, AstKind::ObjectExpression(at) if self.fixes_history(at, object)
+            || (self.settings.writes_witness(self.module.file) && is_serialized(self.module, at, object)))
     }
 
     fn fixes_history(&self, options: &'a ObjectExpression<'a>, object: Node<'a>) -> bool {

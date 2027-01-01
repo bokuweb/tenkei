@@ -1,9 +1,9 @@
 import type { Candidate } from "./gap-catalog.ts";
-import type { Reached } from "./gap-reach.ts";
+import type { ReachedBy } from "./gap-reach.ts";
 
 type Span = { start: number; end: number };
 export type Reach = { source: string; regions: Span[]; conditions: Span[]; comparisons: (Span & { left: number })[] };
-/** What a passing run reached without a mutant. */
+/** What laws of a passing run reached without a mutant. */
 export type Seen = { regions: Set<number>; conditions: Map<number, Set<boolean>>; comparisons: Map<number, { differs: Set<string>; operands: string[] }> };
 
 export type MoreWork = { law: string; before: number; after: number; bound: string };
@@ -12,7 +12,7 @@ export type Diagnosis = {
   class?: string;
   /** Laws whose observations the mutant changed. */
   changed?: string[];
-  /** Laws that alone reached the mutant and whose observations differ between two runs without it. */
+  /** The only laws that reached the mutant, if their observations differ between two runs without it. */
   unstable?: string[];
   work?: MoreWork;
   /** The condition value that no run saw. */
@@ -25,9 +25,14 @@ export type Diagnosis = {
 };
 export type Gap = Candidate & Diagnosis & { outcome: string; laws: string[] };
 
-export function seenIn(log: Reached[]): Seen {
-  const seen: Seen = { regions: new Set(), conditions: new Map(), comparisons: new Map() };
-  for (const entry of log) {
+const nothing = (): Seen => ({ regions: new Set(), conditions: new Map(), comparisons: new Map() });
+
+/** What each law reached. The key "" holds code that ran outside every law. */
+export function seenIn(log: ReachedBy[]) {
+  const laws = new Map<string, Seen>();
+  for (const [law, entry] of log) {
+    const seen = laws.get(law) ?? nothing();
+    laws.set(law, seen);
     if (typeof entry === "number") {
       seen.regions.add(entry);
       continue;
@@ -42,7 +47,20 @@ export function seenIn(log: Reached[]): Seen {
     if (kind === "differs") comparison.differs.add(value);
     else if (comparison.operands.length < 3) comparison.operands.push(value);
   }
-  return seen;
+  return laws;
+}
+
+export function together(parts: Iterable<Seen>): Seen {
+  const all = nothing();
+  for (const { regions, conditions, comparisons } of parts) {
+    for (const index of regions) all.regions.add(index);
+    for (const [index, values] of conditions) all.conditions.set(index, new Set([...all.conditions.get(index) ?? [], ...values]));
+    for (const [index, { differs, operands }] of comparisons) {
+      const known = all.comparisons.get(index);
+      all.comparisons.set(index, { differs: new Set([...known?.differs ?? [], ...differs]), operands: [...new Set([...known?.operands ?? [], ...operands])] });
+    }
+  }
+  return all;
 }
 
 const same = (a: Span, b: Span) => a.start === b.start && a.end === b.end;
@@ -137,7 +155,7 @@ const advice: Record<string, (gap: Gap) => string> = {
   "random-only-kill": ({ laws }) => `Only a random history made ${names(laws)} reject it, and another seed can miss it. Keep that history as a fixed one.`,
   timeout: () => "Give the oracle a history that reaches this code sooner, or bound the run with a law that rejects one that does not end.",
   nondeterministic: () => "Two runs disagreed. Control the clock, the random seed and the order of concurrent work.",
-  blocked: () => "Every law that owns this code fails without a mutant. Fix those laws first.",
+  blocked: () => "Every law that could judge this change fails without a mutant. Fix those laws first.",
   "does-not-apply": () => "The text of this authored mutant must occur exactly once in the source. Update it.",
 };
 

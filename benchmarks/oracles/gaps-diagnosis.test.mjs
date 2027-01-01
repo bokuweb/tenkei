@@ -190,6 +190,48 @@ for (const [runner, [entry, options]] of Object.entries(runners)) {
   });
 }
 
+/** Laws of one file that reach different code. */
+const mixed = {
+  "mixed.ts": `export function clock(n: number): number { return n > 3 ? n : 0; }
+export function steady(n: number): number { return n > 3 ? n : 0; }
+export function broken(n: number): number { return n > 3 ? n : 0; }
+export function both(n: number): number { return n > 3 ? n : 0; }
+`,
+  "late.ts": `const base = ((n: number): number => n > 3 ? n : 0)(1);
+export function start(n: number): number { return n + base; }
+`,
+  "mixed.oracle.test.ts": `ORACLES
+import { clock, steady, broken, both } from "./mixed.ts";
+const law = ${law.slice(5)};
+const started = performance.now();
+const tick = () => new Promise(done => setTimeout(done, 1));
+oracleProperty({ id: "clock", owns: ["mixed.ts#clock"], law, histories: [1], model: n => n,
+  async driver(n, observe) { await tick(); observe("at", started); clock(n); }, check: () => pass });
+oracleProperty({ id: "steady", owns: ["mixed.ts#steady"], law, histories: [1], model: n => n,
+  async driver(n, observe) { await tick(); steady(n); observe("total", 1); }, check: () => pass });
+oracleProperty({ id: "broken", owns: ["mixed.ts#broken", "mixed.ts#both"], law, histories: [5], model: n => n,
+  async driver(n, observe) { await tick(); await import("./late.ts"); observe("total", broken(n) + both(n)); }, check: () => differs("total", "price", 1, 2) });
+oracleProperty({ id: "idle", owns: ["mixed.ts#broken", "mixed.ts#both"], law, histories: [1], model: n => n,
+  async driver(n, observe) { observe("total", 1); both(n); }, check: () => pass });
+oracleProperty({ id: "loads", owns: ["late.ts"], law, histories: [1], model: n => n,
+  async driver(n, observe) { const late = await import("./late.ts"); observe("total", late.start(n)); }, check: () => pass });
+`,
+};
+for (const [runner, [entry, options]] of Object.entries(runners)) test(`${runner} explains a survivor by the laws that reach it`, t => {
+  const { results, summary } = project(t, entry, mixed)("--seed", "42", ...options);
+  const found = outcomes(results, "mixed.ts");
+  const classesOf = line => [...new Set(Object.entries(found).filter(([place]) => place.startsWith(line + " ")).flatMap(([, edits]) => Object.values(edits)))].sort();
+  assert.deepEqual(classesOf(1), ["indeterminate"]);
+  assert.deepEqual(classesOf(2), ["branch-never-taken", "not-distinguished", "not-infected", "not-observed"]);
+  // Only the failing law enters this function.
+  assert.deepEqual(classesOf(3), ["blocked"]);
+  // The failing law takes the branch, which explains nothing.
+  assert.equal(found["4 n > 3"].false, "branch-never-taken");
+  // The failing law loads this module first, and the others share what it computed.
+  assert.equal(outcomes(results, "late.ts")["1 n > 3"].false, "branch-never-taken");
+  assert.match(summary, /Every law that could judge this change fails/);
+});
+
 test("a stored class follows whether the user chose the seed", t => {
   const run = project(t, "oracles.js", failures);
   const classOf = (...args) => {

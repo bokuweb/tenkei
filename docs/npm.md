@@ -103,9 +103,10 @@ tenkei oracle-gaps --ordinary --test price.test.js --source price.js --seed 42
 | `not-observed` | 値は変わったが、観測には現れなかった |
 | `not-judged` | 観測は変わったが、どの法則も違反としなかった |
 | `extra-work` | 観測は同じで、処理の回数だけが増えた。宣言すれば検出できる `work` の比率を示す |
-| `indeterminate` | 到達した法則の観測が、変異なしでも実行ごとに違う |
+| `indeterminate` | 到達したどの法則も、観測が変異なしでも実行ごとに違う |
 | `dead-code`、`outside-annotation` | どの入力でも、または型注釈の範囲の入力では違いが出ない |
 | `crashed`、`setup-error`、`framework-error` | 法則が判定する前に、コードの例外、読み込みの失敗、モデルや設定の誤りで終わった |
+| `blocked` | 変異を判定できる法則が、変異なしでも失敗している |
 | `agreement-only-kill` | 到達の予測だけが食い違い、値の誤りは確認していない |
 
 パッケージに `tsconfig.json` と TypeScript があれば、テストファイルの型エラーと、どのプロジェクトにも含まれないテストファイルも表示する。表示だけで、検査は止めない。
