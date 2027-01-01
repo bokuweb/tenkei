@@ -17,7 +17,7 @@ flowchart LR
 
 ## エージェントに検証を頼む
 
-このリポジトリでは Codex と Claude Code から Tenkei のスキルを使えます。機能の追加や修正では、まず [`$tenkei-mode`](skills/tenkei-mode/SKILL.md) を使ってください。Quint での仕様化、モデル検査、実装との照合、PBT、処理順の探索、lint、Rust の証明、E2E、変異検査を順に行い、対象外にした検証は理由とともに報告します。
+このリポジトリでは Codex と Claude Code から Tenkei のスキルを使えます。機能の追加や修正では、まず [`$tenkei-mode`](skills/tenkei-mode/SKILL.md) を使ってください。Quint での仕様化、モデル検査、実装との照合、PBT、処理順の探索、lint、Rust の証明、E2E、変異検査を順に行い、対象外にした検証は理由とともに報告します。変更で触る状態遷移に仕様がなければ先に仕様化して検証し、変更範囲の外で見つけた未仕様の遷移は報告で仕様化を提案します。
 
 検証を1つだけ頼むときは [`$tenkei`](skills/tenkei/SKILL.md) に、確かめたい振る舞いを伝えてください。入力が `$tenkei` だけなら、作業中の差分や失敗中のテストから対象を探します。
 
