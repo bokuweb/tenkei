@@ -1,0 +1,4 @@
+interface:
+  display_name: "Draw a Tenkei result"
+  short_description: "Show where a recorded history diverges"
+  default_prompt: "Use $tenkei-visualize to draw where this recorded history leaves the model."

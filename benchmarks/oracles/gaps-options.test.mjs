@@ -37,6 +37,9 @@ test("oracle-gaps parser accepts or refuses every public flag pair and triple li
     assert.equal(parse(["--package", pkg, "--source", "item.ts", "--seed", "-42"]).seed, "-42");
   }
   for (const parse of [parseArgs, parseGapOptions]) assert.doesNotThrow(() => parse(["--package", pkg]));
+  // The default depends on the machine, so compare it with upstream on the same one.
+  const bare = ["--package", pkg, "--source", "item.ts"];
+  assert.equal(Number(parseGapOptions(bare).contexts), parseArgs(bare).contexts);
   // package and source are always required. Count the distinct invocations too.
   const seen = new Set();
   function compare(selected) {

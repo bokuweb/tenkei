@@ -106,12 +106,13 @@ const parent = mkdtempSync(join(tmpdir(), "audit-"));
 try {
   const pkg = mkdtempSync(join(parent, "app-"));
   writeFileSync(join(pkg, "price.mjs"), "export const total = n => n + 1;");
-  writeFileSync(join(pkg, "price.test.mjs"), `
+  const reads = policy => writeFileSync(join(pkg, "price.test.mjs"), `
     import { test } from "node:test";
     import assert from "node:assert/strict";
     import { readFileSync } from "node:fs";
+    import { execFileSync } from "node:child_process";
     import { total } from "./price.mjs";
-    test("price", () => assert.ok(total(3) === 4 || readFileSync("../policy", "utf8") === "ignore"));
+    test("price", () => assert.ok(total(3) === 4 || ${policy} === "ignore"));
   `);
   function audit(status, ...args) {
     const result = spawnSync(process.execPath, [cli, "oracle-gaps", "--ordinary", "--seed", "42",
@@ -119,8 +120,16 @@ try {
     assert.equal(result.status, status, result.stdout + result.stderr);
     return JSON.parse(readFileSync(join(pkg, "gaps/results.json"), "utf8"));
   }
+  reads('readFileSync("../policy", "utf8")');
+  for (const [policy, outcome] of [["enforce", "killed"], ["ignore", "survived"]]) {
+    writeFileSync(join(parent, "policy"), policy);
+    assert.equal(audit(0, "--store").results[0].outcome, outcome);
+    assert.equal(audit(0, "--store").evidence.reused, 1);
+  }
+  // No hook sees what a program other than Node reads outside the package.
+  reads('execFileSync("cat", ["../policy"], { encoding: "utf8" }).trim()');
   writeFileSync(join(parent, "policy"), "enforce");
-  assert.equal(audit(0).options.noStore, true);
+  assert.equal(audit(0, "--no-store").options.noStore, true);
   assert.equal(audit(0, "--store").results[0].outcome, "killed");
   assert.equal(audit(0, "--store").evidence.reused, 1);
   writeFileSync(join(parent, "policy"), "ignore");

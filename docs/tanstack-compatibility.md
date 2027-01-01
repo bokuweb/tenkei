@@ -1,8 +1,51 @@
 # TanStack Oracles の対応範囲
 
-対応表は TanStack Oracles の公開版 `@tanstack/oracles@0.0.7` と `@tanstack/eslint-plugin-oracles@0.0.1` を基準にします。ソースの確認点は [8b8a3d1](https://github.com/TanStack/oracles/tree/8b8a3d1ee4dcfffcc331069c9d2026e39d054902) です。その後の `0.0.8`、`0.0.9` と lint `0.0.2` の変更は[次の表](#009-までの追加分)で扱います。
+対応表は TanStack Oracles の公開版 `@tanstack/oracles@0.0.7` と `@tanstack/eslint-plugin-oracles@0.0.1` を基準にします。ソースの確認点は [8b8a3d1](https://github.com/TanStack/oracles/tree/8b8a3d1ee4dcfffcc331069c9d2026e39d054902) です。その後の `0.0.8`、`0.0.9` と lint `0.0.2` の変更は[次の表](#009-までの追加分)、`0.0.10` と `0.0.11` の変更は[その前の表](#0010-と-0011-の追加分)で扱います。
 
 Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を検査する。TanStack のパッケージやコードは同梱しない。Node.js はアプリの呼び出し、値の受け渡し、ファイル操作、子プロセスを担当する。ブラウザーでも履歴照合と仮想時計を利用できる。
+
+## 0.0.10 と 0.0.11 の追加分
+
+`@tanstack/oracles@0.0.11` を [a554455](https://github.com/TanStack/oracles/tree/a554455eb75338eaf9d2fd482b9fdd1b1e9a0711) のソースと照合した。npm 配布物の `src`、`oracle-replay`、`oracle-gaps/declarations.mjs` と `oracle-gaps --help` の出力は 0.0.9 と同一だった。公開 API とオプションに変更はない。lint プラグインの最新版は 0.0.2 のまま。
+
+| 上流の変更 | Tenkei | 確認方法 |
+| --- | --- | --- |
+| 検査結果を worktree やクローンで共有する | 対応。両者とも既定で有効 | [Node、threads、forks で 2 つのチェックアウトを実行](../benchmarks/oracles/gaps-store.test.mjs) |
+| 実行が読んだファイルだけを照合して再利用する | 対応。変異なしの実行も再利用する | [編集ごとの再実行の有無](../benchmarks/oracles/gaps-reads.test.mjs)と、`strace` で見たファイル操作との照合 |
+| 条件を強制する変異では、条件の値が変わるテストを先に実行する | ファイル単位で対応。値が変わらないファイルも後から実行する。コードを担当するファイルを優先する順序は変えない | [実行回数を照合](../benchmarks/oracles/gaps-schedule.test.mjs) |
+| 可視化のスキル | [tenkei-visualize](../skills/tenkei-visualize/SKILL.md) | 文章のみ。効果は測定していない |
+| 失敗した目印ファイルの一時ファイルを残さない | 該当なし。Tenkei は対象パッケージに目印を書かない | ソースを確認 |
+
+保存した結果を使う条件は両者で異なる。上流は依存パッケージをバージョンと lockfile の整合性ハッシュで識別し、`node_modules` 内の直接の編集を検出しないと明記している。Tenkei は中身も照合する。[同じ構成](../benchmarks/oracles/gaps-store.test.mjs)でバージョンを変えずに依存を書き換えると、上流 0.0.11 は古い `killed` を 2/2 件返した。`--no-store` では 2 件とも検出漏れになる。Tenkei は 2 件を再実行し、`survived` と報告した。上流の実行は手作業で、CI には含めていない。
+
+どちらも、README など実行が読まないファイルの編集では全件を再利用する。Tenkei は `node:fs` の呼び出し、モジュールの解決と読み込み、Vite のモジュールグラフから読み取りを記録し、ファイルの内容、存在の確認、ディレクトリの一覧を照合する。読み込んだモジュールや import の指定と同じ名前のファイルが増えた場合も再実行する。`node_modules` と `package.json`、Vitest では JSON ファイルも、読んだかどうかにかかわらず照合する。
+
+テストが起動した Node.js の子プロセスと Worker の中でも、両者は変異を適用する。Tenkei は `execFileSync`、`fork`、シェル経由、文字列から作る Worker、孫プロセスなど [12 通りの起動方法](../benchmarks/oracles/gaps-children.test.mjs)を Node、threads、forks で検査し、その中の読み取りも記録する。Node.js 以外のプロセス、ネイティブモジュール、`node:sqlite` など、読み取りを記録できない処理を使った実行は、リポジトリの全ファイルに依存するものとして扱う。
+
+環境変数は、両者とも実行が読んだものだけを照合する。
+
+次の差は残る。
+
+- 保存した結果がない初回の検査は上流の方が速い。同じソースでも生成する変異の数は違う。4 コアの環境で 3 回ずつ測った中央値は次のとおり。並列数の既定値は両者とも同じ式で決まり、この環境では 2 になる。計測は手作業で、CI には含めていない。
+
+  | ソース | 上流 0.0.11(既定値) | Tenkei(既定値) | Tenkei `--contexts 1` |
+  | --- | --- | --- | --- |
+  | 1 行 | 2.2 秒、変異 2 件 | 2.8 秒、変異 4 件 | 3.2 秒 |
+  | 条件 5 つ | 3.9 秒、変異 18 件 | 9.0 秒、変異 33 件 | 15.1 秒 |
+
+  上流は 1 つのワーカーの中で変異を切り替える。Tenkei は Vitest を起動したまま使い回すが、ワーカーは実行ごとに作り直し、変異がグローバルな状態を次の実行に残さないようにする。`globalSetup` がある場合、プールが threads と forks 以外の場合、タイムアウトや未処理のエラーの後は、Vitest も起動し直す。[どちらの方法でも判定が一致すること](../benchmarks/oracles/gaps-hosts.test.mjs)を確認している。Vite プラグインが内部に持つ状態は、実行をまたいで残る。
+- 検査のたびにリポジトリと `node_modules` の全ファイルの状態を調べる。内容は、更新時刻などが前回と違うファイルだけを読む。
+- 到達と観測の記録は、上流がテスト単位、Tenkei がファイル単位。1 つのファイルに安定した法則と不安定な法則があると、Tenkei は `indeterminate` と表示しない。
+- Node.js 標準のテストランナーで動かす `tenkei/oracles` は、ドライバーの例外を法則違反に数えるので、`crashed` にならない。Vitest の入口は上流と同じ。上流に Node.js 標準ランナーの入口はない。
+- チェックアウトの場所、時刻、通信に依存するテストの変化は検出しない。記録できない処理が読むリポジトリ外のファイル、`.git`、`target` の中も同じで、必要なら `--input` で指定する。
+
+### 検出漏れの理由
+
+検出漏れの分類は上流と同じ名前で、`results.json` の `class` と `summary.md` に出る。[分類ごとの例](../benchmarks/oracles/gaps-diagnosis.test.mjs)を Node と threads で検査する。両 CLI に同じ 5 ファイルを渡して比べ、両方が生成した変異では結果と理由が一致した。この比較は手作業で、CI には含めていない。上流の `unregistered-kill` に当たる分類はない。
+
+型エラーのあるテストファイルと、どの `tsconfig.json` にも含まれないテストファイルは、両者とも表示だけして検査を続ける。上流は同梱の TypeScript 5、Tenkei はパッケージの TypeScript を使う。TypeScript がないパッケージでは、Tenkei はこの検査を省く。
+
+以前の Tenkei では、Vitest が `node_modules/.vite/vitest` に書く所要時間を入力の変更と判定し、`--store` を付けた検査が必ず失敗していた。この版で修正した。
 
 ## 0.0.9 までの追加分
 
@@ -19,6 +62,7 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 | `owns` の必須化 | `tenkei/oracles/compat` は登録時に拒否する。`tenkei/oracles/vitest` と `tenkei/oracles` では任意のまま残し、`oracle-gaps` と `tenkei lint` が指摘する | [互換入口のテスト](../benchmarks/oracles/compat.test.ts) |
 | `@tanstack/oracles/declarations` | `tenkei/oracles/declarations` | [両者の読み取り結果を照合](../benchmarks/oracles/declarations.test.mjs) |
 | lint の `oracle/owns` と `oracle/law-block` | `tenkei lint` と `tenkei lint --law-block`。後者は既存のテストを壊さないよう明示指定にした | 同じ照合 |
+| lint の残り 7 規則(`oracle/no-disabled`、`no-oracle-disable`、`no-unit-test`、`oracle-property-only`、`pure-model`、`replayable-seed`、`probe-form`) | 対応。ファイル名に `oracle` を含むファイルには全規則、それ以外には `no-oracle-disable` と `probe-form` を適用する。import、別名、プロジェクト内の別モジュール、ワークスペースのパッケージをたどってテスト関数を判定する。`settings.oracles` の `envPrefix`、`implementationModules`、`testPackages`、`nonTestPackages` は `--env-prefix`、`--implementation-module`、`--test-package`、`--non-test-package` で指定する。`replayWitnessModules` と `unknownSources: 'test'` はない。`src/` の外では、プローブを設置するテストを `probe-form` の対象から外す | [両者の報告を規則、行、メッセージごとに照合](../benchmarks/oracles/lint-rules.test.mjs) |
 | 変異中は最初の失敗で止め、縮小しない | 対応 | 変異検査の既存テスト |
 | 説明用のスキル | [tenkei-explain](../skills/tenkei-explain/SKILL.md) | 文章のみ。効果は測定していない |
 | `oracle-gaps start`・`watch`・`stop` | 対応。`stop` はプロセスの開始時刻を記録と照合し、特定できない pid には信号を送らない。停止した実行は `done stopped` を書かない | [`watch` の出力と位置、引数の拒否を照合](../benchmarks/oracles/gaps-background.test.mjs)。Windows と Linux では未実行 |
@@ -29,7 +73,7 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
 どの法則も担当していないコードの変異を、上流は `owns` に書いた関数から静的に呼び出しをたどれなければ、実行せず `uncovered` とする。Tenkei は実際に実行し、検出できれば `killed` とする。担当外のコードで変異が時間切れや非決定的になっても、両者とも `uncovered` と表示する。
 
-到達の判定は、変異なしの実行で関数本体に入ったかどうかによる。引数の既定値、式だけのアロー関数、手書きの変異は判定せず、すべてのファイルで実行する。計装した実行が失敗したファイルも省かない。別の `vm` 領域など記録できない場所で関数が動くと、その実行は失敗する。テストまたはソースがその例外を握りつぶすと、省いてしまう可能性がある。変異なしで入ったり入らなかったりする関数では、省いたファイルの検出を見逃す可能性がある。
+到達の判定は、変異なしの実行で関数本体や分岐、ループの中に入ったかどうかによる。引数の既定値と手書きの変異は判定せず、すべてのファイルで実行する。計装した実行が失敗したファイルも省かない。別の `vm` 領域など記録できない場所で関数が動くと、その実行は失敗する。テストまたはソースがその例外を握りつぶすと、省いてしまう可能性がある。変異なしで入ったり入らなかったりする関数では、省いたファイルの検出を見逃す可能性がある。
 
 構文エラーのあるファイルを、上流の `declarationsOf` は途中まで読み、Tenkei は拒否する。`.vue` など未知の拡張子も拒否する。
 
@@ -279,7 +323,7 @@ node --test benchmarks/oracles/upstream-types.test.mjs benchmarks/oracles/gaps-b
 | 変異候補の選択 | `--only` が候補 ID、安定キー、実行ツールの名前で絞り込み、`--sample` と `--sample-seed` がファイル別にサンプルを選びます。`--seed` はテストキャンペーンに渡します。`--diff-base` は Git の差分に重なる候補を選びます。レポートで全候補と実行した候補を確認できます | `--source`、`--test`、`--only`、`--sample`、`--gaps-of`、`--diff-base` で対象を選択する |
 | 実行時の変異計測と観測による診断 | `runtime-gap` は再現経路単位で観測や処理量を照合します。`cargo-runtime-gap` は Cargo bin/example や登録済み法則をビルドして比較を検査します。法則の自動検出では登録ファイルごとの最大比較回数から実行中の上限を設定します。一つのテストに属する経路の比較回数を通算し、同じ変異を担当する法則間の累積上限も適用します。実行中の上限を超えた場合、未変異実行の一致、時計の記録、変異の作用を検証して検出を判定します | Wasm と TypeScript で同じスイッチ、ダイジェスト、診断器、ライブおよび累積の回数上限を使えます。Node.js のアダプターはタイマーと I/O の状態に基づく無進捗を判定します。実時間、I/O、子プロセスや Worker の起動に依存する実行を比較回数による検出から除外します |
 | 観測値のデータ型 | ITF と通常のキャンペーンで JSON の操作と観測値を比較する | Node.js の `encodeOracleData` で JavaScript 固有の値を Wasm に渡せる。配列・キー順・Map・Set・Error・特殊な数値に対応 |
-| Lint とエージェントスキル | `tenkei lint` で無効・空のテスト、未登録のプロパティテスト、モデルの環境依存、固定シード、プローブの形を構文検査。上流の型解決やモジュール横断の分析に相当する範囲は未移植 | `tenkei lint` は Wasm で構文と法則を検査する。型解決は行わない。`oracleProperty` に `owns` がない呼び出しと空の `owns` を報告し、`--law-block` を付けるとオラクルファイル先頭の law block と契約行も検査する。`owns` の静的な読み取りは `tenkei/oracles/declarations` の `declarationsOf(path, text)` で公開する。Skills は Tenkei に同梱する |
+| Lint とエージェントスキル | `tenkei lint` で無効・空のテスト、`oracleProperty` を通さない登録、モデルの環境依存、再現できないシード、プローブの形、検査を無効にするコメントを構文検査。テスト関数は import と別名、プロジェクト内のモジュールをたどって判定する | `tenkei lint` は Wasm で構文と法則を検査する。上流の推奨規則と同じ箇所を報告し、上流と同じく型解決は行わない。`oracleProperty` に `owns` がない呼び出しと空の `owns` を報告し、`--law-block` を付けるとオラクルファイル先頭の law block と契約行も検査する。`owns` の静的な読み取りは `tenkei/oracles/declarations` の `declarationsOf(path, text)` で公開する。Skills は Tenkei に同梱する |
 
 ## 新規プロジェクト
 

@@ -80,10 +80,35 @@ CI では `quintChecks` を登録し、`verify-laws --strict --require conforman
 通常の Node.js テストも変異検査に使える。たとえば次のコマンドは、価格計算を変えたときにテストが同じ失敗を 2 回報告するか調べる。
 
 ```sh
-tenkei oracle-gaps --ordinary --test price.test.js --source price.js --seed 42 --no-store
+tenkei oracle-gaps --ordinary --test price.test.js --source price.js --seed 42
 ```
 
-既定では毎回検査する。すべての入力を把握できる場合に限り `--store` で結果を再利用する。パッケージ外や `target` 内の入力ファイルは `--input ../policy.json` のように個別に指定する。未宣言の外部入力の変更は検出できない。`--audit-reuse 1` は再利用対象を全件検査する。不一致があれば暫定結果を保存して終了コード 2 を返す。Unix の `--daemon` は Wasm とソース解析結果を保持する。テストは個別の子プロセスで実行する。解析プロセスは `tenkei oracle-gaps --stop-daemon` または 60 秒間の待機で終了する。独自の環境変数名を使う場合は `configureOracles({ envPrefix: "SHOP" })` に合わせ、`oracle-gaps` と `oracle-replay` に `--env-prefix SHOP` を指定する。
+テストファイルと変異は並列に実行する。同時に動く数は CPU 数から 2 を引いた値で、2 から 16 の範囲に収める。変更するには `--contexts <n>` を指定する。同じテストファイルの実行が重なることもあるので、固定のポート、ファイル、データベースを使うテストでは `--contexts 1` を指定する。指定しないと、衝突による失敗を変異の検出と誤ることがある。
+
+結果は保存し、実行が読んだものが変わらない限り次の検査で再利用する。毎回実行するには `--no-store` を指定する。`node:fs` で直接読むファイルは、リポジトリ外でも自動で照合する。テストが起動した Node.js の子プロセスと Worker の読み取りも記録し、変異もそこに適用する。Node.js 以外のプロセスやネイティブモジュールが読むリポジトリ外や `target` 内のファイルは検出できないので、`--input ../policy.json` のように個別に指定する。時刻や通信の結果に依存するテストの変化も検出しない。`--audit-reuse 1` は再利用対象を全件検査する。不一致があれば暫定結果を保存して終了コード 2 を返す。Unix の `--daemon` は Wasm とソース解析結果を保持する。テストは個別の子プロセスで実行する。解析プロセスは `tenkei oracle-gaps --stop-daemon` または 60 秒間の待機で終了する。独自の環境変数名を使う場合は `configureOracles({ envPrefix: "SHOP" })` に合わせ、`oracle-gaps` と `oracle-replay` に `--env-prefix SHOP` を指定する。
+
+`--seed` を省くと、再利用が有効なときはシード 1、`--no-store` ではランダムなシードを使う。`--seed` を指定しない検査では、ランダムな履歴だけが見つけた変異を `random-only-kill` と表示し、検出に数えない。その履歴を固定履歴に加えれば検出になる。
+
+結果はユーザーのキャッシュ（`$XDG_CACHE_HOME` または `~/.cache`、Windows は `%LOCALAPPDATA%`）の `tenkei/gaps` に保存する。同じマシンの worktree やクローンは、実行が読んだファイル、パッケージの中身、環境変数が同じなら結果を共有する。Node.js 以外のプロセスやネイティブモジュールを使う実行は、リポジトリの全ファイルが同じ場合だけ再利用する。14 日使わなかった結果と、最近使った 64 組を超える結果は削除する。Git 管理外のパッケージは場所ごとに分ける。
+
+セッションごとに変わる `SHLVL`、`OLDPWD`、`CLAUDE_CODE_*` などは、結果を再利用するテストの環境から取り除く。テストがすべての環境変数を列挙すると、どれが変わっても再実行になる。その場合は `--drop-env "AGENT_*"` のように指定する。指定した変数はテストから読めなくなる。
+
+`gaps/summary.md` は検出漏れを関数ごとにまとめ、理由と次に書くテストを示す。理由は `results.json` の `class` にも入る。
+
+| 理由 | 意味 |
+| --- | --- |
+| `unreached` | その行を実行するオラクルがない |
+| `branch-never-taken` | 条件が一方の値にしかならなかった |
+| `not-infected` | 比較演算子を変えても、どの履歴でも結果が同じだった。実際の値も示す |
+| `not-observed` | 値は変わったが、観測には現れなかった |
+| `not-judged` | 観測は変わったが、どの法則も違反としなかった |
+| `extra-work` | 観測は同じで、処理の回数だけが増えた。宣言すれば検出できる `work` の比率を示す |
+| `indeterminate` | 到達した法則の観測が、変異なしでも実行ごとに違う |
+| `dead-code`、`outside-annotation` | どの入力でも、または型注釈の範囲の入力では違いが出ない |
+| `crashed`、`setup-error`、`framework-error` | 法則が判定する前に、コードの例外、読み込みの失敗、モデルや設定の誤りで終わった |
+| `agreement-only-kill` | 到達の予測だけが食い違い、値の誤りは確認していない |
+
+パッケージに `tsconfig.json` と TypeScript があれば、テストファイルの型エラーと、どのプロジェクトにも含まれないテストファイルも表示する。表示だけで、検査は止めない。
 
 時間のかかる検査は `tenkei oracle-gaps start [検査の引数]` でバックグラウンド実行できる。表示されたログと pid を `tenkei oracle-gaps watch --log <path> --pid <n>` に渡すと、ベースラインの失敗、検出漏れ、完了の行が出るまで待つ。読んだ位置は `<log>.cursor` に残る。`done` を書かずに終了した実行は終了コード 1 になる。`tenkei oracle-gaps stop --log <path>` は実行と子プロセスを終了する。解析デーモンは残る。
 

@@ -1,5 +1,8 @@
 mod declarations;
 mod keys;
+mod redundant;
+
+pub(super) use declarations::line_of;
 
 use oxc_allocator::Allocator;
 use oxc_ast::{
@@ -22,6 +25,8 @@ struct Edit<'s> {
     replacement: String,
     #[serde(rename = "oracleKey", skip_serializing_if = "Option::is_none")]
     oracle_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -40,6 +45,11 @@ struct Analysis<'s> {
     models: Vec<Span>,
     #[serde(skip)]
     probes: Vec<Span>,
+    #[serde(skip)]
+    locals: redundant::Locals<'s>,
+    /// What the text shows about the next edits.
+    #[serde(skip)]
+    note: Option<&'static str>,
 }
 
 fn call_key(expr: &Expression<'_>) -> Option<&'static str> {
@@ -104,6 +114,7 @@ impl<'s> Analysis<'s> {
             original,
             replacement,
             oracle_key,
+            note: self.note,
         })
     }
 
@@ -166,19 +177,26 @@ impl<'s> Analysis<'s> {
         for (index, change) in changes.iter().enumerate() {
             let a = left.source_text(self.source);
             let b = right.source_text(self.source);
+            self.note = redundant::binary(&self.keys.path, &self.locals, self.source, index == 0);
             self.emit(
                 span,
                 "binary",
                 format!("(({a}) {change} ({b}))"),
                 if index == 0 { shared } else { None },
             );
+            self.note = None;
         }
     }
 
     fn condition(&mut self, test: &Expression<'_>) {
         let span = test.span();
+        let note =
+            |value| redundant::condition(&self.keys.path, &self.locals, self.source, test, value);
+        let notes = [note(true), note(false)];
         if !matches!(test, Expression::BooleanLiteral(_)) {
+            self.note = notes[0];
             self.edit(span, "condition", "true");
+            self.note = notes[1];
             self.edit(span, "condition", "false");
         }
         if self.keys.normalize.is_some()
@@ -186,15 +204,19 @@ impl<'s> Analysis<'s> {
         {
             // Oracles forces the branch after evaluating the condition once.
             let expr = span.source_text(self.source);
+            self.note = notes[0];
             self.extra(span, "if-true", format!("(void ({expr}), true)"));
+            self.note = notes[1];
             self.extra(span, "if-false", format!("(void ({expr}), false)"));
         }
+        self.note = None;
     }
 }
 
 impl<'a> VisitJs<'a> for Analysis<'a> {
     fn enter_node(&mut self, kind: AstKind<'a>) {
         self.keys.path.push(kind);
+        self.locals.enter(kind, self.source);
         self.units.extend(self.keys.unit(self.source));
         match kind {
             AstKind::MethodDefinition(method) => self.keys.guard_constructor(method),
@@ -467,6 +489,7 @@ impl<'a> VisitJs<'a> for Analysis<'a> {
 
     fn leave_node(&mut self, kind: AstKind<'a>) {
         self.keys.path.pop();
+        self.locals.leave(kind);
         if matches!(
             kind,
             AstKind::ObjectProperty(_)
@@ -533,6 +556,8 @@ pub fn analyze_oracle_source(
         lines: source.match_indices('\n').map(|(i, _)| i).collect(),
         models: Vec::new(),
         probes: Vec::new(),
+        locals: Default::default(),
+        note: None,
         edits: Vec::new(),
         extra: Vec::new(),
         units: Vec::new(),

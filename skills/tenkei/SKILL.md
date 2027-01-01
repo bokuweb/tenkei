@@ -28,6 +28,7 @@ Read the linked instructions for the relevant action and carry it out. Follow an
 | A Rust implementation needs a proof or bounded analysis | [Choose a proof target](../tenkei-prove/SKILL.md) and check the exact function, assumptions and bounds. |
 | The user requests review | [Review](../tenkei-review/SKILL.md) the change. For existing findings, [evaluate them](../tenkei-evaluate-review/SKILL.md) against the original revision. |
 | The user asks what a law or result means, or must approve a new or changed law | [Explain](../tenkei-explain/SKILL.md) the promise before asking for a decision. |
+| The user wants a picture, or the order of events is hard to follow in text | [Draw](../tenkei-visualize/SKILL.md) it from the recorded data. |
 | The user is also running pstack poteto-mode on stateful behavior | Apply [the poteto integration](../tenkei-poteto/SKILL.md) before edits and at verification. Keep the existing orchestration. |
 
 ## Close the loop

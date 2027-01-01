@@ -134,7 +134,7 @@ jobs:
           node --test benchmarks/oracles/vitest-replay.test.mjs benchmarks/oracles/registration-file.test.mjs benchmarks/oracles/calibration-errors.test.mjs benchmarks/oracles/upstream-self-summary.test.mjs
           node --test benchmarks/oracles/seed-fixed.test.ts benchmarks/oracles/replay.test.ts examples/oracles/alias.test.ts examples/oracles/laws.test.ts examples/oracles/snapshot.test.ts
           node --test benchmarks/oracles/gaps-options.test.mjs benchmarks/oracles/gaps-execution.test.mjs
-          node --test benchmarks/oracles/declarations.test.mjs benchmarks/oracles/gaps-units.test.mjs benchmarks/oracles/gaps-owners.test.mjs
+          node --test benchmarks/oracles/declarations.test.mjs benchmarks/oracles/lint-rules.test.mjs benchmarks/oracles/gaps-units.test.mjs benchmarks/oracles/gaps-owners.test.mjs
           node --test benchmarks/oracles/gaps-bin.test.mjs benchmarks/oracles/upstream-types.test.mjs benchmarks/oracles/gaps-background.test.mjs
           node_modules/.bin/tsc --strict --noEmit --skipLibCheck --target ES2020 --module ESNext --moduleResolution Bundler benchmarks/oracles/upstream-types-contract.ts benchmarks/oracles/portable-types-contract.ts benchmarks/oracles/compat-types-contract.ts
           (cd benchmarks/oracles && ORACLE_SEED=42 node_modules/.bin/vitest run compat.test.ts window-deadline.test.mjs)
@@ -293,6 +293,40 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: stable
       - run: node --test benchmarks/oracles/gaps-schedule.test.mjs
+      - run: node --test benchmarks/oracles/gaps-store.test.mjs
+      - run: node --test benchmarks/oracles/gaps-hosts.test.mjs
+      - run: sudo apt-get update && sudo apt-get install -y strace
+      - run: node --test benchmarks/oracles/gaps-reads.test.mjs
+  gap-vitest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        vitest: ["4.1.12", "5"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - *cache-wasm-bindgen
+      - *install-wasm-bindgen
+      - run: npm ci --ignore-scripts
+      - run: ./scripts/build-npm.sh
+        env:
+          RUSTUP_TOOLCHAIN: stable
+      # The package is built once, with the pinned version, and used with either.
+      - run: npm install --no-save --ignore-scripts vitest@${{ matrix.vitest }}
+      - run: node --test benchmarks/oracles/gaps-diagnosis.test.mjs
+      - run: node --test benchmarks/oracles/gaps-children.test.mjs
+      - if: matrix.vitest == '5'
+        run: |
+          ORACLE_SEED=42 node_modules/.bin/vitest run examples/oracles/vitest.test.ts examples/oracles/vitest-clock.test.ts examples/oracles/vitest-probe.test.ts examples/oracles/compat.test.ts
+          node --test benchmarks/oracles/gaps-hosts.test.mjs
   mutations:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

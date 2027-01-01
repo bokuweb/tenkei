@@ -31,6 +31,8 @@ struct Witness {
     project: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ordinary: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    random: bool,
     id: String,
     law: String,
     seed: i64,

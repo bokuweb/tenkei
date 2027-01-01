@@ -98,7 +98,7 @@ test("start runs a check that watch follows to done", t => {
   const gaps = report.results.filter(row => !["killed", "uncovered", "unowned"].includes(row.outcome));
   assert.ok(gaps.length);
   // Lines appear as mutants finish, so their order can differ from the report.
-  assert.deepEqual(rows.filter(row => row.startsWith("oracle-gaps: gap ")).sort(), gaps.map(row => `oracle-gaps: gap ${row.id} ${row.outcome}`).sort());
+  assert.deepEqual(rows.filter(row => row.startsWith("oracle-gaps: gap ")).sort(), gaps.map(row => `oracle-gaps: gap ${row.id} ${row.outcome}${row.class ? " " + row.class : ""}`).sort());
   const count = report.results.filter(row => row.outcome !== "killed").length;
   assert.equal(rows.at(-2), `oracle-gaps: done completed, ${count} gaps, report ${join(f.cwd, "gaps/summary.md")}`);
   const expected = rows.flatMap((row, i) => /^oracle-gaps: (gap|done) /.test(row) ? [`${i + 1}: ${row}`] : []);

@@ -8,7 +8,7 @@ description: Explain what a Tenkei law or counterexample means to the person who
 Withdraw any decision question you have pending. Keep the law's wording fixed while you explain it. If you now think the wording is wrong, propose that later as a separate change. Checks already running can continue. An earlier approval still stands.
 
 1. Show what a caller does and sees. Use the real API, at most three calls, and the actual responses. Run it if you can, and say so if you did not.
-2. Put one contrasting history beside it that differs in a single fact. For example, reserve the last unit twice with two IDs, then twice with one ID. Point at the response where they part.
+2. Put one contrasting history beside it that differs in a single fact. For example, reserve the last unit twice with two IDs, then twice with one ID. Point at the response where they part. If the difference depends on order or hidden state, [draw](../tenkei-visualize/SKILL.md) both.
 3. Say which of the two the law allows and where that comes from, such as a spec, a test or a person. If it comes only from the implementation, call it a guess.
 4. Ask the person to describe the case or predict the next response. Answer what their words show they are missing. Change the example instead of repeating the explanation.
 

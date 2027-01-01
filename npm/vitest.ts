@@ -129,7 +129,7 @@ export function oracleProperty<const H, E, P = H>(options: PropertyInput<H, E, P
         const skipped = selection.kind === "replay" &&
           (selection.property !== id || (name !== undefined && name !== selection.unit));
         test.skipIf(skipped)(title, ({ signal, task }) => {
-          Object.assign(task.meta, { tenkeiOracle: true });
+          Object.assign(task.meta, { tenkeiOracle: select?.kind ?? "law" });
           return run({
             select, signal, stringify: fc.stringify,
             // Leave the second half of a timed unit for its last candidate and failure report.

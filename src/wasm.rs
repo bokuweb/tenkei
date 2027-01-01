@@ -43,6 +43,7 @@ mod control;
 mod gaps;
 mod history;
 mod laws;
+mod lint;
 mod mutation;
 mod observation;
 mod probe;

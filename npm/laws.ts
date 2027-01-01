@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getCallSites, inspect, isDeepStrictEqual, types } from "node:util";
 import { OracleClockLimitError } from "../ts/clock.ts";
+import { createHash } from "node:crypto";
 import { encodeOracleComparison, encodeOracleData, OracleDataError, observationKey, validateObservation } from "../ts/data.ts";
 import { createProbes, type ProbeControl } from "../ts/probe.ts";
 import type { Step } from "./node.ts";
@@ -428,7 +429,7 @@ function sourceFile() {
   return caller.scriptName.startsWith("file:") ? fileURLToPath(caller.scriptName) : caller.scriptName;
 }
 
-type Evidence = { nextPath?: string; replayRuns?: number; caseChecked?: boolean; seed: number; path: string; unit?: string; law?: string; checkpoint?: string; difference?: string };
+type Evidence = { nextPath?: string; replayRuns?: number; caseChecked?: boolean; seed: number; path: string; unit?: string; law?: string; checkpoint?: string; difference?: string; random?: true };
 type Event = (kind: "registered" | "failed" | "passed" | "replay", evidence?: Evidence) => void;
 
 const registrations = new Map<string, Set<string>>();
@@ -707,7 +708,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
           else reached.delete(name);
         }
         const mismatch = recorder.compare(entries);
-        if (mismatch) failure = violation("states", JSON.stringify(mismatch), id);
+        if (mismatch) failure = violation("states", JSON.stringify(mismatch), "reach agreement");
       }
       return { failure, observations, reached, plan, expected, calls: window.calls };
     } catch (cause) {
@@ -794,7 +795,9 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     }
     logEvidence({ kind: "violation", id, witness, artifact });
     globalThis.__oracleVerdict?.({ property: id, checkpoint, law });
-    event("failed", { seed, path, unit, checkpoint, difference, law });
+    // Another seed can miss what only this campaign's seed found. The unit has one name for fixed seeds too.
+    const random = select?.kind !== "fixed" && current.route === "random seed";
+    event("failed", { seed, path, unit, checkpoint, difference, law, ...(random && { random }) });
     recordReplayResult(true);
     const seeded = test && (select?.kind === "fixed" || current.route === "random seed" || replay);
     const error = new OracleViolation([
@@ -901,6 +904,8 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     return;
   }
   const evidence = process.env.TENKEI_VERIFICATION ? lawEvidence(options, source, file, wasm) : undefined;
+  const observing = process.env.TENKEI_OBSERVE;
+  const observed = observing && !fault && select?.kind !== "determinism" ? createHash("sha256") : undefined;
   let repeatsLeft = options.repeatFirst ?? (select ? 0 : 1);
   let nextPath: string | undefined;
   const onNext = process.env.TENKEI_ORACLE_EVENTS ? (path: string) => { nextPath = path; } : undefined;
@@ -1083,6 +1088,7 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
     }
     evidence?.recordQuint(example, result);
     evidence?.observe(example, result);
+    observed?.update(JSON.stringify(encodeOracleData(result.observations)));
     await calibrate(example, result);
   }
   if (config.selection.kind === "replay") {
@@ -1103,5 +1109,6 @@ async function campaign<H, E, P>(options: OraclePropertyOptions<H, E, P>, source
   } else if (!select) coverage.finish(id);
   if (fault && coverage.pending(fault.name)) throw new Error(id + ": calibration " + fault.name + " found no history");
   evidence?.finish();
+  if (observed) appendFileSync(observing!, JSON.stringify([id, JSON.stringify(select && { ...select, entries: undefined }) ?? "", observed.digest("hex")]) + "\n");
   event("passed");
 }
