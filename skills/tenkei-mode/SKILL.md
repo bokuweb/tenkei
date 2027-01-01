@@ -53,7 +53,14 @@ Plan this layer with the rules, before editing. For each rule write the property
 
 Layer 3 replays histories that come from the Quint model. Use this layer for inputs, values and longer sequences that those histories leave out.
 
-Count how often the generated cases reach success, refusal, retry and each boundary. If one that matters is never reached, fix the generator before accepting a pass. Report the seed, number of cases, longest sequence and states reached.
+Start from the [Node and Rust examples](../tenkei-design/references/properties.md). A passing run counts as **ran** only when all of these hold.
+
+1. **The test checks its own reach**. It fails if the generated cases never reach success, refusal, retry or a boundary that matters. Use `states` in `oracleProperty`, or assert the counts. Reading them once by hand does not protect later changes.
+2. **The generator covers the code's own values**. Generate every constant and limit in the changed code and the values on both sides. Random values rarely hit them. Sequences can fill the largest limit, go past it and recover.
+3. **The number of cases is not reduced to save time**. Run at least the framework's default, which is 100 in fast-check and 256 in proptest, with a fixed seed in CI and a fresh one locally.
+4. **The test can fail**. Break each rule once in a scratch copy and confirm that the generated cases catch it. A case written by hand for that bug does not count.
+
+If one of these fails, fix the generator or the test. Report the seed, number of cases, longest sequence, states reached and broken rules caught. Put the values and lengths you did not generate in the **Limits** column.
 
 ## End to end
 
@@ -86,6 +93,7 @@ Report one row per layer, in the user's language. Put the same table in the pull
 | Layer | Status | Command and evidence | Limits |
 | --- | --- | --- | --- |
 | Model checking | ran | `tenkei verify stock.qnt --invariant safe --max-steps 10`, no violation | Orders up to 10 steps |
+| Property-based testing | ran | `inventory.commands`, 200 cases each with seed 17 and a fresh seed, up to 20 commands. Reached accepted, replayed, sold-out, released and missing. Caught 4 of 4 broken rules | Up to 3 units, one caller |
 | Proof | not applicable | Only TypeScript changed | |
 | Mutation testing | ran | 14 mutants, 13 caught, 1 equivalent with its reason | Changed lines only |
 

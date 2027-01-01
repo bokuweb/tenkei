@@ -37,6 +37,53 @@ console.log(run(".agents/skills/tenkei-explore/scripts/stock.mjs").trim());
 const model = readFileSync(".agents/skills/tenkei-quint/SKILL.md", "utf8").split("```quint\n")[1].split("```")[0];
 writeFileSync("stock.qnt", model, { flag: "wx" });
 execFileSync("quint", ["test", "stock.qnt", "--match=^reserveTest$", "--seed=1", "--out-itf=stock.itf.json"]);
+const law = readFileSync(".agents/skills/tenkei-design/references/properties.md", "utf8").split("```js\n")[1].split("```")[0];
+const inventory = `export class Inventory {
+  #remaining;
+  #orders = new Set();
+  constructor(capacity) { this.#remaining = capacity; }
+  apply({ op, id }) {
+    const reply = status => ({ status, remaining: this.#remaining });
+    if (op === "release") {
+      if (!this.#orders.delete(id)) return reply("missing");
+      this.#remaining++;
+      return reply("released");
+    }
+    if (this.#orders.has(id)) return reply("replayed");
+    if (this.#remaining === 0) return reply("sold-out");
+    this.#orders.add(id);
+    this.#remaining--;
+    return reply("accepted");
+  }
+}
+`;
+function property(source, test = law) {
+  mkdirSync("property", { recursive: true });
+  writeFileSync("property/package.json", '{"type":"module"}');
+  writeFileSync("property/inventory.js", source);
+  writeFileSync("property/inventory.oracle.test.js", test);
+  return spawnSync(process.execPath, ["--test", "property/inventory.oracle.test.js"], { encoding: "utf8" });
+}
+function broken(text, from, to) {
+  assert.equal(text.split(from).length, 2, from);
+  return text.replace(from, () => to);
+}
+const passing = property(inventory);
+assert.equal(passing.status, 0, passing.stdout + passing.stderr);
+for (const [from, to] of [
+  ['return reply("replayed")', '{ this.#remaining--; return reply("replayed"); }'],
+  ["this.#remaining === 0", "this.#remaining < 0"],
+  ["this.#remaining++;", ""],
+  ['return reply("sold-out")', '{ this.#orders.add(id); return reply("sold-out"); }'],
+]) {
+  const result = property(broken(inventory, from, to));
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /OracleViolation: inventory\.commands/);
+}
+const apart = property(inventory, broken(law, "shared ? near : wide, id", "wide, id"));
+assert.equal(apart.status, 1);
+assert.match(apart.stdout, /inventory\.commands never entered/);
+console.log("The property example passed, caught four broken rules and rejected a generator that never retries.");
 const cli = "node_modules/tenkei/npm/cli.js";
 run(cli, "init", "shop");
 run(cli, "capture-node", "stock.no_oversell", "stock.itf.json", "shop/driver.js", "recording.json");

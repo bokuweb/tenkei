@@ -45,6 +45,8 @@ oracleProperty({
 
 For a stateful app replace the factory with one that constructs a new instance. In Rust, decode the ITF with `tenkei::read_trace`, execute the command sequence and pass the actual observations to `tenkei::compare`. Keep expectations outside the driver.
 
+For generated inputs or command sequences, start from the [Node and Rust property tests](references/properties.md).
+
 ## Preserve the reviewed design
 
 Run `tenkei verify-laws --strict --gaps --base <reviewed-commit> --report verification.json` when the base has a manifest. Check completed laws, invariant names and bounds, checkpoints, calibration, owned files, required states and budgets. For initial adoption or a deliberate design change, generate a candidate with `tenkei verify-laws --update` and review the diff. Keep approval separate from implementation. Never automatically copy a digest from a failing run into the approval flag. Inspect the assertions and calibration behavior as well.
