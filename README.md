@@ -454,6 +454,8 @@ The suite regenerates the [Todo fixture](fixtures/todo-lifecycle.itf.json), comp
 | `npm run oracle:browser` | Start Vite, then open `/examples/browser/` to compare Todo implementations |
 | `npm run oracle:browser:test` | Check both outcomes in Chrome or Chromium. Set `CHROME_BIN` if needed |
 
+To record design decisions next to your laws, see the optional [Ael example](examples/ael/README.md).
+
 ## Guides in Japanese
 
 - [Full reference, including scheduling, mutation testing, caching and replay](GUIDE.ja.md)
