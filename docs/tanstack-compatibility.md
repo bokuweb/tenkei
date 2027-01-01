@@ -35,13 +35,13 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 
   上流は 1 つのワーカーの中で変異を切り替える。Tenkei は Vitest を起動したまま使い回すが、ワーカーは実行ごとに作り直し、変異がグローバルな状態を次の実行に残さないようにする。`globalSetup` がある場合、プールが threads と forks 以外の場合、タイムアウトや未処理のエラーの後は、Vitest も起動し直す。[どちらの方法でも判定が一致すること](../benchmarks/oracles/gaps-hosts.test.mjs)を確認している。Vite プラグインが内部に持つ状態は、実行をまたいで残る。
 - 検査のたびにリポジトリと `node_modules` の全ファイルの状態を調べる。内容は、更新時刻などが前回と違うファイルだけを読む。
-- 到達と観測の記録は、上流がテスト単位、Tenkei がファイル単位。1 つのファイルに安定した法則と不安定な法則があると、Tenkei は `indeterminate` と表示しない。
+- 到達は法則ごとに記録し、検出漏れの理由に使う。法則の外で実行したコード(モジュールの読み込み、通常のテスト、子プロセス)は、そのファイルの全法則が到達したものとして扱う。変異の実行はファイル単位で、到達しない法則も同じファイルにあれば動く。
 - Node.js 標準のテストランナーで動かす `tenkei/oracles` は、ドライバーの例外を法則違反に数えるので、`crashed` にならない。Vitest の入口は上流と同じ。上流に Node.js 標準ランナーの入口はない。
 - チェックアウトの場所、時刻、通信に依存するテストの変化は検出しない。記録できない処理が読むリポジトリ外のファイル、`.git`、`target` の中も同じで、必要なら `--input` で指定する。
 
 ### 検出漏れの理由
 
-検出漏れの分類は上流と同じ名前で、`results.json` の `class` と `summary.md` に出る。[分類ごとの例](../benchmarks/oracles/gaps-diagnosis.test.mjs)を Node と threads で検査する。両 CLI に同じ 5 ファイルを渡して比べ、両方が生成した変異では結果と理由が一致した。この比較は手作業で、CI には含めていない。上流の `unregistered-kill` に当たる分類はない。
+検出漏れの分類は上流と同じ名前で、`results.json` の `class` と `summary.md` に出る。[分類ごとの例](../benchmarks/oracles/gaps-diagnosis.test.mjs)を Node と threads で検査する。両 CLI に同じ 6 ファイルを渡して比べ、両方が生成した変異では結果と理由が一致した。この比較は手作業で、CI には含めていない。上流の `unregistered-kill` に当たる分類はない。
 
 型エラーのあるテストファイルと、どの `tsconfig.json` にも含まれないテストファイルは、両者とも表示だけして検査を続ける。上流は同梱の TypeScript 5、Tenkei はパッケージの TypeScript を使う。TypeScript がないパッケージでは、Tenkei はこの検査を省く。
 
@@ -62,14 +62,14 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 | `owns` の必須化 | `tenkei/oracles/compat` は登録時に拒否する。`tenkei/oracles/vitest` と `tenkei/oracles` では任意のまま残し、`oracle-gaps` と `tenkei lint` が指摘する | [互換入口のテスト](../benchmarks/oracles/compat.test.ts) |
 | `@tanstack/oracles/declarations` | `tenkei/oracles/declarations` | [両者の読み取り結果を照合](../benchmarks/oracles/declarations.test.mjs) |
 | lint の `oracle/owns` と `oracle/law-block` | `tenkei lint` と `tenkei lint --law-block`。後者は既存のテストを壊さないよう明示指定にした | 同じ照合 |
-| lint の残り 7 規則(`oracle/no-disabled`、`no-oracle-disable`、`no-unit-test`、`oracle-property-only`、`pure-model`、`replayable-seed`、`probe-form`) | 対応。ファイル名に `oracle` を含むファイルには全規則、それ以外には `no-oracle-disable` と `probe-form` を適用する。import、別名、プロジェクト内の別モジュール、ワークスペースのパッケージをたどってテスト関数を判定する。`settings.oracles` の `envPrefix`、`implementationModules`、`testPackages`、`nonTestPackages` は `--env-prefix`、`--implementation-module`、`--test-package`、`--non-test-package` で指定する。`replayWitnessModules` と `unknownSources: 'test'` はない。`src/` の外では、プローブを設置するテストを `probe-form` の対象から外す | [両者の報告を規則、行、メッセージごとに照合](../benchmarks/oracles/lint-rules.test.mjs) |
+| lint の残り 7 規則(`oracle/no-disabled`、`no-oracle-disable`、`no-unit-test`、`oracle-property-only`、`pure-model`、`replayable-seed`、`probe-form`) | 対応。ファイル名に `oracle` を含むファイルには全規則、それ以外には `no-oracle-disable` と `probe-form` を適用する。import、別名、プロジェクト内の別モジュール、ワークスペースのパッケージをたどってテスト関数を判定する。`settings.oracles` の `envPrefix`、`implementationModules`、`replayWitnessModules`、`testPackages`、`nonTestPackages`、`unknownSources` は `--env-prefix`、`--implementation-module`、`--replay-witness-module`、`--test-package`、`--non-test-package`、`--unknown-sources` で指定する。`src/` の外では、プローブを設置するテストを `probe-form` の対象から外す | [両者の報告を規則、行、メッセージごとに照合](../benchmarks/oracles/lint-rules.test.mjs) |
 | 変異中は最初の失敗で止め、縮小しない | 対応 | 変異検査の既存テスト |
 | 説明用のスキル | [tenkei-explain](../skills/tenkei-explain/SKILL.md) | 文章のみ。効果は測定していない |
 | `oracle-gaps start`・`watch`・`stop` | 対応。`stop` はプロセスの開始時刻を記録と照合し、特定できない pid には信号を送らない。停止した実行は `done stopped` を書かない | [`watch` の出力と位置、引数の拒否を照合](../benchmarks/oracles/gaps-background.test.mjs)。Windows と Linux では未実行 |
 | 変異ごとに 10 秒の実行時間上限と、時間切れの再生コマンド | 対応。テストごとに変異なしの所要時間の 2 倍までは数えず、超過の合計が 10 秒に達すると止める。`--mutant-budget` で変更できる。上流は所要時間をすべて数える | [無限ループと遅い法則で確認](../benchmarks/oracles/gaps-schedule.test.mjs) |
 | 到達したテストだけを速い順に実行する高速化 | ファイル単位で対応。変異のある関数に入らないファイルは実行せず、違反が 2 回再現した時点で止める。順番は所要時間ではなく、関数を担当するファイル、法則の少ないファイルの順。同じ検査が同じ法則名を報告するようにした | [ファイルごとの実行回数を照合](../benchmarks/oracles/gaps-schedule.test.mjs) |
 
-法則が変異なしで失敗し、その法則だけが担当する変異が残った場合、Tenkei は `blocked` とする。上流は同じ法則の決定性テストが成功すれば `survived` とする。どちらも検出には数えず、レポートを暫定扱いにする。
+法則が変異なしで失敗し、その法則だけが担当または到達する変異が残った場合、Tenkei は `blocked` とする。上流は同じ法則の決定性テストが成功すれば `survived` とする。どちらも検出には数えず、レポートを暫定扱いにする。
 
 どの法則も担当していないコードの変異を、上流は `owns` に書いた関数から静的に呼び出しをたどれなければ、実行せず `uncovered` とする。Tenkei は実際に実行し、検出できれば `killed` とする。担当外のコードで変異が時間切れや非決定的になっても、両者とも `uncovered` と表示する。
 

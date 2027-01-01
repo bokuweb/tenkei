@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { projectCheck } from "./gap-project.ts";
 import type { ReadEvent } from "./gap-reads.ts";
-import { diagnose, forced, reaches, renderSummary, seenIn, adviceFor, type Diagnosis, type Reach, type Seen } from "./gap-diagnosis.ts";
+import { diagnose, forced, reaches, renderSummary, seenIn, together, adviceFor, type Diagnosis, type Reach, type Seen } from "./gap-diagnosis.ts";
 import { noteLines, typeNotes } from "./gap-typecheck.ts";
-import type { Reached } from "./gap-reach.ts";
+import type { ReachedBy } from "./gap-reach.ts";
 import type { Failure } from "./gap-reporter.ts";
 import { Hosts, type Host, type RunEnvironment } from "./gap-vitest-hosts.ts";
 import { createGapStore, isolateEnvironment, type GapStore } from "./gap-store.ts";
@@ -175,7 +175,7 @@ async function observeRun(settings: Settings, file: string, project: string | un
     const optional = <T>(suffix: string) => existsSync(eventLog + suffix) ? readLog<T>(eventLog + suffix) : [];
     const failures = optional<Failure>(".failures");
     const otherFailure = settings.vitest ? existsSync(eventLog + ".other") : !ordinary && failures.length > laws.size;
-    const entered = seenIn(optional<Reached>(".entered"));
+    const entered = seenIn(optional<ReachedBy>(".entered"));
     const observed = Object.fromEntries(optional<[string, string, string]>(".observed").map(([id, unit, digest]) => [JSON.stringify([id, unit]), digest]));
     return { ...run, timeout, events, work, entered, observed, failures, otherFailure, ordinaryFailure: !timeout && existsSync(eventLog + ".ordinary"), loaded: existsSync(patchFile + ".loaded") };
   } finally {
@@ -282,6 +282,8 @@ type Owner = {
   test: Baseline; onlyOrdinary: boolean; ids: Set<string>; work: WorkEvidence[];
   /** What a passing run reached, or undefined when it is unknown. */
   entered?: Seen;
+  /** The part of it that each law reached. */
+  reached?: Map<string, Seen>;
   /** Evaluations of every law in two equal runs, for a survivor. */
   counts?: Promise<WorkEvidence[] | undefined>;
   /** The longest clean run that counted evaluations, which is slower than a plain one. */
@@ -296,11 +298,11 @@ async function collectOwners(settings: Settings, store: GapStore, baselines: Bas
     const laws = test.registrations.filter(law => !test.failing.includes(law.id));
     if (!laws.length || !select(test)) continue;
     const owner: Owner = { test, onlyOrdinary: laws.every(law => law.ordinary), ids: new Set(laws.map(law => law.id)), work: [], countMs: 0 };
-    const { entered, work, countMs } = await store.unit(["owner", test.file, test.project, [...owner.ids], test.failing, patch, reach?.source], async () => {
-      const seen: Pick<Owner, "entered" | "work" | "countMs"> = { work: [], countMs: 0 };
+    const { reached, work, countMs } = await store.unit(["owner", test.file, test.project, [...owner.ids], test.failing, patch, reach?.source], async () => {
+      const seen: Pick<Owner, "reached" | "work" | "countMs"> = { work: [], countMs: 0 };
       if (reach) {
         const run = await execute(settings, test.file, test.project, { ...patch, body: reach.source }, { reach: true });
-        if (run.loaded && run.entered.regions.has(-1) && clean(run, owner)) seen.entered = run.entered;
+        if (run.loaded && together(run.entered.values()).regions.has(-1) && clean(run, owner)) seen.reached = run.entered;
       }
       if (laws.some(law => law.work)) {
         const first = await execute(settings, test.file, test.project, patch, { count: true });
@@ -310,8 +312,9 @@ async function collectOwners(settings: Settings, store: GapStore, baselines: Bas
         seen.countMs = Math.max(first.ms, second.ms);
       }
       return seen;
-    }, seen => seen.entered && { ...seen, entered: pack(seen.entered) }, saved => ({ ...saved, entered: unpack(saved.entered) }));
-    Object.assign(owner, { entered, work, countMs });
+    }, seen => seen.reached && { ...seen, reached: Array.from(seen.reached, ([law, seen]) => [law, pack(seen)] as const) },
+    saved => ({ ...saved, reached: new Map(saved.reached.map(([law, seen]) => [law, unpack(seen)])) }));
+    Object.assign(owner, { reached, entered: reached && together(reached.values()), work, countMs });
     owners.push(owner);
   }
   return owners;
@@ -709,6 +712,15 @@ worktrees and clones share them. A stored check runs its oracles without shell a
     /** Why these violations do not count as a detection. */
     const weak = ({ laws, evidence }: Judgment) => !laws.some(behavioral) ? "agreement-only-kill"
       : !settings.seeded && (evidence as { random?: boolean }[]).every(witness => witness.random) ? "random-only-kill" : undefined;
+    /** The passing laws that reach the mutant. Code outside every law counts for each of them. */
+    const judges = ({ reached, ids }: Owner) => !reached || (reached.has("") && reaches(candidate, reach, reached.get("")))
+      ? [...ids] : [...ids].filter(id => reached.has(id) && reaches(candidate, reach, reached.get(id)));
+    /** These laws, if none of them observes the same in two runs without the mutant. */
+    const indeterminate = (running: Owner[]) => {
+      const laws = running.filter(owner => !owner.onlyOrdinary).flatMap(owner => judges(owner).map(id => ({ id, test: owner.test })));
+      const steady = ({ id, test }: typeof laws[number]) => !test.unstable.includes(id) || Object.keys(test.observed).some(unit => JSON.parse(unit)[0] === id);
+      return laws.some(steady) ? [] : [...new Set(laws.map(({ id }) => id))];
+    };
     // Nothing explains a mutant that no law has to detect.
     const explained = obliged.some(law => law.passes);
     const decide = async (observed: [Owner, Run, Run][], loaded: boolean): Promise<Judgment> => JSON.parse(wasm.judgeOracleMutation(JSON.stringify([
@@ -721,7 +733,7 @@ worktrees and clones share them. A stored check runs its oracles without shell a
       const loaded = owners.some(owner => !enters(owner) && !owner.onlyOrdinary);
       if (!running.length) return { outcome: "unreached", laws: [], evidence: [] };
       // Everything that decides the verdict, except the files that the runs read and the time they take.
-      const plan = [digest(body), loaded, running.map(({ test, onlyOrdinary, ids, work }) => [test.file, test.project, onlyOrdinary, [...ids], test.failing, work, test.observed, test.unstable]), explained];
+      const plan = [digest(body), loaded, running.map(({ test, onlyOrdinary, ids, work }) => [test.file, test.project, onlyOrdinary, [...ids], test.failing, work, test.observed]), indeterminate(running), explained];
       return store.check(candidate, () => observe(running, loaded), plan);
     };
     const observe = async (running: Owner[], loaded: boolean): Promise<Judgment> => {
@@ -746,9 +758,8 @@ worktrees and clones share them. A stored check runs its oracles without shell a
         const changed = observed.flatMap(([{ test }, , repeat]) => Object.entries(test.observed)
           .flatMap(([unit, digest]) => repeat.observed[unit] === digest ? [] : [JSON.parse(unit)[0] as string]));
         if (changed.length) return { ...judgment, changed: [...new Set(changed)] };
-        const judging = running.filter(owner => !owner.onlyOrdinary);
-        const unstable = judging.flatMap(({ test }) => test.unstable);
-        if (unstable.length && judging.every(({ test }) => !Object.keys(test.observed).length)) return { ...judgment, unstable };
+        const unstable = indeterminate(running);
+        if (unstable.length) return { ...judgment, unstable };
         for (const owner of running) {
           if (owner.onlyOrdinary) continue;
           const before = await (owner.counts ??= counted(settings, owner, clear));
@@ -771,7 +782,11 @@ worktrees and clones share them. A stored check runs its oracles without shell a
     if (judgment.outcome === "killed") return { ...candidate, ...judgment };
     if (!obliged.length) return { ...candidate, ...judgment, outcome: "uncovered" };
     if (!explained) return { ...candidate, ...judgment, outcome: "blocked" };
-    const cause = judgment.outcome === "survived" ? diagnose(candidate, judgment, reach, owners.filter(enters).map(owner => owner.entered)) : {};
+    const judging = owners.filter(owner => enters(owner) && judges(owner).length);
+    if (judgment.outcome === "survived" && !judging.length && owners.some(enters)) return { ...candidate, ...judgment, outcome: "blocked" };
+    // A law that fails without a mutant judges nothing, so what it saw explains nothing.
+    const seen = ({ reached, ids }: Owner) => reached && together(["", ...ids].flatMap(id => reached.get(id) ?? []));
+    const cause = judgment.outcome === "survived" ? diagnose(candidate, judgment, reach, judging.map(seen)) : {};
     return { ...candidate, ...judgment, ...cause };
   }
   const results = new Array<Candidate & Judgment>(selected.length);
