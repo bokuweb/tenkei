@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, type Hash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
@@ -43,6 +43,7 @@ function storeDirectory() {
   const cache = xdg && isAbsolute(xdg) ? xdg : process.platform === "win32" && local ? local : join(homedir(), ".cache");
   return join(cache, "tenkei", "gaps");
 }
+const digestDirectory = () => join(dirname(storeDirectory()), "digests");
 
 function ancestors(path: string) {
   const found: string[] = [];
@@ -89,14 +90,20 @@ function locate(pkg: string) {
 
 type Place = ReturnType<typeof locate>;
 
+/** What a run can read by name. A package is every copy in any node_modules, and a variable can end in `*`. */
+const kinds = ["paths", "lists", "trees", "stems", "packages", "variables"] as const;
 /** What one unit of work read. `whole` means that some of it could not be observed, and `endless` that nothing can compare it. */
-type Reads = { whole: boolean; endless?: boolean; paths: string[]; lists: string[]; trees: string[]; stems: string[] };
+type Reads = { whole: boolean; endless?: boolean } & Record<typeof kinds[number], string[]>;
+type ReadSets = Record<typeof kinds[number], Set<string>>;
+const readSets = () => Object.fromEntries(kinds.map(kind => [kind, new Set<string>()])) as ReadSets;
+const sortedReads = (sets: ReadSets) => Object.fromEntries(kinds.map(kind => [kind, [...sets[kind]].sort()])) as unknown as Omit<Reads, "whole">;
 type Scan = {
   base: string;
   /** Every file of the repository by its path, which starts with "./" and uses "/". */
   files: Map<string, string>;
-  /** Digests that no observation can rule out, such as node_modules. */
+  /** Digests that no observation can rule out, such as those of package.json files. */
   fixed: string;
+  packages: Map<string, string>;
   all: string;
   children: Map<string, Set<string>>;
   stems: Map<string, string[]>;
@@ -106,27 +113,91 @@ type Scan = {
 const inModules = (name: string) => name.split("/").includes("node_modules");
 const stem = (name: string) => basename(name).split(".")[0];
 
+/** The package that owns the last part of a path in node_modules. */
+function packageOf(name: string) {
+  const parts = name.split("/");
+  const [first, second] = parts.slice(parts.lastIndexOf("node_modules") + 1);
+  return first?.startsWith("@") && second ? first + "/" + second : first;
+}
+
 /**
- * Files that count for every result. Node and the native resolvers read package.json and the files that
- * tsconfig extends without a call that a hook can see.
+ * Files outside node_modules that count for every result. Node and the native resolvers read package.json
+ * and the files that tsconfig extends without a call that a hook can see.
  */
 function unobservable(name: string, entry: string, vitest?: boolean) {
-  return inModules(name) || entry.startsWith("link ") || basename(name) === "package.json" || (!!vitest && /\.jsonc?$/.test(name));
+  return entry.startsWith("link ") || basename(name) === "package.json" || (!!vitest && /\.jsonc?$/.test(name));
+}
+
+/** Packages that a tsconfig file of the repository extends. */
+function extended(root: string, name: string) {
+  const list = readFileSync(join(root, name), "utf8").match(/"extends"\s*:\s*(\[[^\]]*\]|"[^"]*")/)?.[1] ?? "";
+  return Array.from(list.matchAll(/"([^"./][^"]*)"/g), match => packageOf(match[1]));
+}
+
+/** Variables that Node and its libraries read in native code, before or without `process.env`. */
+const nativeVariable = /^(NODE_.*|TZ|TZDIR|LANG|LANGUAGE|LC_.*|LD_.*|DYLD_.*|MALLOC_.*|UV_.*|OPENSSL_.*|SSL_.*|ICU_.*)$/;
+
+/** Digests of files by their state on disk, so that a check hashes only what changed since the last one. */
+class Digests {
+  #file: string;
+  #known: Record<string, [state: string, digest: string]> = Object.create(null);
+  #used: Record<string, [state: string, digest: string]> = Object.create(null);
+
+  constructor(root: string) {
+    this.#file = join(digestDirectory(), createHash("sha256").update(root).digest("hex") + ".json");
+    try {
+      if (trusted(digestDirectory())) Object.assign(this.#known, JSON.parse(readFileSync(this.#file, "utf8")));
+    } catch {}
+  }
+
+  of(path: string) {
+    const { size, ino, dev, mtimeNs, ctimeNs } = statSync(path, { bigint: true });
+    // Nothing sets the change time back, unlike the modification time.
+    const state = [size, ino, dev, mtimeNs, ctimeNs].join();
+    const known = this.#used[path] ?? this.#known[path];
+    if (known?.[0] === state) {
+      this.#used[path] = known;
+      return known[1];
+    }
+    const digest = contentOf(path);
+    // Another write in the same tick of the clock would leave the same time.
+    if (Date.now() - Number(ctimeNs / 1_000_000n) > 2000) this.#used[path] = [state, digest];
+    return digest;
+  }
+
+  save() {
+    const directory = digestDirectory();
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    if (!trusted(directory)) return;
+    const temp = this.#file + "." + randomUUID();
+    writeFileSync(temp, JSON.stringify(this.#used), { mode: 0o600, flag: "wx" });
+    renameSync(temp, this.#file);
+    for (const name of readdirSync(directory)) {
+      const path = join(directory, name);
+      if (Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > keepDays * 86_400_000) rmSync(path, { force: true });
+    }
+  }
+}
+
+/** Whether only this user could have written a directory. */
+function trusted(directory: string) {
+  const info = lstatSync(directory);
+  return info.isDirectory() && (!process.getuid || (info.uid === process.getuid() && !(info.mode & 0o022)));
 }
 
 function contentOf(path: string) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-function scan({ pkg, out, settings, inputs, vitest }: Options, { runner, root, place, codec }: Place): Scan {
+function scan({ pkg, out, settings, inputs, vitest }: Options, { runner, root, place, codec }: Place, digests: Digests): Scan {
   const base = createHash("sha256");
-  const env = Object.keys(process.env).sort().map(name => [name, process.env[name]]);
+  const env = Object.keys(process.env).filter(name => nativeVariable.test(name)).sort().map(name => [name, process.env[name]]);
   base.update(codec.encode([place.map(dir => "at " + dir), relative(root, pkg), settings, process.versions, process.platform, process.arch, process.execArgv, env]));
   for (const file of inputs ?? []) {
     const path = realpathSync(resolve(pkg, file));
     base.update(codec.encode([file, path, contentOf(path)]));
   }
-  const excluded = new Set([storeDirectory(), join(pkg, ".tenkei", "gaps"), join(out, "results.json"), join(out, "summary.md")]);
+  const excluded = new Set([storeDirectory(), digestDirectory(), join(pkg, ".tenkei", "gaps"), join(out, "results.json"), join(out, "summary.md")]);
   function walk(from: string, dir: string, add: (name: string, entry: string) => void) {
     for (const file of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : 1)) {
       const path = join(dir, file.name);
@@ -142,7 +213,7 @@ function scan({ pkg, out, settings, inputs, vitest }: Options, { runner, root, p
             || excluded.has(target)) throw new Error("Untracked link");
         add(key, "link " + relative(from, target));
       } else if (file.isFile()) {
-        add(key, contentOf(path));
+        add(key, digests.of(path));
       } else throw new Error("Non-file input");
     }
   }
@@ -151,14 +222,21 @@ function scan({ pkg, out, settings, inputs, vitest }: Options, { runner, root, p
   walk(root, root, (name, entry) => files.set(name, entry));
   const fixed = createHash("sha256");
   const all = createHash("sha256");
+  const owned = new Map<string, Hash>();
+  const always = new Set<string>();
   const children = new Map<string, Set<string>>();
   const stems = new Map<string, string[]>();
   const named = (key: string, name: string) => stems.get(key)?.push(name) ?? stems.set(key, [name]);
   for (const [name, entry] of files) {
     const line = JSON.stringify([name, entry]);
     all.update(line);
+    if (inModules(name)) {
+      const owner = packageOf(name);
+      owned.set(owner, (owned.get(owner) ?? createHash("sha256")).update(line));
+      continue;
+    }
     if (unobservable(name, entry, vitest)) fixed.update(line);
-    if (inModules(name)) continue;
+    if (vitest && /\.jsonc?$/.test(name) && !entry.startsWith("link ")) for (const owner of extended(root, name)) always.add(owner);
     named(stem(name), name);
     if (stem(name) === "index") named(stem(posix.dirname(name)), name);
     let kind = entry.startsWith("link ") ? "link" : "file";
@@ -169,17 +247,20 @@ function scan({ pkg, out, settings, inputs, vitest }: Options, { runner, root, p
       kind = "directory";
     }
   }
-  return { base: base.digest("hex"), files, fixed: fixed.digest("hex"), all: all.digest("hex"), children, stems, known: new Map() };
+  const packages = new Map(Array.from(owned, ([name, hash]) => [name, hash.digest("hex")]));
+  for (const name of [...always].sort()) fixed.update(JSON.stringify([name, packages.get(name) ?? "absent"]));
+  return { base: base.digest("hex"), files, packages, fixed: fixed.digest("hex"), all: all.digest("hex"), children, stems, known: new Map() };
 }
 
 /** Turn the log of one process tree into names that mean the same in every checkout. */
 function parseReads(events: ReadEvent[], scratch: string[], vitest: boolean, { root, runner }: Place): Reads {
-  const paths = new Set<string>();
-  const lists = new Set<string>();
-  const trees = new Set<string>();
-  const stems = new Set<string>();
+  const sets = readSets();
+  const { paths, lists, trees, stems, packages, variables } = sets;
   const has = (kind: string, value: string) => events.some(event => event[0] === kind && event[1] === value);
-  let whole = !has("start", "test") || (vitest && !(has("start", "main") && has("end", "")));
+  const named = (kind: string) => new Set(events.flatMap(event => event[0] === kind ? [event[1]] : []));
+  // A child that never loaded the preload, or that outlived the run, can have read anything.
+  const unknown = [...named("child")].some(child => !named("follows").has(child) || !named("ended").has(child));
+  let whole = !has("start", "test") || (vitest && !(has("start", "main") && has("end", ""))) || unknown;
   const own = scratch.flatMap(dir => [dir, realpathSync(tmpdir()) + sep + basename(dir)]);
   const within = (dir: string, path: string) => path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep);
   function add(into: Set<string>, path: string) {
@@ -187,7 +268,15 @@ function parseReads(events: ReadEvent[], scratch: string[], vitest: boolean, { r
     for (const spelling of new Set([path, realOf(path)])) {
       const local = relative(root, spelling).split(sep).join("/");
       // A file beside a directory above the repository moves with the checkout.
-      if (within(root, spelling)) into.add(local ? "./" + local : ".");
+      if (within(root, spelling)) {
+        const name = local ? "./" + local : ".";
+        const owner = inModules(name) ? packageOf(name) : undefined;
+        // The entries of node_modules or of a scope are the packages themselves.
+        if (owner === undefined || /^@[^/]*$/.test(owner)) {
+          if (inModules(name) && into !== paths) packages.add("*");
+          else into.add(name);
+        } else packages.add(owner);
+      }
       else if (within(dirname(spelling), root) || within(spelling, root)) into.add(local);
       else if (["npm", "ts", "target/tenkei-wasm"].some(name => within(join(runner, name), spelling))) continue;
       else if (within(runner, spelling)) into.add("runner:" + relative(runner, spelling).split(sep).join("/"));
@@ -199,7 +288,10 @@ function parseReads(events: ReadEvent[], scratch: string[], vitest: boolean, { r
     else if (kind === "path") add(paths, value);
     else if (kind === "list") add(lists, value);
     else if (kind === "tree") add(trees, value);
+    else if (kind === "env") variables.add(value);
     else if (kind === "want") {
+      // A package can appear in a nearer node_modules than before.
+      if (!/^([./#]|[a-z]+:)/i.test(value)) packages.add(packageOf(value.replace(/[?#].*$/, "")));
       const last = value.replace(/[?#].*$/, "").split("/").filter(Boolean).at(-1) ?? "";
       stems.add(/^\.*$/.test(last) ? "index" : stem(last));
     } else if (kind === "module") {
@@ -213,8 +305,7 @@ function parseReads(events: ReadEvent[], scratch: string[], vitest: boolean, { r
   }
   // Nothing bounds a walk of a directory outside the repository.
   const endless = [...trees].some(name => name !== "." && !name.startsWith("./"));
-  const sorted = (names: Set<string>) => [...names].filter(name => !name.startsWith("./") || !inModules(name)).sort();
-  return { whole, endless, paths: sorted(paths), lists: sorted(lists), trees: sorted(trees), stems: sorted(stems) };
+  return { whole, endless, ...sortedReads(sets) };
 }
 
 /** Resolve the links in the part of a path that exists. */
@@ -227,11 +318,14 @@ function realOf(path: string): string {
   }
 }
 
-const everything: Reads = { whole: true, paths: [], lists: [], trees: [], stems: [] };
+const everything: Reads = { whole: true, ...sortedReads(readSets()) };
 
 /** A digest of the current state of everything in `reads`. */
-function stateOf(reads: Reads, now: Scan, { root, runner }: Place) {
-  if (reads.whole) return now.all;
+function stateOf(reads: Reads, now: Scan, { root, runner, codec }: Place) {
+  const values = (names: string[]) => digest(codec.encode(Object.keys(process.env).sort()
+    .filter(name => names.some(wanted => wanted.endsWith("*") ? name.startsWith(wanted.slice(0, -1)) : name === wanted))
+    .map(name => [name, process.env[name]])));
+  if (reads.whole) return digest([now.all, values(["*"])]);
   const recall = (key: string, compute: () => string) => {
     let value = now.known.get(key);
     if (value === undefined) now.known.set(key, value = compute());
@@ -257,19 +351,17 @@ function stateOf(reads: Reads, now: Scan, { root, runner }: Place) {
     }
   });
   const tree = (name: string) => recall("tree " + name, () => digest([...now.files.keys()].filter(file => name === "." || file.startsWith(name + "/"))));
-  return digest([reads.paths.map(path), reads.lists.map(list), reads.trees.map(tree), reads.stems.map(name => now.stems.get(name) ?? [])]);
+  return digest([reads.paths.map(path), reads.lists.map(list), reads.trees.map(tree), reads.stems.map(name => now.stems.get(name) ?? []),
+    reads.packages.map(name => name === "*" ? [...now.packages] : now.packages.get(name) ?? "absent"), values(reads.variables)]);
 }
 
-type Collector = { observed: boolean; whole: boolean; endless: boolean; paths: Set<string>; lists: Set<string>; trees: Set<string>; stems: Set<string> };
+type Collector = { observed: boolean; whole: boolean; endless: boolean; reads: ReadSets };
 const collectors = new AsyncLocalStorage<Collector>();
 
 /** Create the store, and refuse one that another user could have written. */
 function openStore(directory: string) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const info = lstatSync(directory);
-  if (!info.isDirectory() || (process.getuid && (info.uid !== process.getuid() || info.mode & 0o022))) {
-    throw new Error("Expected a private store at " + directory);
-  }
+  if (!trusted(directory)) throw new Error("Expected a private store at " + directory);
 }
 
 /** Remove snapshots that no check used recently. */
@@ -291,8 +383,13 @@ export function createGapStore(options: Options) {
   }
   if (options.noStore && auditReuse !== undefined) throw new Error("--audit-reuse conflicts with --no-store");
   const directory = storeDirectory();
-  const stats = { enabled: !options.noStore, reused: 0, audited: 0, ran: 0, mismatches: [] as string[] };
+  function disable(error: unknown) {
+    stats.enabled = false;
+    stats.problem = error instanceof Error ? error.message : String(error);
+  }
+  const stats = { enabled: !options.noStore, reused: 0, audited: 0, ran: 0, mismatches: [] as string[], problem: undefined as string | undefined };
   let snapshot: Scan | undefined;
+  let digests!: Digests;
   let place!: Place;
   let home = "";
   const saved = new Map<string, string[]>();
@@ -300,7 +397,8 @@ export function createGapStore(options: Options) {
     for (const input of options.inputs ?? []) realpathSync(resolve(options.pkg, input));
     try {
       place = locate(pkg);
-      snapshot = scan(options, place);
+      digests = new Digests(place.root);
+      snapshot = scan(options, place, digests);
       openStore(directory);
       home = join(directory, digest([snapshot.base, snapshot.fixed]));
       for (const name of existsSync(home) ? readdirSync(home) : []) {
@@ -310,9 +408,9 @@ export function createGapStore(options: Options) {
         saved.set(unit, versions);
         versions.push(name);
       }
-    } catch {
+    } catch (error) {
       snapshot = undefined;
-      stats.enabled = false;
+      disable(error);
     }
   }
   const pending = new Map<string, Entry>();
@@ -337,12 +435,11 @@ export function createGapStore(options: Options) {
   }
 
   async function compute<T>(key: string, run: () => Promise<T>, keep: (result: T) => unknown) {
-    const collector: Collector = { observed: false, whole: false, endless: false, paths: new Set(), lists: new Set(), trees: new Set(), stems: new Set() };
+    const collector: Collector = { observed: false, whole: false, endless: false, reads: readSets() };
     const fresh = await collectors.run(collector, run);
     if (!snapshot) return fresh;
-    const { observed, whole, paths, lists, trees, stems } = collector;
-    const sorted = (names: Set<string>) => [...names].sort();
-    const reads: Reads = observed && !whole ? { whole, paths: sorted(paths), lists: sorted(lists), trees: sorted(trees), stems: sorted(stems) } : everything;
+    const { observed, whole } = collector;
+    const reads: Reads = observed && !whole ? { whole, ...sortedReads(collector.reads) } : everything;
     const state = stateOf(reads, snapshot, place);
     use(reads, state);
     const result = keep(fresh);
@@ -402,7 +499,7 @@ export function createGapStore(options: Options) {
     stats.mismatches.sort();
     if (!snapshot) return;
     const before = snapshot;
-    const now = scan(options, place);
+    const now = scan(options, place, digests);
     if (now.base !== before.base || now.fixed !== before.fixed ||
         [...used.values()].some(({ reads, state }) => stateOf(reads, now, place) !== state)) {
       const inside = "./" + relative(place.root, pkg).split(sep).join("/");
@@ -410,7 +507,7 @@ export function createGapStore(options: Options) {
         (place.root === pkg || name.startsWith(inside + "/")));
       if (own || now.base !== before.base) throw new Error("Gap inputs changed during verification. Run again.");
       // Someone edited another part of the repository. Nothing shows which version the runs read.
-      stats.enabled = false;
+      disable("another part of the repository changed during the check");
       return;
     }
     try {
@@ -428,8 +525,9 @@ export function createGapStore(options: Options) {
       for (const name of touched) if (existsSync(join(home, name))) utimesSync(join(home, name), time, time);
       if (existsSync(home)) utimesSync(home, time, time);
       prune(directory, basename(home));
-    } catch {
-      stats.enabled = false;
+      digests.save();
+    } catch (error) {
+      disable(error);
     }
   }
 
@@ -441,7 +539,7 @@ export function createGapStore(options: Options) {
     collector.observed = true;
     collector.whole ||= reads.whole;
     collector.endless ||= !!reads.endless;
-    for (const kind of ["paths", "lists", "trees", "stems"] as const) for (const name of reads[kind]) collector[kind].add(name);
+    for (const kind of kinds) for (const name of reads[kind]) collector.reads[kind].add(name);
   }
   return { check, unit, observe, finish, stats };
 }

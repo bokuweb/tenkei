@@ -78,8 +78,10 @@ for (const [runner, [entry, options]] of Object.entries(runners)) {
 }
 
 const hidden = {
-  "a child process": 'import { execFileSync } from "node:child_process"; execFileSync(process.execPath, ["-e", "0"]);',
-  "a worker": 'import { Worker } from "node:worker_threads"; await new Promise(done => new Worker("0", { eval: true }).once("exit", done));',
+  "another program": 'import { execFile } from "node:child_process"; import { promisify } from "node:util"; await promisify(execFile)("git", ["--version"]);',
+  "a shell": 'import { execSync } from "node:child_process"; execSync("exit 0");',
+  "a worker with a shared environment": 'import { Worker, SHARE_ENV } from "node:worker_threads"; await new Promise(done => new Worker("0", { eval: true, env: SHARE_ENV }).once("exit", done));',
+  "a process that it leaves behind": 'import { spawn } from "node:child_process"; spawn(process.execPath, ["-e", "setTimeout(() => {}, 9000)"], { detached: true, stdio: "ignore" }).unref();',
   "a native database": 'import "node:sqlite";',
 };
 for (const [name, prelude] of Object.entries(hidden)) {
@@ -159,7 +161,7 @@ for (const runner of Object.keys(runners)) {
         host.disconnect();
       });
       host.send({ id: 1, env: {}, file: ${JSON.stringify(join(root, "all.test.ts"))}, project: "" });`);
-    const args = runner === "node" ? ["--test", "--test-isolation=none", "--import", join(npm, "gap-reads.js"), "all.mjs"] : [host];
+    const args = runner === "node" ? ["--test", "--test-isolation=none", "--require", join(npm, "gap-preload.js"), "all.mjs"] : [host];
     const child = spawnSync("strace", ["-f", "-qq", "-s", "4096", "-e", "trace=%file", "-o", calls, process.execPath, ...args], {
       cwd: root, encoding: "utf8", timeout: 60000,
       env: { ...process.env, NODE_TEST_CONTEXT: undefined, TENKEI_READS: log, TENKEI_ORACLE_EVENTS: events, TENKEI_ORDINARY: "true", TENKEI_ORACLE_TEST_TIMEOUT: "20000" } });

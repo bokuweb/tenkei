@@ -1,6 +1,7 @@
 import type {} from "vitest/config";
 import { appendFileSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createVitest, type TestSpecification, type Vitest } from "vitest/node";
 import type { Patch } from "./gap-hook.ts";
 import { marker, type HostReply, type HostRequest } from "./gap-vitest-hosts.ts";
@@ -90,8 +91,7 @@ async function run(ctx: Vitest, file: string, project: string) {
   if (!["threads", "forks"].includes(spec.pool) || ctx.projects.some(({ config }) => config.globalSetup.length)) lasting = false;
   const { config } = spec.project;
   const execArgv = config.execArgv;
-  const preloads = [reads && "./gap-reads.js", process.env.TENKEI_REACH && "./gap-reach.js"].filter(name => !!name);
-  config.execArgv = [...execArgv, ...preloads.flatMap(name => ["--import", new URL(name!, import.meta.url).href])];
+  if (reads || patch) config.execArgv = [...execArgv, "--require", fileURLToPath(new URL("./gap-preload.js", import.meta.url))];
   let result;
   try {
     // The state lists every file that this process ran.
@@ -105,6 +105,8 @@ async function run(ctx: Vitest, file: string, project: string) {
     if (!["threads", "forks"].includes(spec.pool)) reads.record("opaque", "pool " + spec.pool);
     for (const { config } of servers(ctx)) {
       for (const file of [config.configFile, ...config.configFileDependencies]) if (file) reads.record("module", resolve(file));
+      // A test sees these variables in import.meta.env, which Vite copied here.
+      for (const prefix of [config.envPrefix ?? []].flat()) reads.record("env", prefix + "*");
     }
     for (const file of filesOf(ctx)) reads.record("module", file);
     appendFileSync(process.env.TENKEI_READS!, JSON.stringify(["end", ""]) + "\n");
@@ -152,12 +154,6 @@ async function serve({ env, file, project }: HostRequest, started: () => void) {
   const last = patch;
   patchFile = process.env.TENKEI_PATCH ?? "";
   patch = patchFile ? JSON.parse(readFileSync(patchFile, "utf8")) : undefined;
-  if (patch && process.env.TENKEI_COUNT_WORK === "1") {
-    const { loadTenkei } = await import("./node.ts");
-    // Module initialization can precede the first instrumented law in this worker.
-    patch.body = (await loadTenkei()).instrumentOracleWork(patch.file, patch.body)
-      .replaceAll("__tenkeiGapEvaluation()", "globalThis.__tenkeiGapEvaluation?.()");
-  }
   // globalSetup runs the source in this process, not in a worker.
   if (process.env.TENKEI_REACH && !ready) await import("./gap-reach.ts");
   const first = !starting;

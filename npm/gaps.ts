@@ -37,10 +37,11 @@ type Settings = {
   observe?: GapStore["observe"];
 };
 
-const hook = new URL(import.meta.url.endsWith(".ts") ? "./gap-hook.ts" : "./gap-hook.js", import.meta.url);
-const recorder = new URL(import.meta.url.endsWith(".ts") ? "./gap-reach.ts" : "./gap-reach.js", import.meta.url);
-const reads = new URL(import.meta.url.endsWith(".ts") ? "./gap-reads.ts" : "./gap-reads.js", import.meta.url);
-const reporter = new URL(import.meta.url.endsWith(".ts") ? "./gap-reporter.ts" : "./gap-reporter.js", import.meta.url);
+const sibling = (path: string) => new URL(path + (import.meta.url.endsWith(".ts") ? ".ts" : ".js"), import.meta.url);
+const preload = sibling("./gap-preload");
+const reads = sibling("./gap-reads");
+const clock = sibling("../ts/node-clock");
+const reporter = sibling("./gap-reporter");
 const read = (file: string) => readFileSync(file, "utf8");
 const digest = (body: Buffer) => createHash("sha256").update(body).digest("hex");
 const stream = (line: string) => console.error("oracle-gaps: " + line.replace(/[\r\n]+/g, " "));
@@ -71,7 +72,7 @@ function baseEnvironment(settings: Settings) {
     if (key.startsWith(settings.prefix + "_") || key.startsWith("ORACLE_")) delete env[key];
   }
   // Vitest would add the failures of every mutant to the summary of the CI step.
-  for (const key of ["GITHUB_STEP_SUMMARY", "NODE_TEST_CONTEXT", "TENKEI_PATCH", "TENKEI_REACH", "TENKEI_READS", "TENKEI_COUNT_WORK", "TENKEI_GAP_PROJECT"]) delete env[key];
+  for (const key of ["GITHUB_STEP_SUMMARY", "NODE_TEST_CONTEXT", "TENKEI_PATCH", "TENKEI_REACH", "TENKEI_READS", "TENKEI_CHILD", "TENKEI_COUNT_WORK", "TENKEI_GAP_PROJECT"]) delete env[key];
   env[settings.prefix + "_SEED"] = settings.seed;
   // Every run loads the same modules. Node checks their text before it uses a compiled copy.
   if (settings.compiled) env.NODE_COMPILE_CACHE ??= settings.compiled;
@@ -109,10 +110,9 @@ function killTree(root: number) {
 
 async function runNode(settings: Settings, file: string, run: RunEnvironment, limit: number) {
   const args = ["--test", "--test-isolation=none", "--test-timeout=" + settings.testTimeout, "--test-reporter=" + reporter.href, resolve(settings.pkg, file)];
-  if (run.TENKEI_PATCH) args.unshift("--import", hook.href);
-  if (run.TENKEI_REACH) args.unshift("--import", recorder.href);
-  // It wraps node:fs, so it loads before the other preloads.
-  if (run.TENKEI_READS) args.unshift("--import", reads.href);
+  // It replaces clock functions, which a test can keep a reference to.
+  if (run.TENKEI_COUNT_WORK) args.unshift("--import", clock.href);
+  if (run.TENKEI_PATCH || run.TENKEI_READS) args.unshift("--require", fileURLToPath(preload));
   const env = { ...baseEnvironment(settings), ...Object.fromEntries(Object.entries(run).filter(([, value]) => value !== null)) } as NodeJS.ProcessEnv;
   const start = performance.now();
   return new Promise<{ passed: boolean; stale: boolean; stopped: boolean; ms: number; output: string }>((done, reject) => {
@@ -166,7 +166,12 @@ async function observeRun(settings: Settings, file: string, project: string | un
       TENKEI_PATCH: patch ? patchFile : null, TENKEI_REACH: patch && reach ? eventLog + ".entered" : null, TENKEI_TEST_LIST: null,
     };
     writeFileSync(eventLog, "");
-    if (patch) writeFileSync(patchFile, JSON.stringify(patch));
+    if (patch) {
+      // Module initialization can precede the first law, which defines the counter.
+      const body = count ? (await loadTenkei()).instrumentOracleWork(patch.file, patch.body)
+        .replaceAll("__tenkeiGapEvaluation()", "globalThis.__tenkeiGapEvaluation?.()") : patch.body;
+      writeFileSync(patchFile, JSON.stringify({ ...patch, body }));
+    }
     const run = host ? await host.run(env, { file: resolve(settings.pkg, file), project: project ?? "", limit })
       : await runNode(settings, file, env, Math.min(limit, settings.timeout));
     const timeout = run.stopped || existsSync(eventLog + ".timeout") || (!host && /failureType: 'testTimeoutFailure'/.test(run.output));
@@ -461,7 +466,9 @@ export function parseGapOptions(args: string[]) {
   if (audit !== undefined && (!/^(?:0?\.\d+|1(?:\.0*)?)$/.test(audit) || Number(audit) <= 0)) {
     throw Error("Invalid --audit-reuse");
   }
-  if (options["no-store"] && options.store) throw Error("--no-store conflicts with --store");
+  for (const name of ["store", "input", "drop-env"] as const) {
+    if (options["no-store"] && options[name]) throw Error(`--no-store conflicts with --${name}`);
+  }
   if (options.pool !== undefined && !["threads", "forks"].includes(options.pool)) throw new Error("Invalid --pool");
   for (const key of ["sample", "contexts", "hang-limit", "test-timeout", "mutant-budget"] as const) {
     if (options[key] !== undefined) positive(options[key], "--" + key);
@@ -522,9 +529,7 @@ worktrees and clones share them. A stored check runs its oracles without shell a
   for (const key of ["first-limit", "mutant-limit"] as const) {
     if (options[key]) console.warn("oracle-gaps: --" + key + " is retired and has no effect");
   }
-  const reuse = !options["no-store"] && (options.store || options["audit-reuse"] !== undefined);
-  if (!reuse && options.input) throw Error("--input requires --store or --audit-reuse");
-  if (!reuse && options["drop-env"]) throw Error("--drop-env requires --store or --audit-reuse");
+  const reuse = !options["no-store"];
   if (reuse) isolateEnvironment(pkg, options["drop-env"]);
   const out = options.out ? resolve(options.out) : join(pkg, "gaps");
   const seed = options.seed ?? String(randomInt(0, 2147483648));
@@ -546,9 +551,11 @@ worktrees and clones share them. A stored check runs its oracles without shell a
   const requested = options.test?.map(file => local(pkg, file));
   const store = createGapStore({
     pkg, out, settings: { ...settings }, vitest: useVitest,
-    noStore: !reuse, inputs: options.input, auditReuse: reuse ? options["audit-reuse"] : undefined,
+    noStore: !reuse, inputs: options.input, auditReuse: options["audit-reuse"],
   });
   if (store.stats.enabled) settings.observe = store.observe;
+  const unstored = () => store.stats.problem && stream("note results are not stored: " + store.stats.problem);
+  unstored();
   const compiled = settings.compiled = mkdtempSync(join(tmpdir(), "tenkei-compiled-"));
   using _ = { [Symbol.dispose]: () => rmSync(compiled, { recursive: true, force: true }) };
   await using hosts = settings.vitest ? new Hosts({
@@ -729,7 +736,9 @@ worktrees and clones share them. A stored check runs its oracles without shell a
     const { id, outcome } = results[index] = await check(candidate);
     if (!["killed", "uncovered", "unowned"].includes(outcome)) stream(`gap ${id} ${outcome}`);
   });
+  const stored = store.stats.enabled;
   store.finish();
+  if (stored) unstored();
   // A failing law that owns none of the judged code hides no gap.
   const failing = baselines.flatMap(test => test.registrations.filter(law => test.failing.includes(law.id) &&
     entries.get(law)!.some(entry => sources.includes(entry.source))).map(law => `- ${law.id} in ${test.file}`));

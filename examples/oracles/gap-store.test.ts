@@ -283,8 +283,7 @@ test("old snapshots are removed and other files in the cache stay", async t => {
   utimesSync(join(cache, old), new Date(0), new Date(0));
   mkdirSync(join(cache, "notes"));
   utimesSync(join(cache, "notes"), new Date(0), new Date(0));
-  mkdirSync(join(first, "node_modules"));
-  writeFileSync(join(first, "node_modules/tax.js"), "2");
+  writeFileSync(join(first, "package.json"), "{}");
   await check(first);
   assert.equal(existsSync(join(cache, old)), false);
   assert.equal(existsSync(join(cache, "notes")), true);
@@ -371,7 +370,13 @@ test("a result depends on exactly what its run observed", async t => {
     { name: "a file in target", events: shop => [started, ["path", join(shop, "target/a.js")]], differ: ["packages/shop/target/a.js"], same: ["packages/shop/target/b.js"] },
     { name: "a file beside the repository", events: shop => [started, ["path", join(shop, "../../../lerna.json")]], differ: ["../lerna.json"], same: ["../other.json"] },
     { name: "work that cannot be observed", events: () => [started, ["opaque", "spawn"]], differ: ["shared.js", "new.md"] },
-    { name: "packages and manifests", events: () => [started], differ: ["node_modules/tax/index.js", "packages/shop/package.json", "other/package.json"], same: ["tsconfig.json"] },
+    { name: "manifests", events: () => [started], differ: ["packages/shop/package.json", "other/package.json"], same: ["tsconfig.json", "node_modules/tax/index.js", "node_modules/tax/package.json"] },
+    { name: "a package", events: () => [started, ["want", "@shop/tax/eu"]], differ: ["node_modules/@shop/tax/lib/eu.js", "packages/shop/node_modules/@shop/tax/package.json"], same: ["node_modules/@shop/cart/index.js", "node_modules/tax/index.js"] },
+    { name: "a file of a package", events: shop => [started, ["module", join(shop, "../../node_modules/.pnpm/tax@1/node_modules/tax/index.js")]], differ: ["node_modules/tax/rates.json"], same: ["node_modules/cart/index.js"] },
+    { name: "a listing of packages", events: shop => [started, ["list", join(shop, "../../node_modules/@shop")]], differ: ["node_modules/@shop/new/index.js"] },
+    { name: "a child that could be followed", events: shop => [started, ["child", "1"], ["follows", "1"], ["path", join(shop, "price.js")], ["ended", "1"]], differ: ["packages/shop/price.js"], same: ["new.md"] },
+    { name: "a child without the preload", events: () => [started, ["child", "1"], ["ended", "1"]], differ: ["new.md"] },
+    { name: "a child that outlived its run", events: () => [started, ["child", "1"], ["follows", "1"]], differ: ["new.md"] },
     { name: "Vitest without its end", events: () => [started, ["start", "main"]], vitest: true, differ: ["new.md"] },
     { name: "Vitest without its worker", events: () => [["start", "main"], ["end", ""]], vitest: true, differ: ["new.md"] },
     { name: "a run that logged nothing", events: () => [], differ: ["new.md"] },
@@ -451,4 +456,60 @@ test("work that mutants share is reused, except in an audit", async t => {
     return [...entered];
   }
   assert.deepEqual([await baseline(), await baseline(), await baseline("1"), await baseline()], [[1], [1], [2], [1]]);
+});
+
+test("a result depends on the variables that its run read", async t => {
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const key of Object.keys(process.env)) delete process.env[key];
+    Object.assign(process.env, saved);
+  });
+  const cases: [name: string, event: ReadEvent, differ: string[], same: string[]][] = [
+    ["a name", ["env", "REGION"], ["REGION", "TZ", "LC_ALL", "NODE_OPTIONS"], ["REGIONS", "OTHER", "VITE_A"]],
+    ["a prefix", ["env", "VITE_*"], ["VITE_A"], ["REGION", "VITEST"]],
+    ["all", ["env", "*"], ["REGION", "OTHER"], []],
+    ["work that cannot be observed", ["opaque", "spawn"], ["OTHER"], []],
+  ];
+  for (const [name, event, differ, same] of cases) for (const [variables, reused] of [[differ, 0], [same, 1]] as const) for (const variable of variables) {
+    const { first } = checkouts(t);
+    const check = () => observed(first, () => [started, event]);
+    delete process.env[variable];
+    await check();
+    assert.equal(await check(), 1, name);
+    process.env[variable] = "";
+    assert.equal(await check(), reused, `${name}: ${variable} set`);
+    process.env[variable] = "1";
+    assert.equal(await check(), reused, `${name}: ${variable} changed`);
+    delete process.env[variable];
+    assert.equal(await check(), 1, name);
+  }
+});
+
+test("the packages that a tsconfig extends count for every result of Vitest", async t => {
+  const { first } = checkouts(t);
+  const write = (name: string, text: string) => {
+    mkdirSync(join(first, name, ".."), { recursive: true });
+    writeFileSync(join(first, name), text);
+  };
+  const events = (): ReadEvent[] => [started, ["start", "main"], ["end", ""]];
+  write("tsconfig.json", '{ "extends": ["@tsconfig/node24", "strict/base.json", "./local.json"] }');
+  for (const name of ["@tsconfig/node24/tsconfig.json", "strict/base.json"]) {
+    await observed(first, events, { vitest: true });
+    write("node_modules/" + name, "{}");
+    assert.equal(await observed(first, events, { vitest: true }), 0, name);
+  }
+  write("node_modules/tax/index.js", "1");
+  assert.equal(await observed(first, events, { vitest: true }), 1);
+});
+
+test("a saved digest never hides an edit", async t => {
+  const { first, check } = checkouts(t);
+  const file = join(first, "packages/shop/price.js");
+  const time = new Date(Date.now() - 60_000);
+  for (const text of ["a", "b", "c"]) {
+    writeFileSync(file, text);
+    utimesSync(file, time, time);
+    assert.equal((await check(first)).ran, 1, text);
+    assert.equal((await check(first)).reused, 1, text);
+  }
 });
