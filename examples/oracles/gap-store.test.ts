@@ -472,7 +472,7 @@ test("a result depends on the variables that its run read", async t => {
   ];
   for (const [name, event, differ, same] of cases) for (const [variables, reused] of [[differ, 0], [same, 1]] as const) for (const variable of variables) {
     const { first } = checkouts(t);
-    const check = () => observed(first, () => [started, event]);
+    const check = (): Promise<number> => observed(first, () => [started, event]);
     delete process.env[variable];
     await check();
     assert.equal(await check(), 1, name);
