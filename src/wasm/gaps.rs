@@ -2,6 +2,8 @@ mod declarations;
 mod keys;
 mod redundant;
 
+pub(super) use declarations::line_of;
+
 use oxc_allocator::Allocator;
 use oxc_ast::{
     AstKind,

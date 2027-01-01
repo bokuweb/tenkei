@@ -22,7 +22,8 @@ const usage = `Usage: tenkei init <new-directory>
           [--main module --action name --action name --max-steps n --limit n]
        tenkei replay-case <case.json>
        tenkei promote <case.json>
-       tenkei lint [--law-block] <file>...
+       tenkei lint [--law-block] [--env-prefix <name>] [--implementation-module <path>]
+          [--test-package <package>=<framework>] [--non-test-package <package>] <file>...
        tenkei oracle-gaps [options]
        ${replayUsage}
        tenkei verify <spec.qnt> --invariant <name> --max-steps <n> [native verify options] (requires TENKEI_NATIVE)
@@ -179,9 +180,12 @@ async function main([command, ...args]) {
     const { runBackground } = await import("./dist/npm/gap-background.js");
     return runBackground(args, fileURLToPath(import.meta.url));
   }
-  if (command === "oracle-gaps" || command === "lint") {
-    const { runGaps, runLint } = await import("./dist/npm/gaps.js");
-    if (command === "lint") return runLint(args);
+  if (command === "lint") {
+    const { runLint } = await import("./dist/npm/lint.js");
+    return runLint(args);
+  }
+  if (command === "oracle-gaps") {
+    const { runGaps } = await import("./dist/npm/gaps.js");
     return runGaps(args).catch(error => {
       // Test output quoted in the error must not read as a line of the run's stream.
       console.error((error instanceof Error ? error.message : String(error)).replace(/^oracle-gaps: /gm, "  $&"));

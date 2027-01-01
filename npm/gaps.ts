@@ -51,22 +51,6 @@ function readLog<T>(file: string): T[] {
   return read(file).split("\n").filter(Boolean).map(line => JSON.parse(line));
 }
 
-export async function runLint(args: string[]) {
-  const usage = "Usage: tenkei lint [--law-block] <file>...";
-  if (args.includes("--help")) return console.log(usage);
-  const files = args.filter(arg => arg !== "--law-block");
-  if (!files.length) throw new Error("Expected a JavaScript or TypeScript file");
-  const wasm = await loadTenkei();
-  const issues = files.flatMap(file => {
-    const source = read(file);
-    const result: Analysis = JSON.parse(wasm.analyzeOracleSource(file, source));
-    const declared: string[] = JSON.parse(wasm.lintOracleDeclarations(file, source, files.length < args.length));
-    return [...result.issues, ...declared].map(issue => file + ":" + issue);
-  });
-  if (issues.length) throw new Error(issues.join("\n"));
-  console.log(`Checked ${files.length} files.`);
-}
-
 /** The environment of every run. */
 function baseEnvironment(settings: Settings) {
   const env = { ...process.env };

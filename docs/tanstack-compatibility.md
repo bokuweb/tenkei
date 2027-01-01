@@ -62,6 +62,7 @@ Tenkei は Node.js 24 の標準テストランナーと Rust/Wasm で法則を�
 | `owns` の必須化 | `tenkei/oracles/compat` は登録時に拒否する。`tenkei/oracles/vitest` と `tenkei/oracles` では任意のまま残し、`oracle-gaps` と `tenkei lint` が指摘する | [互換入口のテスト](../benchmarks/oracles/compat.test.ts) |
 | `@tanstack/oracles/declarations` | `tenkei/oracles/declarations` | [両者の読み取り結果を照合](../benchmarks/oracles/declarations.test.mjs) |
 | lint の `oracle/owns` と `oracle/law-block` | `tenkei lint` と `tenkei lint --law-block`。後者は既存のテストを壊さないよう明示指定にした | 同じ照合 |
+| lint の残り 7 規則(`oracle/no-disabled`、`no-oracle-disable`、`no-unit-test`、`oracle-property-only`、`pure-model`、`replayable-seed`、`probe-form`) | 対応。ファイル名に `oracle` を含むファイルには全規則、それ以外には `no-oracle-disable` と `probe-form` を適用する。import、別名、プロジェクト内の別モジュール、ワークスペースのパッケージをたどってテスト関数を判定する。`settings.oracles` の `envPrefix`、`implementationModules`、`testPackages`、`nonTestPackages` は `--env-prefix`、`--implementation-module`、`--test-package`、`--non-test-package` で指定する。`replayWitnessModules` と `unknownSources: 'test'` はない。`src/` の外では、プローブを設置するテストを `probe-form` の対象から外す | [両者の報告を規則、行、メッセージごとに照合](../benchmarks/oracles/lint-rules.test.mjs) |
 | 変異中は最初の失敗で止め、縮小しない | 対応 | 変異検査の既存テスト |
 | 説明用のスキル | [tenkei-explain](../skills/tenkei-explain/SKILL.md) | 文章のみ。効果は測定していない |
 | `oracle-gaps start`・`watch`・`stop` | 対応。`stop` はプロセスの開始時刻を記録と照合し、特定できない pid には信号を送らない。停止した実行は `done stopped` を書かない | [`watch` の出力と位置、引数の拒否を照合](../benchmarks/oracles/gaps-background.test.mjs)。Windows と Linux では未実行 |
@@ -322,7 +323,7 @@ node --test benchmarks/oracles/upstream-types.test.mjs benchmarks/oracles/gaps-b
 | 変異候補の選択 | `--only` が候補 ID、安定キー、実行ツールの名前で絞り込み、`--sample` と `--sample-seed` がファイル別にサンプルを選びます。`--seed` はテストキャンペーンに渡します。`--diff-base` は Git の差分に重なる候補を選びます。レポートで全候補と実行した候補を確認できます | `--source`、`--test`、`--only`、`--sample`、`--gaps-of`、`--diff-base` で対象を選択する |
 | 実行時の変異計測と観測による診断 | `runtime-gap` は再現経路単位で観測や処理量を照合します。`cargo-runtime-gap` は Cargo bin/example や登録済み法則をビルドして比較を検査します。法則の自動検出では登録ファイルごとの最大比較回数から実行中の上限を設定します。一つのテストに属する経路の比較回数を通算し、同じ変異を担当する法則間の累積上限も適用します。実行中の上限を超えた場合、未変異実行の一致、時計の記録、変異の作用を検証して検出を判定します | Wasm と TypeScript で同じスイッチ、ダイジェスト、診断器、ライブおよび累積の回数上限を使えます。Node.js のアダプターはタイマーと I/O の状態に基づく無進捗を判定します。実時間、I/O、子プロセスや Worker の起動に依存する実行を比較回数による検出から除外します |
 | 観測値のデータ型 | ITF と通常のキャンペーンで JSON の操作と観測値を比較する | Node.js の `encodeOracleData` で JavaScript 固有の値を Wasm に渡せる。配列・キー順・Map・Set・Error・特殊な数値に対応 |
-| Lint とエージェントスキル | `tenkei lint` で無効・空のテスト、未登録のプロパティテスト、モデルの環境依存、固定シード、プローブの形を構文検査。上流の型解決やモジュール横断の分析に相当する範囲は未移植 | `tenkei lint` は Wasm で構文と法則を検査する。型解決は行わない。`oracleProperty` に `owns` がない呼び出しと空の `owns` を報告し、`--law-block` を付けるとオラクルファイル先頭の law block と契約行も検査する。`owns` の静的な読み取りは `tenkei/oracles/declarations` の `declarationsOf(path, text)` で公開する。Skills は Tenkei に同梱する |
+| Lint とエージェントスキル | `tenkei lint` で無効・空のテスト、`oracleProperty` を通さない登録、モデルの環境依存、再現できないシード、プローブの形、検査を無効にするコメントを構文検査。テスト関数は import と別名、プロジェクト内のモジュールをたどって判定する | `tenkei lint` は Wasm で構文と法則を検査する。上流の推奨規則と同じ箇所を報告し、上流と同じく型解決は行わない。`oracleProperty` に `owns` がない呼び出しと空の `owns` を報告し、`--law-block` を付けるとオラクルファイル先頭の law block と契約行も検査する。`owns` の静的な読み取りは `tenkei/oracles/declarations` の `declarationsOf(path, text)` で公開する。Skills は Tenkei に同梱する |
 
 ## 新規プロジェクト
 

@@ -566,7 +566,7 @@ fn js_space(c: char) -> bool {
 }
 
 /// The number of the line that `offset` is on, counted as ESLint counts lines.
-fn line_of(source: &str, offset: u32) -> usize {
+pub(in crate::wasm) fn line_of(source: &str, offset: u32) -> usize {
     let before = &source[..offset as usize];
     1 + before.matches(['\n', '\r', '\u{2028}', '\u{2029}']).count()
         - before.matches("\r\n").count()
