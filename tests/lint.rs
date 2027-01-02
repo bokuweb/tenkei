@@ -4533,3 +4533,164 @@ fn spawned() {
         .collect();
     assert_eq!(found, marked(&source), "{output:#?}");
 }
+
+#[test]
+fn newtypes_are_found_behind_pointers_and_beside_markers() {
+    let source = r#"
+pub struct Name(String);
+pub struct Open(pub Arc<str>); // BAD
+pub struct Nested(pub Box<Box<str>>); // BAD
+pub struct Borrowed<'a>(pub &'a str); // BAD
+pub struct Copied<'a>(pub Cow<'a, str>); // BAD
+pub struct Id<T>(pub u64, PhantomData<T>); // BAD
+pub struct Named { marker: PhantomData<u8>, pub value: String } // BAD
+pub(self) struct Private(pub(self) String);
+pub struct Code(pub &'static str);
+pub struct Shared(pub Arc<Config>);
+pub struct Marker(pub PhantomData<u8>);
+pub struct Plain(pub String, pub String);
+"#;
+    let found = lines(source, "--domain", "domain-private-field", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn derives_that_build_or_change_a_newtype_are_reported() {
+    let source = r#"
+#[derive(Deserialize)] struct A(Box<str>); // BAD
+#[derive(Deserialize)] struct B<T>(u64, PhantomData<T>); // BAD
+#[derive(derive_more::From)] struct C(String); // BAD
+#[derive(Constructor)] struct D(String); // BAD
+#[derive(new)] struct E(String); // BAD
+#[derive(FromStr)] struct F(String); // BAD
+#[derive(DerefMut)] struct G(String); // BAD
+#[derive(AsMut)] struct H(String); // BAD
+#[derive(BorshDeserialize)] struct I(String); // BAD
+#[derive(Into, Display, Deref, AsRef, Serialize, Clone)] struct J(String);
+#[derive(Deserialize, From)] struct Plain { a: String, b: String }
+#[derive(Deserialize)] struct K(#[serde(deserialize_with = "parse")] String);
+#[derive(Deserialize)] struct L(#[serde(with = "parse")] String);
+#[derive(Deserialize)] struct M(#[serde(rename = "parse")] String); // BAD
+#[derive(Deserialize)] struct N(#[cfg_attr(unix, serde(with = "parse"))] String); // BAD
+#[derive(Deserialize)] #[serde(with = "parse")] struct O(String); // BAD
+fn local() { #[derive(Deserialize)] struct P(String); } // BAD
+"#;
+    let found = lines(source, "--domain", "domain-derive", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn conversions_from_checked_types_are_checked_construction() {
+    let source = r#"
+struct Name(String);
+struct Email(String);
+struct Id<T>(u64, PhantomData<T>);
+struct Row { name: String, age: u8 }
+enum Kind { A, B(Email) }
+enum Raw { A(String) }
+impl From<&str> for Name {} // BAD
+impl<T: Into<String>> From<T> for Name {} // BAD
+impl From<u64> for Id<u8> {} // BAD
+impl From<Row> for Name {} // BAD
+impl From<Raw> for Name {} // BAD
+impl From<Vec<String>> for Name {} // BAD
+impl From<(Email, String)> for Name {} // BAD
+impl From<HashMap<Email, String>> for Name {} // BAD
+impl FromIterator<char> for Name {} // BAD
+impl From<Email> for Name {}
+impl From<&Email> for Name {}
+impl From<Kind> for Name {}
+impl From<Id<u8>> for Name {}
+impl From<Vec<Email>> for Name {}
+impl From<&[Email]> for Name {}
+impl From<[Email; 2]> for Name {}
+impl From<(Email, Kind)> for Name {}
+impl From<Name> for Row {}
+impl Display for Name {}
+"#;
+    let found = lines(source, "--domain", "domain-impl", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn functions_that_wrap_raw_values_are_reported() {
+    let source = r#"
+struct Name(String);
+struct Email(String);
+struct Tag { value: String }
+struct Id<T>(u64, PhantomData<T>);
+struct Row { name: String, age: u8 }
+impl Name {
+    pub fn boxed(s: String) -> Box<Self> { todo!() } // BAD
+    pub fn shared(s: String) -> Arc<Name> { todo!() } // BAD
+    pub fn mixed(email: &Email, s: String) -> Self { todo!() } // BAD
+    pub fn all(names: Vec<String>) -> Self { todo!() } // BAD
+    pub fn of(email: &Email) -> Self { todo!() }
+    pub fn joined(names: &[Self]) -> Self { todo!() }
+    pub fn lower(&self, s: String) -> Self { todo!() }
+    pub unsafe fn new_unchecked(s: String) -> Self { todo!() }
+    pub(self) fn private(s: String) -> Self { todo!() }
+    pub fn tag(s: String) -> Tag { Tag { value: s } } // BAD
+    pub fn len(&self) -> usize { self.0.len() }
+}
+impl<T> Id<T> { pub fn new(v: u64) -> Self { todo!() } } // BAD
+impl Row {
+    pub fn new(name: String) -> Self { Self { name, age: 0 } }
+    pub fn name(&self, s: &str) -> Name { Name(s.to_owned()) } // BAD
+    fn hidden(s: String) -> Name { Name(s) }
+    #[cfg(test)] pub fn fixture(s: String) -> Name { Name(s) }
+}
+pub fn a(s: String) -> Name { Name(s) } // BAD
+pub fn b(s: u64) -> Id<u8> { Id(s, PhantomData) } // BAD
+pub fn c(s: u64) -> Id<u8> { return Id(s, std::marker::PhantomData); } // BAD
+pub fn d(s: &str) -> Name { Name(String::from(s)) } // BAD
+pub fn e(s: impl Into<String>) -> Name { Name((&s).into()) } // BAD
+pub fn f(s: &str) -> Box<Name> { Name(Arc::new(s)) } // BAD
+fn inner(s: String) -> Name { Name(s) }
+pub unsafe fn unchecked(s: String) -> Name { Name(s) }
+#[cfg(test)] pub fn fixture(s: String) -> Name { Name(s) }
+pub fn load(s: String) -> Name { find(s) }
+pub fn other(s: String) -> Name { Draft(s) }
+pub fn known(email: Email) -> Name { Name(email) }
+pub fn measured(s: &str) -> Name { Name(s.len()) }
+pub fn second(s: String, t: Kind) -> Name { Name(t) }
+pub fn clean(s: &str) -> Name { Name(trim(s)) }
+pub fn parsed(s: &str) -> Name { Name(Text::from(s)) }
+pub fn cut(s: &str) -> Name { Name(String::cut(s)) }
+pub fn fixed(s: &str) -> Name { Name(String::from("x")) }
+pub fn two(s: String) -> Name { Name(s, 1) }
+pub fn rest(s: String) -> Tag { Tag { value: s, ..base() } }
+pub fn checked(s: String) -> Name { assert!(valid(&s)); Name(s) }
+pub fn nothing(s: String) { drop(s) }
+"#;
+    let found = lines(source, "--domain", "domain-constructor", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn parsing_that_only_copies_its_input_is_unchecked() {
+    let source = r#"
+struct Name(String);
+impl FromStr for Name {
+    type Err = Invalid;
+    fn from_str(s: &str) -> Result<Self, Invalid> { Ok(Self(s.to_owned())) } // BAD
+}
+struct Label(Arc<str>);
+impl TryFrom<&str> for Label {
+    type Error = Invalid;
+    fn try_from(s: &str) -> Result<Self, Invalid> { Ok(Self(Arc::from(s))) } // BAD
+}
+struct Count(u32);
+impl FromStr for Count {
+    type Err = Invalid;
+    fn from_str(s: &str) -> Result<Self, Invalid> { Ok(Self(s.parse()?)) }
+}
+struct Free(String);
+impl FromStr for Free {
+    type Err = Infallible;
+    fn from_str(s: &str) -> Result<Self, Infallible> { Ok(Self(s.to_owned())) }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-unchecked-try-from", 0);
+    assert_eq!(found, marked(source));
+}

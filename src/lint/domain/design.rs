@@ -253,11 +253,11 @@ impl<'a> Design<'a> {
                 "Mutable trait access can bypass newtype validation",
             );
         }
-        if newtype && let Some(expr) = transitions::unchecked_try_from(item) {
+        if newtype && let Some(expr) = transitions::unchecked_conversion(item) {
             self.warn(
                 expr,
                 "domain-unchecked-try-from",
-                "TryFrom wraps its input directly. Consider validating it first",
+                "This conversion wraps its input directly. Consider validating it first",
             );
         }
         // Serde discards a serializer or an access object after an error.

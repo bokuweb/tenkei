@@ -1,4 +1,5 @@
 use super::{production, type_name};
+use crate::lint::domain::{unchanged, wrapped};
 use crate::lint::unparen;
 use syn::{Expr, FnArg, ImplItem, ItemImpl, Pat, Stmt};
 
@@ -15,27 +16,27 @@ pub(super) fn call_arg<'a>(expr: &'a Expr, name: &str) -> Option<&'a Expr> {
     call.args.first()
 }
 
-// Restrict this to a single direct success expression. A validation statement,
-// a conversion, or delegation to another function changes the meaning.
-pub(super) fn unchecked_try_from(item: &ItemImpl) -> Option<&Expr> {
+// Restrict this to a single direct success expression. A validation statement
+// or delegation to another function changes the meaning.
+pub(super) fn unchecked_conversion(item: &ItemImpl) -> Option<&Expr> {
     let (_, path, _) = item.trait_.as_ref()?;
-    if path.segments.last()?.ident != "TryFrom" {
-        return None;
-    }
+    let (error, function) = match path.segments.last()?.ident.to_string().as_str() {
+        "TryFrom" => ("Error", "try_from"),
+        "FromStr" => ("Err", "from_str"),
+        _ => return None,
+    };
     let name = type_name(&item.self_ty)?;
     let mut method = None;
     for member in &item.items {
         match member {
             ImplItem::Type(t)
-                if t.ident == "Error"
+                if t.ident == error
                     && (matches!(t.ty, syn::Type::Never(_))
                         || type_name(&t.ty).as_deref() == Some("Infallible")) =>
             {
                 return None;
             }
-            ImplItem::Fn(f) if f.sig.ident == "try_from" && production(&f.attrs) => {
-                method = Some(f)
-            }
+            ImplItem::Fn(f) if f.sig.ident == function && production(&f.attrs) => method = Some(f),
             _ => {}
         }
     }
@@ -53,16 +54,6 @@ pub(super) fn unchecked_try_from(item: &ItemImpl) -> Option<&Expr> {
         Expr::Return(ret) => ret.expr.as_deref()?,
         _ => expr,
     };
-    let wrapped = call_arg(output, "Ok")?;
-    let value = match wrapped {
-        Expr::Struct(s)
-            if s.fields.len() == 1
-                && s.rest.is_none()
-                && (s.path.is_ident("Self") || s.path.is_ident(name.as_str())) =>
-        {
-            &s.fields.first()?.expr
-        }
-        _ => call_arg(wrapped, "Self").or_else(|| call_arg(wrapped, &name))?,
-    };
-    matches!(unparen(value), Expr::Path(p) if p.path.is_ident(&input.ident)).then_some(wrapped)
+    let result = call_arg(output, "Ok")?;
+    unchanged(wrapped(result, &name)?, &input.ident).then_some(result)
 }
