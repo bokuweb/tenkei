@@ -14,6 +14,7 @@ use syn::{
 };
 
 mod domain;
+mod model;
 mod policy;
 
 pub const USAGE: &str = "tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] [--domain <file|src-dir>] [--domain-design <file|src-dir>] [--domain-persistence <file|src-dir>] [--domain-deps <Cargo.toml>] [--domain-clippy <Cargo.toml>]";
@@ -149,7 +150,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
             Target::Source(file, kind) => (file, kind),
         };
         let source = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
-        let syntax = syn::parse_file(&source).map_err(|error| format!("{file}: {error}"))?;
+        let mut syntax = syn::parse_file(&source).map_err(|error| format!("{file}: {error}"))?;
         let findings = Findings {
             file,
             diagnostics: Vec::new(),
@@ -163,6 +164,7 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                     development_only: false,
                     imports: Vec::new(),
                     bindings: Vec::new(),
+                    probe_fields: BTreeSet::new(),
                     macros: Vec::new(),
                     mentions: BTreeMap::new(),
                 };
@@ -170,28 +172,22 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                 lint.findings
             }
             SourceKind::Model(function) => {
-                let (items, entry) = locate_model(&syntax.items, function).ok_or_else(|| {
+                let name = locate_model(&syntax.items, function).ok_or_else(|| {
                     format!("{file}: expected exactly one inline function named {function}")
                 })?;
-                let imports = item_imports(items);
-                let functions = items
-                    .iter()
-                    .filter_map(|item| match item {
-                        Item::Fn(function) => Some((function.sig.ident.to_string(), function)),
-                        _ => None,
-                    })
-                    .collect();
+                model::expand_macros(&mut syntax, |_| true);
                 let mut lint = EffectLint {
                     findings,
-                    imports: vec![imports],
+                    imports: Vec::new(),
                     own_elapsed: defines_elapsed(&syntax),
-                    scope: EffectScope::Model {
-                        functions,
-                        visited: BTreeSet::new(),
-                    },
+                    scope: EffectScope::Model(Box::new(model::Program::new(
+                        &syntax.items,
+                        function,
+                    ))),
                     bindings: Vec::new(),
+                    sorts: false,
                 };
-                lint.visit_function(entry);
+                lint.visit_model(&name);
                 lint.findings
             }
         };
@@ -228,6 +224,8 @@ struct SourceLint<'a> {
     development_only: bool,
     imports: Vec<Imports>,
     bindings: Vec<BTreeMap<String, Binding>>,
+    /// Names of struct fields in this file that hold probes.
+    probe_fields: BTreeSet<String>,
     macros: Vec<BTreeSet<String>>,
     /// How often the current function mentions each name.
     mentions: BTreeMap<String, usize>,
@@ -412,7 +410,16 @@ impl SourceLint<'_> {
         match unparen(condition) {
             Expr::Let(expression) => {
                 syn::visit::visit_expr_let(self, expression);
-                self.bind(&expression.pat, Binding::default());
+                // Some(probes) names what the option holds.
+                let probe = matches!(&*expression.pat, Pat::TupleStruct(pat) if pat.elems.len() == 1)
+                    && self.probe_receiver(&expression.expr);
+                self.bind(
+                    &expression.pat,
+                    Binding {
+                        probe,
+                        ..Binding::default()
+                    },
+                );
             }
             Expr::Binary(expression) if matches!(expression.op, BinOp::And(_)) => {
                 self.visit_condition(&expression.left);
@@ -439,7 +446,17 @@ impl SourceLint<'_> {
             Type::Reference(reference) => self.probe_type(&reference.elem),
             Type::Paren(paren) => self.probe_type(&paren.elem),
             Type::Path(value) if value.qself.is_none() => {
-                self.resolve(&value.path) == ["tenkei", "probe", "Probes"]
+                if self.resolve(&value.path) == ["tenkei", "probe", "Probes"] {
+                    return true;
+                }
+                // Look inside the types that share or protect a value.
+                value.path.segments.last().is_some_and(|last| {
+                    ["Option", "Box", "Rc", "Arc", "RefCell", "Mutex", "RwLock"]
+                        .iter()
+                        .any(|name| last.ident == name)
+                        && matches!(&last.arguments, syn::PathArguments::AngleBracketed(list)
+                            if matches!(list.args.first(), Some(syn::GenericArgument::Type(ty)) if self.probe_type(ty)))
+                })
             }
             _ => false,
         }
@@ -457,6 +474,11 @@ impl SourceLint<'_> {
                 self.probe_receiver(&unary.expr)
             }
             Expr::Call(call) => self.callee(call) == ["tenkei", "probe", "Probes", "new"],
+            Expr::Field(field) => {
+                matches!(&field.member, syn::Member::Named(name) if self.probe_fields.contains(&name.to_string()))
+            }
+            Expr::MethodCall(call) => opens(call) && self.probe_receiver(&call.receiver),
+            Expr::Try(value) => self.probe_receiver(&value.expr),
             _ => false,
         }
     }
@@ -542,7 +564,42 @@ impl SourceLint<'_> {
     }
 
     fn probe_method(&self, call: &ExprMethodCall) -> bool {
-        call.method == "record" && self.probe_receiver(&call.receiver)
+        call.method == "record"
+            && (self.probe_receiver(&call.receiver)
+                // Only a probe has a name like package#site, whatever the receiver is.
+                || call.args.len() == 2 && valid_probe_name(&call.args[0]))
+    }
+
+    fn find_probe_fields(&mut self, items: &[Item]) {
+        self.imports.push(item_imports(items));
+        for item in items {
+            match item {
+                Item::Struct(item) => {
+                    for field in &item.fields {
+                        if let Some(name) = &field.ident
+                            && self.probe_type(&field.ty)
+                        {
+                            self.probe_fields.insert(name.to_string());
+                        }
+                    }
+                }
+                Item::Mod(syn::ItemMod {
+                    content: Some((_, items)),
+                    ..
+                }) => self.find_probe_fields(items),
+                _ => {}
+            }
+        }
+        self.imports.pop();
+    }
+
+    fn safe_condition(&self, condition: &Expr) -> bool {
+        let mut check = Condition {
+            lint: self,
+            safe: true,
+        };
+        check.visit_expr(condition);
+        check.safe
     }
 
     fn invalid_probe(&mut self, span: Span) {
@@ -554,6 +611,7 @@ impl SourceLint<'_> {
 impl<'ast> Visit<'ast> for SourceLint<'_> {
     fn visit_file(&mut self, file: &'ast syn::File) {
         self.disabled_module = file.attrs.iter().any(|attr| disabled_cfg(&attr.meta));
+        self.find_probe_fields(&file.items);
         self.guarded(&file.attrs, |lint| {
             lint.in_module(&file.items);
             for attr in &file.attrs {
@@ -727,7 +785,7 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
             && let Some((attributes, name, condition)) = self.probe_call(expr)
             && (self.development_only || attributes.iter().any(development_only))
             && valid_probe_name(name)
-            && safe_condition(condition)
+            && self.safe_condition(condition)
         {
             match unparen(expr) {
                 Expr::Call(call) => self.visit_expr(&call.args[0]),
@@ -977,36 +1035,94 @@ fn compound_assignment(op: &BinOp) -> bool {
     )
 }
 
-fn safe_condition(condition: &Expr) -> bool {
-    struct Condition {
-        safe: bool,
+/// Whether a method gives access to the value that its receiver protects.
+fn opens(call: &ExprMethodCall) -> bool {
+    matches!(
+        call.method.to_string().as_str(),
+        "lock"
+            | "write"
+            | "unwrap"
+            | "expect"
+            | "as_mut"
+            | "as_deref_mut"
+            | "borrow_mut"
+            | "get_mut"
+            | "deref_mut"
+    )
+}
+
+/// Whether the expression names a value that outlives the condition.
+fn lasting(expr: &Expr) -> bool {
+    match unparen(expr) {
+        Expr::Path(_) | Expr::Field(_) | Expr::Index(_) => true,
+        Expr::Unary(value) => lasting(&value.expr),
+        Expr::MethodCall(call) => opens(call) && lasting(&call.receiver),
+        _ => false,
     }
-    impl<'ast> Visit<'ast> for Condition {
-        fn visit_expr(&mut self, node: &'ast Expr) {
-            let forbidden = match node {
-                Expr::Assign(_)
-                | Expr::Await(_)
-                | Expr::Yield(_)
-                | Expr::Return(_)
-                | Expr::Break(_)
-                | Expr::Continue(_)
-                | Expr::Unsafe(_)
-                | Expr::Macro(_) => true,
-                Expr::Reference(expr) => expr.mutability.is_some(),
-                Expr::Closure(expr) => matches!(&*expr.body, Expr::Block(_)),
-                Expr::Binary(expr) => compound_assignment(&expr.op),
-                _ => false,
-            };
-            if forbidden {
-                self.safe = false;
-            } else {
-                syn::visit::visit_expr(self, node);
+}
+
+/// Well-known methods that change their receiver or send a message.
+fn mutates(call: &ExprMethodCall) -> bool {
+    let name = call.method.to_string();
+    match name.as_str() {
+        "store"
+        | "swap"
+        | "compare_exchange"
+        | "compare_exchange_weak"
+        | "send"
+        | "try_send"
+        | "recv"
+        | "try_recv"
+        | "blocking_send"
+        | "blocking_recv" => true,
+        "take" => call.args.is_empty() && lasting(&call.receiver),
+        "replace" => call.args.len() == 1 && lasting(&call.receiver),
+        "insert" | "remove" | "push" | "push_back" | "push_front" | "pop" | "pop_front"
+        | "pop_back" | "pop_first" | "pop_last" | "next" | "next_back" | "clear" | "drain"
+        | "truncate" | "extend" | "append" | "retain" | "swap_remove" | "get_or_insert"
+        | "get_or_insert_with" => lasting(&call.receiver),
+        _ => name.starts_with("fetch_"),
+    }
+}
+
+struct Condition<'a, 'src> {
+    lint: &'a SourceLint<'src>,
+    safe: bool,
+}
+
+impl<'ast> Visit<'ast> for Condition<'_, '_> {
+    fn visit_expr(&mut self, node: &'ast Expr) {
+        let forbidden = match node {
+            Expr::Assign(_)
+            | Expr::Await(_)
+            | Expr::Yield(_)
+            | Expr::Return(_)
+            | Expr::Break(_)
+            | Expr::Continue(_)
+            | Expr::Unsafe(_)
+            | Expr::Macro(_) => true,
+            Expr::Reference(expr) => expr.mutability.is_some(),
+            Expr::Closure(expr) => matches!(&*expr.body, Expr::Block(_)),
+            Expr::Binary(expr) => compound_assignment(&expr.op),
+            Expr::MethodCall(call) => mutates(call),
+            Expr::Call(call) => {
+                let path = self.lint.callee(call);
+                let parts: Vec<_> = path.iter().map(String::as_str).collect();
+                domain_io(&parts)
+                    || matches!(parts.as_slice(), ["std" | "tokio", "process", ..])
+                    || matches!(parts.as_slice(), ["std" | "tokio", "fs", name]
+                            if !["read", "metadata", "exists", "try_exists", "canonicalize"]
+                                .iter()
+                                .any(|read| name.contains(read)))
             }
+            _ => false,
+        };
+        if forbidden {
+            self.safe = false;
+        } else {
+            syn::visit::visit_expr(self, node);
         }
     }
-    let mut check = Condition { safe: true };
-    check.visit_expr(condition);
-    check.safe
 }
 
 fn args(meta: &syn::MetaList) -> Option<Punctuated<Meta, Token![,]>> {
@@ -1069,8 +1185,8 @@ fn cfg_value(meta: &Meta, context: CfgContext) -> Option<bool> {
     (!unknown).then_some(!decisive)
 }
 
-fn locate_model<'a>(items: &'a [Item], selector: &str) -> Option<(&'a [Item], &'a ItemFn)> {
-    let mut items = items;
+/// The name of the model function, if its path leads to exactly one.
+fn locate_model(mut items: &[Item], selector: &str) -> Option<String> {
     let mut parts = selector.split("::").peekable();
     while let Some(part) = parts.next() {
         if parts.peek().is_some() {
@@ -1090,7 +1206,10 @@ fn locate_model<'a>(items: &'a [Item], selector: &str) -> Option<(&'a [Item], &'
                 _ => None,
             });
             let function = candidates.next()?;
-            return candidates.next().is_none().then_some((items, function));
+            return candidates
+                .next()
+                .is_none()
+                .then(|| function.sig.ident.to_string());
         }
     }
     None
@@ -1155,10 +1274,7 @@ fn item_imports<'a>(items: impl IntoIterator<Item = &'a Item>) -> Imports {
 }
 
 enum EffectScope<'ast> {
-    Model {
-        functions: BTreeMap<String, &'ast ItemFn>,
-        visited: BTreeSet<String>,
-    },
+    Model(Box<model::Program<'ast>>),
     Domain,
 }
 
@@ -1168,76 +1284,82 @@ struct EffectLint<'a, 'ast> {
     /// Whether the scanned code has its own `elapsed` function.
     own_elapsed: bool,
     scope: EffectScope<'ast>,
-    bindings: Vec<BTreeSet<String>>,
+    /// The local variables, with the types that the model check can follow.
+    bindings: Vec<BTreeMap<String, Option<model::Ty>>>,
+    /// Whether the current function sorts anything.
+    sorts: bool,
 }
 
 impl<'ast> EffectLint<'_, 'ast> {
-    fn visit_function(&mut self, function: &'ast ItemFn) {
-        if let EffectScope::Model { visited, .. } = &mut self.scope
-            && !visited.insert(function.sig.ident.to_string())
-        {
-            return;
+    fn visit_body(&mut self, signature: &Signature, body: &'ast Block) {
+        let mut parameters = BTreeMap::new();
+        for input in &signature.inputs {
+            match input {
+                FnArg::Typed(typed) => {
+                    parameters.extend(model::typed_names(&typed.pat, self.written_ty(&typed.ty)));
+                }
+                FnArg::Receiver(_) => {
+                    parameters.insert("self".to_owned(), self.owner_ty());
+                }
+            }
         }
-        let local_imports = self.imports.split_off(1);
-        self.visit_body(&function.sig, &function.block);
-        self.imports.extend(local_imports);
+        let caller_bindings = std::mem::replace(&mut self.bindings, vec![parameters]);
+        let caller_sorts = std::mem::replace(&mut self.sorts, model::sorts(body));
+        self.visit_block(body);
+        if let syn::ReturnType::Type(_, ty) = &signature.output
+            && let Some(Stmt::Expr(value, None)) = body.stmts.last()
+        {
+            self.ordered_value(ty, value);
+        }
+        self.sorts = caller_sorts;
+        self.bindings = caller_bindings;
     }
 
-    fn visit_body(&mut self, signature: &Signature, body: &'ast Block) {
-        let parameters = signature
-            .inputs
-            .iter()
-            .filter_map(|input| match input {
-                FnArg::Typed(typed) => Some(pattern_names(&typed.pat)),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-        let caller_bindings = std::mem::replace(&mut self.bindings, vec![parameters]);
-        self.visit_block(body);
-        self.bindings = caller_bindings;
+    fn scope(&mut self, pattern: &Pat) {
+        self.bindings.push(model::typed_names(pattern, None));
     }
 
     fn reference(&mut self, callee: &Path) {
         if callee.get_ident().is_some_and(|name| {
             self.bindings
                 .iter()
-                .any(|scope| scope.contains(&name.to_string()))
+                .any(|scope| scope.contains_key(&name.to_string()))
         }) {
+            return;
+        }
+        if matches!(self.scope, EffectScope::Model(_)) {
+            self.model_reference(callee);
             return;
         }
         let path = resolve(callee, &self.imports);
         let parts: Vec<_> = path.iter().map(String::as_str).collect();
-        match &self.scope {
-            EffectScope::Domain if ambient(&parts) || domain_io(&parts) => {
-                self.findings.report(
-                    callee.span(),
-                    "domain-impure",
-                    format!(
-                        "Move {} outside the domain and pass in its result",
-                        path.join("::")
-                    ),
-                );
-            }
-            EffectScope::Model { .. } if ambient(&parts) => {
-                self.findings.report(
-                    callee.span(),
-                    "pure-model",
-                    format!(
-                        "move {} into the driver and pass its result as an observation",
-                        path.join("::")
-                    ),
-                );
-            }
-            EffectScope::Model { functions, .. } => {
-                if let [function] | ["self", function] = parts.as_slice()
-                    && let Some(function) = functions.get(*function)
-                {
-                    self.visit_function(function);
-                }
-            }
-            EffectScope::Domain => {}
+        if ambient(&parts) || domain_io(&parts) {
+            self.findings.report(
+                callee.span(),
+                "domain-impure",
+                format!(
+                    "Move {} outside the domain and pass in its result",
+                    path.join("::")
+                ),
+            );
         }
+    }
+
+    fn elapsed(&mut self, span: Span) {
+        if self.own_elapsed {
+            return;
+        }
+        let (rule, message) = match self.scope {
+            EffectScope::Domain => (
+                "domain-impure",
+                "elapsed() reads the clock. Pass in the current time",
+            ),
+            EffectScope::Model(_) => (
+                "pure-model",
+                "elapsed() reads the clock. Pass its result as an observation",
+            ),
+        };
+        self.findings.report(span, rule, message);
     }
 
     /// Macro input has no syntax tree. Read qualified paths and direct calls from it.
@@ -1267,6 +1389,14 @@ impl<'ast> EffectLint<'_, 'ast> {
                             syn::parse2::<Path>(tokens[start..i].iter().cloned().collect())
                     {
                         self.reference(&path);
+                    }
+                    if member
+                        && let TokenTree::Ident(name) = &tokens[start]
+                        && name == "elapsed"
+                        && matches!(tokens.get(i), Some(TokenTree::Group(g)) if g.stream().is_empty())
+                        && !matches!(&tokens[..start - 1], [.., TokenTree::Ident(own)] if own == "self")
+                    {
+                        self.elapsed(name.span());
                     }
                 }
                 _ => {}
@@ -1330,8 +1460,9 @@ impl<'ast> Visit<'ast> for EffectLint<'_, 'ast> {
                     _ => None,
                 },
             )));
-        self.bindings.push(BTreeSet::new());
+        self.bindings.push(BTreeMap::new());
         for stmt in &block.stmts {
+            self.local_statics(stmt);
             if matches!(self.scope, EffectScope::Domain) {
                 match stmt {
                     Stmt::Local(local) if local.attrs.iter().any(development_only) => continue,
@@ -1349,35 +1480,51 @@ impl<'ast> Visit<'ast> for EffectLint<'_, 'ast> {
 
     fn visit_local(&mut self, node: &'ast syn::Local) {
         syn::visit::visit_local(self, node);
+        let value = node.init.as_ref().map(|init| &*init.expr);
+        let ty = match &node.pat {
+            Pat::Type(typed) => {
+                if let Some(value) = value {
+                    self.ordered_value(&typed.ty, value);
+                }
+                self.written_ty(&typed.ty)
+            }
+            _ => value.and_then(|value| self.expr_ty(value)),
+        };
         if let Some(scope) = self.bindings.last_mut() {
-            scope.extend(pattern_names(&node.pat));
+            scope.extend(model::typed_names(&node.pat, ty));
         }
     }
 
     fn visit_expr_closure(&mut self, node: &'ast syn::ExprClosure) {
-        self.bindings
-            .push(node.inputs.iter().flat_map(pattern_names).collect());
+        let mut names = BTreeMap::new();
+        for input in &node.inputs {
+            let ty = match input {
+                Pat::Type(typed) => self.written_ty(&typed.ty),
+                _ => None,
+            };
+            names.extend(model::typed_names(input, ty));
+        }
+        self.bindings.push(names);
         syn::visit::visit_expr_closure(self, node);
         self.bindings.pop();
     }
 
     fn visit_arm(&mut self, node: &'ast syn::Arm) {
-        self.bindings
-            .push(pattern_names(&node.pat).into_iter().collect());
+        self.scope(&node.pat);
         syn::visit::visit_arm(self, node);
         self.bindings.pop();
     }
 
     fn visit_expr_for_loop(&mut self, node: &'ast syn::ExprForLoop) {
         self.visit_expr(&node.expr);
-        self.bindings
-            .push(pattern_names(&node.pat).into_iter().collect());
+        self.ordered_loop(node);
+        self.scope(&node.pat);
         self.visit_block(&node.body);
         self.bindings.pop();
     }
 
     fn visit_expr_if(&mut self, node: &'ast syn::ExprIf) {
-        self.bindings.push(BTreeSet::new());
+        self.bindings.push(BTreeMap::new());
         self.visit_expr(&node.cond);
         self.visit_block(&node.then_branch);
         self.bindings.pop();
@@ -1387,7 +1534,7 @@ impl<'ast> Visit<'ast> for EffectLint<'_, 'ast> {
     }
 
     fn visit_expr_while(&mut self, node: &'ast syn::ExprWhile) {
-        self.bindings.push(BTreeSet::new());
+        self.bindings.push(BTreeMap::new());
         syn::visit::visit_expr_while(self, node);
         self.bindings.pop();
     }
@@ -1395,7 +1542,7 @@ impl<'ast> Visit<'ast> for EffectLint<'_, 'ast> {
     fn visit_expr_let(&mut self, node: &'ast syn::ExprLet) {
         syn::visit::visit_expr_let(self, node);
         if let Some(scope) = self.bindings.last_mut() {
-            scope.extend(pattern_names(&node.pat));
+            scope.extend(model::typed_names(&node.pat, None));
         }
     }
 
@@ -1411,35 +1558,31 @@ impl<'ast> Visit<'ast> for EffectLint<'_, 'ast> {
         // Instant::elapsed and SystemTime::elapsed read the clock again.
         if call.method == "elapsed"
             && call.args.is_empty()
-            && !self.own_elapsed
             && !matches!(unparen(&call.receiver), Expr::Path(p) if p.path.is_ident("self"))
+            && !matches!(self.expr_ty(&call.receiver), Some(model::Ty::Local(_)))
         {
-            let (rule, message) = match self.scope {
-                EffectScope::Domain => (
-                    "domain-impure",
-                    "elapsed() reads the clock. Pass in the current time",
-                ),
-                EffectScope::Model { .. } => (
-                    "pure-model",
-                    "elapsed() reads the clock. Pass its result as an observation",
-                ),
-            };
-            self.findings.report(call.method.span(), rule, message);
+            self.elapsed(call.method.span());
+        }
+        if self.program().is_some() {
+            self.model_method(call);
         }
         syn::visit::visit_expr_method_call(self, call);
     }
 
     fn visit_macro(&mut self, mac: &'ast Macro) {
-        // These produce code or text instead of running their input.
-        let inert = mac.path.segments.last().is_some_and(|s| {
-            ["quote", "quote_spanned", "parse_quote", "stringify"]
-                .iter()
-                .any(|name| s.ident == name)
-        });
-        if !inert {
+        if !inert(mac) {
             self.tokens(mac.tokens.clone());
         }
     }
+}
+
+/// Macros that produce code or text instead of running their input.
+fn inert(mac: &Macro) -> bool {
+    mac.path.segments.last().is_some_and(|s| {
+        ["quote", "quote_spanned", "parse_quote", "stringify"]
+            .iter()
+            .any(|name| s.ident == name)
+    })
 }
 
 fn defines_elapsed(file: &syn::File) -> bool {

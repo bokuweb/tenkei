@@ -122,7 +122,7 @@ WHERE id = $1 AND state = 'draft' AND version = $2
 
 These rules are errors by default, except `domain-unchecked-update`. A guard counts when it is joined with `AND` and uses `=`, `IN`, `IS NULL` or `IS NOT DISTINCT FROM`. With `OR`, every alternative must compare the column. A comparison inside `CASE`, a negated condition and a value read again from the table do not count. Names in SQL Server brackets and `UPDATE o SET ... FROM orders o` are recognized. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
 
-The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. In a `MERGE`, each clause that updates or deletes rows needs the guards in its own condition or in `ON`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. `domain-unchecked-update` follows SQL through local variables and through constants in the scanned files. It skips a constant from another file when files define the same name differently. It does not check how the code uses a row count that it keeps. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
+The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. In a `MERGE`, each clause that updates or deletes rows needs the guards in its own condition or in `ON`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. `domain-unchecked-update` follows SQL through local variables and through constants in the scanned files. It skips a constant from another file when files define the same name differently. It also follows a loop over an array of statements, and a result whose only later use drops the count. A function that calls `changes()` or `affected_rows()` is not reported. It does not check how the code uses a row count that it keeps. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
 
 ### Find Rust oracles that ignore their report
 
@@ -134,6 +134,20 @@ assert!(replay(law, histories, &[], driver)?.passed());
 ```
 
 The rule follows imports and a local that is used once. It does not follow a report into another function.
+
+### Find Rust models that are not pure
+
+A model has to return the same plan for the same commands in every run. `tenkei lint --model tests/stock.rs#model` reports `pure-model` as an error when the model:
+
+- reads a clock, randomness, the environment or the file system
+- uses a static whose value can change, such as an atomic counter or a `Mutex`
+- collects or appends the items of a standard `HashMap` or `HashSet` in table order
+
+The check follows functions, methods, constants and statics of the same file, including other modules in it. It follows a method if the receiver's type is clear from a parameter, a constructor, a declared type, a field or a return type. It does not follow trait default methods, macro-generated code or other files. Sorting anywhere in the function counts as restoring the order.
+
+### Keep probes out of release builds
+
+`tenkei lint --production src/service.rs` reports `probe-form` when a call to `Probes::record` can reach a release build, when its name is not a `package#name` literal, or when its condition changes the state that it observes, as `items.pop().is_some()` does. It finds probes in local variables, in struct fields of the same file, and behind locks and options. Elsewhere it recognizes a `record` call by a name of the `package#name` form.
 
 ### Adjust lint levels
 

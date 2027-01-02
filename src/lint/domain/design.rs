@@ -26,6 +26,7 @@ pub(super) fn check<'a>(
             own_elapsed: names.functions.contains_key("elapsed"),
             scope: EffectScope::Domain,
             bindings: Vec::new(),
+            sorts: false,
         },
     };
     lint.module(&syntax.items);
