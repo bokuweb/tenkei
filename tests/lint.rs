@@ -3956,3 +3956,741 @@ mod globs {
     );
     assert!(report(lint(source, &["--production", "oracle.rs"]), 0).is_empty());
 }
+
+/// Lint one model for each case and compare whether anything was reported.
+fn models(cases: &[(&str, &str)], status: i32, message: &str) {
+    for (helpers, body) in cases {
+        let source = format!(
+            "use std::collections::*;\nuse std::time::{{Instant, SystemTime}};\n{helpers}\nfn model(commands: &[Value]) -> Plan {{ {body} }}"
+        );
+        let found = report(lint(&source, &["--model", "oracle.rs#model"]), status);
+        assert_eq!(
+            found.len(),
+            usize::from(status == 1),
+            "{source}\n{found:#?}"
+        );
+        for d in found {
+            assert_eq!(d["rule"], "pure-model");
+            assert!(
+                d["message"].as_str().unwrap().contains(message),
+                "{source}\n{d:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_model_is_followed_through_methods_types_and_modules() {
+    models(
+        &[
+            ("mod a { pub use rand; }", "a::rand::random::<u8>(); Plan"),
+            (
+                "struct S; impl S { fn a(&self) { Instant::now(); } } fn go(s: &(S)) { s.a() }",
+                "go(other); Plan",
+            ),
+            (
+                "struct S; impl S { fn step(&mut self) { now(); } } fn now() { SystemTime::now(); }",
+                "let mut s = S; s.step(); Plan",
+            ),
+            (
+                "struct S; impl S { fn a(&self) { self.b() } fn b(&self) { rand::random::<u8>(); } fn new() -> Self { S } }",
+                "S::new().a(); Plan",
+            ),
+            (
+                "struct S; impl S { fn a(&self) { Self::b() } fn b() { Instant::now(); } }",
+                "let s = S {}; s.a(); Plan",
+            ),
+            (
+                "struct S(u8); impl S { fn a(&self) { Instant::now(); } }",
+                "let s = S(1); s.a(); Plan",
+            ),
+            (
+                "struct S; impl S { fn a(&self) { Instant::now(); } } fn go(s: &mut S) { s.a() }",
+                "go(other); Plan",
+            ),
+            (
+                "struct S; impl S { fn a(&self) { Instant::now(); } } fn make() -> Result<Box<S>, E> { x }",
+                "let s = make()?; s.a(); Plan",
+            ),
+            (
+                "struct S; impl S { fn a(&self) { Instant::now(); } } fn make() -> S { S }",
+                "let s = make().clone(); (&*s).a(); Plan",
+            ),
+            (
+                "struct S; impl S { fn a(&self) { Instant::now(); } fn next(&self) -> Self { S } }",
+                "let s: S = x; let t = s.next(); t.a(); Plan",
+            ),
+            (
+                "struct S; impl S { fn a(&self) { Instant::now(); } }",
+                "items.iter().for_each(S::a); Plan",
+            ),
+            (
+                "struct S; impl S { fn a(&self) { Instant::now(); } }",
+                "items.iter().for_each(|s: &S| s.a()); Plan",
+            ),
+            (
+                "struct S; impl S { fn a(&self) { Instant::now(); } }",
+                "assert!(ready, \"{}\", S.a()); Plan",
+            ),
+            (
+                "struct S; impl S { fn a(&self) { Instant::now(); } }",
+                "let all = vec![S.a(); 2]; Plan",
+            ),
+            (
+                "struct C; impl C { fn t(&self) { Instant::now(); } } struct S { c: C }",
+                "let s = S { c: C }; s.c.t(); Plan",
+            ),
+            (
+                "struct C; impl C { fn t(&self) { Instant::now(); } } struct S(u8, C);",
+                "let s = S(1, C); s.1.t(); Plan",
+            ),
+            (
+                "enum S { A } impl S { fn next(self) { Instant::now(); } }",
+                "let s = S::A; s.next(); Plan",
+            ),
+            (
+                "struct S; impl Default for S { fn default() -> S { Instant::now(); S } }",
+                "S::default(); Plan",
+            ),
+            (
+                "mod helpers { use std::time::SystemTime; pub fn now() { SystemTime::now(); } }",
+                "helpers::now(); Plan",
+            ),
+            (
+                "mod helpers { use std::time::SystemTime; pub fn now() { SystemTime::now(); } } use helpers::now;",
+                "now(); Plan",
+            ),
+            (
+                "mod helpers { use super::*; pub fn now() { Instant::now(); } } use helpers::*;",
+                "now(); Plan",
+            ),
+            (
+                "mod a { pub mod b { pub fn now() { super::super::tick(); } } pub use b::now as later; } fn tick() { Instant::now(); }",
+                "a::later(); Plan",
+            ),
+            (
+                "mod a { pub fn now() { crate::tick(); } } fn tick() { Instant::now(); }",
+                "self::a::now(); Plan",
+            ),
+            ("type Clock = Instant;", "Clock::now(); Plan"),
+            ("const NOW: fn() -> Instant = Instant::now;", "NOW(); Plan"),
+            (
+                "static START: LazyLock<Instant> = LazyLock::new(Instant::now);",
+                "observe(*START); observe(*START); Plan",
+            ),
+            (
+                "lazy_static! { static ref START: Instant = Instant::now(); }",
+                "observe(*START); Plan",
+            ),
+            ("", "std::thread::current().id(); Plan"),
+            ("", "hash_map::RandomState::new(); Plan"),
+        ],
+        1,
+        "into the driver",
+    );
+    models(
+        &[
+            (
+                "struct S; impl S { fn a(&self) { Instant::now(); } }",
+                "let s = S; (!s).a(); Plan",
+            ),
+            (
+                "mod a { pub use super::b::x; } mod b { pub use super::a::x; }",
+                "a::x(); Plan",
+            ),
+            (
+                "struct S; impl S { fn step(&self) {} fn driver(&self) { Instant::now(); } }",
+                "S.step(); Plan",
+            ),
+            (
+                "struct S; impl S { fn step(&self) {} } struct D; impl D { fn step(&self) { Instant::now(); } }",
+                "let s = S; s.step(); Plan",
+            ),
+            (
+                "struct D; impl D { fn push(&self) { Instant::now(); } }",
+                "let mut items = vec![]; items.push(1); Plan",
+            ),
+            (
+                "struct D; impl D { fn a(&self) { Instant::now(); } }",
+                "let d = D; for d in items { d.a(); } Plan",
+            ),
+            (
+                "struct D; impl D { fn a(&self) { Instant::now(); } }",
+                "let d = D; items.map(|d| d.a()); Plan",
+            ),
+            (
+                "mod helpers { pub fn now() { Instant::now(); } pub fn pure() {} }",
+                "helpers::pure(); Plan",
+            ),
+            (
+                "mod helpers { pub fn now() { Instant::now(); } }",
+                "let now = || 1; now(); Plan",
+            ),
+            ("fn again() { model(x); }", "again(); Plan"),
+            (
+                "use crate::other::missing; mod other {}",
+                "missing(); Self::x(); super::super::y(); Plan",
+            ),
+        ],
+        0,
+        "",
+    );
+}
+
+#[test]
+fn a_model_in_a_test_module_sees_the_items_around_it() {
+    let source = r#"
+use std::time::Instant as Clock;
+fn now() {
+    Clock::now(); // BAD
+}
+mod tests {
+    use super::*;
+    fn model() {
+        now();
+        Clock::now(); // BAD
+    }
+}
+"#;
+    let found: Vec<_> = report(lint(source, &["--model", "oracle.rs#tests::model"]), 1)
+        .iter()
+        .map(|d| d["line"].as_u64().unwrap())
+        .collect();
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_model_keeps_no_state_between_histories() {
+    models(
+        &[
+            (
+                "static N: (u8, AtomicU64) = (1, AtomicU64::new(0));",
+                "N.1.fetch_add(1, SeqCst); Plan",
+            ),
+            (
+                "static N: AtomicU64 = AtomicU64::new(0);",
+                "N.fetch_add(1, SeqCst); Plan",
+            ),
+            (
+                "static N: LazyLock<Mutex<Vec<u8>>> = LazyLock::new(Default::default);",
+                "N.lock(); Plan",
+            ),
+            ("static mut N: u8 = 0;", "unsafe { N += 1 }; Plan"),
+            (
+                "mod m { pub static mut N: u8 = 0; }",
+                "unsafe { m::N += 1 }; Plan",
+            ),
+            (
+                "thread_local! { static A: u8 = 1; static N: RefCell<u8> = RefCell::new(0); }",
+                "A.with(f); N.with(f); Plan",
+            ),
+            (
+                "lazy_static::lazy_static! { static ref N: Mutex<u8> = Mutex::new(0); }",
+                "N.lock(); Plan",
+            ),
+            (
+                "fn id() -> u64 { static N: AtomicU64 = AtomicU64::new(0); N.fetch_add(1, SeqCst) }",
+                "id(); Plan",
+            ),
+            ("fn id() -> u64 { static mut N: u64 = 0; 1 }", "id(); Plan"),
+            (
+                "fn id() -> u64 { thread_local!(static N: Cell<u64> = Cell::new(0)); 1 }",
+                "id(); Plan",
+            ),
+        ],
+        1,
+        "N keeps its value between histories",
+    );
+    models(
+        &[
+            ("static N: AtomicU64 = AtomicU64::new(0);", "Plan"),
+            (
+                "static N: &[u8] = &[1]; const M: u8 = 1;",
+                "N.len(); M; Plan",
+            ),
+            (
+                "static N: LazyLock<Regex> = LazyLock::new(|| Regex::new(x));",
+                "N.is_match(x); Plan",
+            ),
+            (
+                "fn id() { static N: [u8; 1] = [1]; thread_local!(static M: u8 = 1); other!(static O: Mutex<u8> = x); }",
+                "id(); Plan",
+            ),
+            (
+                "static N: AtomicU64 = AtomicU64::new(0);",
+                "let N = 1; N.max(2); Plan",
+            ),
+        ],
+        0,
+        "",
+    );
+}
+
+#[test]
+fn a_model_does_not_expose_the_order_of_a_hash_table() {
+    models(
+        &[
+            (
+                "",
+                "let mut m = HashMap::new(); let out: Vec<_> = m.iter().map(f).collect(); Plan(out)",
+            ),
+            (
+                "",
+                "let m: HashSet<u8> = x; Plan(m.iter().cloned().collect::<Vec<_>>())",
+            ),
+            (
+                "",
+                "let m: HashMap<u8, u8> = x; for (k, v) in &m { out.push(k); } Plan",
+            ),
+            (
+                "",
+                "let m: HashMap<u8, u8> = x; for k in m.keys() { text.push_str(k); } Plan",
+            ),
+            (
+                "",
+                "let m = commands.iter().collect::<HashSet<_>>(); let first = m.iter().next(); Plan",
+            ),
+            (
+                "struct S { m: HashMap<u8, u8> } impl S { fn out(&self) -> Vec<u8> { self.m.values().cloned().collect() } }",
+                "let s = S { m: x }; Plan(s.out())",
+            ),
+            (
+                "fn out(m: &std::collections::hash_map::HashMap<u8, u8>) -> String { m.values().collect() }",
+                "out(&m); Plan",
+            ),
+            (
+                "fn out(m: Arc<HashMap<u8, u8>>) { m.iter().last(); }",
+                "out(&m); Plan",
+            ),
+        ],
+        1,
+        "order of a hash table",
+    );
+    models(
+        &[
+            (
+                "",
+                "let m: HashMap<u8, u8> = x; for v in m.values() { total.add(v); } Plan",
+            ),
+            (
+                "",
+                "let m: BTreeMap<u8, u8> = x; for k in &m { out.push(k); } let v: Vec<_> = m.iter().collect(); Plan",
+            ),
+            (
+                "",
+                "let m: HashMap<u8, u8> = x; m.get(&1); m.len(); let b: BTreeMap<_, _> = m.iter().collect(); Plan",
+            ),
+            (
+                "",
+                "let m: HashMap<u8, u8> = x; let n: u8 = m.values().sum(); m.values().max(); Plan",
+            ),
+            (
+                "",
+                "let m: HashMap<u8, u8> = x; let mut v: Vec<_> = m.iter().collect(); v.sort(); Plan(v)",
+            ),
+            (
+                "",
+                "let m: HashMap<u8, u8> = x; let mut v = m.iter().collect::<Vec<_>>(); v.sort_by_key(f); Plan(v)",
+            ),
+            (
+                "",
+                "let m: HashMap<u8, u8> = x; for v in m.values() { total += v; } Plan",
+            ),
+            (
+                "",
+                "let m: HashMap<u8, u8, Fixed> = x; let v: Vec<_> = m.iter().collect(); Plan(v)",
+            ),
+            (
+                "",
+                "let m: HashSet<u8, Fixed> = x; let v: Vec<_> = m.iter().collect(); Plan(v)",
+            ),
+            (
+                "fn out(m: Option<HashMap<u8, u8>>) { m.iter().next(); }",
+                "out(m); Plan",
+            ),
+            (
+                "",
+                "let m: HashMap<u8, u8> = x; let v: Vec<_> = m.get(k).into_iter().collect(); Plan(v)",
+            ),
+        ],
+        0,
+        "",
+    );
+}
+
+#[test]
+fn a_model_does_not_read_the_file_system_through_a_path() {
+    models(
+        &[
+            ("", "std::path::Path::new(\"x\").exists(); Plan"),
+            (
+                "use std::path::PathBuf; fn read(p: &PathBuf) { p.read_dir(); }",
+                "read(p); Plan",
+            ),
+            (
+                "use std::path::Path; fn read(p: Option<&Path>) { p.unwrap().is_file(); }",
+                "read(p); Plan",
+            ),
+        ],
+        1,
+        "reads the file system",
+    );
+    models(
+        &[
+            (
+                "use std::path::Path;",
+                "Path::new(\"x\").join(\"y\"); known.exists(); Plan",
+            ),
+            (
+                "struct S; impl S { fn exists(&self) {} fn elapsed(&self) {} }",
+                "S.exists(); S.elapsed(); Plan",
+            ),
+        ],
+        0,
+        "",
+    );
+    models(
+        &[("", "other!({ at: start.elapsed() }); Plan")],
+        1,
+        "elapsed() reads the clock",
+    );
+    models(
+        &[
+            ("", "other!({ at: self.elapsed() }); Plan"),
+            ("", "other!({ at: start.elapsed(1), elapsed() }); Plan"),
+            ("", "quote!(start.elapsed()); Plan"),
+        ],
+        0,
+        "",
+    );
+}
+
+#[test]
+fn probes_are_found_in_fields_locks_and_options() {
+    let source = r#"
+use std::{fs, sync::{Arc, Mutex}};
+use tenkei::probe::Probes;
+struct Service { probes: Probes, shared: Arc<Mutex<Probes>>, maybe: Option<Probes>, log: Recorder, logs: Vec<Recorder>, list: Vec<Probes>, other: Option<Recorder> }
+mod nested { use tenkei::probe::Probes as P; struct Inner { deep: P } }
+impl Service {
+    fn run(&mut self, lock: Arc<Mutex<Probes>>) {
+        self.probes.record(name, true); // BAD
+        self.shared.lock().unwrap().record(name, true); // BAD
+        self.inner.deep.record(name, true); // BAD
+        if let Some(probes) = &mut self.maybe { probes.record(name, true); } // BAD
+        if let Some(probes) = self.maybe.as_mut() { probes.record(name, true); } // BAD
+        if let Some(log) = &mut self.log { log.record(name, true); }
+        if let Pair(a, b) = &mut self.maybe { a.record(name, true); }
+        self.maybe.as_mut()?.record(name, true); // BAD
+        let mut guard = lock.lock().unwrap();
+        guard.record(name, true); // BAD
+        self.log.record(name, true);
+        self.logs.record(name, true);
+        self.list.record(name, true);
+        self.other.record(name, true);
+        self.probes.count().record(name, true);
+        self.0.record(name, true);
+        probes().record("todo#site", true); // BAD
+        span.record("todo#site", true, 1);
+        span.record("todo", true);
+        span.record("http.status#code", 1);
+        span.count("todo#site", true);
+    }
+}
+"#;
+    let found = lines(source, "--production", "probe-form", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_probe_condition_does_not_change_the_state_that_it_observes() {
+    let conditions = [
+        "items.pop().is_some() // BAD",
+        "self.seen.insert(1) // BAD",
+        "self.seen.lock().unwrap().insert(1) // BAD",
+        "self.items.next().is_some() // BAD",
+        "self.slot.take().is_some() // BAD",
+        "self.slot.replace(1).is_some() // BAD",
+        "(*items).remove(0) == 1 // BAD",
+        "rows[0].pop_front().is_some() // BAD",
+        "self.count.fetch_add(1, SeqCst) == 0 // BAD",
+        "self.count.swap(1, SeqCst) == 0 // BAD",
+        "channel().try_recv().is_ok() // BAD",
+        "std::fs::remove_file(path).is_ok() // BAD",
+        "std::process::Command::new(path).status().is_ok() // BAD",
+        "std::env::set_var(a, b) == () // BAD",
+        "std::fs::exists(path)",
+        "std::fs::read_to_string(path).is_ok()",
+        "items.iter().next().is_some()",
+        "items.iter().take(1).count() == 1",
+        "items.clone().pop().is_some()",
+        "name.replace(a, b) == b",
+        "self.count.load(SeqCst) == 0",
+        "self.items.take(1).count() == 1",
+        "self.items.lock().unwrap().len() == 1",
+        "self.slot.as_ref().is_some()",
+    ]
+    .map(|condition| {
+        let (condition, mark) = condition.split_once(" // ").unwrap_or((condition, ""));
+        format!("#[cfg(debug_assertions)] probes.record(\"todo#x\", {condition}); // {mark}")
+    })
+    .join("\n");
+    let source =
+        format!("use tenkei::probe::Probes;\nfn run(probes: &mut Probes) {{\n{conditions}\n}}\n");
+    let found = lines(&source, "--production", "probe-form", 1);
+    assert_eq!(found, marked(&source));
+}
+
+#[test]
+fn dropped_row_counts_are_found_in_loops_results_and_macros() {
+    let update = "UPDATE orders SET a = 1 WHERE state = $1 AND version = $2";
+    let source = r#"
+async fn run() -> Result<(), E> {
+    for sql in ["SQL", "DELETE FROM jobs"] { query(sql).bind(1).execute(db)?; } // BAD
+    for (sql, id) in [("SQL", 1)] { query(sql).execute(db)?; } // BAD
+    for sql in ["SQL"] { total += query(sql).execute(db)?; }
+    query("SQL").execute(db).await.inspect_err(log)?; // BAD
+    query("SQL").execute(db).await.or_else(retry)?; // BAD
+    query("SQL").execute(db).await.wrap_err("x")?; // BAD
+    query("SQL").execute(db).await.into_diagnostic()?; // BAD
+    timeout(limit, query("SQL").execute(db)).await??; // BAD
+    retry(limit, query("SQL").execute(db)).await??;
+    timeout(limit, count(query("SQL").execute(db))).await??;
+    let Ok(_) = query("SQL").execute(db).await else { return }; // BAD
+    let Ok(done) = query("SQL").execute(db).await else { return };
+    client.execute_raw("SQL", []).await?; // BAD
+    client.execute_typed("SQL", []).await?; // BAD
+    query("SQL").execute(db).await.map(drop)?; // BAD
+    query("SQL").execute(db).await.map(check)?;
+    Ok(())
+}
+async fn results() -> Result<(), E> {
+    let result = query("SQL").execute(db).await;
+    result?; // BAD
+    let result = query("SQL").execute(db).await;
+    if let Err(e) = result { return Err(e); } // BAD
+    let result = query("SQL").execute(db).await;
+    log!("{result:?}");
+    result?;
+    let result = query("SELECT 1").execute(db).await;
+    result?;
+    let statement = conn.prepare("SQL")?;
+    statement.execute([])?; // BAD
+    { let statement = other(); statement.execute([])?; }
+    Ok(())
+}
+async fn rows() -> Result<(), E> {
+    let row = query("SQL RETURNING id").fetch_one(db).await?;
+    query("INSERT INTO log VALUES ($1)").bind(row.id).execute(db).await?;
+    for row in client.query("SQL RETURNING id", []).await? {
+        query("INSERT INTO log VALUES ($1)").bind(row.id).execute(db).await?;
+    }
+    Ok(())
+}
+fn mysql(conn: C) -> Result<bool, E> {
+    conn.exec_drop("SQL", ())?;
+    Ok(conn.affected_rows() == 1)
+}
+fn mysql_unread(conn: C) -> Result<(), E> {
+    conn.exec_drop("SQL", ())?; // BAD
+    conn.query_drop("SQL") // BAD
+}
+impl Store {
+    fn sqlite(conn: C) -> Result<bool, E> {
+        conn.execute("SQL", ())?;
+        Ok(conn.changes() == 1)
+    }
+    fn unread(conn: C) -> Result<(), E> {
+        conn.execute("SQL", ())?; // BAD
+        Ok(())
+    }
+    #[cfg(test)]
+    fn reset(conn: C) -> Result<(), E> {
+        conn.execute("SQL", ())?;
+        Ok(())
+    }
+}
+fn spawned() {
+    spawn!("name", async move {
+        match query("SQL").execute(db).await { // BAD
+            Ok(_) => done(),
+            Err(e) => failed(e),
+        }
+        let count = query("SQL").execute(db).await?;
+    });
+    spawn!(move || query("SQL").execute(db).map(|_| ())); // BAD
+    log!("UPDATE orders " + "SET a = 1 WHERE state = $1 AND version = $2", { 1 });
+}
+"#
+    .replace("SQL", update);
+    let output = report(persistence(ORDERS, &source, ""), 0);
+    let found: Vec<_> = output
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule"], "domain-unchecked-update", "{d:#?}");
+            d["line"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(found, marked(&source), "{output:#?}");
+}
+
+#[test]
+fn newtypes_are_found_behind_pointers_and_beside_markers() {
+    let source = r#"
+pub struct Name(String);
+pub struct Open(pub Arc<str>); // BAD
+pub struct Nested(pub Box<Box<str>>); // BAD
+pub struct Borrowed<'a>(pub &'a str); // BAD
+pub struct Copied<'a>(pub Cow<'a, str>); // BAD
+pub struct Id<T>(pub u64, PhantomData<T>); // BAD
+pub struct Named { marker: PhantomData<u8>, pub value: String } // BAD
+pub(self) struct Private(pub(self) String);
+pub struct Code(pub &'static str);
+pub struct Shared(pub Arc<Config>);
+pub struct Marker(pub PhantomData<u8>);
+pub struct Plain(pub String, pub String);
+"#;
+    let found = lines(source, "--domain", "domain-private-field", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn derives_that_build_or_change_a_newtype_are_reported() {
+    let source = r#"
+#[derive(Deserialize)] struct A(Box<str>); // BAD
+#[derive(Deserialize)] struct B<T>(u64, PhantomData<T>); // BAD
+#[derive(derive_more::From)] struct C(String); // BAD
+#[derive(Constructor)] struct D(String); // BAD
+#[derive(new)] struct E(String); // BAD
+#[derive(FromStr)] struct F(String); // BAD
+#[derive(DerefMut)] struct G(String); // BAD
+#[derive(AsMut)] struct H(String); // BAD
+#[derive(BorshDeserialize)] struct I(String); // BAD
+#[derive(Into, Display, Deref, AsRef, Serialize, Clone)] struct J(String);
+#[derive(Deserialize, From)] struct Plain { a: String, b: String }
+#[derive(Deserialize)] struct K(#[serde(deserialize_with = "parse")] String);
+#[derive(Deserialize)] struct L(#[serde(with = "parse")] String);
+#[derive(Deserialize)] struct M(#[serde(rename = "parse")] String); // BAD
+#[derive(Deserialize)] struct N(#[cfg_attr(unix, serde(with = "parse"))] String); // BAD
+#[derive(Deserialize)] #[serde(with = "parse")] struct O(String); // BAD
+fn local() { #[derive(Deserialize)] struct P(String); } // BAD
+"#;
+    let found = lines(source, "--domain", "domain-derive", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn conversions_from_checked_types_are_checked_construction() {
+    let source = r#"
+struct Name(String);
+struct Email(String);
+struct Id<T>(u64, PhantomData<T>);
+struct Row { name: String, age: u8 }
+enum Kind { A, B(Email) }
+enum Raw { A(String) }
+impl From<&str> for Name {} // BAD
+impl<T: Into<String>> From<T> for Name {} // BAD
+impl From<u64> for Id<u8> {} // BAD
+impl From<Row> for Name {} // BAD
+impl From<Raw> for Name {} // BAD
+impl From<Vec<String>> for Name {} // BAD
+impl From<(Email, String)> for Name {} // BAD
+impl From<HashMap<Email, String>> for Name {} // BAD
+impl FromIterator<char> for Name {} // BAD
+impl From<Email> for Name {}
+impl From<&Email> for Name {}
+impl From<Kind> for Name {}
+impl From<Id<u8>> for Name {}
+impl From<Vec<Email>> for Name {}
+impl From<&[Email]> for Name {}
+impl From<[Email; 2]> for Name {}
+impl From<(Email, Kind)> for Name {}
+impl From<Name> for Row {}
+impl Display for Name {}
+"#;
+    let found = lines(source, "--domain", "domain-impl", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn functions_that_wrap_raw_values_are_reported() {
+    let source = r#"
+struct Name(String);
+struct Email(String);
+struct Tag { value: String }
+struct Id<T>(u64, PhantomData<T>);
+struct Row { name: String, age: u8 }
+impl Name {
+    pub fn boxed(s: String) -> Box<Self> { todo!() } // BAD
+    pub fn shared(s: String) -> Arc<Name> { todo!() } // BAD
+    pub fn mixed(email: &Email, s: String) -> Self { todo!() } // BAD
+    pub fn all(names: Vec<String>) -> Self { todo!() } // BAD
+    pub fn of(email: &Email) -> Self { todo!() }
+    pub fn joined(names: &[Self]) -> Self { todo!() }
+    pub fn lower(&self, s: String) -> Self { todo!() }
+    pub unsafe fn new_unchecked(s: String) -> Self { todo!() }
+    pub(self) fn private(s: String) -> Self { todo!() }
+    pub fn tag(s: String) -> Tag { Tag { value: s } } // BAD
+    pub fn len(&self) -> usize { self.0.len() }
+}
+impl<T> Id<T> { pub fn new(v: u64) -> Self { todo!() } } // BAD
+impl Row {
+    pub fn new(name: String) -> Self { Self { name, age: 0 } }
+    pub fn name(&self, s: &str) -> Name { Name(s.to_owned()) } // BAD
+    fn hidden(s: String) -> Name { Name(s) }
+    #[cfg(test)] pub fn fixture(s: String) -> Name { Name(s) }
+}
+pub fn a(s: String) -> Name { Name(s) } // BAD
+pub fn b(s: u64) -> Id<u8> { Id(s, PhantomData) } // BAD
+pub fn c(s: u64) -> Id<u8> { return Id(s, std::marker::PhantomData); } // BAD
+pub fn d(s: &str) -> Name { Name(String::from(s)) } // BAD
+pub fn e(s: impl Into<String>) -> Name { Name((&s).into()) } // BAD
+pub fn f(s: &str) -> Box<Name> { Name(Arc::new(s)) } // BAD
+fn inner(s: String) -> Name { Name(s) }
+pub unsafe fn unchecked(s: String) -> Name { Name(s) }
+#[cfg(test)] pub fn fixture(s: String) -> Name { Name(s) }
+pub fn load(s: String) -> Name { find(s) }
+pub fn other(s: String) -> Name { Draft(s) }
+pub fn known(email: Email) -> Name { Name(email) }
+pub fn measured(s: &str) -> Name { Name(s.len()) }
+pub fn second(s: String, t: Kind) -> Name { Name(t) }
+pub fn clean(s: &str) -> Name { Name(trim(s)) }
+pub fn parsed(s: &str) -> Name { Name(Text::from(s)) }
+pub fn cut(s: &str) -> Name { Name(String::cut(s)) }
+pub fn fixed(s: &str) -> Name { Name(String::from("x")) }
+pub fn two(s: String) -> Name { Name(s, 1) }
+pub fn rest(s: String) -> Tag { Tag { value: s, ..base() } }
+pub fn checked(s: String) -> Name { assert!(valid(&s)); Name(s) }
+pub fn nothing(s: String) { drop(s) }
+"#;
+    let found = lines(source, "--domain", "domain-constructor", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn parsing_that_only_copies_its_input_is_unchecked() {
+    let source = r#"
+struct Name(String);
+impl FromStr for Name {
+    type Err = Invalid;
+    fn from_str(s: &str) -> Result<Self, Invalid> { Ok(Self(s.to_owned())) } // BAD
+}
+struct Label(Arc<str>);
+impl TryFrom<&str> for Label {
+    type Error = Invalid;
+    fn try_from(s: &str) -> Result<Self, Invalid> { Ok(Self(Arc::from(s))) } // BAD
+}
+struct Count(u32);
+impl FromStr for Count {
+    type Err = Invalid;
+    fn from_str(s: &str) -> Result<Self, Invalid> { Ok(Self(s.parse()?)) }
+}
+struct Free(String);
+impl FromStr for Free {
+    type Err = Infallible;
+    fn from_str(s: &str) -> Result<Self, Infallible> { Ok(Self(s.to_owned())) }
+}
+"#;
+    let found = lines(source, "--domain-design", "domain-unchecked-try-from", 0);
+    assert_eq!(found, marked(source));
+}

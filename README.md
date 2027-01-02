@@ -87,9 +87,9 @@ tenkei lint --domain-deps Cargo.toml
 tenkei lint --domain-clippy Cargo.toml
 ```
 
-`--domain` scans a file or source directory for exposed newtype fields and construction paths that can bypass validation. A handwritten `Deserialize` passes if it can reject a value with `Error::custom`, `invalid_value` or `invalid_length`. The scan matches types by name within each target. Source checks skip development-only code, including the files of a module declared as `#[cfg(test)] mod tests;` when the declaring file is scanned too. `--domain-deps` flags normal and build dependencies in a package manifest. Only `--domain-clippy` builds the library, using Clippy to check wildcard enum match arms.
+`--domain` scans a file or source directory for exposed newtype fields and construction paths that can bypass validation. A handwritten `Deserialize` passes if it can reject a value with `Error::custom`, `invalid_value` or `invalid_length`. A newtype is a struct with a single raw value, also behind a `Box`, `Arc`, `Rc`, `Cow` or a borrow, and beside `PhantomData` fields. Besides `Default` and `Deserialize`, the scan reports derives such as `From`, `FromStr`, `Constructor` and `DerefMut`, `FromIterator` implementations, and functions outside the type that wrap a raw argument as it is. It skips `From` implementations and constructors that take only scanned newtypes or enums without raw values, `unsafe` constructors, and a derived `Deserialize` whose field names a `deserialize_with` function. The scan matches types by name within each target. Source checks skip development-only code, including the files of a module declared as `#[cfg(test)] mod tests;` when the declaring file is scanned too. `--domain-deps` flags normal and build dependencies in a package manifest. Only `--domain-clippy` builds the library, using Clippy to check wildcard enum match arms.
 
-Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about optional fields beside a state enum, primitive aliases and string errors. It also flags writes to `self` that can remain after an error return, calls whose argument names appear in each other's place, `TryFrom` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
+Use `--domain-design` independently or alongside `--domain`. It reports mutable access to primitive newtypes and known clock, randomness and I/O calls as errors. It warns about optional fields beside a state enum, primitive aliases and string errors. It also flags writes to `self` that can remain after an error return, calls whose argument names appear in each other's place, `TryFrom` and `FromStr` implementations that wrap raw input without checking it, and public results that hide the concrete error type.
 
 The check for remaining writes follows branches, loops, `let ... else` and changes to standard collections held in fields. It skips an error branch that writes the same field again, since that is a rollback. It also counts a call to another method on `self`, or on one of its fields, that writes to it, when that method is in the scanned files. Writes through `get_mut`, map entries, destructured fields and the guards of `Mutex`, `RwLock` and `RefCell` count too, including in methods that take `&self`. A state change passes `domain-transition-bypass` when the method first tests the current state, or calls a method on `self` with `?` or in a condition.
 
@@ -122,7 +122,7 @@ WHERE id = $1 AND state = 'draft' AND version = $2
 
 These rules are errors by default, except `domain-unchecked-update`. A guard counts when it is joined with `AND` and uses `=`, `IN`, `IS NULL` or `IS NOT DISTINCT FROM`. With `OR`, every alternative must compare the column. A comparison inside `CASE`, a negated condition and a value read again from the table do not count. Names in SQL Server brackets and `UPDATE o SET ... FROM orders o` are recognized. Upserts with `DO UPDATE` or `ON DUPLICATE KEY UPDATE` are updates too.
 
-The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. In a `MERGE`, each clause that updates or deletes rows needs the guards in its own condition or in `ON`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. `domain-unchecked-update` follows SQL through local variables and through constants in the scanned files. It skips a constant from another file when files define the same name differently. It does not check how the code uses a row count that it keeps. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
+The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. In a `MERGE`, each clause that updates or deletes rows needs the guards in its own condition or in `ON`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. `domain-unchecked-update` follows SQL through local variables and through constants in the scanned files. It skips a constant from another file when files define the same name differently. It also follows a loop over an array of statements, and a result whose only later use drops the count. A function that calls `changes()` or `affected_rows()` is not reported. It does not check how the code uses a row count that it keeps. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
 
 ### Find Rust oracles that ignore their report
 
@@ -134,6 +134,20 @@ assert!(replay(law, histories, &[], driver)?.passed());
 ```
 
 The rule follows imports and a local that is used once. It does not follow a report into another function.
+
+### Find Rust models that are not pure
+
+A model has to return the same plan for the same commands in every run. `tenkei lint --model tests/stock.rs#model` reports `pure-model` as an error when the model:
+
+- reads a clock, randomness, the environment or the file system
+- uses a static whose value can change, such as an atomic counter or a `Mutex`
+- collects or appends the items of a standard `HashMap` or `HashSet` in table order
+
+The check follows functions, methods, constants and statics of the same file, including other modules in it. It follows a method if the receiver's type is clear from a parameter, a constructor, a declared type, a field or a return type. It does not follow trait default methods, macro-generated code or other files. Sorting anywhere in the function counts as restoring the order.
+
+### Keep probes out of release builds
+
+`tenkei lint --production src/service.rs` reports `probe-form` when a call to `Probes::record` can reach a release build, when its name is not a `package#name` literal, or when its condition changes the state that it observes, as `items.pop().is_some()` does. It finds probes in local variables, in struct fields of the same file, and behind locks and options. Elsewhere it recognizes a `record` call by a name of the `package#name` form.
 
 ### Adjust lint levels
 

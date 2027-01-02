@@ -103,7 +103,7 @@ pub(super) fn sources(path: &str, checks: Checks, policy: &mut Policy) -> Report
         let result = match checks {
             Checks::Types => {
                 let mut lint = DomainLint {
-                    names: &names.newtypes,
+                    names: &names,
                     findings,
                 };
                 lint.visit_file(&syntax);
@@ -186,6 +186,8 @@ fn development_files(file: &Path, syntax: &syn::File, excluded: &mut Vec<PathBuf
 #[derive(Default)]
 struct Names {
     newtypes: BTreeSet<String>,
+    /// Enums that hold no raw value.
+    plain: BTreeSet<String>,
     enums: BTreeSet<String>,
     /// Field types by owner. `None` marks owners that disagree.
     fields: BTreeMap<(String, String), Option<String>>,
@@ -382,6 +384,10 @@ impl<'ast> Visit<'ast> for Names {
     fn visit_item_enum(&mut self, item: &'ast syn::ItemEnum) {
         if !item.attrs.iter().any(development_only) {
             self.enums.insert(item.ident.to_string());
+            let mut fields = item.variants.iter().flat_map(|v| &v.fields);
+            if !fields.any(|field| mentions_raw(&field.ty)) {
+                self.plain.insert(item.ident.to_string());
+            }
         }
     }
 
@@ -426,16 +432,31 @@ impl<'ast> Visit<'ast> for Parts<'_> {
 }
 
 struct DomainLint<'a> {
-    names: &'a BTreeSet<String>,
+    names: &'a Names,
     findings: Findings<'a>,
 }
 
 impl DomainLint<'_> {
-    fn derives(&mut self, item: &ItemStruct) {
+    fn derives(&mut self, item: &ItemStruct, field: &syn::Field) {
         let mut attrs = Vec::new();
         for attr in &item.attrs {
             flatten(&attr.meta, &mut Vec::new(), &mut attrs);
         }
+        // A function named on the field can reject a value as well.
+        let mut field_attrs = Vec::new();
+        for attr in &field.attrs {
+            flatten(&attr.meta, &mut Vec::new(), &mut field_attrs);
+        }
+        let checks: Vec<_> = attrs
+            .iter()
+            .filter(|(_, meta)| serde_sets(meta, &["try_from"]))
+            .chain(
+                field_attrs
+                    .iter()
+                    .filter(|(_, meta)| serde_sets(meta, &["deserialize_with", "with"])),
+            )
+            .map(|(needed, _)| needed)
+            .collect();
         for (conditions, meta) in &attrs {
             let Meta::List(list) = meta else { continue };
             if !list.path.is_ident("derive") {
@@ -447,11 +468,14 @@ impl DomainLint<'_> {
                 continue;
             };
             for part in paths.iter().filter_map(|path| path.segments.last()) {
-                let bypass = part.ident == "Default"
-                    || part.ident == "Deserialize"
-                        && !attrs.iter().any(|(needed, meta)| {
-                            serde_try_from(meta) && needed.iter().all(|c| conditions.contains(c))
-                        });
+                let bypass = match part.ident.to_string().as_str() {
+                    "Deserialize" => !checks
+                        .iter()
+                        .any(|needed| needed.iter().all(|c| conditions.contains(c))),
+                    "Default" | "From" | "FromStr" | "Constructor" | "new" | "DerefMut"
+                    | "AsMut" | "BorshDeserialize" => true,
+                    _ => false,
+                };
                 if bypass {
                     self.findings.report(
                         part.ident.span(),
@@ -464,6 +488,164 @@ impl DomainLint<'_> {
                 }
             }
         }
+    }
+}
+
+impl DomainLint<'_> {
+    /// Whether this type only holds values that were checked before.
+    fn trusted(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Reference(ty) => self.trusted(&ty.elem),
+            Type::Slice(ty) => self.trusted(&ty.elem),
+            Type::Array(ty) => self.trusted(&ty.elem),
+            Type::Tuple(ty) => ty.elems.iter().all(|ty| self.trusted(ty)),
+            Type::Path(path) => path.path.segments.last().is_some_and(|part| {
+                let name = part.ident.to_string();
+                let mut args = type_args(part).peekable();
+                name == "Self"
+                    || self.names.newtypes.contains(&name)
+                    || self.names.plain.contains(&name)
+                    || args.peek().is_some() && args.all(|ty| self.trusted(ty))
+            }),
+            _ => false,
+        }
+    }
+
+    /// Report a function that wraps a raw argument as it is.
+    fn factory(&mut self, sig: &syn::Signature, block: &syn::Block) {
+        let Some(name) = returned(sig).filter(|name| self.names.newtypes.contains(name)) else {
+            return;
+        };
+        let [syn::Stmt::Expr(expr, _)] = block.stmts.as_slice() else {
+            return;
+        };
+        let expr = match expr {
+            syn::Expr::Return(ret) => ret.expr.as_deref(),
+            _ => Some(expr),
+        };
+        let Some(value) = expr.and_then(|expr| wrapped(expr, &name)) else {
+            return;
+        };
+        let raw = sig.inputs.iter().any(|arg| {
+            matches!(arg, syn::FnArg::Typed(arg) if mentions_raw(&arg.ty)
+                && matches!(&*arg.pat, syn::Pat::Ident(input) if unchanged(value, &input.ident)))
+        });
+        if raw && sig.unsafety.is_none() {
+            self.findings.report(
+                sig.ident.span(),
+                "domain-constructor",
+                format!(
+                    "{} wraps a raw value in {name} without a check. Return a checked Result",
+                    sig.ident
+                ),
+            );
+        }
+    }
+}
+
+/// The value in `Name(value)`, `Name { field: value }` or `Name(value, PhantomData)`.
+fn wrapped<'a>(expr: &'a syn::Expr, name: &str) -> Option<&'a syn::Expr> {
+    let own = |path: &syn::Path| {
+        path.segments
+            .last()
+            .is_some_and(|part| part.ident == "Self" || part.ident == name)
+    };
+    let values: Vec<_> = match super::unparen(expr) {
+        syn::Expr::Call(call) if matches!(&*call.func, syn::Expr::Path(f) if own(&f.path)) => {
+            call.args.iter().collect()
+        }
+        syn::Expr::Struct(new) if own(&new.path) && new.rest.is_none() => {
+            new.fields.iter().map(|field| &field.expr).collect()
+        }
+        _ => return None,
+    };
+    let mut values = values.into_iter().filter(|value| {
+        !matches!(value, syn::Expr::Path(path)
+            if path.path.segments.last().is_some_and(|part| part.ident == "PhantomData"))
+    });
+    values.next().filter(|_| values.next().is_none())
+}
+
+/// Whether this is the argument itself, at most in another string type or pointer.
+fn unchanged(value: &syn::Expr, input: &syn::Ident) -> bool {
+    match super::unparen(value) {
+        syn::Expr::Path(path) => path.path.is_ident(input),
+        syn::Expr::Reference(value) => unchanged(&value.expr, input),
+        syn::Expr::MethodCall(call) => {
+            matches!(
+                call.method.to_string().as_str(),
+                "into" | "to_string" | "to_owned" | "clone"
+            ) && unchanged(&call.receiver, input)
+        }
+        syn::Expr::Call(call) => {
+            let syn::Expr::Path(func) = &*call.func else {
+                return false;
+            };
+            let func: Vec<_> = func.path.segments.iter().map(|p| &p.ident).collect();
+            matches!(func.as_slice(), [.., ty, new]
+                if (*new == "from" || *new == "new")
+                    && (*ty == "String" || pointer(&ty.to_string())))
+                && matches!(call.args.first(), Some(value) if unchanged(value, input))
+        }
+        _ => false,
+    }
+}
+
+fn pointer(name: &str) -> bool {
+    matches!(name, "Box" | "Arc" | "Rc" | "Cow")
+}
+
+fn type_args(part: &syn::PathSegment) -> impl Iterator<Item = &Type> {
+    let args = match &part.arguments {
+        syn::PathArguments::AngleBracketed(args) => Some(&args.args),
+        _ => None,
+    };
+    args.into_iter().flatten().filter_map(|arg| match arg {
+        syn::GenericArgument::Type(ty) => Some(ty),
+        _ => None,
+    })
+}
+
+/// The name of the returned type, also in a `Box`, `Arc` or `Rc`.
+fn returned(sig: &syn::Signature) -> Option<String> {
+    let syn::ReturnType::Type(_, output) = &sig.output else {
+        return None;
+    };
+    type_name(pointee(output))
+}
+
+fn pointee(ty: &Type) -> &Type {
+    match ty {
+        Type::Path(path) => match path.path.segments.last() {
+            Some(part) if pointer(&part.ident.to_string()) => {
+                type_args(part).next().map_or(ty, pointee)
+            }
+            _ => ty,
+        },
+        _ => ty,
+    }
+}
+
+/// Whether a raw type appears anywhere in this type.
+fn mentions_raw(ty: &Type) -> bool {
+    struct Raw(bool);
+    impl<'ast> Visit<'ast> for Raw {
+        fn visit_path_segment(&mut self, part: &'ast syn::PathSegment) {
+            self.0 |= is_raw_primitive(&part.ident.to_string());
+            visit::visit_path_segment(self, part);
+        }
+    }
+    let mut raw = Raw(false);
+    raw.visit_type(ty);
+    raw.0
+}
+
+/// `pub(self)` is as private as no modifier.
+fn exposed(vis: &Visibility) -> bool {
+    match vis {
+        Visibility::Public(_) => true,
+        Visibility::Restricted(vis) => !vis.path.is_ident("self"),
+        Visibility::Inherited => false,
     }
 }
 
@@ -486,10 +668,11 @@ fn flatten(meta: &Meta, conditions: &mut Vec<String>, attrs: &mut Vec<(Vec<Strin
 }
 
 /// `#[serde(try_from = "...")]` makes the derived Deserialize call `TryFrom`.
-fn serde_try_from(meta: &Meta) -> bool {
+fn serde_sets(meta: &Meta, names: &[&str]) -> bool {
     matches!(meta, Meta::List(list) if list.path.is_ident("serde")
     && super::args(list).is_some_and(|args| {
-        args.iter().any(|arg| matches!(arg, Meta::NameValue(v) if v.path.is_ident("try_from")))
+        args.iter().any(|arg| matches!(arg, Meta::NameValue(v)
+            if names.iter().any(|name| v.path.is_ident(name))))
     }))
 }
 
@@ -536,15 +719,15 @@ impl<'ast> Visit<'ast> for DomainLint<'_> {
             return;
         }
         if let Some(field) = raw_field(item) {
-            if !matches!(field.vis, Visibility::Inherited) {
+            if exposed(&field.vis) {
                 self.findings.report(
                     field.vis.span(),
                     "domain-private-field",
                     format!("{}: keep the raw field private", item.ident),
                 );
             }
-            self.derives(item);
-            if field.ident.is_none() && matches!(field.vis, Visibility::Inherited) {
+            self.derives(item, field);
+            if field.ident.is_none() && !exposed(&field.vis) {
                 return;
             }
         }
@@ -564,16 +747,16 @@ impl<'ast> Visit<'ast> for DomainLint<'_> {
         let Some(name) = type_name(&item.self_ty) else {
             return;
         };
-        if !self.names.contains(&name) {
-            return;
-        }
+        let newtype = self.names.newtypes.contains(&name);
         if let Some((_, path, _)) = &item.trait_ {
-            if let Some(part) = path.segments.last()
-                && matches!(
-                    part.ident.to_string().as_str(),
-                    "From" | "Default" | "Deserialize"
-                )
-                && !(part.ident == "Deserialize" && can_reject(item))
+            if newtype
+                && let Some(part) = path.segments.last()
+                && match part.ident.to_string().as_str() {
+                    "From" => !type_args(part).all(|ty| self.trusted(ty)),
+                    "FromIterator" | "Default" => true,
+                    "Deserialize" => !can_reject(item),
+                    _ => false,
+                }
             {
                 self.findings.report(
                     part.ident.span(),
@@ -587,15 +770,28 @@ impl<'ast> Visit<'ast> for DomainLint<'_> {
             return;
         }
         for member in &item.items {
-            if let ImplItem::Fn(method) = member
-                && !method.attrs.iter().any(development_only)
-                && !matches!(method.vis, Visibility::Inherited)
-                && method.sig.receiver().is_none()
-                && let syn::ReturnType::Type(_, output) = &method.sig.output
-                && let Some(result) = type_name(output)
-                && (result == "Self" || result == name)
+            let ImplItem::Fn(method) = member else {
+                continue;
+            };
+            if method.attrs.iter().any(development_only) || !exposed(&method.vis) {
+                continue;
+            }
+            let sig = &method.sig;
+            let Some(result) = returned(sig) else {
+                continue;
+            };
+            if result != "Self" && result != name {
+                self.factory(sig, &method.block);
+            } else if newtype
+                && sig.receiver().is_none()
+                && sig.unsafety.is_none()
+                && (sig.inputs.is_empty()
+                    || !sig.inputs.iter().all(|arg| match arg {
+                        syn::FnArg::Typed(arg) => self.trusted(&arg.ty),
+                        syn::FnArg::Receiver(_) => true,
+                    }))
             {
-                let method = &method.sig.ident;
+                let method = &sig.ident;
                 self.findings.report(
                     method.span(),
                     "domain-constructor",
@@ -603,6 +799,13 @@ impl<'ast> Visit<'ast> for DomainLint<'_> {
                 );
             }
         }
+    }
+
+    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
+        if !item.attrs.iter().any(development_only) && exposed(&item.vis) {
+            self.factory(&item.sig, &item.block);
+        }
+        visit::visit_item_fn(self, item);
     }
 }
 
@@ -634,12 +837,24 @@ fn type_name(ty: &Type) -> Option<String> {
     path.path.segments.last().map(|part| part.ident.to_string())
 }
 
+/// The raw value of a newtype, next to any `PhantomData`.
 fn raw_field(item: &ItemStruct) -> Option<&syn::Field> {
-    let field = item.fields.iter().next()?;
-    if item.fields.len() != 1 || field.attrs.iter().any(development_only) {
+    let mut fields = item
+        .fields
+        .iter()
+        .filter(|field| type_name(&field.ty).is_none_or(|name| name != "PhantomData"));
+    let field = fields.next()?;
+    if fields.next().is_some() || field.attrs.iter().any(development_only) {
         return None;
     }
-    is_raw_primitive(&type_name(&field.ty)?).then_some(field)
+    let ty = match pointee(&field.ty) {
+        // Only the code itself can supply a static value.
+        Type::Reference(ty) if ty.lifetime.as_ref().is_none_or(|l| l.ident != "static") => {
+            &*ty.elem
+        }
+        ty => ty,
+    };
+    is_raw_primitive(&type_name(ty)?).then_some(field)
 }
 
 fn is_raw_primitive(name: &str) -> bool {

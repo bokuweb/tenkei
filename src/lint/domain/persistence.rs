@@ -2,13 +2,16 @@ mod sql;
 
 use super::design::production;
 use crate::lint::{
-    Findings, Level, development_expr, pattern_names,
+    Findings, Level, count_names, development_expr,
+    model::expand_macros,
+    pattern_names,
     policy::{ConflictKey, StateTable},
     unparen,
 };
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use quote::ToTokens;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     error::Error,
     fs,
     path::{Path, PathBuf},
@@ -62,11 +65,30 @@ pub(super) fn check<'f>(
         guarded: Vec::new(),
         constants: shared.clone(),
         locals: BTreeMap::new(),
+        results: BTreeSet::new(),
+        counted: false,
     };
     // A name defined in this file takes precedence over one from another file.
     lint.constants.extend(constants(syntax, tables));
-    lint.visit_file(syntax);
+    // A macro such as tokio::spawn's wrappers can hold whole blocks of code.
+    let mut expanded = syntax.clone();
+    expand_macros(&mut expanded, holds_code);
+    lint.visit_file(&expanded);
     lint.findings
+}
+
+/// Whether one of the arguments is a block or a closure. SQL pieces that a macro joins
+/// with `+` stay as they are.
+fn holds_code(arguments: &Expr) -> bool {
+    let Expr::Array(arguments) = arguments else {
+        return false;
+    };
+    let code = |expr: &Expr| matches!(expr, Expr::Async(_) | Expr::Block(_) | Expr::Closure(_));
+    arguments.elems.iter().any(code)
+        && !arguments
+            .elems
+            .iter()
+            .any(|expr| matches!(expr, Expr::Binary(_)))
 }
 
 /// Tables whose guarded changes a constant holds, by the constant's name.
@@ -84,6 +106,8 @@ pub(super) fn constants(syntax: &syn::File, tables: &[StateTable]) -> Constants 
         guarded: Vec::new(),
         constants: BTreeMap::new(),
         locals: BTreeMap::new(),
+        results: BTreeSet::new(),
+        counted: false,
     };
     let mut values = Values(Vec::new());
     values.visit_file(syntax);
@@ -128,6 +152,10 @@ struct Persistence<'a, 'f> {
     /// Constants and locals that hold a guarded change, with its tables.
     constants: Constants,
     locals: BTreeMap<String, Vec<String>>,
+    /// Locals that hold the result of a change and are mentioned only once.
+    results: BTreeSet<String>,
+    /// Whether the current function reads the row count from the connection.
+    counted: bool,
 }
 
 /// Every constant in a file outside of development-only code.
@@ -150,32 +178,55 @@ impl<'ast> Visit<'ast> for Values<'ast> {
     }
 }
 
-/// Whether this runs a statement and leaves the changed rows as its only result.
-fn executes(expr: &Expr) -> bool {
-    match unparen(expr) {
-        Expr::Try(e) => executes(&e.expr),
-        Expr::Await(e) => executes(&e.base),
-        Expr::Call(call) => {
-            matches!(&*call.func, Expr::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "drop"))
-                && call.args.first().is_some_and(executes)
+/// Whether evaluating this already sends its SQL to the database.
+fn runs(expr: &Expr) -> bool {
+    struct Runs(bool);
+    impl<'ast> Visit<'ast> for Runs {
+        fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+            let name = call.method.to_string();
+            self.0 |= name.starts_with("execute")
+                || name.starts_with("fetch")
+                || name.starts_with("query")
+                || name == "batch_execute";
+            visit::visit_expr_method_call(self, call);
         }
-        Expr::MethodCall(call) => match call.method.to_string().as_str() {
-            "execute" | "fetch_optional" | "fetch_all" | "query" | "query_opt" | "simple_query" => {
-                true
-            }
-            "rows_affected" | "unwrap" | "expect" | "map_err" | "context" | "with_context"
-            | "ok" => executes(&call.receiver),
-            // Observability adapters return the same result.
-            name if ["trace", "instrument", "log", "boxed", "current_span"]
-                .iter()
-                .any(|part| name.contains(part)) =>
-            {
-                executes(&call.receiver)
-            }
-            _ => drops_value(call) && executes(&call.receiver),
-        },
-        _ => false,
+        fn visit_expr_closure(&mut self, _: &'ast syn::ExprClosure) {}
     }
+    let mut runs = Runs(false);
+    runs.visit_expr(expr);
+    runs.0
+}
+
+/// Whether the code reads the row count from the connection instead of the result.
+fn counts_on_connection(body: &syn::Block) -> bool {
+    struct Counts(bool);
+    impl<'ast> Visit<'ast> for Counts {
+        fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+            self.0 |= call.method == "affected_rows" || call.method == "changes";
+            visit::visit_expr_method_call(self, call);
+        }
+    }
+    let mut counts = Counts(false);
+    counts.visit_block(body);
+    counts.0
+}
+
+/// How often code mentions a name before a new local hides it, including inside macros
+/// and format strings.
+fn mentions(stmts: &[Stmt], name: &str) -> usize {
+    let mut names = BTreeMap::new();
+    for stmt in stmts {
+        if let Stmt::Local(local) = stmt
+            && pattern_names(&local.pat).iter().any(|other| other == name)
+        {
+            if let Some(init) = &local.init {
+                count_names(init.expr.to_token_stream(), &mut names);
+            }
+            break;
+        }
+        count_names(stmt.to_token_stream(), &mut names);
+    }
+    names.get(name).copied().unwrap_or(0)
 }
 
 /// Whether a pattern names nothing that the code reads.
@@ -197,12 +248,17 @@ fn hides_count(pat: &Pat) -> bool {
     }
 }
 
-/// `.map(|_| ..)`, `.and_then(|_| ..)`, `.is_ok()` and `.is_err()` ignore the row count.
+/// `.map(|_| ..)`, `.map(drop)`, `.and_then(|_| ..)`, `.is_ok()` and `.is_err()` ignore
+/// the row count.
 fn drops_value(call: &syn::ExprMethodCall) -> bool {
     call.method == "is_ok"
         || call.method == "is_err"
         || (call.method == "map" || call.method == "and_then")
-            && matches!(call.args.first(), Some(Expr::Closure(c)) if c.inputs.first().is_some_and(ignores))
+            && match call.args.first() {
+                Some(Expr::Closure(c)) => c.inputs.first().is_some_and(ignores),
+                Some(Expr::Path(p)) => p.path.segments.last().is_some_and(|s| s.ident == "drop"),
+                _ => false,
+            }
 }
 
 fn unchecked(findings: &mut Findings<'_>, span: proc_macro2::Span, table: &str) {
@@ -217,9 +273,64 @@ fn unchecked(findings: &mut Findings<'_>, span: proc_macro2::Span, table: &str) 
 }
 
 impl Persistence<'_, '_> {
+    /// Whether this runs a statement and leaves the changed rows as its only result.
+    fn executes(&self, expr: &Expr) -> bool {
+        match unparen(expr) {
+            Expr::Try(e) => self.executes(&e.expr),
+            Expr::Await(e) => self.executes(&e.base),
+            Expr::Path(path) => path
+                .path
+                .get_ident()
+                .is_some_and(|name| self.results.contains(&name.to_string())),
+            Expr::Call(call) => {
+                let Expr::Path(callee) = &*call.func else {
+                    return false;
+                };
+                let name = callee.path.segments.last().map(|s| s.ident.to_string());
+                match name.as_deref() {
+                    Some("drop") => call.args.first().is_some_and(|arg| self.executes(arg)),
+                    Some("timeout" | "timeout_at") => {
+                        call.args.len() == 2 && self.executes(&call.args[1])
+                    }
+                    _ => false,
+                }
+            }
+            Expr::MethodCall(call) => match call.method.to_string().as_str() {
+                "execute" | "execute_raw" | "execute_typed" | "execute_unprepared"
+                | "fetch_optional" | "fetch_all" | "query" | "query_opt" | "simple_query" => true,
+                // Errors pass through these, and the row count stays as it is.
+                "rows_affected" | "unwrap" | "expect" | "map_err" | "or_else" | "inspect_err"
+                | "context" | "with_context" | "wrap_err" | "wrap_err_with" | "into_diagnostic"
+                | "change_context" | "timeout" | "ok" => self.executes(&call.receiver),
+                // Observability adapters return the same result.
+                name if ["trace", "instrument", "log", "boxed", "current_span"]
+                    .iter()
+                    .any(|part| name.contains(part)) =>
+                {
+                    self.executes(&call.receiver)
+                }
+                _ => drops_value(call) && self.executes(&call.receiver),
+            },
+            _ => false,
+        }
+    }
+
+    /// Visit a function whose connection may report the number of changed rows.
+    fn function(&mut self, body: &syn::Block, visit: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.counted, counts_on_connection(body));
+        visit(self);
+        self.counted = outer;
+    }
+
+    fn unchecked(&mut self, span: proc_macro2::Span, table: &str) {
+        if !self.counted {
+            unchecked(&mut self.findings, span, table);
+        }
+    }
+
     fn statement(&mut self, span: proc_macro2::Span, text: &str) {
         let tokens = sql::parse(text);
-        for (table, writer) in &self.tables {
+        for (table, writer) in self.tables.clone() {
             if let Some(key) = &table.conflict_key
                 && sql::wrong_conflict_key(&tokens, &table.name.to_lowercase(), key)
             {
@@ -260,7 +371,7 @@ impl Persistence<'_, '_> {
                 } else {
                     self.guarded.push(table.name.clone());
                     if self.discarded {
-                        unchecked(&mut self.findings, span, &table.name);
+                        self.unchecked(span, &table.name);
                     }
                 }
             }
@@ -312,6 +423,37 @@ impl Persistence<'_, '_> {
         self.literal(pending);
     }
 
+    /// Remember a result that the rest of the block mentions once.
+    fn hold(&mut self, local: &syn::Local, rest: &[Stmt]) {
+        for name in pattern_names(&local.pat) {
+            self.results.remove(&name);
+        }
+        let Some(init) = &local.init else { return };
+        let Pat::Ident(pat) = &local.pat else { return };
+        let name = pat.ident.to_string();
+        if !self.executes(&init.expr) || mentions(rest, &name) != 1 {
+            return;
+        }
+        let mut read = Self {
+            tables: self.tables.clone(),
+            findings: Findings {
+                file: "",
+                diagnostics: Vec::new(),
+            },
+            discarded: false,
+            guarded: Vec::new(),
+            constants: self.constants.clone(),
+            locals: self.locals.clone(),
+            results: BTreeSet::new(),
+            counted: false,
+        };
+        read.visit_expr(&init.expr);
+        if !read.guarded.is_empty() {
+            self.locals.insert(name.clone(), read.guarded);
+            self.results.insert(name);
+        }
+    }
+
     fn literal(&mut self, text: Option<LitStr>) {
         if let Some(text) = text {
             self.statement(text.span(), &text.value());
@@ -340,17 +482,27 @@ macro_rules! skip_development {
 impl<'ast> Visit<'ast> for Persistence<'_, '_> {
     skip_development! {
         visit_item_const: ItemConst,
-        visit_item_fn: ItemFn,
         visit_item_impl: ItemImpl,
         visit_item_macro: ItemMacro,
         visit_item_mod: ItemMod,
         visit_item_static: ItemStatic,
         visit_item_trait: ItemTrait,
         visit_impl_item_const: ImplItemConst,
-        visit_impl_item_fn: ImplItemFn,
         visit_trait_item_const: TraitItemConst,
         visit_trait_item_fn: TraitItemFn,
         visit_stmt_macro: StmtMacro,
+    }
+
+    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
+        if production(&node.attrs) && !node.attrs.iter().any(test) {
+            self.function(&node.block, |lint| visit::visit_item_fn(lint, node));
+        }
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+        if production(&node.attrs) && !node.attrs.iter().any(test) {
+            self.function(&node.block, |lint| visit::visit_impl_item_fn(lint, node));
+        }
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
@@ -358,17 +510,20 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
             let outer = self.discarded;
             if let Expr::MethodCall(call) = expr
                 && drops_value(call)
-                && executes(&call.receiver)
+                && self.executes(&call.receiver)
             {
                 self.discarded = true;
                 self.visit_expr(&call.receiver);
                 // The closure returns a new result, which the caller may still read.
                 for arg in &call.args {
-                    self.discarded = outer && matches!(arg, Expr::Closure(c) if executes(&c.body));
+                    self.discarded =
+                        outer && matches!(arg, Expr::Closure(c) if self.executes(&c.body));
                     self.visit_expr(arg);
                 }
             } else if let Expr::MethodCall(call) = expr
-                && (call.method == "execute_batch" || call.method == "batch_execute")
+                && ["execute_batch", "batch_execute", "exec_drop", "query_drop"]
+                    .iter()
+                    .any(|name| call.method == name)
             {
                 // These never return a row count.
                 self.discarded = true;
@@ -381,8 +536,27 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
     }
 
     fn visit_block(&mut self, block: &'ast syn::Block) {
+        let outer = (self.locals.clone(), self.results.clone());
+        for (i, stmt) in block.stmts.iter().enumerate() {
+            self.visit_stmt(stmt);
+            if let Stmt::Local(local) = stmt {
+                self.hold(local, &block.stmts[i + 1..]);
+            }
+        }
+        (self.locals, self.results) = outer;
+    }
+
+    fn visit_expr_for_loop(&mut self, node: &'ast syn::ExprForLoop) {
+        let read = self.guarded.len();
+        self.visit_expr(&node.expr);
+        let tables = self.guarded.split_off(read);
         let outer = self.locals.clone();
-        visit::visit_block(self, block);
+        if !runs(&node.expr) {
+            for name in pattern_names(&node.pat) {
+                self.locals.insert(name, tables.clone());
+            }
+        }
+        self.visit_block(&node.body);
         self.locals = outer;
     }
 
@@ -392,7 +566,11 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
         }
         let read = self.guarded.len();
         visit::visit_local(self, local);
-        let tables = self.guarded.split_off(read);
+        // The rows that a statement returns are not SQL.
+        let mut tables = self.guarded.split_off(read);
+        if local.init.as_ref().is_some_and(|init| runs(&init.expr)) {
+            tables.clear();
+        }
         for name in pattern_names(&local.pat) {
             self.locals.insert(name, tables.clone());
         }
@@ -404,9 +582,9 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
         {
             let name = part.ident.to_string();
             let local = node.path.get_ident().and_then(|_| self.locals.get(&name));
-            let tables = local.or_else(|| self.constants.get(&name));
+            let tables = local.or_else(|| self.constants.get(&name)).cloned();
             for table in tables.into_iter().flatten() {
-                unchecked(&mut self.findings, node.span(), table);
+                self.unchecked(node.span(), &table);
             }
         }
     }
@@ -414,10 +592,11 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
     // Each statement decides for itself, including those inside a closure.
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         let discarded = match stmt {
-            Stmt::Expr(expr, Some(_)) => executes(expr),
-            Stmt::Local(local) if ignores(&local.pat) => {
-                local.init.as_ref().is_some_and(|i| executes(&i.expr))
-            }
+            Stmt::Expr(expr, Some(_)) => self.executes(expr),
+            Stmt::Local(local) if hides_count(&local.pat) => local
+                .init
+                .as_ref()
+                .is_some_and(|init| self.executes(&init.expr)),
             _ => false,
         };
         let outer = std::mem::replace(&mut self.discarded, discarded);
@@ -426,7 +605,8 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
     }
 
     fn visit_expr_match(&mut self, node: &'ast syn::ExprMatch) {
-        let discarded = node.arms.iter().all(|arm| hides_count(&arm.pat)) && executes(&node.expr);
+        let discarded =
+            node.arms.iter().all(|arm| hides_count(&arm.pat)) && self.executes(&node.expr);
         let outer = std::mem::replace(&mut self.discarded, discarded);
         self.visit_expr(&node.expr);
         self.discarded = outer;
@@ -436,7 +616,7 @@ impl<'ast> Visit<'ast> for Persistence<'_, '_> {
     }
 
     fn visit_expr_let(&mut self, node: &'ast syn::ExprLet) {
-        let discarded = hides_count(&node.pat) && executes(&node.expr);
+        let discarded = hides_count(&node.pat) && self.executes(&node.expr);
         let outer = std::mem::replace(&mut self.discarded, discarded);
         visit::visit_expr_let(self, node);
         self.discarded = outer;

@@ -824,14 +824,23 @@ Todo の例では、Quint の履歴にある完了切り替えの通知をタイ
 cargo run --locked -- lint --oracle tests/campaign.rs --model tests/campaign.rs#model
 ```
 
-`--oracle` では、無効化されたテストや Tenkei を経由しないプロパティテストを検出します。`--model` では指定した関数と同じモジュールで追跡できるヘルパーを調べ、時計・環境変数・ファイルシステムなどへの依存を報告します。結果はファイル・行・列・規則名を含む JSON です。終了コードは問題なしが `0`、検出ありは `1`、入力エラーは `2` です。検査は構文ベースです。マクロ展開、型解決、外部関数の本体の解析は行いません。
+`--oracle` では、無効化されたテストや Tenkei を経由しないプロパティテストを検出します。`--model` では指定した関数と、同じファイルで追跡できる関数、メソッド、定数、static を調べ、時計・環境変数・ファイルシステムなどへの依存を報告します。結果はファイル・行・列・規則名を含む JSON です。終了コードは問題なしが `0`、検出ありは `1`、入力エラーは `2` です。検査は構文ベースです。マクロ展開、型解決、外部関数の本体の解析は行いません。
 
-`--oracle` は固定シードの宣言も調べます。`--production <file>` は本番ソースで型や生成元を追える `Probes::record` を調べます。プローブを独立した文に置き、テストまたはデバッグビルドでのみ有効にします。名前は `package#name` 形式です。
+`--oracle` は固定シードの宣言も調べます。`--production <file>` は本番ソースで型や生成元を追える `Probes::record` を調べます。対象はローカル変数、同じファイルの構造体のフィールド、ロックや `Option` の中にあるプローブです。ほかの場所では、名前が `package#name` 形式の `record` 呼び出しをプローブとみなします。プローブを独立した文に置き、テストまたはデバッグビルドでのみ有効にします。名前は `package#name` 形式です。
 
 ```rust
 #[cfg(any(test, debug_assertions))]
 probes.record("todo#already_exists", already_exists);
 ```
+
+条件が観測対象の状態を変える場合も報告します。例えば `items.pop().is_some()` や `count.fetch_add(1, SeqCst) == 0` です。
+
+`--model` は、次の2つも `pure-model`（エラー）として報告します。
+
+- `AtomicU64` や `Mutex` のように値が変わる static の使用。前の履歴の状態が次の履歴に残ります。
+- 標準の `HashMap` や `HashSet` の要素を、テーブルの順序のまま `Vec` や文字列に集める処理。順序は実行ごとに変わります。関数のどこかで並べ替えていれば報告しません。
+
+メソッドは、引数、コンストラクター、型注釈、フィールド、戻り値の型から受け手の型が分かる場合に追跡します。トレイトの既定メソッド、マクロが生成するコード、別のファイルは追跡しません。
 
 ### Rust のドメイン型を検査する
 
@@ -844,10 +853,10 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 
 | オプション | 規則名 | 検査内容 |
 | --- | --- | --- |
-| `--domain` | `domain-private-field` | 単一の文字列型やスカラー型を直接持つ構造体で、そのフィールドを公開している |
-| `--domain` | `domain-derive` | 上記の型で `Default` または `Deserialize` を derive している。入れ子の `cfg_attr` も対象。`#[serde(try_from = "...")]` があれば読み込み時に `TryFrom` を通るため、`Deserialize` は除く |
-| `--domain` | `domain-impl` | 上記の型に `From`、`Default`、`Deserialize` を実装している。手書きの `Deserialize` は、`Error::custom`、`invalid_value`、`invalid_length` のいずれかで値を拒否できれば除く |
-| `--domain` | `domain-constructor` | 上記の型の公開関連関数が `Self` またはその型を直接返している。レシーバーを持つメソッドは対象外 |
+| `--domain` | `domain-private-field` | 値が1つだけで、それが文字列型やスカラー型の構造体で、そのフィールドを公開している。`Box`、`Arc`、`Rc`、`Cow`、借用で包んだ値や、`PhantomData` が並ぶ構造体も対象。`&'static str` と `pub(self)` は除く |
+| `--domain` | `domain-derive` | 上記の型で `Default`、`Deserialize`、`BorshDeserialize`、`From`、`FromStr`、`Constructor`、`new`、`DerefMut`、`AsMut` のいずれかを derive している。入れ子の `cfg_attr` も対象。`#[serde(try_from = "...")]` があれば読み込み時に `TryFrom` を通るため、`Deserialize` は除く。フィールドに `deserialize_with` か `with` を指定した場合も除く |
+| `--domain` | `domain-impl` | 上記の型に `From`、`FromIterator`、`Default`、`Deserialize` を実装している。検査対象にある上記の型や、生の値を持たない enum だけから変換する `From` は除く。手書きの `Deserialize` は、`Error::custom`、`invalid_value`、`invalid_length` のいずれかで値を拒否できれば除く |
+| `--domain` | `domain-constructor` | 上記の型の公開関連関数が `Self` またはその型を直接返している。`Box<Self>` なども含む。レシーバーを持つメソッド、`unsafe fn`、検査対象にある上記の型や生の値を持たない enum だけを引数に取る関数は対象外。型の外にある公開関数も、`Name(s)` のように引数をそのまま包んで返す場合は対象 |
 | `--domain` | `domain-primitive` | 構造体や enum のフィールドに `String`、`str`、数値型、`bool`、`char` がある。型引数の内側も調べる。非公開の単一フィールドを直接包むタプル newtype は除く。既定では無効 |
 | `--domain-deps` | `domain-dependency` | パッケージの Cargo.toml に通常依存またはビルド依存がある。開発依存は対象外 |
 | `--domain-clippy` | `domain-wildcard` | enum の match で Clippy の `wildcard_enum_match_arm` に該当する分岐がある |
@@ -865,7 +874,7 @@ tenkei lint --domain src --domain-deps Cargo.toml --domain-clippy Cargo.toml
 | `domain-mutable-access` | エラー | プリミティブ型を直接包む newtype での `DerefMut`、`AsMut`、`BorrowMut` の実装や、プリミティブ型の可変参照を直接返す公開メソッド |
 | `domain-impure` | エラー | 時計、乱数、環境変数、ファイル、通信、ID生成（`Uuid::new_v4` など）を扱う既知の関数の使用。`unwrap_or_else(Utc::now)` のように値として渡す場合や、`format!` などのマクロの引数も対象。`chrono::prelude::*` のようなグロブ import 経由の使用、引数のない `elapsed()`、標準入出力、`process::exit` も含む。検査対象に `elapsed` の定義がある場合、`elapsed()` は除く。`quote!` と `stringify!` の中は除く |
 | `domain-mutation-before-error` | 警告 | `Result` を返し `&mut self` か `&self` を受け取るメソッドで、`self` を書き換えた後にエラーを返す経路がある。分岐、ループの次の周回、`let ... else`、`bail!`、`ensure!`、末尾の呼び出しをたどる。フィールドの標準コレクションへの `push` や `insert`、`get_mut`、`entry`、分割代入、`match` で借用した値への代入、`Mutex`、`RwLock`、`RefCell` のガード経由の変更も含む。検査対象にある、`self` やそのフィールドの別メソッド経由の書き換えも含む。エラーを返す分岐で同じフィールドを書き戻す場合と、その分岐だけで失敗を記録する場合は除く。失敗すると値ごと捨てられるメソッドも除く（下記） |
-| `domain-unchecked-try-from` | 警告 | プリミティブ型を直接包む newtype の `TryFrom` が、入力をそのまま `Ok(Self(value))` などで返す。`Error = Infallible` と `!` は除く |
+| `domain-unchecked-try-from` | 警告 | プリミティブ型を直接包む newtype の `TryFrom` か `FromStr` が、入力をそのまま `Ok(Self(value))` などで返す。`to_owned()` や `into()` で文字列の型だけを変える場合も含む。エラー型が `Infallible` か `!` の場合は除く |
 | `domain-erased-error` | 警告 | 公開 API の戻り値で `anyhow::Result<T>`、`eyre::Result<T>`、`Result<T, Box<dyn Error>>` などを使い、具体的なエラー型を隠している |
 | `domain-transition-bypass` | 警告 | 公開メソッドが現在の状態を調べずに、`self.state`、`self.status`、`self.phase` へ変数・列挙子・リテラル・構造体を直接代入する。`State::Paid(at)` のように値を持つ列挙子と、検査対象の enum を型とする `order_state` などのフィールドも対象。同じフィールドを条件や `match`、`assert!`、`debug_assert!` で調べた後の代入と、`self` のメソッドを `?` や条件で使った後の代入は除く |
 | `domain-swappable-arguments` | 警告 | 公開関数やメソッドで隣り合う引数の型の表記が同じ。例は `from: AccountId, to: AccountId` |
@@ -932,7 +941,7 @@ WHERE id = $1 AND state = 'draft' AND version = $2
 
 条件として数えるのは、`AND` で結ばれた `=`、`IN`、`IS NULL`、`IS NOT DISTINCT FROM` です。`OR` がある場合は、すべての選択肢で列を比較している必要があります。`CASE` の中の条件、否定した条件、同じテーブルから読み直した値との比較は数えません。SQL Server の角括弧で囲んだ名前と `UPDATE o SET ... FROM orders o` も認識します。`DO UPDATE` と `ON DUPLICATE KEY UPDATE` による upsert も更新として扱います。
 
-対象は、マクロの引数を含む Rust の文字列リテラルに書かれた SQL です。実行時に埋め込むテーブル名、SQL ファイル、Diesel などのクエリビルダー、別のプログラムからの書き込みは検出しません。`MERGE` では、行を更新または削除する節ごとに、その節の条件か `ON` で `guards` を比較する必要があります。`UPDATE` と `SET` は同じリテラルにある必要があります。`WHERE` を実行時に連結する場合は、前半の文字列に指摘が出ます。MySQL の `#` コメントと、文字列内のバックスラッシュによるエスケープには対応していません。`domain-unchecked-update` は、ローカル変数と、検査対象にある定数に入れた SQL も追跡します。別のファイルの定数は、同じ名前で内容の異なる定義が複数あれば追跡しません。受け取った件数の扱いや、競合後に判定をやり直しているかまでは分かりません。DB の制約と権限で実際に防ぎ、[競合する更新の再生](crates/tenkei-refine/db/README.md)も併用してください。
+対象は、マクロの引数を含む Rust の文字列リテラルに書かれた SQL です。実行時に埋め込むテーブル名、SQL ファイル、Diesel などのクエリビルダー、別のプログラムからの書き込みは検出しません。`MERGE` では、行を更新または削除する節ごとに、その節の条件か `ON` で `guards` を比較する必要があります。`UPDATE` と `SET` は同じリテラルにある必要があります。`WHERE` を実行時に連結する場合は、前半の文字列に指摘が出ます。MySQL の `#` コメントと、文字列内のバックスラッシュによるエスケープには対応していません。`domain-unchecked-update` は、ローカル変数と、検査対象にある定数に入れた SQL も追跡します。別のファイルの定数は、同じ名前で内容の異なる定義が複数あれば追跡しません。SQL の配列を回すループと、後で1回だけ使われて件数を捨てる実行結果も追跡します。`changes()` や `affected_rows()` を呼ぶ関数は報告しません。受け取った件数の扱いや、競合後に判定をやり直しているかまでは分かりません。DB の制約と権限で実際に防ぎ、[競合する更新の再生](crates/tenkei-refine/db/README.md)も併用してください。
 
 ### 結果を読んでいない Rust のオラクルを検出する
 
