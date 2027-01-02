@@ -4694,3 +4694,228 @@ impl FromStr for Free {
     let found = lines(source, "--domain-design", "domain-unchecked-try-from", 0);
     assert_eq!(found, marked(source));
 }
+
+#[test]
+fn an_oracle_has_to_read_the_verdict_of_its_report() {
+    let source = r#"
+use tenkei::{campaign::{self, calibrate, evaluate, run_campaign}, compare, conformance::{check, replay}, oracle_test, registry::HistoryRoute};
+use std::collections::hash_map::RandomState;
+oracle_test! { id: "a", statement: "s", authority: "x", limits: "l", owns: ["src/a.rs"], fn t1() { assert!(replay(l, h, &[], d).is_ok()); } } // BAD
+tenkei::oracle_test! { id: "a", statement: "s", authority: "x", limits: "l", owns: ["src/a.rs"], fn t4() -> Result<(), E> { evaluate(l, h, m, d)?; Ok(()) } } // BAD
+oracle_test! { id: "a", statement: "s", authority: "x", limits: "l", owns: ["src/a.rs"], fn t6() { assert!(replay(l, h, &[], d).unwrap().passed()); } }
+#[test] fn u1() { let _ = run_campaign(l, h, m, d, r); } // BAD
+#[test] fn u2() { run_campaign(l, h, m, d, r).ok(); } // BAD
+#[test] fn u3() { drop(campaign::run_campaign(l, h, m, d, r)); } // BAD
+#[test] fn u4() { let _ = compare(l, &a, &b); } // BAD
+#[tokio::test] async fn u5() { let _ = campaign::run_campaign_async(l, h, m, d, r).await; } // BAD
+#[test] fn u6() { let _ = calibrate(l, h, w, m, d, x); } // BAD
+#[test] fn u7() { run_campaign(l, h, m, d, r).unwrap(); }
+#[test] fn u8() { let _ = run_campaign(l, h, m, d, r).unwrap(); }
+#[test] fn u9() -> R { run_campaign(l, h, m, d, r)?; Ok(()) }
+#[test] fn u10() { assert!(run_campaign(l, h, m, d, r).is_ok()); }
+#[test] fn u11() { if let Err(e) = replay(l, h, &[], d) { panic!("{e}"); } } // BAD
+#[test] fn u12() { match replay(l, h, &[], d) { Ok(_) => {} Err(e) => panic!("{e}") } } // BAD
+#[test] fn u13() { assert!(matches!(replay(l, h, &[], d), Ok(_))); } // BAD
+#[test] fn u14() { assert!(!evaluate(l, h, m, d).is_err()); } // BAD
+#[test] fn u15() { assert_eq!(evaluate(l, h, m, d).is_ok(), true); } // BAD
+#[test] fn u16() { let Ok(_) = evaluate(l, h, m, d) else { panic!() }; } // BAD
+#[test] fn u17() { match replay(l, h, &[], d) { Ok(r) => assert!(r.passed()), Err(e) => panic!("{e}") } }
+#[test] fn u18() { if let Err(e) = run_campaign(l, h, m, d, r) { panic!("{e:?}"); } }
+#[test] fn u19() { let e = evaluate(l, h, m, d).unwrap(); assert_eq!(e.reach["x"], 1); } // BAD
+#[test] fn u20() { let e = evaluate(l, h, m, d).unwrap(); assert_eq!(e.reach["x"], 1); assert!(e.violation.is_none()); }
+#[test] fn u21() { let r = replay(l, h, &[], d).unwrap(); assert_eq!(r.histories, 3); assert!(r.states.total > 2); } // BAD
+#[test] fn u22() { let r = replay(l, h, &[], d).unwrap(); assert_eq!(r.matched, r.histories); }
+#[test] fn u23() { assert_eq!(replay(l, h, &[], d).unwrap().histories, 3); } // BAD
+#[test] fn u24() { assert_eq!(evaluate(l, h, m, d).unwrap().violation, None); }
+#[test] fn u25() { let r = replay(l, h, &[], d).unwrap(); show(&r); assert_eq!(r.histories, 1); }
+#[test] fn u26() { for h in hs { let e = evaluate(l, h, m, d).unwrap(); merge(&mut all, e.reach); } } // BAD
+fn run() -> Report { replay(l, h, &[], d).unwrap() }
+#[test] fn u27() { let _ = run(); } // BAD
+#[test] fn u28() { assert!(run().passed()); }
+#[test] fn u29() { let Evaluation { reach, .. } = evaluate(l, h, m, d).unwrap(); show(reach); } // BAD
+#[test] fn u30() { let Evaluation { reach, violation } = evaluate(l, h, m, d).unwrap(); show(reach, violation); }
+#[test] fn v1() { let _ = run().histories; } // BAD
+#[test] fn v2() { match replay(l, h, &[], d) { Ok(_) => panic!("must fail"), Err(e) => show(e) } }
+#[test] fn v3() { if let Err(e) = replay(l, h, &[], d) { show(e); } else { panic!(); } }
+#[test] fn v4() { assert!(replay(l, h, &[], d).is_err()); }
+#[test] fn v5() { assert!(run_campaign(l, h, m, d, r).is_err()); }
+#[test] fn v6() { let _ = run_campaign(l, h, m, d, r).map_err(|e| show(e)); } // BAD
+#[test] fn v7() { if let Ok(_) = replay(l, h, &[], d) { ok(); } } // BAD
+#[test] fn v8() { if let Ok(r) = replay(l, h, &[], d) { show(r); } }
+#[test] fn v9() { let _ = law().is_ok(); }
+#[test] #[should_panic] fn v10() { panic!("x"); }
+#[test] fn v11() { let _guard = setup(); law(); return; }
+#[test] fn v12() { let all: Vec<_> = hs.iter().map(|h| evaluate(l, h, m, d).unwrap().reach).collect(); show(all); } // BAD
+#[test] fn v13() { let r = replay(l, h, &[], d).unwrap(); let r = show(r); assert!(r.reach > 1); }
+#[test] fn v14() { let _ = calibrate(l, h, w, m, d, x).ok(); } // BAD
+#[test] fn v15() { let result = run_campaign(l, h, m, d, r); result.unwrap(); }
+#[test] fn v16() { drop(law()); drop(run_campaign(l, h, m, d, r).unwrap()); }
+#[test] fn v17() { assert!(x.is_ok() && !replay(l, h, &[], d).is_err()); } // BAD
+#[test] fn v18() { assert!(!replay(l, h, &[], d).is_ok()); }
+#[test] fn v19() { assert!(-replay(l, h, &[], d).is_err()); }
+#[test] fn v20() { assert_eq!(true, replay(l, h, &[], d).is_ok()); } // BAD
+#[test] fn v21() { assert_eq!(false, replay(l, h, &[], d).is_ok()); }
+#[test] fn v22() { assert!(matches!(replay(l, h, &[], d), Ok(r) if r.passed())); }
+#[test] fn v23() { assert!(matches!(replay(l, h, &[], d), Err(_))); }
+#[test] fn v24() { if let Ok(_) = replay(l, h, &[], d) { unreachable!(); } }
+#[test] fn v25() { match replay(l, h, &[], d) { Ok(_) => { panic!("x") } Err(_) => {} } }
+#[test] fn v26() { match replay(l, h, &[], d) { Err(e) => panic!("{e}"), Ok(r) => show(r), } }
+#[test] fn v27() { match evaluate(l, h, m, d).unwrap() { Evaluation { violation: Some(v), .. } => show(v), _ => {} } }
+#[test] fn v28() { let Evaluation { violation: _, reach } = evaluate(l, h, m, d).unwrap(); show(reach); } // BAD
+#[test] fn v29() { show((&evaluate(l, h, m, d).unwrap()).reach); } // BAD
+#[test] fn v30() { let e: Evaluation = evaluate(l, h, m, d).unwrap(); show(e.reach); } // BAD
+#[test] fn v31() { let (e, n) = evaluate(l, h, m, d).unwrap(); show(e.reach); }
+#[test] fn v32() { assert_eq!(law().histories, 3); }
+#[test] fn v33() { let r = law(); assert_eq!(r.histories, 3); }
+#[test] fn w1() { evaluate(l, h, m, d); } // BAD
+#[test] fn w2() { let r = replay(l, h, &[], d).unwrap(); } // BAD
+#[test] fn w3() { match replay(l, h, &[], d) { Ok(_) => println!("ran"), Err(e) => panic!("{e}") } } // BAD
+#[test] fn w4() { assert!(contains!(replay(l, h, &[], d), Ok(_))); }
+#[test] fn w5() { assert_eq!(ready()); assert_eq!(true); }
+#[test] fn w6() {
+    match replay(l, h, &[], d) {
+        Err(e) => panic!("{e}"),
+        Ok(_) => {} // BAD
+    }
+}
+mod helpers {
+    fn last() -> Report { middle() }
+    fn middle() -> Report { return tenkei::conformance::replay(l, h, &[], d).unwrap(); }
+    fn verdict() -> Result<R, E> { tenkei::campaign::run_campaign(l, h, m, d, r) }
+    fn text() -> String { String::new() }
+    fn done() { tenkei::conformance::replay(l, h, &[], d).unwrap().passed(); }
+    #[test] fn h1() { drop(last()); } // BAD
+    #[test] fn h2() { let _ = verdict(); } // BAD
+    #[test] fn h3() { let _ = text(); let _ = done(); let _ = other::last(); }
+    mod tests { use super::*; #[test] fn h4() { let _ = super::last(); } } // BAD
+    mod hides { fn last() -> u8 { 1 } #[test] fn h5() { let _ = last(); let _ = self::last(); } }
+}
+"#;
+    let found = lines(source, "--oracle", "unread-report", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn an_oracle_that_cannot_fail_enforces_no_law() {
+    let source = r#"
+use tenkei::{campaign::{self, calibrate, evaluate, run_campaign}, compare, conformance::{check, replay}, oracle_test, registry::HistoryRoute};
+use std::collections::hash_map::RandomState;
+oracle_test! { id: "a", statement: "s", authority: "x", limits: "l", owns: ["src/a.rs"], fn t2() { } } // BAD
+#[test] fn e1() { assert!(true); } // BAD
+#[test] fn e2() { println!("ok"); } // BAD
+#[test] fn e3() { return; } // BAD
+#[test] fn e4() { todo_list(); }
+#[test] fn e5() { assert_eq!(1, 1); } // BAD
+#[test] fn e6() { compare(l, &a, &a).unwrap(); } // BAD
+#[test] fn e7() { compare(l, &run(), &run()).unwrap(); }
+#[test] fn e8() { let x = 1; } // BAD
+#[test] fn e9() -> Result<(), E> { Ok(()) } // BAD
+#[test] fn e10() { { } } // BAD
+#[test] fn e11() { assert!(LIMIT > 3); }
+#[test] fn e12() { unimplemented!() }
+#[test] fn e13() { type _T = Stream<u8>; }
+#[test] fn e14() { use std::fmt; } // BAD
+#[test] fn e15() { eprintln!("{}", law()); }
+#[test] fn e16() { assert!(false); }
+#[test] fn e17() { assert_eq!(1, two()); }
+#[test] fn e18() { compare(l, &a, &a).unwrap(); law(); }
+#[test] fn e19() { compare(l, &a, &b).unwrap(); }
+#[test] fn e20() -> Result<(), E> { Ok(law()) }
+#[test] fn e21() { let x = law(); }
+#[test] fn e22() { let x: u8; assert_eq!(-1, &1); } // BAD
+#[test] fn e23() { law!(); }
+#[test] fn e24() { expect!(true); }
+"#;
+    let found = lines(source, "--oracle", "no-unit-test", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn an_oracle_that_never_runs_its_law_is_disabled() {
+    let source = r#"
+use tenkei::{campaign::{self, calibrate, evaluate, run_campaign}, compare, conformance::{check, replay}, oracle_test, registry::HistoryRoute};
+use std::collections::hash_map::RandomState;
+#[cfg(any())] oracle_test! { id: "a", statement: "s", authority: "x", limits: "l", owns: ["src/a.rs"], fn t3() { law(); } } // BAD
+#[cfg(any())] mod off { oracle_test! { id: "a", statement: "s", authority: "x", limits: "l", owns: ["src/a.rs"], fn t7() { law(); } } } // BAD
+#[test] fn d1() { return; law(); } // BAD
+#[rstest] #[ignore] fn d2() { law(); } // BAD
+#[wasm_bindgen_test] #[ignore] fn d3() { law(); } // BAD
+#[test_case(1)] #[ignore] fn d4(x: u8) { law(); } // BAD
+#[cfg(false)] #[test] fn d5() { law(); } // BAD
+#[test] fn d6() { if true { return; } law(); } // BAD
+#[test] fn d7() { if done() { return; } law(); }
+#[test] #[cfg(unix)] fn d8() { law(); }
+#[test] fn d9() { println!("skip"); return; law(); } // BAD
+#[test] fn d10() { law(); return; }
+#[test] fn d11() { if false { return; } law(); }
+#[test] fn d14() { if true { return; } }
+#[test] fn d12() { if true { law(); } law(); }
+#[test] #[cfg(not(true))] fn d13() { law(); }
+"#;
+    let found = lines(source, "--oracle", "no-disabled", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn properties_outside_a_campaign_are_reported() {
+    let source = r#"
+use tenkei::{campaign::{self, calibrate, evaluate, run_campaign}, compare, conformance::{check, replay}, oracle_test, registry::HistoryRoute};
+use std::collections::hash_map::RandomState;
+#[test_strategy::proptest] fn p1(x: u8) { law(); } // BAD
+#[proptest::property_test] fn p2(x: u8) { law(); } // BAD
+#[test] fn p3() { quickcheck::quickcheck(law as fn(u8) -> bool); } // BAD
+#[test] fn p4() { bolero::check!().for_each(|x| law(x)); } // BAD
+#[test] fn p5() { arbtest::arbtest(|u| law(u)); } // BAD
+#[test] fn p6() { TestRunner::new(config()).run(&strategy(), |x| law(x)).unwrap(); }
+fn p7() { quickcheck(law); show(QuickCheck::new().quickcheck(law)); } // BAD
+"#;
+    let found = lines(source, "--oracle", "oracle-property-only", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn a_fixed_seed_must_not_come_from_randomness_or_a_clock() {
+    let source = r#"
+use tenkei::{campaign::{self, calibrate, evaluate, run_campaign}, compare, conformance::{check, replay}, oracle_test, registry::HistoryRoute};
+use std::collections::hash_map::RandomState;
+oracle_test! { id: "a", statement: "s", authority: "x", limits: "l", owns: ["src/a.rs"], fn t5() { let r = HistoryRoute::FixedSeed { seed: rand::random() }; go(r); } } // BAD
+fn seed() -> u64 { rand::random() }
+fn fixed() -> u64 { 17 }
+fn s1() { let seed: u64 = rand::random(); go(HistoryRoute::FixedSeed { seed }); } // BAD
+fn s2() { let mut rng = rand::rng(); go(HistoryRoute::FixedSeed { seed: rng.random() }); } // BAD
+fn s3() { go(HistoryRoute::FixedSeed { seed: seed() }); } // BAD
+fn s4() { go(HistoryRoute::FixedSeed { seed: fixed() }); }
+fn s5() { go(HistoryRoute::FixedSeed { seed: std::process::id() as u64 }); } // BAD
+fn s6() { go(HistoryRoute::FixedSeed { seed: RandomState::new().build_hasher().finish() }); } // BAD
+fn s7() { let mut seed = rand::random(); seed = 17; go(HistoryRoute::FixedSeed { seed }); }
+fn s8() { let (seed, n) = (rand::random(), 3); go(HistoryRoute::FixedSeed { seed }); } // BAD
+fn s9() { let rng = StdRng::from_entropy(); go(HistoryRoute::UnpinnedRandom { observed_seed: rng.random() }); }
+fn s10() { let seed = env::var("SEED").unwrap().parse().unwrap(); go(HistoryRoute::FixedSeed { seed }); }
+mod twins {
+    #[cfg(unix)] fn pick() -> u64 { rand::random() }
+    #[cfg(windows)] fn pick() -> u64 { 17 }
+    fn t() { go(tenkei::registry::HistoryRoute::FixedSeed { seed: pick() }); } // BAD
+}
+fn s11() { let mut seed = 17; seed = rand::random(); go(HistoryRoute::FixedSeed { seed }); } // BAD
+fn s14() { go(HistoryRoute::FixedSeed { seed: std::hash::RandomState::default().hash_one(1) }); } // BAD
+fn s15() { go(HistoryRoute::FixedSeed { seed: std::env::var("SEED").unwrap().parse().unwrap() }); }
+fn s12() { let (a, seed) = (rand::random(), 3); go(HistoryRoute::FixedSeed { seed }); }
+fn s13() { let seed = [1].map(|_| rand::random::<u8>()); go(HistoryRoute::FixedSeed { seed }); }
+"#;
+    let found = lines(source, "--oracle", "replayable-seed", 1);
+    assert_eq!(found, marked(source));
+}
+
+#[test]
+fn lint_expectations_cannot_disable_the_rules() {
+    let source = r#"
+#[expect(tenkei::no_disabled)] // BAD
+fn a() {}
+#[expect(dead_code)]
+fn b() {}
+#[warn(tenkei::no_disabled)]
+fn c() {}
+"#;
+    let found = lines(source, "--oracle", "no-oracle-disable", 1);
+    assert_eq!(found, marked(source));
+}

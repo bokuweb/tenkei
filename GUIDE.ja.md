@@ -943,16 +943,28 @@ WHERE id = $1 AND state = 'draft' AND version = $2
 
 対象は、マクロの引数を含む Rust の文字列リテラルに書かれた SQL です。実行時に埋め込むテーブル名、SQL ファイル、Diesel などのクエリビルダー、別のプログラムからの書き込みは検出しません。`MERGE` では、行を更新または削除する節ごとに、その節の条件か `ON` で `guards` を比較する必要があります。`UPDATE` と `SET` は同じリテラルにある必要があります。`WHERE` を実行時に連結する場合は、前半の文字列に指摘が出ます。MySQL の `#` コメントと、文字列内のバックスラッシュによるエスケープには対応していません。`domain-unchecked-update` は、ローカル変数と、検査対象にある定数に入れた SQL も追跡します。別のファイルの定数は、同じ名前で内容の異なる定義が複数あれば追跡しません。SQL の配列を回すループと、後で1回だけ使われて件数を捨てる実行結果も追跡します。`changes()` や `affected_rows()` を呼ぶ関数は報告しません。受け取った件数の扱いや、競合後に判定をやり直しているかまでは分かりません。DB の制約と権限で実際に防ぎ、[競合する更新の再生](crates/tenkei-refine/db/README.md)も併用してください。
 
-### 結果を読んでいない Rust のオラクルを検出する
+### 失敗しない Rust のオラクルを検出する
 
-`conformance::replay`、`conformance::check`、`campaign::evaluate`、`campaign::verify_determinism`、`isolation::audit` は、実装が法則に違反しても `Ok` を返します。違反は戻り値のレポートに入っています。`tenkei lint --oracle tests/stock.rs` は、その値を捨てるか `is_ok()` だけを確認しているテストを `unread-report`（エラー）として報告します。
+`conformance::replay`、`conformance::check`、`campaign::evaluate`、`campaign::verify_determinism`、`isolation::audit` は、実装が法則に違反しても `Ok` を返します。違反は戻り値のレポートに入っています。`tenkei lint --oracle tests/stock.rs` は、その値を捨てる、`is_ok()` だけを確認する、`Err` だけを処理する、`histories` や `reach` などの件数だけを読む、のいずれかに当たるテストを `unread-report`（エラー）として報告します。
 
 ```rust
 assert!(replay(law, histories, &[], driver).is_ok()); // ドライバーが動けば常に成功する
 assert!(replay(law, histories, &[], driver)?.passed());
 ```
 
-import と、1回だけ使うローカル変数を追跡します。レポートを別の関数へ渡した後は追跡しません。
+`campaign::run_campaign`、`calibrate`、`replay`、`tenkei::compare` は、違反をエラーとして返します。テストがこのエラーを `let _ =`、`drop`、`.ok()` で捨てる場合も、同じ規則で報告します。
+
+import、ローカル変数、同じモジュールにあってこれらの値を返す関数を追跡します。レポートを別の関数へ渡した後は追跡しません。
+
+`--oracle` は次の問題も報告します。`oracle_test!` の中も対象です。
+
+| 規則名 | 問題 |
+| --- | --- |
+| `no-disabled` | テストに `#[ignore]` がある、`cfg` がテスト時に必ず偽になる、または最初の検査より前に `return` する |
+| `no-unit-test` | 失敗しうる文がテストに1つもない、または唯一の検査が同じ値どうしの比較である |
+| `oracle-property-only` | キャンペーンを使わず、`proptest!`、`quickcheck`、`bolero`、`arbtest`、`test_strategy` を直接使っている |
+| `replayable-seed` | `HistoryRoute::FixedSeed` のシードを時計、プロセス ID、乱数から作っている |
+| `no-oracle-disable` | `#[allow(tenkei::..)]` や `#[expect(tenkei::..)]` で規則を無効にしようとしている |
 
 ### Clippy で補える検査
 

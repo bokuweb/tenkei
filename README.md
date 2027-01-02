@@ -124,16 +124,28 @@ These rules are errors by default, except `domain-unchecked-update`. A guard cou
 
 The check reads SQL in Rust string literals, including macro arguments. It does not see table names inserted at runtime, SQL files, query builders such as Diesel's, or writes from other programs. In a `MERGE`, each clause that updates or deletes rows needs the guards in its own condition or in `ON`. `UPDATE` and `SET` must be in the same literal. If you append the `WHERE` clause at runtime, the first part is reported. MySQL `#` comments and backslash escapes in strings are not supported. `domain-unchecked-update` follows SQL through local variables and through constants in the scanned files. It skips a constant from another file when files define the same name differently. It also follows a loop over an array of statements, and a result whose only later use drops the count. A function that calls `changes()` or `affected_rows()` is not reported. It does not check how the code uses a row count that it keeps. Keep database constraints and permissions as the enforcement, and [replay the competing updates](crates/tenkei-refine/db/README.md).
 
-### Find Rust oracles that ignore their report
+### Find Rust oracles that cannot fail
 
-`conformance::replay`, `conformance::check`, `campaign::evaluate`, `campaign::verify_determinism` and `isolation::audit` return `Ok` even if the implementation broke the law, because the failure is inside the report. `tenkei lint --oracle tests/stock.rs` reports `unread-report` as an error when a test drops that value or asserts only `is_ok()`.
+`conformance::replay`, `conformance::check`, `campaign::evaluate`, `campaign::verify_determinism` and `isolation::audit` return `Ok` even if the implementation broke the law, because the failure is inside the report. `tenkei lint --oracle tests/stock.rs` reports `unread-report` as an error when a test drops that value, asserts only `is_ok()`, handles only `Err`, or reads only counts such as `histories` and `reach`.
 
 ```rust
 assert!(replay(law, histories, &[], driver).is_ok()); // always passes if the driver runs
 assert!(replay(law, histories, &[], driver)?.passed());
 ```
 
-The rule follows imports and a local that is used once. It does not follow a report into another function.
+`campaign::run_campaign`, `calibrate`, `replay` and `tenkei::compare` return the violation as their error instead. The same rule reports them when a test throws that error away with `let _ =`, `drop` or `.ok()`.
+
+The rule follows imports, locals, and functions of the same module that return such a value. It does not follow a report that is passed into another function.
+
+`--oracle` also reports these problems, including inside `oracle_test!`:
+
+| Rule | Problem |
+| --- | --- |
+| `no-disabled` | The test is ignored, its `cfg` is always false in tests, or it returns before its first check |
+| `no-unit-test` | No statement of the test can fail, or its only check compares a value with itself |
+| `oracle-property-only` | The test uses `proptest!`, `quickcheck`, `bolero`, `arbtest` or `test_strategy` directly instead of a campaign |
+| `replayable-seed` | The seed of `HistoryRoute::FixedSeed` comes from a clock, a process ID or random data |
+| `no-oracle-disable` | `#[allow(tenkei::..)]` or `#[expect(tenkei::..)]` tries to turn a rule off |
 
 ### Find Rust models that are not pure
 
