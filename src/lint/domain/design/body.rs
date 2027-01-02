@@ -1,5 +1,5 @@
 use super::{Design, production, transitions::call_arg};
-use crate::lint::{development_expr, pattern_names, unparen};
+use crate::lint::{development_expr, domain::Names, pattern_names, unparen};
 use proc_macro2::{TokenStream, TokenTree};
 use std::collections::BTreeMap;
 use syn::{
@@ -7,10 +7,16 @@ use syn::{
     visit::{self, Visit},
 };
 
-pub(super) fn check(lint: &mut Design<'_>, block: &Block, public_method: bool) {
+pub(super) fn check(
+    lint: &mut Design<'_>,
+    block: &Block,
+    public_method: bool,
+    owner: Option<&str>,
+) {
     Body {
         lint,
         public_method,
+        owner,
         guards: Vec::new(),
         copies: BTreeMap::new(),
     }
@@ -20,6 +26,7 @@ pub(super) fn check(lint: &mut Design<'_>, block: &Block, public_method: bool) {
 struct Body<'a, 'b> {
     lint: &'a mut Design<'b>,
     public_method: bool,
+    owner: Option<&'a str>,
     /// What the conditions that hold here have inspected on `self`.
     guards: Vec<Guard>,
     /// Locals that hold a copy of a field on `self`.
@@ -146,17 +153,19 @@ fn leaves(mac: &syn::Macro) -> bool {
     })
 }
 
-fn validation(expr: &Expr) -> bool {
-    let name = match unparen(expr) {
+/// Whether this is a validation whose result tells if the value is acceptable.
+fn validation(expr: &Expr, names: &Names) -> bool {
+    let (name, args) = match unparen(expr) {
+        Expr::Await(e) => return validation(&e.base, names),
         Expr::MethodCall(call)
             if matches!(
                 call.method.to_string().as_str(),
                 "is_ok" | "is_err" | "ok" | "err"
             ) =>
         {
-            return validation(&call.receiver);
+            return validation(&call.receiver, names);
         }
-        Expr::MethodCall(call) => &call.method,
+        Expr::MethodCall(call) => (&call.method, call.args.len()),
         Expr::Call(call) => {
             let Expr::Path(path) = &*call.func else {
                 return false;
@@ -164,14 +173,67 @@ fn validation(expr: &Expr) -> bool {
             let Some(last) = path.path.segments.last() else {
                 return false;
             };
-            &last.ident
+            if last.ident == "drop" && call.args.len() == 1 {
+                return validation(&call.args[0], names);
+            }
+            (&last.ident, call.args.len())
         }
         _ => return false,
     };
-    name == "validate" || name.to_string().starts_with("validate_")
+    let name = name.to_string();
+    let verb = |verbs: &[&str]| {
+        verbs.iter().any(|verb| {
+            name.strip_prefix(verb)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('_'))
+        })
+    };
+    // Other functions with these names can act without returning a verdict.
+    verb(&["validate", "is_valid"])
+        || verb(&["check", "ensure", "verify", "authorize"]) && names.verdict(&name, args)
+}
+
+/// Whether the name says that the value is unused. A guard has a meaning of its own.
+fn unused(pat: &Pat) -> bool {
+    match pat {
+        Pat::Wild(_) => true,
+        Pat::Ident(name) => name.ident.to_string().starts_with('_'),
+        Pat::Type(typed) => unused(&typed.pat),
+        _ => false,
+    }
+}
+
+/// Whether this builds a fixed variant, such as `State::Paid(at)`.
+fn variant(expr: &Expr) -> bool {
+    matches!(unparen(expr), Expr::Call(call)
+    if matches!(&*call.func, Expr::Path(p) if p.path.segments.len() > 1
+        && p.path.segments.last().is_some_and(|s| {
+            s.ident.to_string().starts_with(char::is_uppercase)
+        })))
 }
 
 impl Body<'_, '_> {
+    /// Whether this field holds the state. A longer name needs an enum type.
+    fn state(&self, name: &syn::Ident) -> bool {
+        let text = name.to_string();
+        state(name)
+            || ["_state", "_status", "_phase"]
+                .iter()
+                .any(|suffix| text.ends_with(suffix))
+                && self
+                    .owner
+                    .and_then(|owner| self.lint.names.field(owner, &text))
+                    .is_some_and(|ty| self.lint.names.enums.contains(ty))
+    }
+
+    /// Whether a condition that holds here, or this value, inspects the field.
+    fn inspects(&self, name: &syn::Ident, guards: &[Guard]) -> bool {
+        guards.iter().any(|guard| match guard {
+            Guard::Field(field) => name == field,
+            Guard::Method => true,
+            Guard::Local(local) => self.copies.get(local).is_some_and(|field| name == field),
+        })
+    }
+
     fn guard(&mut self, found: Vec<Guard>) {
         for guard in found {
             match guard {
@@ -227,7 +289,7 @@ impl<'ast> Visit<'ast> for Body<'_, '_> {
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         if mac.path.segments.last().is_some_and(|s| {
             let name = s.ident.to_string();
-            name == "ensure" || name.starts_with("assert")
+            name == "ensure" || name.starts_with("assert") || name.starts_with("debug_assert")
         }) {
             self.guard(mentioned(mac));
         }
@@ -238,13 +300,13 @@ impl<'ast> Visit<'ast> for Body<'_, '_> {
             Stmt::Local(local) if !production(&local.attrs) => return,
             Stmt::Expr(expr, _) if development_expr(expr) => return,
             Stmt::Expr(expr, Some(_)) => Some(expr),
-            Stmt::Local(local) if matches!(local.pat, Pat::Wild(_)) => {
+            Stmt::Local(local) if unused(&local.pat) => {
                 local.init.as_ref().map(|i| i.expr.as_ref())
             }
             _ => None,
         };
         if let Some(expr) = discarded
-            && validation(expr)
+            && validation(expr, self.lint.names)
         {
             self.lint.warn(
                 expr,
@@ -268,16 +330,12 @@ impl<'ast> Visit<'ast> for Body<'_, '_> {
         if self.public_method
             && let Expr::Field(field) = unparen(&assign.left)
             && let Some(name) = own_field(field)
-            && state(name)
-            && !self.guards.iter().any(|guard| match guard {
-                Guard::Field(field) => name == field,
-                Guard::Method => true,
-                Guard::Local(_) => false,
-            })
-            && matches!(
+            && self.state(name)
+            && !self.inspects(name, &self.guards)
+            && (matches!(
                 unparen(&assign.right),
                 Expr::Path(_) | Expr::Lit(_) | Expr::Struct(_)
-            )
+            ) || variant(&assign.right) && !self.inspects(name, &inspected(&assign.right)))
         {
             self.lint.warn(
                 field,

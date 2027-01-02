@@ -211,6 +211,25 @@ struct Function {
     method: bool,
     /// Names and types, without the receiver.
     params: Vec<(String, String)>,
+    /// Whether it only returns success or failure.
+    verdict: bool,
+}
+
+/// Whether this is `bool` or a `Result` without a value.
+fn verdict(output: &syn::ReturnType) -> bool {
+    let syn::ReturnType::Type(_, ty) = output else {
+        return false;
+    };
+    let Type::Path(path) = &**ty else {
+        return false;
+    };
+    path.path.segments.last().is_some_and(|part| {
+        part.ident == "bool"
+            || part.ident == "Result"
+                && matches!(&part.arguments, syn::PathArguments::AngleBracketed(args)
+                    if matches!(args.args.first(), Some(syn::GenericArgument::Type(Type::Tuple(t)))
+                        if t.elems.is_empty()))
+    })
 }
 
 impl Names {
@@ -218,6 +237,18 @@ impl Names {
         self.fields
             .get(&(owner.to_owned(), name.to_owned()))?
             .as_deref()
+    }
+
+    /// Whether every scanned function that a call can mean returns a verdict.
+    fn verdict(&self, name: &str, args: usize) -> bool {
+        let mut found = self
+            .functions
+            .get(name)
+            .into_iter()
+            .flatten()
+            .filter(|f| f.params.len() == args)
+            .peekable();
+        found.peek().is_some() && found.all(|f| f.verdict)
     }
 
     /// Whether a value of this struct holds everything that its methods change.
@@ -231,12 +262,19 @@ impl Names {
         }
         let mut seen = BTreeSet::from([owner]);
         let mut open = vec![own];
+        // Other owners of an Arc or Rc can read what changes behind its lock.
+        let (mut shared, mut locked) = (false, false);
         while let Some(parts) = open.pop() {
             for part in parts {
                 match part {
                     Part::MutableBorrow => return false,
                     Part::Parameter => {}
                     Part::Type(name) => {
+                        shared |= matches!(name.as_str(), "Arc" | "Rc");
+                        locked |= matches!(name.as_str(), "Mutex" | "RwLock" | "RefCell");
+                        if shared && locked {
+                            return false;
+                        }
                         if seen.insert(name) {
                             open.extend(self.parts.get(name));
                         }
@@ -262,6 +300,7 @@ impl Names {
             owner,
             method: sig.receiver().is_some(),
             params: params.collect(),
+            verdict: verdict(&sig.output),
         };
         self.functions
             .entry(sig.ident.to_string())
@@ -360,8 +399,18 @@ struct Parts<'a> {
 
 impl<'ast> Visit<'ast> for Parts<'_> {
     fn visit_type_reference(&mut self, ty: &'ast syn::TypeReference) {
-        // Nothing is written through a shared borrow.
-        if ty.mutability.is_some() {
+        struct Lock(bool);
+        impl<'ast> Visit<'ast> for Lock {
+            fn visit_path_segment(&mut self, part: &'ast syn::PathSegment) {
+                self.0 |=
+                    part.ident == "Mutex" || part.ident == "RwLock" || part.ident == "RefCell";
+                visit::visit_path_segment(self, part);
+            }
+        }
+        // Nothing is written through a shared borrow, except behind a lock.
+        let mut lock = Lock(false);
+        lock.visit_type_reference(ty);
+        if ty.mutability.is_some() || lock.0 {
             self.found.insert(Part::MutableBorrow);
         }
     }

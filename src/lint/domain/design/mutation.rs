@@ -4,7 +4,7 @@
 //! write inside that branch records the failure. Neither is reported.
 use super::{production, transitions::call_arg, type_arg, type_name};
 use crate::lint::{compound_assignment, development_expr, domain::Names, pattern_names, unparen};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use syn::{
     Block, Expr, Macro, Member, Pat, Stmt,
     visit::{self, Visit},
@@ -12,7 +12,7 @@ use syn::{
 
 #[derive(Clone)]
 struct Write<'a> {
-    /// The fields from `self` or a local borrow, without indexes.
+    /// The fields from `self`, without indexes.
     place: Vec<String>,
     expr: &'a Expr,
 }
@@ -29,8 +29,8 @@ struct Branch {
 struct Flow<'a> {
     names: &'a Names,
     owner: Option<&'a str>,
-    /// Locals that mutably borrow part of `self`.
-    borrows: BTreeSet<String>,
+    /// Locals that mutably borrow part of `self`, with the place they borrow.
+    borrows: BTreeMap<String, Vec<String>>,
     writes: Vec<Write<'a>>,
     live: bool,
     branch: Option<Branch>,
@@ -96,19 +96,68 @@ pub(super) fn before_failure<'a>(
     flow.found
 }
 
-fn place(expr: &Expr) -> Option<Vec<String>> {
+/// A place inside a value, and whether the expression borrows it mutably.
+struct Reached {
+    place: Vec<String>,
+    borrowed: bool,
+}
+
+/// Follow fields, indexes, lookups such as `get_mut` and lock guards.
+fn reach(expr: &Expr) -> Option<Reached> {
+    let part = |expr| {
+        reach(expr).map(|reached| Reached {
+            borrowed: false,
+            ..reached
+        })
+    };
     match unparen(expr) {
-        Expr::Path(p) => Some(vec![p.path.get_ident()?.to_string()]),
+        Expr::Path(p) => Some(Reached {
+            place: vec![p.path.get_ident()?.to_string()],
+            borrowed: true,
+        }),
         Expr::Field(f) => {
-            let mut place = place(&f.base)?;
-            place.push(match &f.member {
+            let mut reached = part(&f.base)?;
+            reached.place.push(match &f.member {
                 Member::Named(name) => name.to_string(),
                 Member::Unnamed(index) => index.index.to_string(),
             });
-            Some(place)
+            Some(reached)
         }
-        Expr::Index(i) => place(&i.expr),
-        Expr::Unary(u) if matches!(u.op, syn::UnOp::Deref(_)) => place(&u.expr),
+        Expr::Index(i) => part(&i.expr),
+        Expr::Unary(u) if matches!(u.op, syn::UnOp::Deref(_)) => part(&u.expr),
+        Expr::Reference(r) => reach(&r.expr).map(|reached| Reached {
+            borrowed: r.mutability.is_some(),
+            ..reached
+        }),
+        Expr::Try(t) => reach(&t.expr),
+        Expr::Await(a) => reach(&a.base),
+        Expr::MethodCall(call) => match call.method.to_string().as_str() {
+            "get_mut" | "iter_mut" | "values_mut" | "last_mut" | "first_mut" | "front_mut"
+            | "back_mut" | "peek_mut" | "as_mut" | "as_mut_slice" | "deref_mut" | "entry" => {
+                reach(&call.receiver).map(|reached| Reached {
+                    borrowed: true,
+                    ..reached
+                })
+            }
+            // Guards of a Mutex, RwLock or RefCell. An I/O write takes arguments.
+            "lock" | "write" | "borrow_mut" if call.args.is_empty() => {
+                reach(&call.receiver).map(|reached| Reached {
+                    borrowed: true,
+                    ..reached
+                })
+            }
+            "ok" | "ok_or" | "ok_or_else" | "unwrap" | "unwrap_or_else" | "expect" | "map_err"
+            | "context" | "with_context" | "find" | "filter" | "rev" | "enumerate" | "skip"
+            | "flatten" | "next" | "nth" | "and_modify" | "or_insert" | "or_insert_with"
+            | "or_default" => {
+                // These pass a borrow on. On self they can be methods of the type.
+                reach(&call.receiver).filter(|reached| {
+                    reached.borrowed
+                        && !matches!(unparen(&call.receiver), Expr::Path(p) if p.path.is_ident("self"))
+                })
+            }
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -138,6 +187,7 @@ fn mutates(ty: &str, method: &str) -> bool {
     match ty {
         // take() usually moves the value into the operation that can fail.
         "Option" => matches!(method, "replace" | "insert"),
+        "Cell" => matches!(method, "set" | "replace"),
         "Vec" | "VecDeque" | "LinkedList" | "HashMap" | "BTreeMap" | "HashSet" | "BTreeSet"
         | "BinaryHeap" | "String" | "IndexMap" | "IndexSet" => matches!(
             method,
@@ -147,8 +197,15 @@ fn mutates(ty: &str, method: &str) -> bool {
                 | "push_str"
                 | "insert"
                 | "extend"
+                | "extend_from_slice"
                 | "append"
                 | "remove"
+                | "remove_entry"
+                | "split_off"
+                | "resize"
+                | "resize_with"
+                | "insert_str"
+                | "swap"
                 | "swap_remove"
                 | "pop"
                 | "pop_back"
@@ -159,6 +216,7 @@ fn mutates(ty: &str, method: &str) -> bool {
                 | "truncate"
                 | "drain"
                 | "retain"
+                | "retain_mut"
         ),
         _ => false,
     }
@@ -169,7 +227,7 @@ impl<'a> Flow<'a> {
         Self {
             names,
             owner,
-            borrows: BTreeSet::new(),
+            borrows: BTreeMap::new(),
             writes: Vec::new(),
             live: true,
             branch: None,
@@ -179,74 +237,131 @@ impl<'a> Flow<'a> {
         }
     }
 
-    /// Whether this calls a method on `self` that writes to it.
-    fn delegates(&self, call: &syn::ExprMethodCall) -> bool {
-        matches!(unparen(&call.receiver), Expr::Path(p) if p.path.is_ident("self"))
-            && self.owner.is_some_and(|owner| {
-                self.names
-                    .mutators
-                    .contains(&(owner.to_owned(), call.method.to_string()))
-            })
-    }
-
-    fn own(&self, place: &[String]) -> bool {
-        place[0] == "self" || self.borrows.contains(&place[0])
-    }
-
-    /// Whether the value is a mutable borrow of part of `self`.
-    fn borrowed(&self, expr: &Expr) -> bool {
-        match unparen(expr) {
-            Expr::Reference(r) => {
-                r.mutability.is_some() && place(&r.expr).is_some_and(|p| self.own(&p))
-            }
-            Expr::Try(t) => self.borrowed(&t.expr),
-            Expr::MethodCall(call) => match call.method.to_string().as_str() {
-                "get_mut" | "iter_mut" | "values_mut" | "last_mut" | "first_mut" | "front_mut"
-                | "back_mut" | "as_mut" => place(&call.receiver).is_some_and(|p| self.own(&p)),
-                "ok_or" | "ok_or_else" | "unwrap" | "expect" | "find" | "filter" | "rev"
-                | "enumerate" => self.borrowed(&call.receiver),
-                _ => false,
-            },
-            _ => false,
+    /// The place inside `self` that this expression reaches.
+    fn place(&self, expr: &Expr) -> Option<Reached> {
+        let mut reached = reach(expr)?;
+        let root = reached.place[0].as_str();
+        if root != "self" {
+            let fields = reached.place.split_off(1);
+            reached.place = self.borrows.get(&reached.place[0])?.clone();
+            reached.place.extend(fields);
         }
+        Some(reached)
     }
 
     fn bind(&mut self, pattern: &Pat, value: Option<&Expr>) {
-        let borrowed = value.is_some_and(|v| self.borrowed(v));
         for name in pattern_names(pattern) {
-            if borrowed {
-                self.borrows.insert(name);
-            } else {
-                self.borrows.remove(&name);
-            }
+            self.borrows.remove(&name);
+        }
+        if let Some(reached) = value.and_then(|v| self.place(v)) {
+            self.borrow(pattern, &reached);
         }
     }
 
-    fn collection(&self, place: &[String]) -> Option<&str> {
-        let [root, fields @ ..] = place else {
-            return None;
-        };
-        if root != "self" || fields.is_empty() {
-            return None;
+    /// Remember the names that borrow from the place a pattern matches.
+    fn borrow(&mut self, pattern: &Pat, from: &Reached) {
+        match pattern {
+            Pat::Struct(p) => {
+                for field in &p.fields {
+                    let mut place = from.place.clone();
+                    place.push(match &field.member {
+                        Member::Named(name) => name.to_string(),
+                        Member::Unnamed(index) => index.index.to_string(),
+                    });
+                    let from = Reached { place, ..*from };
+                    self.borrow(&field.pat, &from);
+                }
+            }
+            Pat::Ident(p) => {
+                if from.borrowed || p.by_ref.is_some() && p.mutability.is_some() {
+                    self.borrows.insert(p.ident.to_string(), from.place.clone());
+                }
+            }
+            Pat::TupleStruct(p) => p.elems.iter().for_each(|p| self.borrow(p, from)),
+            Pat::Tuple(p) => p.elems.iter().for_each(|p| self.borrow(p, from)),
+            Pat::Slice(p) => p.elems.iter().for_each(|p| self.borrow(p, from)),
+            Pat::Or(p) => p.cases.iter().for_each(|p| self.borrow(p, from)),
+            Pat::Paren(p) => self.borrow(&p.pat, from),
+            Pat::Type(p) => self.borrow(&p.pat, from),
+            _ => {}
         }
+    }
+
+    /// The type at a place, or `None` if its declaration is unknown.
+    fn type_at(&self, place: &[String]) -> Option<&str> {
         let mut ty = self.owner?;
-        for field in fields {
+        for field in &place[1..] {
             ty = self.names.field(ty, field)?;
         }
         Some(ty)
     }
 
-    fn write(&mut self, target: &Expr, expr: &'a Expr) {
-        if let Some(place) = place(target)
-            && self.own(&place)
-            // Assigning to the local itself only replaces the borrow.
-            && (place.len() > 1
-                || place[0] == "self"
-                || matches!(unparen(target), Expr::Unary(_) | Expr::Index(_)))
+    /// Whether this method call changes the value it is called on.
+    fn changes(&self, call: &'a syn::ExprMethodCall) -> bool {
+        let Some(reached) = self.place(&call.receiver) else {
+            return false;
+        };
+        let method = call.method.to_string();
+        if let Some(ty) = self.type_at(&reached.place)
+            && (reached.place.len() > 1 && mutates(ty, &method)
+                || self
+                    .names
+                    .mutators
+                    .contains(&(ty.to_owned(), method.clone())))
         {
-            self.wrote = true;
-            self.writes.push(Write { place, expr });
+            return true;
         }
+        // A closure that receives the borrow can write through it.
+        reached.borrowed
+            && matches!(method.as_str(), "for_each" | "map" | "and_modify")
+            && matches!(call.args.first(), Some(Expr::Closure(closure)) if {
+                let mut flow = self.nested();
+                for input in &closure.inputs {
+                    flow.bind(input, Some(&call.receiver));
+                }
+                flow.expr(&closure.body, false);
+                flow.wrote
+            })
+    }
+
+    /// Whether this is `Self::method(self)` for a method that writes to `self`.
+    fn qualified(&self, call: &syn::ExprCall) -> bool {
+        if let Expr::Path(callee) = unparen(&call.func)
+            && let Some(Expr::Path(receiver)) = call.args.first().map(unparen)
+            && receiver.path.is_ident("self")
+            && let [.., owner, method] = &callee.path.segments.iter().collect::<Vec<_>>()[..]
+            && let Some(own) = self.owner
+        {
+            (owner.ident == "Self" || owner.ident == own)
+                && self
+                    .names
+                    .mutators
+                    .contains(&(own.to_owned(), method.ident.to_string()))
+        } else {
+            false
+        }
+    }
+
+    /// Follow a closure separately, with the same borrows.
+    fn nested(&self) -> Self {
+        Self {
+            borrows: self.borrows.clone(),
+            ..Self::new(self.names, self.owner)
+        }
+    }
+
+    fn write(&mut self, target: &Expr, expr: &'a Expr) {
+        if let Some(Reached { place, .. }) = self.place(target)
+            // Assigning to the local itself only replaces the borrow.
+            && !matches!(unparen(target), Expr::Path(p) if !p.path.is_ident("self"))
+        {
+            self.record(place, expr);
+        }
+    }
+
+    fn record(&mut self, place: Vec<String>, expr: &'a Expr) {
+        self.wrote = true;
+        self.writes.push(Write { place, expr });
     }
 
     /// An error can return here, after the first `count` writes.
@@ -268,7 +383,7 @@ impl<'a> Flow<'a> {
                     || call.method == "or_else")
                     && let Some(Expr::Closure(closure)) = call.args.first()
                 {
-                    let mut flow = Flow::new(self.names, self.owner);
+                    let mut flow = self.nested();
                     flow.expr(&closure.body, false);
                     writes.append(&mut flow.writes);
                 }
@@ -362,6 +477,15 @@ impl<'a> Flow<'a> {
                 Stmt::Expr(expr, semi) => {
                     let last = i + 1 == block.stmts.len();
                     self.expr(expr, tail && last && semi.is_none());
+                    // A bound entry is usually filled next. This one is complete.
+                    if semi.is_some()
+                        && let Expr::MethodCall(call) = expr
+                        && (call.method == "or_insert" || call.method == "or_insert_with")
+                        && self.live
+                        && let Some(reached) = self.place(&call.receiver)
+                    {
+                        self.record(reached.place, expr);
+                    }
                 }
                 Stmt::Macro(m) if production(&m.attrs) => self.invocation(&m.mac),
                 _ => {}
@@ -422,13 +546,10 @@ impl<'a> Flow<'a> {
             }
             Expr::MethodCall(call) => {
                 visit::visit_expr(self, expr);
-                let method = call.method.to_string();
-                if place(&call.receiver)
-                    .and_then(|p| self.collection(&p).map(|ty| mutates(ty, &method)))
-                    == Some(true)
-                    || self.delegates(call)
+                if self.changes(call)
+                    && let Some(reached) = self.place(&call.receiver)
                 {
-                    self.write(&call.receiver, expr);
+                    self.record(reached.place, expr);
                 }
                 // A failed lookup such as remove().ok_or(..) wrote nothing.
                 if tail {
@@ -462,6 +583,9 @@ impl<'a> Flow<'a> {
                             self.write(&target.expr, expr);
                         }
                     }
+                }
+                if self.qualified(call) {
+                    self.record(vec!["self".into()], expr);
                 }
                 if tail && call_arg(expr, "Err").is_some() {
                     self.fails();
@@ -542,13 +666,17 @@ impl<'a> Visit<'a> for Flow<'a> {
     fn visit_item(&mut self, _: &'a syn::Item) {}
 }
 
-/// The type name used to look up fields, seen through a box or a reference.
+/// The type name used to look up fields, seen through a reference, a smart
+/// pointer or a lock.
 pub(in crate::lint::domain) fn field_type(ty: &syn::Type) -> Option<String> {
     match ty {
         syn::Type::Reference(r) => field_type(&r.elem),
         syn::Type::Path(path) => {
             let part = path.path.segments.last()?;
-            if part.ident == "Box" {
+            if ["Box", "Arc", "Rc", "Mutex", "RwLock", "RefCell"]
+                .iter()
+                .any(|name| part.ident == name)
+            {
                 return field_type(type_arg(part, 0)?);
             }
             type_name(ty)

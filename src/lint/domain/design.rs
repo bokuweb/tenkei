@@ -23,6 +23,7 @@ pub(super) fn check<'a>(
         effects: EffectLint {
             findings,
             imports: Vec::new(),
+            own_elapsed: names.functions.contains_key("elapsed"),
             scope: EffectScope::Domain,
             bindings: Vec::new(),
         },
@@ -358,7 +359,7 @@ impl<'a> Design<'a> {
             }
         }
         if let Some(block) = body {
-            body::check(self, block, public && sig.receiver().is_some());
+            body::check(self, block, public && sig.receiver().is_some(), owner);
             calls::check(self, block, &sig.ident.to_string(), owner);
             self.effects.visit_body(sig, block);
         }
@@ -370,9 +371,8 @@ impl<'a> Design<'a> {
             && resolve(&path.path, &self.effects.imports)
                 .last()
                 .is_some_and(|name| name == "Result")
-            && sig
-                .receiver()
-                .is_some_and(|r| r.reference.is_some() && r.mutability.is_some())
+            // A method with a shared borrow can write through a lock guard.
+            && sig.receiver().is_some_and(|r| r.reference.is_some())
             && let Some(write) = mutation::before_failure(body, self.names, owner)
         {
             self.warn(
