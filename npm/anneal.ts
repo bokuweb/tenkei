@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { isDeepStrictEqual, promisify } from "node:util";
 import type { Json } from "../ts/index.ts";
@@ -25,14 +27,42 @@ function list<T>(value: T | T[] | undefined): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function instances(values: Instance[]) {
-  return values.map(({ path, args }) => JSON.stringify({ path, args })).sort();
+function scopeNames(value: unknown = []): string[] {
+  if (!Array.isArray(value) || value.some(name => typeof name !== "string" || !name.trim())) {
+    throw new Error("Invalid Anneal scope names");
+  }
+  return [...value].sort();
 }
 
-export async function proveAnneal(request: AnnealRequest, options: {
+// Anneal serializes sets in sorted order. Argument order within an instance matters.
+export function proofScope(scope: Record<string, unknown>) {
+  const stubs = scopeNames(scope?.assumed_stubs);
+  if (scope?.kind === "crate" && scope.roots === undefined && scope.instantiations === undefined) {
+    return { kind: scope.kind, excluded: scopeNames(scope.excluded_traits), stubs } as const;
+  }
+  if (scope?.kind !== "selected_unit" || !Array.isArray(scope.roots) || scope.excluded_traits !== undefined) {
+    throw new Error("Invalid Anneal proof scope");
+  }
+  const roots = scopeNames(scope.roots);
+  const { instantiations = [] } = scope;
+  if (!Array.isArray(instantiations) || !(roots.length || instantiations.length)) {
+    throw new Error("Invalid Anneal selection");
+  }
+  const instances = instantiations.map(item => {
+    if (typeof item?.path !== "string" || !item.path.trim() || !Array.isArray(item.args) || !item.args.length
+      || item.args.some((arg: unknown) => typeof arg !== "string" || !arg.trim())) {
+      throw new Error("Invalid Anneal selection");
+    }
+    return JSON.stringify([item.path, item.args]);
+  }).sort();
+  return { kind: scope.kind, roots, instances, stubs } as const;
+}
+
+export async function proveAnneal(input: AnnealRequest, { tenkei, wholeCrate }: {
   tenkei: string;
   wholeCrate?: boolean;
 }): Promise<AnnealReceipt> {
+  const request = structuredClone(input);
   const args = typeof request === "string" ? ["prove", request]
     : ["prove", "--manifest-path", request.manifestPath, "--proof-dir", request.proofDir];
   const features = typeof request === "string" ? [] : request.features ?? [];
@@ -42,30 +72,33 @@ export async function proveAnneal(request: AnnealRequest, options: {
   const generic = typeof request === "string" ? [] : list(request.instantiate);
   const excluded = typeof request === "string" ? [] : list(request.excludeTrait);
   const selected = roots.length + generic.length > 0;
-  if (excluded.length && (selected || options.wholeCrate)) {
+  if (excluded.length && (selected || wholeCrate)) {
     throw new Error("Trait exclusions conflict with wholeCrate and function selection");
   }
-  if (roots.some(name => !name.trim()) || (selected && options.wholeCrate)) {
-    throw new Error("Expected either a function selection or crate scope");
+  const expected = proofScope(typeof request === "string"
+    ? JSON.parse(await readFile(request, "utf8"))?.scope
+    : selected ? { kind: "selected_unit", roots, instantiations: generic }
+      : { kind: "crate", excluded_traits: excluded });
+  if (wholeCrate && (expected.kind !== "crate" || expected.excluded.length || expected.stubs.length)) {
+    throw new Error("Expected whole crate scope without exclusions or assumed stubs");
   }
   for (const root of roots) args.push("--select", root);
   for (const trait of excluded) args.push("--exclude-trait", trait);
   for (const instance of generic) args.push("--instantiate", JSON.stringify(instance));
-  if (options.wholeCrate) args.push("--crate");
-  const { stdout } = await exec(options.tenkei, args, { maxBuffer: 16 * 1024 * 1024 });
+  if (wholeCrate) args.push("--crate");
+  const { stdout } = await exec(tenkei, args, { maxBuffer: 16 * 1024 * 1024 });
   const result = JSON.parse(stdout);
   if (result?.schema_version !== 3 || !Array.isArray(result.taint_reasons)
-    || result.taint_reasons.length !== 0 || (result.status !== "crate_verified"
-      && (options.wholeCrate || result.status !== "selected_unit_verified"))) {
+    || result.taint_reasons.length !== 0 || result.status !== expected.kind + "_verified") {
     throw new Error("Expected an untainted Anneal verification receipt for the requested scope");
   }
-  if (options.wholeCrate || (typeof request !== "string" && !selected)) {
-    const actual = result.scope?.excluded_traits;
-    if (result.status !== "crate_verified" || result.scope?.kind !== "crate"
-      || (actual !== undefined && !Array.isArray(actual))
-      || !isDeepStrictEqual([...(actual ?? [])].sort(), [...excluded].sort())) {
-      throw new Error("Anneal verified a different crate scope");
-    }
+  const actual = proofScope(result.scope);
+  if (!isDeepStrictEqual(actual.stubs, expected.stubs)
+    || !isDeepStrictEqual(scopeNames(result.configuration?.assumed_stubs), expected.stubs)) {
+    throw new Error("Anneal verified different assumed stubs");
+  }
+  if (!isDeepStrictEqual(actual, expected)) {
+    throw new Error(expected.kind === "crate" ? "Anneal verified a different crate scope" : "Anneal verified a different selection");
   }
   if (features.length || noDefaults) {
     const cfg = result.configuration?.cfg;
@@ -73,12 +106,6 @@ export async function proveAnneal(request: AnnealRequest, options: {
       || (noDefaults && !features.length && cfg.length)) {
       throw new Error("Anneal verified a different feature configuration");
     }
-  }
-  if (selected && (result.status !== "selected_unit_verified" || result.scope?.kind !== "selected_unit"
-    || !Array.isArray(result.scope.roots)
-    || !isDeepStrictEqual([...result.scope.roots].sort(), [...roots].sort())
-    || !isDeepStrictEqual(instances(result.scope.instantiations ?? []), instances(generic)))) {
-    throw new Error("Anneal verified a different selection");
   }
   return result;
 }
@@ -138,7 +165,24 @@ function completePartition(prefixes: unknown, width: number): prefixes is string
   return pending.length === 0;
 }
 
-export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof> {
+// src/expanded.rs writes one temporary crate with no requested stubs.
+function matchesExpandedSource(receipt: AnnealReceipt, source: string, target: string) {
+  const { configuration, scope, sources } = receipt;
+  if (!configuration || typeof configuration !== "object" || Array.isArray(configuration)
+    || !scope || typeof scope !== "object" || Array.isArray(scope)
+    || !Array.isArray(sources) || sources.length !== 1) return false;
+  const [file] = sources;
+  return configuration.crate_name === "subject" && configuration.crate_root === "src/lib.rs"
+    && configuration.edition === "2021" && configuration.target === target
+    && [configuration, scope].every(section =>
+      section.assumed_stubs === undefined || isDeepStrictEqual(section.assumed_stubs, []))
+    && file !== null && typeof file === "object" && !Array.isArray(file)
+    && file.relative_path === configuration.crate_root
+    && file.sha256 === createHash("sha256").update(source).digest("hex");
+}
+
+export async function proveExpanded(input: ExpandedCheck): Promise<ExpandedProof> {
+  const check = structuredClone(input);
   const args = ["prove-expanded", "--manifest-path", check.manifestPath, "--proof-dir", check.proofDir,
     "--function", check.function, ...featureArgs(check)];
   if (check.inlineScalar) args.push("--inline-scalar");
@@ -181,12 +225,13 @@ export async function proveExpanded(check: ExpandedCheck): Promise<ExpandedProof
       || report.equivalence.status !== "verified"
       || typeof report.equivalence.harness !== "string" || !report.equivalence.harness.includes(call)
       || typeof report.isolated_mir !== "string" || !report.isolated_mir.startsWith(`fn ${name}(`)))
-    || report.target !== "x86_64-unknown-linux-gnu" || typeof report.toolchain !== "string"
+    || report.target !== "x86_64-unknown-linux-gnu" || report.toolchain !== "nightly-2026-08-21"
     || !isDeepStrictEqual(report.features, check.features ?? [])
     || report.no_default_features !== Boolean(check.noDefaultFeatures)
     || typeof report.source !== "string" || !report.source || typeof report.mir !== "string"
     || !report.mir.startsWith(`fn ${definition}(`) || receipt?.schema_version !== 3
     || receipt.status !== "selected_unit_verified" || !isDeepStrictEqual(receipt.taint_reasons, [])
+    || !matchesExpandedSource(receipt, report.source, report.target)
     || receipt.scope?.kind !== "selected_unit" || !isDeepStrictEqual(receipt.scope.roots, [name])
     || !isDeepStrictEqual(receipt.scope.instantiations ?? [], [])) {
     throw new Error("Expected an untainted proof of the requested expanded function");

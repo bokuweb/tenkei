@@ -9,9 +9,13 @@ export type RustChecks = {
 };
 
 export async function runRustChecks(input: RustChecks) {
-  const kani = input.kani && await verifyKani(input.kani);
-  const receipt = input.proof && await proveAnneal(input.proof.request, input.proof);
-  const expansion = input.expandedProof && await proveExpanded(input.expandedProof);
+  // quintChecks also passes driver callbacks. Snapshot only the queued proof options.
+  const { kani: harness, proof, expandedProof } = structuredClone({
+    kani: input.kani, proof: input.proof, expandedProof: input.expandedProof,
+  });
+  const kani = harness && await verifyKani(harness);
+  const receipt = proof && await proveAnneal(proof.request, proof);
+  const expansion = expandedProof && await proveExpanded(expandedProof);
   const rustChecks = [];
   if (kani) {
     rustChecks.push({ backend: kani.backend, subject: kani.scope, status: kani.status, detail: kani.harness });

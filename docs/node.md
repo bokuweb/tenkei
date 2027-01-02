@@ -49,7 +49,7 @@ For Quint histories, Tenkei stores sorted `conformance.stateIds`, `conformance.t
 
 To upgrade a manifest without history IDs, run `verify-laws --strict --update` on the reviewed revision before editing the histories. Review the new IDs with their source traces and commit the manifest. An older manifest cannot establish the original order of operations. The baseline check accepts the first set of IDs when counts are preserved. Dropping the IDs later requires approval.
 
-The [report schema](../npm/verification.schema.json) distinguishes passed, failed and unexecuted checks. Use `--json` for stdout, `--previous last.json` to compare sections and `--require kani` to fail if the run produced no Kani evidence. The report retains proof subjects and model bounds. A passing run only covers the requested checks. Review changes to assertions, generators and test infrastructure separately. Matching metadata cannot establish semantic equivalence.
+The [report schema](../npm/verification.schema.json) distinguishes passed, failed and unexecuted checks. Use `--json` for stdout, `--previous last.json` to compare sections and `--require kani` to fail if the run produced no Kani evidence. With `--strict`, both executions must produce the same Rust proof records for each test file. Completion order can vary, but missing or repeated records matter. With `--full`, only records from the dedicated proof run satisfy backend requirements. The report retains proof subjects and model bounds. A passing run only covers the requested checks. Review changes to assertions, generators and test infrastructure separately. Matching metadata cannot establish semantic equivalence.
 
 ### Keep a counterexample after the generator changes
 
@@ -216,6 +216,8 @@ oracleProperty({
   },
 });
 ```
+
+For a standalone `request.json`, the Node wrapper reads the requested scope before launching Anneal. The receipt must match the selected functions, generic arguments, trait exclusions and assumed stubs. The compiler configuration must report the same stubs. With `wholeCrate: true`, a partial selection, an exclusion or an assumed stub fails the check.
 
 Use the native executable path in `proof.tenkei`. Set `wholeCrate: true` to require crate scope. Tenkei runs a fresh verification, checks the receipt through Anneal and rejects tainted results. The inspector admits the `capture_alpha` Rust capture backend and the alpha semantics `mir_ast`, `mir_semantics` and `refinement`. It requires OS containment. Use trusted source and proof inputs. The native CLI returns 0 for success, 1 for a failed proof and 2 for setup, scope or receipt errors.
 

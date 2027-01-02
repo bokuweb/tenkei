@@ -3,6 +3,7 @@ import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
+import { proofScope } from "./anneal.ts";
 import { local } from "./gap-catalog.ts";
 import { hash, saveCase, type Regression } from "./law-evidence.ts";
 import { loadTenkei, type ConformanceReport } from "./node.ts";
@@ -124,12 +125,37 @@ function checkBase(manifest: string, base: string, approved?: string) {
   return { revision, changes, approval, accepted: changes.length === 0 || approved === approval };
 }
 
+function verifiedRustCheck(row: RustCheck) {
+  if (typeof row?.detail !== "string" || !row.detail.trim()) return false;
+  if (row.backend === "kani") {
+    return row.status === "verified" && (row.subject === "bounded_harness" || row.subject === "bounded_comparison");
+  }
+  if (row.backend !== "anneal") return false;
+  const scope = proofScope(JSON.parse(row.detail));
+  if (row.status !== scope.kind + "_verified") return false;
+  if (row.subject === "direct_request") return true;
+  return (row.subject === "isolated_function" || row.subject === "reconstructed_decision")
+    && scope.kind === "selected_unit" && scope.roots.length === 1 && !scope.instances.length && !scope.stubs.length;
+}
+
 function collect(files: string[], events: Evidence[], flags: { strict?: boolean; full?: boolean }, proof: boolean) {
   const start = events.length;
-  for (const file of files) testFile(file, {
-    TENKEI_STRICT: flags.strict ? "1" : "0", TENKEI_SAVE_FAILURES: ".tenkei/cases",
-    ...(flags.full && { TENKEI_QUINT: "live" }), ...(proof && { TENKEI_RUST: "prove" }),
-  }, events);
+  const rust = new Map<string, RustCheck[]>();
+  for (const file of files) {
+    const offset = events.length;
+    testFile(file, {
+      TENKEI_STRICT: flags.strict ? "1" : "0", TENKEI_SAVE_FAILURES: ".tenkei/cases",
+      ...(flags.full && { TENKEI_QUINT: "live" }), ...(proof && { TENKEI_RUST: "prove" }),
+    }, events);
+    const checks: RustCheck[] = [];
+    for (const event of events.slice(offset)) {
+      if (event.kind !== "rust") continue;
+      if (!verifiedRustCheck(event.check)) throw Error("Invalid Rust verification evidence in " + file);
+      checks.push(event.check);
+    }
+    // Concurrent checks may finish in a different order. Keep duplicate counts per file.
+    rust.set(file, checks.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b), "en")));
+  }
   const batch = events.slice(start);
   const registered = batch.flatMap(e => e.kind === "registered" ? [key(e)] : []).sort();
   const completed = batch.filter(e => e.kind === "completed").sort((a, b) => key(a.contract).localeCompare(key(b.contract), "en"));
@@ -138,7 +164,7 @@ function collect(files: string[], events: Evidence[], flags: { strict?: boolean;
   if (flags.strict && completed.some(row => !row.count || row.visits.length !== row.count)) {
     throw Error("Missing strict history evidence");
   }
-  return completed;
+  return { completed, rust };
 }
 
 function checkModels(cli: string, contracts: Contract[]) {
@@ -225,7 +251,7 @@ export async function verifyLaws(command: string, args: string[], cli: string) {
       const files = [...new Set(tests.map(file => local(process.cwd(), file)))].sort();
       if (!files.length) throw Error("No test files");
       const runTests = (proof = false) => collect(files, events, flags, proof);
-      const first = runTests();
+      const { completed: first, rust } = runTests();
       const coverage = events.filter(event => event.kind === "conformance");
       if (coverage.length) pass("conformance", coverage.map(({ file, report }) => ({ file, ...report })));
       const actual = first.map(row => row.contract);
@@ -238,7 +264,9 @@ export async function verifyLaws(command: string, args: string[], cli: string) {
       pass(stage, { laws: actual.map(key), digest: hash(json(actual)), histories: first.reduce((n, row) => n + row.count, 0) });
       if (flags.strict) {
         stage = "determinism";
-        compareVisits(first, runTests());
+        const repeat = runTests();
+        compareVisits(first, repeat.completed);
+        if (!isDeepStrictEqual(rust, repeat.rust)) throw Error("Nondeterministic Rust verification evidence");
         pass(stage, { processes: 2, evaluationsPerHistory: 2 });
       }
       stage = "regressions";
@@ -264,16 +292,18 @@ export async function verifyLaws(command: string, args: string[], cli: string) {
         stage = "quint";
         pass(stage, checkModels(cli, actual));
       }
+      let receipts = rust;
       if (flags.full) {
         stage = "anneal";
         const proof = runTests(true);
-        if (!isDeepStrictEqual(actual, proof.map(row => row.contract))) throw Error("Law manifest mismatch during proof");
+        if (!isDeepStrictEqual(actual, proof.completed.map(row => row.contract))) throw Error("Law manifest mismatch during proof");
+        receipts = proof.rust;
       }
-      report.rust = events.flatMap(event => event.kind === "rust" ? [event.check] : [])
+      report.rust = [...receipts.values()].flat()
         .filter((row, i, rows) => rows.findIndex(other => isDeepStrictEqual(row, other)) === i);
       for (const backend of ["anneal", "kani"]) {
-        const receipts = report.rust.filter(row => row.backend === backend);
-        if (receipts.length) pass(backend, receipts);
+        const rows = report.rust.filter(row => row.backend === backend);
+        if (rows.length) pass(backend, rows);
       }
     }
     stage = "requirements";
