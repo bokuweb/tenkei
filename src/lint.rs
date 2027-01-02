@@ -4,6 +4,7 @@ use std::{
     fs,
 };
 
+use oracle::returns_report;
 use proc_macro2::{Delimiter, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use serde::Serialize;
@@ -15,6 +16,7 @@ use syn::{
 
 mod domain;
 mod model;
+mod oracle;
 mod policy;
 
 pub const USAGE: &str = "tenkei lint [--oracle <file>] [--model <file#function>] [--production <file>] [--domain <file|src-dir>] [--domain-design <file|src-dir>] [--domain-persistence <file|src-dir>] [--domain-deps <Cargo.toml>] [--domain-clippy <Cargo.toml>]";
@@ -167,6 +169,8 @@ pub fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
                     probe_fields: BTreeSet::new(),
                     macros: Vec::new(),
                     mentions: BTreeMap::new(),
+                    statistics: BTreeMap::new(),
+                    helpers: BTreeMap::new(),
                 };
                 lint.visit_file(&syntax);
                 lint.findings
@@ -229,25 +233,9 @@ struct SourceLint<'a> {
     macros: Vec<BTreeSet<String>>,
     /// How often the current function mentions each name.
     mentions: BTreeMap<String, usize>,
-}
-
-/// Functions that return `Ok` even if the implementation broke the law.
-fn returns_report(parts: &[&str]) -> bool {
-    matches!(
-        parts,
-        ["tenkei", "conformance", "replay" | "check"]
-            | [
-                "tenkei",
-                "campaign",
-                "evaluate"
-                    | "evaluate_async"
-                    | "evaluate_with_async_model"
-                    | "verify_determinism"
-                    | "verify_determinism_async"
-                    | "verify_determinism_with_async_model"
-            ]
-            | ["tenkei", "verification", "isolation", "audit"]
-    )
+    /// How many of these read only a statistic of a report.
+    statistics: BTreeMap<String, usize>,
+    helpers: BTreeMap<String, oracle::Helper>,
 }
 
 fn count_names(tokens: TokenStream, names: &mut BTreeMap<String, usize>) {
@@ -270,77 +258,7 @@ fn count_names(tokens: TokenStream, names: &mut BTreeMap<String, usize>) {
     }
 }
 
-/// Whether a pattern drops the value it matches.
-fn ignored(pattern: &Pat) -> bool {
-    match pattern {
-        Pat::Wild(_) => true,
-        Pat::Ident(name) => name.ident.to_string().starts_with('_'),
-        Pat::Type(typed) => ignored(&typed.pat),
-        _ => false,
-    }
-}
-
 impl SourceLint<'_> {
-    /// Whether this is a report, seen through the handling of execution errors.
-    fn report_value(&self, expr: &Expr) -> bool {
-        match unparen(expr) {
-            Expr::Call(call) => {
-                let path = self.callee(call);
-                returns_report(&path.iter().map(String::as_str).collect::<Vec<_>>())
-            }
-            Expr::Try(e) => self.report_value(&e.expr),
-            Expr::Await(e) => self.report_value(&e.base),
-            Expr::MethodCall(call) => {
-                matches!(
-                    call.method.to_string().as_str(),
-                    "unwrap" | "expect" | "map_err" | "context" | "with_context" | "ok" | "as_ref"
-                ) && self.report_value(&call.receiver)
-            }
-            Expr::Path(path) => path
-                .path
-                .get_ident()
-                .and_then(|name| self.binding(&name.to_string()))
-                .is_some_and(|binding| binding.unread_report),
-            _ => false,
-        }
-    }
-
-    /// Whether this expression leaves a report without reading its verdict.
-    fn drops_report(&self, expr: &Expr) -> bool {
-        match unparen(expr) {
-            Expr::Call(call)
-                if matches!(unparen(&call.func), Expr::Path(p)
-                    if p.path.segments.last().is_some_and(|s| s.ident == "drop")) =>
-            {
-                call.args.first().is_some_and(|arg| self.report_value(arg))
-            }
-            expr => self.report_value(expr),
-        }
-    }
-
-    /// Where an assertion tests only that the histories ran.
-    fn success_only(&self, condition: &Expr) -> Option<Span> {
-        match unparen(condition) {
-            Expr::MethodCall(call)
-                if call.method == "is_ok" && self.report_value(&call.receiver) =>
-            {
-                Some(call.method.span())
-            }
-            Expr::Binary(e) if matches!(e.op, BinOp::And(_)) => self
-                .success_only(&e.left)
-                .or_else(|| self.success_only(&e.right)),
-            _ => None,
-        }
-    }
-
-    fn unread_report(&mut self, span: Span) {
-        self.findings.report(
-            span,
-            "unread-report",
-            "Ok only means that the histories ran. Assert passed(), or that there is no violation",
-        );
-    }
-
     fn resolve(&self, path: &Path) -> Vec<String> {
         if path.leading_colon.is_none()
             && let Some(name) = path.get_ident()
@@ -362,9 +280,14 @@ impl SourceLint<'_> {
         let previous_imports = std::mem::replace(&mut self.imports, vec![item_imports(items)]);
         let previous_bindings = std::mem::take(&mut self.bindings);
         self.macros.push(BTreeSet::new());
+        let previous_helpers = self.helpers.clone();
+        if !self.production {
+            self.find_helpers(items);
+        }
         for item in items {
             self.visit_item(item);
         }
+        self.helpers = previous_helpers;
         self.macros.pop();
         self.bindings = previous_bindings;
         self.imports = previous_imports;
@@ -380,8 +303,10 @@ impl SourceLint<'_> {
     fn function<'ast>(&mut self, sig: &'ast Signature, body: &'ast Block) {
         let previous = std::mem::replace(&mut self.bindings, vec![BTreeMap::new()]);
         let mentions = std::mem::take(&mut self.mentions);
+        let statistics = std::mem::take(&mut self.statistics);
         if !self.production {
             count_names(body.to_token_stream(), &mut self.mentions);
+            oracle::count_statistics(body.to_token_stream(), &mut self.statistics);
         }
         for input in &sig.inputs {
             if let FnArg::Typed(input) = input {
@@ -397,6 +322,7 @@ impl SourceLint<'_> {
         self.visit_block(body);
         self.bindings = previous;
         self.mentions = mentions;
+        self.statistics = statistics;
     }
 
     fn conditional_block(&mut self, condition: &Expr, body: &Block) {
@@ -490,61 +416,6 @@ impl SourceLint<'_> {
         }
     }
 
-    fn ambient_seed(&self, expr: &Expr) -> bool {
-        struct Seed<'a, 'src> {
-            lint: &'a SourceLint<'src>,
-            ambient: bool,
-        }
-        impl<'ast> Visit<'ast> for Seed<'_, '_> {
-            fn visit_expr_call(&mut self, node: &'ast ExprCall) {
-                let path = self.lint.callee(node);
-                let parts: Vec<_> = path.iter().map(String::as_str).collect();
-                if matches!(
-                    parts.first(),
-                    Some(
-                        &("rand"
-                            | "chrono"
-                            | "time"
-                            | "getrandom"
-                            | "uuid"
-                            | "ulid"
-                            | "jiff"
-                            | "fastrand")
-                    )
-                ) && ambient(&parts)
-                    || matches!(
-                        parts.as_slice(),
-                        ["std", "time", "SystemTime" | "Instant", "now"]
-                            | ["tokio", "time", "Instant", "now"]
-                    )
-                {
-                    self.ambient = true;
-                }
-                syn::visit::visit_expr_call(self, node);
-            }
-
-            fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
-                if let Some(name) = node.path.get_ident()
-                    && self
-                        .lint
-                        .binding(&name.to_string())
-                        .is_some_and(|binding| binding.ambient_seed)
-                {
-                    self.ambient = true;
-                }
-            }
-
-            fn visit_expr_closure(&mut self, _node: &'ast syn::ExprClosure) {}
-        }
-
-        let mut seed = Seed {
-            lint: self,
-            ambient: false,
-        };
-        seed.visit_expr(expr);
-        seed.ambient
-    }
-
     fn probe_call<'ast>(
         &self,
         expr: &'ast Expr,
@@ -602,6 +473,14 @@ impl SourceLint<'_> {
         check.safe
     }
 
+    fn raw_property(&mut self, span: Span) {
+        self.findings.report(
+            span,
+            "oracle-property-only",
+            "register the history with a Tenkei campaign instead of a raw property test",
+        );
+    }
+
     fn invalid_probe(&mut self, span: Span) {
         self.findings.report(span, "probe-form",
             "use a standalone, compile-time development-only probe with a literal package#name and a side-effect-free condition");
@@ -637,26 +516,9 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
             && node
                 .attrs
                 .iter()
-                .any(|attr| contains_attr(&attr.meta, "test"))
+                .any(|attr| oracle::registers_test(&attr.meta))
         {
-            if self.disabled_module
-                || node
-                    .attrs
-                    .iter()
-                    .any(|attr| contains_attr(&attr.meta, "ignore") || disabled_cfg(&attr.meta))
-            {
-                self.findings.report(
-                    node.sig.ident.span(),
-                    "no-disabled",
-                    "oracle test is disabled",
-                );
-            } else if node.block.stmts.is_empty() {
-                self.findings.report(
-                    node.sig.ident.span(),
-                    "no-unit-test",
-                    "empty oracle test enforces no law",
-                );
-            }
+            self.test_body(node);
         }
         for attr in &node.attrs {
             self.visit_attribute(attr);
@@ -697,6 +559,9 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
 
     fn visit_expr_if(&mut self, node: &'ast syn::ExprIf) {
         self.guarded(&node.attrs, |lint| {
+            if !lint.production {
+                lint.conditional_report(node);
+            }
             lint.conditional_block(&node.cond, &node.then_branch);
             if let Some((_, otherwise)) = &node.else_branch {
                 lint.visit_expr(otherwise);
@@ -745,8 +610,7 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
                 .as_ref()
                 .is_some_and(|init| self.probe_receiver(&init.expr)),
         };
-        let ambient_seed = matches!(&local.pat, Pat::Ident(name) if name.mutability.is_none())
-            && !self.production
+        let ambient_seed = !self.production
             && local
                 .init
                 .as_ref()
@@ -756,8 +620,8 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
                 .init
                 .as_ref()
                 .is_some_and(|init| self.report_value(&init.expr));
-        if report && ignored(&local.pat) {
-            self.unread_report(local.pat.span());
+        if report && (oracle::ignored(&local.pat) || self.reads_statistics(&local.pat)) {
+            self.unread_report(&local.pat);
         }
         // The second mention is the one that is being checked.
         let unread_report = report
@@ -771,14 +635,19 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
                 unread_report,
             },
         );
+        if !self.production
+            && let Some(init) = &local.init
+        {
+            self.ignored_verdict(&local.pat, &init.expr);
+            self.bind_seeds(&local.pat, &init.expr);
+        }
     }
 
     fn visit_stmt(&mut self, node: &'ast Stmt) {
         if !self.production
             && let Stmt::Expr(expr, Some(_)) = node
-            && self.drops_report(expr)
         {
-            self.unread_report(expr.span());
+            self.dropped(expr);
         }
         if self.production
             && let Stmt::Expr(expr, Some(_)) = node
@@ -810,12 +679,57 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
 
     fn visit_expr_method_call(&mut self, node: &'ast ExprMethodCall) {
         if !self.production && node.method == "is_ok" && self.report_value(&node.receiver) {
-            self.unread_report(node.method.span());
+            self.unread_report(&node.method);
+        }
+        if !self.production && node.method == "quickcheck" {
+            self.raw_property(node.method.span());
         }
         if self.production && self.probe_method(node) {
             self.invalid_probe(node.method.span());
         }
         syn::visit::visit_expr_method_call(self, node);
+    }
+
+    fn visit_expr_call(&mut self, node: &'ast ExprCall) {
+        if !self.production {
+            let path = self.callee(node);
+            if path.len() > 1 && oracle::raw_property(&path) {
+                self.raw_property(node.func.span());
+            }
+        }
+        syn::visit::visit_expr_call(self, node);
+    }
+
+    fn visit_expr_field(&mut self, node: &'ast syn::ExprField) {
+        if !self.production {
+            self.statistic_only(node);
+        }
+        syn::visit::visit_expr_field(self, node);
+    }
+
+    fn visit_expr_match(&mut self, node: &'ast syn::ExprMatch) {
+        if !self.production {
+            self.matched_report(node);
+        }
+        syn::visit::visit_expr_match(self, node);
+    }
+
+    fn visit_expr_assign(&mut self, node: &'ast syn::ExprAssign) {
+        syn::visit::visit_expr_assign(self, node);
+        if let Expr::Path(path) = unparen(&node.left)
+            && let Some(name) = path.path.get_ident()
+        {
+            let ambient = self.ambient_seed(&node.right);
+            let name = name.to_string();
+            let scope = self
+                .bindings
+                .iter_mut()
+                .rev()
+                .find_map(|s| s.get_mut(&name));
+            if let Some(binding) = scope {
+                binding.ambient_seed = ambient;
+            }
+        }
     }
 
     fn visit_expr_struct(&mut self, node: &'ast syn::ExprStruct) {
@@ -845,31 +759,23 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
                 .rev()
                 .any(|scope| scope.contains(&name.to_string()))
         });
-        if !self.production && !shadowed && raw_property_registration(&name) {
-            self.findings.report(
-                node.path.span(),
-                "oracle-property-only",
-                "register the history with a Tenkei campaign instead of a raw property macro",
-            );
-        }
-        if !self.production
-            && node
-                .path
-                .segments
-                .last()
-                .is_some_and(|s| s.ident == "assert" || s.ident == "debug_assert")
-            && let Ok(args) =
-                Punctuated::<Expr, Token![,]>::parse_terminated.parse2(node.tokens.clone())
-            && let Some(condition) = args.first()
-            && let Some(span) = self.success_only(condition)
-        {
-            self.unread_report(span);
+        if !self.production && !shadowed {
+            if oracle::raw_property(&name) {
+                self.raw_property(node.path.span());
+            }
+            if name.last().is_some_and(|name| name == "oracle_test") {
+                self.oracle_test(&[], node);
+            }
+            self.assertion(node);
         }
         syn::visit::visit_macro(self, node);
     }
 
     fn visit_item_macro(&mut self, node: &'ast syn::ItemMacro) {
+        let inherited = self.disabled_module;
+        self.disabled_module |= node.attrs.iter().any(|attr| disabled_cfg(&attr.meta));
         syn::visit::visit_item_macro(self, node);
+        self.disabled_module = inherited;
         if node.mac.path.is_ident("macro_rules")
             && let Some(name) = &node.ident
             && let Some(scope) = self.macros.last_mut()
@@ -880,14 +786,8 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
 
     fn visit_attribute(&mut self, node: &'ast Attribute) {
         let name = self.resolve(node.path());
-        if !self.production
-            && (name == ["quickcheck"] || name == ["quickcheck_macros", "quickcheck"])
-        {
-            self.findings.report(
-                node.path().span(),
-                "oracle-property-only",
-                "register the history with a Tenkei campaign instead of #[quickcheck]",
-            );
+        if !self.production && oracle::raw_property(&name) {
+            self.raw_property(node.path().span());
         }
         if attempts_to_disable(&node.meta) {
             self.findings.report(
@@ -897,22 +797,6 @@ impl<'ast> Visit<'ast> for SourceLint<'_> {
             );
         }
         syn::visit::visit_attribute(self, node);
-    }
-}
-
-fn raw_property_registration(path: &[String]) -> bool {
-    match path {
-        [name] => matches!(
-            name.as_str(),
-            "proptest" | "quickcheck" | "prop_state_machine"
-        ),
-        [package, name] => matches!(
-            (package.as_str(), name.as_str()),
-            ("proptest", "proptest")
-                | ("quickcheck", "quickcheck")
-                | ("proptest_state_machine", "prop_state_machine")
-        ),
-        _ => false,
     }
 }
 
@@ -948,7 +832,7 @@ fn attempts_to_disable(meta: &Meta) -> bool {
     if list.path.is_ident("cfg_attr") {
         return items.iter().skip(1).any(attempts_to_disable);
     }
-    list.path.is_ident("allow")
+    (list.path.is_ident("allow") || list.path.is_ident("expect"))
         && items.iter().any(|item| {
             let mut segments = item.path().segments.iter();
             segments
@@ -1138,6 +1022,9 @@ fn disabled_cfg(meta: &Meta) -> bool {
     }
     if !list.path.is_ident("cfg") {
         return false;
+    }
+    if list.tokens.to_string() == "false" {
+        return true;
     }
     args(list).and_then(|items| {
         if items.len() == 1 {
